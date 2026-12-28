@@ -4,7 +4,7 @@ import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/rows/row-templates.generated";
-import { SOURCES, sourceBlockedReason, sourceName } from "@/lib/rows/sources";
+import { hasCurator, SOURCES, sourceBlockedReason, sourceName } from "@/lib/rows/sources";
 import type {
   Collection,
   CollectionInput,
@@ -247,6 +247,7 @@ export function rowProblems(
   collection: Collection,
   libraries: PlexLibrary[] | null,
   settings?: Settings,
+  chatGptPlan = false,
 ): string[] {
   const parts: string[] = [];
 
@@ -257,6 +258,14 @@ export function rowProblems(
       return source ? sourceBlockedReason(source, settings) !== null : false;
     });
     if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceName).join(", ")}`);
+  }
+
+  // Only these two go back to the AI after the row is made; a saved theme builds without one.
+  const asksAi = collection.theme_mode === "agent" || collection.theme_mode === "explore";
+  // A ChatGPT plan stands in for a provider only where one list goes to everyone.
+  const planCovers = chatGptPlan && collection.theme_mode === "agent" && collection.agent_scope === "everyone";
+  if (settings && asksAi && !hasCurator(settings) && !planCovers) {
+    parts.push("Needs an AI provider (add one in Connections)");
   }
 
   if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {

@@ -10,13 +10,13 @@ from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
     AgentTurn,
     Conversation,
-    CuratorError,
     Stop,
     ThreadLocalTokenCounts,
     ToolCall,
     ToolSpec,
     UserText,
     build_web_prompt,
+    call_failed,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
@@ -66,6 +66,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
     supports_native_web_search = True  # Claude's web_search server tool (see recommend_web)
     can_complete = True
     supports_tools = True
+    ping_is_status = False
 
     def __init__(
         self,
@@ -172,7 +173,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                 )
         except anthropic.APIError as e:
             logger.warning("llm_web (anthropic): {}", describe_error(e))
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         # The model may emit several text blocks around its searches, so join them; the parser finds the list.
@@ -205,7 +206,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                 )
         except anthropic.APIError as e:
             logger.warning("complete (anthropic): {}", describe_error(e))
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         return "".join(b.text for b in response.content if b.type == "text")
@@ -242,7 +243,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                 response = self._client.with_options(timeout=_AGENT_TIMEOUT_S).messages.create(**request)
         except anthropic.AnthropicError as e:
             logger.warning("converse (anthropic) failed ({})", type(e).__name__)
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = response.usage
         # With caching, `input_tokens` is only the part after the last cache breakpoint.
         read = usage.cache_read_input_tokens or 0

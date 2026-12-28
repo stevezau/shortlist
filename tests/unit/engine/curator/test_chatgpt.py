@@ -11,7 +11,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.curator.base import PlanError, ToolSpec, UserText
+from shortlist.engine.curator.base import PlanError, ToolSpec, UserText, advice_for
 from shortlist.engine.curator.chatgpt import (
     CUT_OFF,
     NO_ANSWER,
@@ -158,6 +158,7 @@ def test_each_refusal_has_our_own_words(status, body, says):
         _curator().complete("s", "u")
 
     assert says in str(failed.value)
+    assert advice_for(failed.value) == str(failed.value)
     assert "secret detail" not in str(failed.value)
 
 

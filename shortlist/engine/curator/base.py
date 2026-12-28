@@ -62,19 +62,56 @@ class ThreadLocalTokenCounts:
         self.last_output_tokens = output
 
 
+KEY_REFUSED = "The AI provider refused the API key. Check it in Settings."
+NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
+NO_CREDIT = "Your AI account is out of credit. Add credit there, then try again."
+LIMIT_REACHED = "Your AI provider's limit is used up for now. Wait and try again, or raise it in your account there."
+NO_SUCH_MODEL = "The AI provider couldn't find that model. Check the model in Settings."
+TOO_SLOW = "The AI took too long to answer. Try again, or pick a faster model in Settings."
+
+
 class CuratorError(RuntimeError):
     """A call to the AI provider failed: it did not answer, or it refused the request.
 
-    Carries the SDK exception's class name only, never its message, which can hold the API key.
+    Carries the SDK exception's class name and a sentence of ours for the owner (``advice``), never its message,
+    which can hold the API key.
     """
 
+    def __init__(self, name: str, advice: str = NO_ANSWER):
+        super().__init__(name)
+        self.advice = advice
 
-KEY_REFUSED = "The AI provider refused the API key. Check it in Settings."
+
+def call_failed(error: Exception) -> CuratorError:
+    """A provider SDK's error as ours."""
+    return CuratorError(type(error).__name__, advice_for(error))
 
 
-def key_refused(error: Exception) -> bool:
-    """Whether the provider turned the API key down. Anthropic and OpenAI share the name; Google has none for it."""
-    return str(error) == "AuthenticationError"
+def status_of(error: Exception) -> int | None:
+    """The HTTP status a failed call came back with, wherever its library keeps it."""
+    # httpx keeps it on the response. Google's SDK calls it `code`; OpenAI's `code` is a word.
+    found = (getattr(getattr(error, "response", None), "status_code", None), getattr(error, "code", None))
+    return next((s for s in (getattr(error, "status_code", None), *found) if isinstance(s, int)), None)
+
+
+def advice_for(error: Exception) -> str:
+    """What a failed call means for the owner. The provider's own words are looked through and never repeated."""
+    if isinstance(error, CuratorError):
+        return error.advice
+    status = status_of(error)
+    said = str(error).lower()
+    # Google answers a wrong key with a 400 that names this reason.
+    if status in (401, 403) or "api_key_invalid" in said:
+        return KEY_REFUSED
+    # Anthropic answers an empty account with a 400, OpenAI with a 429.
+    if status == 402 or "credit balance" in said or "insufficient_quota" in said:
+        return NO_CREDIT
+    if status == 429:
+        return LIMIT_REACHED
+    # A wrong address answers 404 too, without naming a model.
+    if status == 404 and "model" in said:
+        return NO_SUCH_MODEL
+    return TOO_SLOW if "Timeout" in type(error).__name__ else NO_ANSWER
 
 
 class ToolsUnsupported(CuratorError):
@@ -83,6 +120,9 @@ class ToolsUnsupported(CuratorError):
 
 class PlanError(CuratorError):
     """A call on the owner's ChatGPT plan failed. Its message is ours, so a page can show it."""
+
+    def __init__(self, message: str):
+        super().__init__(message, message)
 
 
 @dataclass(frozen=True)
@@ -153,6 +193,8 @@ class Curator(Protocol):
     can_complete: bool
     # False only on NullCurator: no model to call tools.
     supports_tools: bool
+    # True when ``ping`` returns a sentence about the server, to be shown as it is, and not a model's reply.
+    ping_is_status: bool
 
     # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting.
     # ThreadLocalTokenCounts on the network providers; always 0 on NullCurator (no LLM call).

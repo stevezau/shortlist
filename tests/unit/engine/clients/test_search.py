@@ -330,6 +330,11 @@ class TestSearxngClient:
         assert SearxngClient(_SEARX).ping() == f"SearXNG responded: {len(_FIXTURE['results'])} results"
 
     @respx.mock
+    def test_ping_counts_one_result_as_one(self):
+        respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json={"results": _FIXTURE["results"][:1]}))
+        assert SearxngClient(_SEARX).ping() == "SearXNG responded: 1 result"
+
+    @respx.mock
     def test_ping_names_the_dead_engines_when_nothing_came_back(self):
         """`search` shrugs at an empty page; the Settings test button must NOT — it has to explain."""
         body = {"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"], ["brave", "too many requests"]]}

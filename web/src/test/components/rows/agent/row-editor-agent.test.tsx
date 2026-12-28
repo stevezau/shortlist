@@ -563,6 +563,12 @@ describe("an agent row's words", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers no try while AI is paused for the row", async () => {
+    open({ ...SAVED(), ai_paused: true });
+    expect(await screen.findByText(/^AI is paused for this row\. Turn off Pause AI/)).toBeInTheDocument();
+    expect(await tryButton()).toBeDisabled();
+  });
+
   it("says what pausing does", async () => {
     open(SAVED());
     expect(await screen.findByText("Stops AI spending on this row. It keeps its current list.")).toBeInTheDocument();

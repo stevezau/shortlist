@@ -151,7 +151,7 @@ def test_someone_who_cannot_be_read_gives_no_titles_and_is_named(tmp_path, pools
 
     night = _eligible(ctx, [_person(1, "ann"), bob])
 
-    assert (night.titles, night.unreadable) == ([], ["bob"])
+    assert (night.titles, night.unreadable) == ((), ("bob",))
 
 
 def test_the_ai_web_search_is_never_a_source(tmp_path):
@@ -163,13 +163,68 @@ def test_the_ai_web_search_is_never_a_source(tmp_path):
 
 def test_a_saved_list_leads_and_a_mood_list_takes_nothing_else():
     titles = [movie_night.NightTitle(i, f"Film {i}", None, None, {}, 0.0, 0.0) for i in (1, 2, 3)]
-    night = movie_night.Night(titles=titles)
+    night = movie_night.Night(titles=tuple(titles))
 
     listed = movie_night.arrange(night, [(3, "Short and funny"), (9, "Gone")], only_chosen=True)
     topped_up = movie_night.arrange(night, [(3, "")], only_chosen=False)
 
     assert [(t.tmdb_id, reason) for t, reason in listed] == [(3, "Short and funny")]
     assert [t.tmdb_id for t, _ in topped_up] == [3, 1, 2]
+
+
+def test_a_mood_can_choose_what_nobodys_pool_holds(tmp_path, pools):
+    pools["ann"] = dict.fromkeys(range(100, 201), 5.0)  # enough that no top-up is needed
+    ctx = _ctx(tmp_path)
+    table = ctx.library_table
+    rows = [TitleRow("1", 100 + i, i, MediaType.MOVIE, f"Film {i}", genres="Comedy", minutes=90) for i in (1, 2, 3, 4)]
+    short = TitleRow("1", 105, 5, MediaType.MOVIE, "Film 5", genres="Comedy", minutes=4)
+    table.replace_section("1", "sig", [*rows, short])
+    ctx.similar_titles.matching.return_value = [rows[3]]
+    people = [_person(1, "ann", watched=(1,)), _person(2, "bob")]
+    night = replace(SPEC, mood="something funny")
+
+    asked = movie_night.eligible(ctx, night, people, seed_index={}, library_index={})
+    plain = _eligible(ctx, people)
+
+    assert set(_ids(asked)) == {2, 3, 4}  # 1 was watched and 5 is a 4-minute short
+    assert ctx.similar_titles.matching.call_args.args == ("something funny",)
+    assert _ids(plain) == []
+
+
+def test_a_mood_works_without_search_by_description(tmp_path, pools):
+    ctx = _ctx(tmp_path)
+    ctx.similar_titles = None
+
+    night = movie_night.eligible(
+        ctx, replace(SPEC, mood="funny"), [_person(1, "ann"), _person(2, "bob")], seed_index={}, library_index={}
+    )
+
+    assert set(_ids(night)) == set(FILMS)
+
+
+def test_a_saved_title_that_left_every_pool_is_still_built(tmp_path, pools):
+    pools["ann"] = dict.fromkeys(range(100, 201), 5.0)
+    saved = replace(SPEC, mood="funny", night_picks=((2, "Short and funny"), (1, "Seen since")))
+    ctx = _ctx(tmp_path)
+
+    night = movie_night.eligible(
+        ctx, saved, [_person(1, "ann", watched=(1,)), _person(2, "bob")], seed_index={}, library_index={}
+    )
+
+    assert _ids(night) == [2]
+    ctx.similar_titles.matching.assert_not_called()
+
+
+@pytest.mark.parametrize(("films_only", "asked"), [(True, {"media": MediaType.MOVIE}), (False, {})])
+def test_only_a_preview_reads_films_alone(tmp_path, pools, films_only, asked):
+    """A run builds other rows from the same history, so it must hold their shows too."""
+    ctx = _ctx(tmp_path)
+    ctx.history_source.fetch.side_effect = lambda person, **_kwargs: _person(1, "ann").history
+    people = [replace(_person(1, "ann"), history=[]), _person(2, "bob")]
+
+    movie_night.eligible(ctx, SPEC, people, seed_index={}, library_index={}, films_only=films_only)
+
+    assert ctx.history_source.fetch.call_args.kwargs == asked
 
 
 def test_people_are_read_at_the_same_time_and_kept_in_order(tmp_path, pools):
@@ -188,5 +243,5 @@ def test_people_are_read_at_the_same_time_and_kept_in_order(tmp_path, pools):
 
     night = _eligible(ctx, people)
 
-    assert night.unreadable == ["bob"]
+    assert night.unreadable == ("bob",)
     assert [item.tmdb_id for item in people[0].history] == [1, 999]

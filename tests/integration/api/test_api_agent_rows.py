@@ -184,6 +184,18 @@ def test_try_it_saves_no_row(client: TestClient, agent):
         assert session.query(Collection).count() == before
 
 
+def test_a_paused_row_cannot_be_tried(client: TestClient, agent):
+    row = create(client)
+    with client.app.state.sessions() as session:
+        session.get(Collection, row["id"]).ai_paused = True
+        session.commit()
+
+    refused = client.post("/api/agent-rows/try", json={"collection_id": row["id"], "prompt": "What people talk about."})
+
+    assert refused.status_code == 409 and "paused" in refused.json()["detail"]
+    assert agent.seen == []
+
+
 def test_trying_a_persons_row_needs_a_person(client: TestClient, agent):
     body = {"prompt": "What people are talking about.", "scope": "person"}
 

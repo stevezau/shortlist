@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SingleSignOnCard } from "@/components/settings/single-sign-on-card";
+import { UnsavedContext } from "@/components/settings/unsaved";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { SsoSettings } from "@/lib/types";
@@ -47,12 +48,14 @@ function Where() {
   return <p data-testid="address">{`${pathname}${search}${hash}`}</p>;
 }
 
-function renderCard(path = "/settings/system") {
+function renderCard(path = "/settings/system", report = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <SingleSignOnCard />
+        <UnsavedContext.Provider value={report}>
+          <SingleSignOnCard />
+        </UnsavedContext.Provider>
         <Where />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -92,6 +95,24 @@ describe("SingleSignOnCard", () => {
       client_id: "shortlist",
       client_secret: "s3cret",
     });
+  });
+
+  it("holds unsaved changes until they are saved, so going to the provider asks nothing", async () => {
+    const report = vi.fn();
+    const unsavedAtLeaving: unknown[] = [];
+    getSsoSettings.mockResolvedValue(SAVED);
+    putSsoSettings.mockResolvedValue(SAVED);
+    // As late as a network answers: the page has drawn "saving" by then.
+    connectSso.mockImplementation(() => new Promise((done) => setTimeout(() => done({ url: "https://a.test" }), 50)));
+    assign.mockImplementationOnce(() => unsavedAtLeaving.push(report.mock.lastCall?.[1]));
+    renderCard("/settings/system", report);
+
+    await userEvent.type(await screen.findByLabelText("Client secret"), "new");
+    expect(report.mock.lastCall?.[1]).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Save and connect my account" }));
+
+    await waitFor(() => expect(unsavedAtLeaving).toEqual([false]));
+    expect(report.mock.lastCall?.[1]).toBe(false);
   });
 
   it("stays closed until Set up is pressed when nothing is configured", async () => {

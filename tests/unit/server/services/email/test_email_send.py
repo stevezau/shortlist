@@ -99,8 +99,9 @@ def test_a_refused_recipient_is_not_retried_until_the_next_week(mailing, monkeyp
     mailing.mail.on_send = refuse
     sender.run_email(mailing.state)
     mailing.mail.on_send = lambda message: None
-    sender.run_email(mailing.state)
+    again = sender.run_email(mailing.state)
 
+    assert "1 already emailed lately, 1 refused earlier, to be tried again later" in again["detail"]
     assert recipients(mailing) == [ADDRESSES[SAM]]
     assert {account for account, _ in offers(mailing)} == {SAM}
 

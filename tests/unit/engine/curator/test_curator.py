@@ -710,7 +710,7 @@ class TestOpenAICompatibleCurator:
     [
         ("openai", {"api_key": "sk-test"}),
         ("anthropic", {"api_key": "sk-ant-test"}),
-        ("openai_compatible", {"base_url": "http://localhost:11434/v1"}),
+        ("openai_compatible", {"base_url": "https://openrouter.ai/api/v1"}),
     ],
 )
 def test_a_stalled_paid_request_is_sent_twice_at_most(provider, kwargs):

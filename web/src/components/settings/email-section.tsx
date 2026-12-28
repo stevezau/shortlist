@@ -5,6 +5,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
 import { EmailAccount, Field } from "@/components/settings/email-account";
+import { useReportUnsaved } from "@/components/settings/unsaved";
 import { EmailPeople } from "@/components/settings/email-people";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
@@ -205,6 +206,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
   };
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
+  useReportUnsaved(dirty);
   const needed = watchlistSetup(settings);
   const connected = Boolean(status.data?.connected_as);
   const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);

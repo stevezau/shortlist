@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.db.models import User
+from shortlist.server.db.models import Collection, User
 from tests.integration.api.api_collections_context_support import row_spec
 from tests.integration.api.api_collections_support import _plex_jobs, make_theme
 
@@ -706,3 +706,19 @@ class TestWatchlistRowFields:
         assert created.status_code == 201, created.text
         r = client.patch(f"/api/collections/{created.json()['id']}", json={"name": "n", **patch})
         assert r.status_code == 422 and msg in r.text, r.text
+
+
+class TestAScheduleThatNeverRuns:
+    def test_it_is_refused_but_a_row_already_holding_one_stays_editable(self, client: TestClient):
+        row = client.get("/api/collections").json()[0]
+        url, same = f"/api/collections/{row['id']}", {"name": row["name"]}
+
+        refused = client.patch(url, json={**same, "schedule": "0 0 31 2 *"})
+
+        assert refused.status_code == 422, refused.text
+        assert "never runs: that day doesn't exist in that month" in refused.json()["detail"]
+        with client.app.state.sessions() as session:
+            session.get(Collection, row["id"]).schedule = "0 0 31 2 *"
+            session.commit()
+        kept = client.patch(url, json={**same, "schedule": "0 0 31 2 *", "size": 12})
+        assert kept.status_code == 200, kept.text

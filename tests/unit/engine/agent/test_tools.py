@@ -59,6 +59,14 @@ def test_each_search_filter(tmp_path):
     assert searched(tmp_path, added_within_days=10) == ["m2"]
 
 
+def test_a_made_up_genre_is_answered_with_the_real_ones(tmp_path):
+    def answer(**arguments) -> str:
+        return films(tmp_path).call("search_library", arguments).text
+
+    assert "no genre called film. Its genres are: Drama." in answer(genres=["film"])
+    assert "genre" not in answer(genres=["drama"], year_from=2050)
+
+
 def test_each_sort_and_an_unknown_one_is_ignored(tmp_path):
     assert searched(tmp_path, sort="newest added") == ["m2", "m3", "m1"]
     assert searched(tmp_path, sort="newest release") == ["m2", "m3", "m1"]

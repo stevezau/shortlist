@@ -108,6 +108,7 @@ class ConsentFlowOut(PassthroughModel):
     requested_scopes: list[Capability]
     read_only_scopes: list[Capability]
     manage_scopes: list[Capability]
+    basic_status_only: bool
     resource: str
     expires_at: str
 
@@ -374,6 +375,7 @@ def create_oauth_router(
             # Each role's ceiling, so the consent page does not keep its own copy of the lists.
             "read_only_scopes": sorted(capability.value for capability in basic_role_capabilities("view")),
             "manage_scopes": sorted(capability.value for capability in basic_role_capabilities("manage")),
+            "basic_status_only": set(scopes) <= {Capability.INSTANCE_READ.value},
             "resource": body.resource,
             "expires_at": (now + timedelta(minutes=10)).isoformat(),
         }

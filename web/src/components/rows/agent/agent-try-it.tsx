@@ -23,7 +23,13 @@ import {
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
 /** Why a list can't be tried now, or null. */
-function blocked(input: CollectionInput, status: AgentStatus, person: User | undefined): ReactNode {
+function blocked(
+  input: CollectionInput,
+  status: AgentStatus,
+  person: User | undefined,
+  paused: boolean,
+): ReactNode {
+  if (paused) return "AI is paused for this row. Turn off Pause AI for this row to try it.";
   if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
   if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key.";
   if (!status.library_indexed) {
@@ -66,7 +72,7 @@ export function AgentTryIt({
   const perPerson = input.agent_scope === "person";
   const person = perPerson ? (users.find((user) => user.id === personId) ?? users[0]) : undefined;
   const { start, run, running, tried, runFailed, go, clear } = useAgentTry();
-  const reason = blocked(input, status, person);
+  const reason = blocked(input, status, person, collection?.ai_paused === true);
 
   // One announcement when it starts and one when it ends, not one for every look-up.
   const announce = running

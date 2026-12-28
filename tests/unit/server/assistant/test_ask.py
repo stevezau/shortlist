@@ -177,7 +177,7 @@ def test_limits_stop_the_question(env):
     result = _ask(env, steps)
 
     assert result.error == ask.TOO_MANY_STEPS and len(steps.seen) == ask.MAX_REPLIES
-    assert "answer now" in steps.seen[-1][1][-1][-1].text
+    assert "Answer now" in steps.seen[-1][1][-1].text
 
     spender = ScriptedCurator(*[look] * 9, tokens=100_000)
     assert _ask(env, spender).error == ask.TOO_MANY_STEPS

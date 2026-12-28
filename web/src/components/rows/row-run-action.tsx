@@ -3,9 +3,9 @@ import { useNavigate } from "react-router";
 
 import { DisabledReason } from "@/components/disabled-reason";
 import { MutationAlert } from "@/components/mutation-alert";
+import { readableRowName } from "@/components/rows/row-name-parts";
 import { Button } from "@/components/ui/button";
-import { useStartRun } from "@/lib/queries";
-import { themedName } from "@/lib/rows/collections";
+import { useLibraries, useStartRun } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
 /**
@@ -37,6 +37,8 @@ export function RowRunAction({
 }) {
   const navigate = useNavigate();
   const startRun = useStartRun();
+  const libraries = useLibraries();
+  const rowName = readableRowName(collection, libraries.data ?? []);
 
   return (
     <>
@@ -50,7 +52,7 @@ export function RowRunAction({
           loading={startRun.isPending}
           disabled={!collection.enabled}
           title={collection.enabled ? "Rebuild this row now" : undefined}
-          aria-label={`Run ${themedName(collection, collection.name)} now`}
+          aria-label={`Run ${rowName} now`}
           onClick={() =>
             startRun.mutate(
               { collection_ids: [collection.id] },

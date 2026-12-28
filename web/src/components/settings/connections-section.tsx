@@ -560,6 +560,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // Its test posts a real message into the owner's channel, so it never runs by itself.
           autoTest={false}
           testLabel="Send a test"
+          testBlocked={alerts.enabled ? undefined : "Turn on alerts first"}
           fields={[
             {
               // A secret: a Discord or Slack webhook address works as a password for that channel.

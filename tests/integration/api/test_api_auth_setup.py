@@ -10,6 +10,7 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
+from plexapi.exceptions import Unauthorized
 
 from shortlist.server.auth import (
     CSRF_HEADER,
@@ -717,6 +718,22 @@ class TestSetupApi:
         assert r.status_code == 502
         assert r.json()["detail"].startswith("Shortlist could not reach Plex at http://localhost:32400.")
         assert "http://host.docker.internal:32400" in r.json()["detail"]
+
+    def test_a_server_that_refuses_the_sign_in_asks_for_a_new_one(self, client: TestClient, monkeypatch):
+        from shortlist.server.services.setup import probe as setup_probe
+
+        def refused(*a, **k):
+            raise Unauthorized("(401) unauthorized; X-Plex-Token=abcdefghij0123456789")
+
+        self._sign_in_with_a_plex_token(client)
+        monkeypatch.setattr(setup_probe, "PlexClient", refused)
+
+        r = client.post("/api/setup/probe", json={"plex_url": "http://pms:32400"})
+
+        assert (r.status_code, r.json()["detail"]) == (
+            409,
+            "Your server refused this sign-in. Sign in with Plex again.",
+        )
 
     def test_the_probe_keeps_its_own_wording_for_any_other_failure(self, client: TestClient, monkeypatch):
         from shortlist.server.services.setup import probe as setup_probe

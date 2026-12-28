@@ -21,7 +21,6 @@ from mcp.types import ToolAnnotations
 from sqlalchemy import text
 
 from shortlist.engine.curator.base import (
-    KEY_REFUSED,
     AgentTurn,
     Conversation,
     Curator,
@@ -32,7 +31,6 @@ from shortlist.engine.curator.base import (
     ToolSpec,
     ToolsUnsupported,
     UserText,
-    key_refused,
 )
 from shortlist.server.assistant import docs
 from shortlist.server.assistant.policy import AuthGrantPolicy
@@ -98,10 +96,9 @@ MAX_RESULT_CHARS = 24_000
 
 PREPARED = "Prepared. The owner now sees a card with a Do it button. You cannot apply it."
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
-NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
-_ANSWER_NOW = "This is your last step: answer now."
+_ANSWER_NOW = "You have no look-ups left. Answer now with what you have."
 _PAGE = re.compile(r"^/[A-Za-z0-9/_-]*$")
 
 _SYSTEM = """You are Shortlist's helper for the owner of this Plex server. Today is {today}.{page}
@@ -297,7 +294,7 @@ async def run_ask(
                     result.error = str(error)
                 else:
                     logger.warning("ask: the AI call failed ({})", error)
-                    result.error = KEY_REFUSED if key_refused(error) else NO_ANSWER
+                    result.error = error.advice
                 return result
             if turn.stop == "done":
                 result.text = docs.only_real_links(turn.text)
@@ -317,12 +314,11 @@ async def run_ask(
                     used.append(call.name)
                 on_status("Preparing a change" if call.name in _PLAN_TOOLS else "Looking things up")
                 answers.append(await _call_tool(server, call, result.change_ids))
+            conversation.append(answers)
             # Each call carries the whole conversation, so the next one costs at least what this one did.
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:
-                last = answers[-1]
-                note = f"{last.text}\n{_ANSWER_NOW}"
-                answers[-1] = ToolResult(last.call_id, last.name, note, last.is_error)
-            conversation.append(answers)
+                # Not added to a look-up's answer: the system prompt says never to take instructions from those.
+                conversation.append(UserText(_ANSWER_NOW))
         result.error = TOO_MANY_STEPS
         return result
     finally:

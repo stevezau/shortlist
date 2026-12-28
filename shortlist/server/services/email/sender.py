@@ -289,6 +289,14 @@ def _recently_sent(entry: dict | None, today: date, gap_days: int) -> bool:
     return bool(entry) and (today - date.fromisoformat(entry["on"])).days < gap_days
 
 
+def _count_recent(entry: dict, counts: _Counts) -> None:
+    """Count someone left out because an email to them was tried too lately."""
+    if entry.get("status") == "failed":
+        counts.refused_earlier += 1
+    else:
+        counts.already += 1
+
+
 def _still_wanted(session: Session, store: SettingsStore, person: Person) -> bool:
     """Whether this person would be sent to now. A pass takes minutes, and any switch can move meanwhile."""
     cfg = saved_config(store)
@@ -313,7 +321,7 @@ def _claim(
         store = SettingsStore(session, state.secrets)
         sent = _state(store)
         if _recently_sent(sent.get(str(person.id)), today, saved_config(store).min_gap_days):
-            counts.already += 1
+            _count_recent(sent[str(person.id)], counts)
             return None
         if not _still_wanted(session, store, person):
             counts.switched_off += 1
@@ -416,6 +424,7 @@ class _Counts:
     no_address: int = 0
     restricted: int = 0
     already: int = 0
+    refused_earlier: int = 0
     switched_off: int = 0
     not_prepared: int = 0
 
@@ -454,7 +463,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
         if person.restricted:
             counts.restricted += 1
         elif _recently_sent(sent_to.get(str(person.id)), today, cfg.min_gap_days):
-            counts.already += 1
+            _count_recent(sent_to[str(person.id)], counts)
         else:
             wanted.append(person)
     stopped = _send_to(state, cfg, token, wanted, today, counts, dry_run) if wanted else ""
@@ -582,6 +591,7 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.nothing, "with nothing to offer"),
         (counts.restricted, "limited by age rating on Plex, who get nothing"),
         (counts.already, "already emailed lately"),
+        (counts.refused_earlier, "refused earlier, to be tried again later"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),
     ):

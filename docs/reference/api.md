@@ -182,6 +182,7 @@ Basics:
 - `enabled` (default true), `media` (`movie`, `show` or `both`, the default), `build` (`per_person`, the default, or
   `shared`) and `audience` (`everyone`, the default, or `subset`).
 - `schedule` (five-field cron, default `30 3 * * *`): when the row runs. `""` means it never runs on a schedule.
+  A date no year has, such as 31 February, is refused with 422.
 - `watched_pct` (0-1), `refresh_days` (0-365), `idle_hold_days` (0-365) and `recent_count` (1-25) override the
   [settings](settings.md#rows-and-recommendations) of the same name; null inherits.
 - The `req_*` fields are the [per-row request overrides](settings.md#per-row-request-overrides).

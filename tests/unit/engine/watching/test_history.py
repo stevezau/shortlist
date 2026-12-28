@@ -80,6 +80,13 @@ class TestShareTokenWatchSource:
         assert tokens_used == {"SARAH-TOK"}  # never the owner's, never another user's
         mock_plextv.home_user_server_token.assert_not_called()  # already in the roster — no switch needed
 
+    def test_one_kind_reads_only_that_kinds_libraries(self, mock_plex, mock_plextv):
+        source = self._source(mock_plex, mock_plextv)
+
+        source.fetch(make_profile("owner", user_type=UserType.OWNER), MediaType.MOVIE)
+
+        assert [call.args[:2] for call in mock_plex.watched_titles.call_args_list] == [("1", MediaType.MOVIE)]
+
     def test_the_roster_is_fetched_once_and_reused_across_users(self, mock_plex, mock_plextv):
         """One shared_servers call covers the whole roster; a 40-user run must not call it 40 times."""
         source = self._source(mock_plex, mock_plextv)

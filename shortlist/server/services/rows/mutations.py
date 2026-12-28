@@ -63,6 +63,7 @@ from shortlist.server.services.rows.editing import (
     validate_ledger_row,
     validate_pairing,
     validate_row,
+    validate_schedule_runs,
     validate_theme,
     validate_trailer_row,
 )
@@ -104,6 +105,7 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
     if body.dry_run:
         raise HTTPException(status_code=422, detail="dry_run is only supported on PATCH and DELETE")
     validate_row(body)
+    validate_schedule_runs(body.schedule)
     agent = body.theme_mode == "agent"
     if agent and (body.theme_id is not None or trusted_theme is not None):
         raise HTTPException(status_code=422, detail="The AI chooses this row's list. Leave theme_id empty.")
@@ -343,6 +345,7 @@ def _check_row_edit(
     from shortlist.server.settings_store import SettingsStore
 
     validate_row(body)
+    validate_schedule_runs(body.schedule, saved=collection.schedule or "")
     if "seasons" in sent:
         body.seasons = known_seasons(body.seasons, catalogue=catalogue)
     if "hub_anchor" in sent:

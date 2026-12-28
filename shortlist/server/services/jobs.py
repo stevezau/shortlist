@@ -239,7 +239,7 @@ async def shutdown_background(state) -> None:
     await finish_tasks(lifecycle.tasks)
 
 
-def drain_in_background(state, reason: str) -> None:
+def drain_in_background(state, reason: str) -> asyncio.Task[None] | None:
     """Run the queue now, without making the caller wait for it.
 
     For a mutation whose Plex work is a per-user walk: the DB change is done, and that is what the
@@ -249,11 +249,26 @@ def drain_in_background(state, reason: str) -> None:
 
     Nothing is lost by not waiting: the jobs are committed rows, the worker retries them with
     backoff, and they are visible in the header's activity popover while they run.
+
+    Returns the task doing it, or None when the app is closing.
     """
     lifecycle = _drain_lifecycle(state)
     if lifecycle.closing:
-        return
-    _track_drain(lifecycle, asyncio.create_task(drain_now(state, reason)))
+        return None
+    drain = asyncio.create_task(drain_now(state, reason))
+    _track_drain(lifecycle, drain)
+    return drain
+
+
+#: How long a request waits for its Plex work. A reverse proxy commonly gives up at 60 seconds, and the page would
+#: then report a saved change as failed.
+_ANSWER_WITHIN_S = 20.0
+
+
+async def drain_briefly(state, reason: str) -> None:
+    """`drain_now`, but stop waiting after `_ANSWER_WITHIN_S`. The work itself goes on."""
+    if (drain := drain_in_background(state, reason)) is not None:
+        await asyncio.wait({drain}, timeout=_ANSWER_WITHIN_S)
 
 
 @dataclass(frozen=True)

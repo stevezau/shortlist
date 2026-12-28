@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from loguru import logger
 
 from shortlist.engine.clients.tmdb import TmdbClient
-from shortlist.engine.curator.base import KEY_REFUSED, Curator, PlanError, key_refused, taste_summary
+from shortlist.engine.curator.base import Curator, advice_for, taste_summary
 from shortlist.engine.models import (
     MAX_RUNTIME_MINUTES,
     MAX_TITLE_YEAR,
@@ -194,13 +194,7 @@ def author_theme(
         raw = curator.complete(system, user, max_tokens=_REPLY_TOKENS)
     except Exception as exc:
         log_failure("theme author: AI call failed", exc, "WARNING", with_message=False)
-        if isinstance(exc, PlanError):
-            raise ThemeAuthorError(str(exc)) from None
-        raise ThemeAuthorError(
-            KEY_REFUSED
-            if key_refused(exc)
-            else "The AI provider didn't respond. Check the provider in Settings and try again."
-        ) from None
+        raise ThemeAuthorError(advice_for(exc)) from None
     tokens = curator.last_tokens
     if not (raw or "").strip():
         raise ThemeAuthorError("The AI did not answer. Try again in a moment.", tokens=tokens, answered=tokens > 0)

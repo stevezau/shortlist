@@ -79,7 +79,9 @@ def choose(
         # Per row, who it builds for. Someone paused keeps nothing, and a restriction profile is offered nothing.
         people = {row.id: [u for u in rotating_users(session, row) if not u.restriction_profile] for row in rows}
         sizes = {
-            (o.collection_id, o.user_id): o.size for o in session.query(CollectionUserOverride) if o.size is not None
+            (o.collection_id, o.user_id): o.row_size
+            for o in session.query(CollectionUserOverride)
+            if o.row_size is not None
         }
         stocked = {
             (f.media, f.tmdb_id) for f in session.query(TrailerFile).filter(TrailerFile.state.in_(TRAILER_ON_DISK))

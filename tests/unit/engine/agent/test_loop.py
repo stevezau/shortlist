@@ -12,7 +12,7 @@ from shortlist.engine.agent.loop import NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, 
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator import make_curator
-from shortlist.engine.curator.base import KEY_REFUSED, AgentTurn, CuratorError
+from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, AgentTurn, CuratorError, UserText
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.provider_calls import ProviderCallRefused
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
@@ -26,6 +26,21 @@ def run(tmp_path, curator, *, max_steps=10, max_tokens=150_000, **toolbox):
 def results(curator: ScriptedCurator) -> list[str]:
     """Every tool answer the model was sent."""
     return [r.text for entry in curator.seen[-1][1] if isinstance(entry, list) for r in entry]
+
+
+def _told_to_finish(curator: ScriptedCurator) -> list[bool]:
+    """For each reply asked for: whether the model was told, as a message of its own, that look-ups are over.
+
+    A note inside a look-up's answer does not count: the system prompt says to take no instructions from those, and a
+    real model then went on looking things up and returned nothing.
+    """
+    told = []
+    for (_system, conversation), offered in zip(curator.seen, curator.offered, strict=True):
+        last = conversation[-1]
+        said = isinstance(last, UserText) and "Call build_row now" in last.text
+        assert said is (offered == ["build_row"])
+        told.append(said)
+    return told
 
 
 class _Web:
@@ -99,7 +114,7 @@ def test_the_step_limit_caps_it_and_the_last_step_is_announced(tmp_path):
     result = run(tmp_path, curator, max_steps=4)
 
     assert (result.status, result.error) == ("capped", OUT_OF_STEPS)
-    assert "last step" in results(curator)[-1]
+    assert _told_to_finish(curator) == [False, False, False, True]
 
 
 def test_no_call_is_made_once_the_token_limit_is_used(tmp_path):
@@ -116,16 +131,17 @@ def test_no_call_is_made_once_the_token_limit_is_used(tmp_path):
     [
         (AgentTurn("", (), "refused", None), "The AI declined to answer this request."),
         (CuratorError("APITimeoutError"), NO_ANSWER),
-        (CuratorError("AuthenticationError"), KEY_REFUSED),
+        (CuratorError("AuthenticationError", KEY_REFUSED), KEY_REFUSED),
+        (CuratorError("RateLimitError", LIMIT_REACHED), LIMIT_REACHED),
         (ProviderCallRefused("no"), "This AI call was not approved."),
     ],
-    ids=["refused", "provider-down", "key-refused", "guard"],
+    ids=["refused", "provider-down", "key-refused", "limit", "guard"],
 )
 def test_a_call_that_cannot_be_used_fails_with_one_sentence(tmp_path, turn, error):
     result = run(tmp_path, ScriptedCurator(turn))
 
     assert (result.status, result.error) == ("failed", error)
-    assert result.provider_failed is (error in (NO_ANSWER, KEY_REFUSED))
+    assert result.provider_failed is (error in (NO_ANSWER, KEY_REFUSED, LIMIT_REACHED))
 
 
 def test_tokens_spent_on_a_call_that_then_fails_are_counted(tmp_path):
@@ -163,10 +179,15 @@ def test_it_is_told_to_finish_while_the_token_limit_still_leaves_one_reply(tmp_p
 
     result = run(tmp_path, curator, max_tokens=390)
 
-    first, second = results(curator)
     assert result.status == "ok", result.error
-    assert "last step" not in first
-    assert second.endswith("This is your last step: call build_row now.")
+    assert _told_to_finish(curator) == [False, False, True]
+
+
+def test_an_answer_the_sdk_cannot_read_is_a_failed_list_not_a_crash(tmp_path):
+    """An address that serves a web page: the SDK hands back a string where a reply should be."""
+    result = run(tmp_path, ScriptedCurator(AttributeError("'str' object has no attribute 'choices'")))
+
+    assert (result.status, result.error, result.provider_failed) == ("failed", NO_ANSWER, True)
 
 
 def test_the_same_call_twice_is_not_run_again(tmp_path):

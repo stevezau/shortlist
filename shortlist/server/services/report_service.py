@@ -748,7 +748,8 @@ def resolve_outcomes(
         PickRow.title,
         PickRow.collection_slug,
         PickRow.library,
-    ).filter(or_(PickRow.watched_at.isnot(None), PickRow.max_percent.isnot(None)))
+        # Every row with either one. As ranges, because SQLite reads all of `picks` for two IS NOT NULLs.
+    ).filter(or_(PickRow.watched_at >= datetime.min, PickRow.max_percent >= 0))
     shared_rows = session.query(
         SharedRowWatch.user_id,
         SharedRowWatch.collection_slug,

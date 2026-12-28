@@ -140,3 +140,28 @@ describe("rowProblems", () => {
     expect(rowProblems(fullCollection(patch), LIBRARIES)).toEqual(problems);
   });
 });
+
+describe("an AI row with no AI provider", () => {
+  const line = "Needs an AI provider (add one in Connections)";
+
+  it.each(["agent", "explore"] as const)("says so for the %s mode, and only while there is none", (theme_mode) => {
+    const row = fullCollection({ theme_mode });
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "none" })).toContain(line);
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "anthropic" })).not.toContain(line);
+    expect(rowProblems(row, LIBRARIES)).not.toContain(line);
+  });
+
+  it.each([
+    [{ theme_mode: "agent", agent_scope: "everyone" }, false],
+    [{ theme_mode: "agent", agent_scope: "person" }, true],
+    [{ theme_mode: "explore", agent_scope: "everyone" }, true],
+  ] as const)("with only a ChatGPT plan, %o needs a provider: %s", (patch, needed) => {
+    const problems = rowProblems(fullCollection(patch), LIBRARIES, { "curator.provider": "none" }, true);
+    expect(problems.includes(line)).toBe(needed);
+  });
+
+  it("says nothing of a saved theme, which builds without one", () => {
+    const row = fullCollection({ theme_id: 3, theme_mode: "fixed" });
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "none" })).not.toContain(line);
+  });
+});
