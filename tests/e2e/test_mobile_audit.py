@@ -56,7 +56,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("privacy", "privacy", "/privacy", "Privacy"),
     ("user detail", "users/:id", "/users/{user}", "Because you watched|sarah"),
     ("watching account", "watching-account", "/watching-account", "You see everyone"),
-    ("library", "library", "/library", "Title, person or description"),
+    ("library", "library", "/library", "films and|read your libraries"),
     ("runs", "runs", "/runs", "People"),
     ("run detail", "runs/:id", "/runs/{run}", "ROWS BUILT|DURATION|Run #"),
     ("trace", "runs/:id/trace/:userId", "/runs/{run}/trace/{user}", "Run #"),

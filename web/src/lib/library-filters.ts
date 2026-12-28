@@ -7,11 +7,11 @@ export type FilterKey = (typeof KEYS)[number];
 export const RATINGS = ["6", "6.5", "7", "7.5", "8", "8.5"];
 
 export const SORTS: { value: LibrarySort; label: string }[] = [
-  { value: "best", label: "Best match" },
-  { value: "imdb", label: "IMDb score" },
-  { value: "newest", label: "Newest" },
-  { value: "added", label: "Recently added" },
-  { value: "shortest", label: "Shortest" },
+  { value: "best", label: "Sort by best match" },
+  { value: "imdb", label: "Sort by IMDb score" },
+  { value: "newest", label: "Sort by newest" },
+  { value: "added", label: "Sort by recently added" },
+  { value: "shortest", label: "Sort by shortest" },
 ];
 
 /** A number in the address, or nothing when it is missing or outside what the API takes. */

@@ -1,15 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Search, SearchX } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
-import { FilterBar } from "@/components/library/library-filters";
+import { FilterBar, SortBy } from "@/components/library/library-filters";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
@@ -17,7 +16,12 @@ import { clearFilters, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery } from "@/lib/library-query";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
+import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
+
+/** One of each kind of search: by what a title is about, by its facts, and by who is in it. */
+const BY_DESCRIPTION = "slow, sad films about losing someone";
+const EXAMPLES = ["sci-fi rated above 7", "Tom Hanks"];
 
 /** The API's limit on a search. */
 const WORDS_MAX = 300;
@@ -65,26 +69,38 @@ export function LibrarySearch() {
   // The lists the dropdowns show, to know a genre or country when it is typed.
   const options = useLibraryFilters(only);
 
-  const search = (next: string, nextMedia: Media, typed: Record<string, string>) =>
-    setParams((current) => {
-      const out = new URLSearchParams(current);
-      for (const key of ["q", "media", "like", "of"]) out.delete(key);
-      if (next) out.set("q", next);
-      // A typed year replaces the whole range, so an end left from before can't precede the new start.
-      if ("from" in typed || "to" in typed) for (const key of ["from", "to"]) out.delete(key);
-      if (nextMedia !== "both") out.set("media", nextMedia);
-      for (const [key, value] of Object.entries(typed)) out.set(key, value);
-      return out;
-    });
+  // Which filters came from typed words rather than a menu. They go when the next search is typed; a picked one stays.
+  const typed = (useLocation().state as { typed?: string[] } | null)?.typed ?? [];
+  const change = (edit: (out: URLSearchParams) => void, stillTyped = typed) =>
+    setParams(
+      (current) => {
+        const out = new URLSearchParams(current);
+        edit(out);
+        return out;
+      },
+      { state: { typed: stillTyped } },
+    );
+  const pick = (key: string, value: string) =>
+    change(
+      (out) => {
+        if (value) out.set(key, value);
+        else out.delete(key);
+      },
+      typed.filter((one) => one !== key),
+    );
 
-  // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
-  const setMedia = (next: Media) =>
-    setParams((current) => {
-      const out = new URLSearchParams(current);
-      if (next === "both") out.delete("media");
-      else out.set("media", next);
-      return out;
-    });
+  const search = (next: string, nextMedia: Media, read: Record<string, string>, replaced: string[]) =>
+    change(
+      (out) => {
+        for (const key of ["q", "media", "like", "of", ...replaced]) out.delete(key);
+        if (next) out.set("q", next);
+        // A typed year replaces the whole range, so an end left from before can't precede the new start.
+        if ("from" in read || "to" in read) for (const key of ["from", "to"]) out.delete(key);
+        if (nextMedia !== "both") out.set("media", nextMedia);
+        for (const [key, value] of Object.entries(read)) out.set(key, value);
+      },
+      [...typed.filter((key) => !replaced.includes(key)), ...Object.keys(read)],
+    );
 
   const found = useQuery({
     queryKey: queryKeys.libraryFound(like ? `like ${like.of}-${like.id}` : `words ${words}`, only, filters),
@@ -98,11 +114,9 @@ export function LibrarySearch() {
   const pressed = useRef(false);
   const moreLike = (title: LibraryMatch) => {
     pressed.current = true;
-    setParams((current) => {
-      const out = new URLSearchParams(current);
+    change((out) => {
       out.set("like", `${title.media}-${title.tmdb_id}`);
       out.set("of", withYear(title));
-      return out;
     });
   };
   const likeKey = params.get("like");
@@ -110,6 +124,18 @@ export function LibrarySearch() {
     if (likeKey && pressed.current) heading.current?.focus();
     pressed.current = false;
   }, [likeKey]);
+  const searchFor = (next: string, nextMedia: Media): string => {
+    const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
+    const same = read.words === words && nextMedia === media && !like;
+    if (same && Object.keys(read.filters).length === 0) void found.refetch();
+    else {
+      // Searching an emptied box keeps every filter. Films or shows, too, goes back to both when it was typed.
+      const replaced = next ? typed : [];
+      const kept = replaced.includes("media") && nextMedia === media ? "both" : nextMedia;
+      search(read.words, (read.filters.media as Media | undefined) ?? kept, read.filters, replaced);
+    }
+    return read.words;
+  };
   const back = new URLSearchParams(params);
   back.delete("like");
   back.delete("of");
@@ -121,35 +147,23 @@ export function LibrarySearch() {
         media={media}
         searching={found.isFetching}
         filtered={filtered}
-        onMedia={asked ? setMedia : null}
-        onSearch={(next, nextMedia) => {
-          const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
-          const same = read.words === words && nextMedia === media && !like;
-          if (same && Object.keys(read.filters).length === 0) void found.refetch();
-          else {
-            const { media: named, ...typed } = read.filters;
-            search(read.words, (named as Media | undefined) ?? nextMedia, typed);
-          }
-          return read.words;
-        }}
+        // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
+        onMedia={asked ? (next) => pick("media", next === "both" ? "" : next) : null}
+        onSearch={searchFor}
+        sort={<SortBy value={filters.sort ?? ""} onChange={(value) => pick("sort", value)} />}
       />
       <FilterBar
         params={params}
         media={only}
-        onChange={(key, value) =>
-          setParams((current) => {
-            const out = new URLSearchParams(current);
-            if (value) out.set(key, value);
-            else out.delete(key);
-            return out;
-          })
-        }
+        onChange={pick}
         onClear={() => setParams((current) => clearFilters(current))}
       />
+      {!asked && <Examples onPick={(example) => searchFor(example, media)} />}
       {like && (
         <div className="space-y-1">
           <Link
             to={{ search: back.toString() }}
+            state={{ typed }}
             className="inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground"
           >
             <ArrowLeft aria-hidden="true" className="size-4" />
@@ -188,6 +202,43 @@ export function LibrarySearch() {
   );
 }
 
+/** What can be typed, where the results will be. */
+function Examples({ onPick }: { onPick: (example: string) => void }) {
+  const status = useLibraryStatus(true, () => false).data;
+  if (!status || status.titles === 0) return null;
+  const examples = status.enabled && status.ready > 0 ? [BY_DESCRIPTION, ...EXAMPLES] : EXAMPLES;
+  return (
+    <div className="space-y-3 pt-2">
+      <p className="text-sm text-muted-foreground">Try a search</p>
+      <ul className="flex flex-wrap gap-2">
+        {examples.map((example) => (
+          <li key={example} className="min-w-0">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto min-h-9 whitespace-normal text-left font-normal"
+              onClick={() => onPick(example)}
+            >
+              {example}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">
+        Nothing leaves your server.{" "}
+        <a
+          href={DOCS_LIBRARY_SEARCH_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          How search works
+        </a>
+      </p>
+    </div>
+  );
+}
+
 function SearchForm({
   words,
   media,
@@ -195,6 +246,7 @@ function SearchForm({
   filtered,
   onMedia,
   onSearch,
+  sort,
 }: {
   words: string;
   media: Media;
@@ -205,8 +257,9 @@ function SearchForm({
   onMedia: ((media: Media) => void) | null;
   /** Returns the words left to show in the box, once any filters are read out of them. */
   onSearch: (words: string, media: Media) => string;
+  /** The order of the results, beside films or shows. */
+  sort: ReactNode;
 }) {
-  const id = useId();
   const [text, setText] = useState(words);
   const [choice, setChoice] = useState(media);
   // Going back or forward changes the address under the form: only then do its words replace what is typed.
@@ -216,46 +269,52 @@ function SearchForm({
     if (address.words !== words) setText(words);
     setChoice(media);
   }
+  const box = useRef<HTMLInputElement>(null);
   return (
     <form
+      role="search"
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
         const next = text.trim();
         if (next || filtered) setText(onSearch(next, choice));
+        else box.current?.focus();
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor={id}>Title, person or description</Label>
-        <div className="flex max-w-2xl gap-2">
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
-            id={id}
+            ref={box}
             type="search"
             value={text}
-            aria-describedby={`${id}-hint`}
+            aria-label="Title, person or description"
             maxLength={WORDS_MAX}
-            placeholder="slow, sad films about losing someone, or sci-fi rated above 7"
+            placeholder="Title, person or description"
+            className="h-12 bg-card pl-11 text-base"
             onChange={(event) => setText(event.target.value)}
           />
-          <Button type="submit" loading={searching} disabled={text.trim() === "" && !filtered}>
-            {!searching && <Search aria-hidden="true" />}
-            Search
-          </Button>
         </div>
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          Nothing leaves your server.
-        </p>
+        <Button type="submit" loading={searching} className="h-12 px-6">
+          Search
+        </Button>
       </div>
-      <Segmented
-        ariaLabel="Films or shows"
-        joined
-        value={choice}
-        options={MEDIA_OPTIONS}
-        onChange={(next) => {
-          setChoice(next);
-          onMedia?.(next);
-        }}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <Segmented
+          ariaLabel="Films or shows"
+          joined
+          value={choice}
+          options={MEDIA_OPTIONS}
+          onChange={(next) => {
+            setChoice(next);
+            onMedia?.(next);
+          }}
+        />
+        {sort}
+      </div>
     </form>
   );
 }
@@ -284,26 +343,33 @@ function Results({
     const hint = !filtered ? "Try other words." : words ? "Try other words or fewer filters." : "Try fewer filters.";
     return <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} />;
   }
+  // Beside the first heading, whichever list that is.
+  const makeRow = !alike && words && (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() =>
+        void navigate("/rows/new/full?template=ai-agent", {
+          state: { agent_prompt: request, ...(media === "both" ? {} : { media }) },
+        })
+      }
+    >
+      Make an AI row from this
+    </Button>
+  );
+  const { named, close } = found;
   return (
     <div className="space-y-6">
-      {!alike && words && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            void navigate("/rows/new/full?template=ai-agent", {
-              state: { agent_prompt: request, ...(media === "both" ? {} : { media }) },
-            })
-          }
-        >
-          Make an AI row from this
-        </Button>
+      {named.length > 0 && (
+        <Titles heading={`Titles named “${words}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
       )}
-      {found.named.length > 0 && (
-        <Titles heading={`Titles named “${words}”`} titles={found.named} onMoreLike={onMoreLike} />
-      )}
-      {found.close.length > 0 && (
-        <Titles heading={`Titles spelled like “${words}”`} titles={found.close} onMoreLike={onMoreLike} />
+      {close.length > 0 && (
+        <Titles
+          heading={`Titles spelled like “${words}”`}
+          action={named.length === 0 && makeRow}
+          titles={close}
+          onMoreLike={onMoreLike}
+        />
       )}
       {found.found.length > 0 && (
         <Titles
@@ -314,6 +380,7 @@ function Results({
                 ? "Titles with those words"
                 : "Closest matches"
           }
+          action={named.length + close.length === 0 && makeRow}
           titles={found.found}
           onMoreLike={onMoreLike}
         >
@@ -342,12 +409,15 @@ function Results({
 
 function Titles({
   heading,
+  action,
   titles,
   onMoreLike,
   children,
 }: {
   /** Null where the list already has a heading above it. */
   heading: string | null;
+  /** A button beside the heading. */
+  action?: ReactNode;
   titles: LibraryMatch[];
   onMoreLike: (title: LibraryMatch) => void;
   children?: ReactNode;
@@ -355,10 +425,15 @@ function Titles({
   const id = useId();
   return (
     <section className="space-y-3" aria-labelledby={heading ? `${id}-heading` : undefined}>
-      {heading && (
-        <h2 id={`${id}-heading`} className="text-lg font-semibold [overflow-wrap:anywhere]">
-          {heading}
-        </h2>
+      {(heading || action) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {heading && (
+            <h2 id={`${id}-heading`} className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">
+              {heading}
+            </h2>
+          )}
+          {action}
+        </div>
       )}
       {children}
       <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
