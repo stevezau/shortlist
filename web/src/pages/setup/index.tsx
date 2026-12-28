@@ -45,6 +45,8 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
   });
 
   const [header, setHeader] = useState<StepHeader | null>(null);
+  // What Next waits for, said beside it. Kept by the step on screen, and never saved.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
 
   if (!wizard.loaded) {
     return <Skeleton className="mx-auto mt-16 h-96 w-full max-w-2xl" />;
@@ -52,6 +54,7 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
 
   const meta = WIZARD_STEPS[wizard.step];
   const Step = STEP_COMPONENTS[wizard.step];
+  const canGoOn = wizard.canProceed && waitingFor === null;
   if (!meta || !Step) return null;
 
   return (
@@ -101,6 +104,7 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
         complete={wizard.complete}
         back={wizard.back}
         setHeader={setHeader}
+        setWaitingFor={setWaitingFor}
       />
 
       {wizard.step > 0 && wizard.step < TOTAL_STEPS - 1 && wizard.step !== CUSTOMIZE_STEP && (
@@ -113,8 +117,9 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
             {wizard.step === TMDB_STEP && !wizard.canProceed && (
               <span className="text-sm text-muted-foreground">Next unlocks when the key tests OK</span>
             )}
+            {waitingFor !== null && <span className="text-sm text-muted-foreground">{waitingFor}</span>}
             {/* Amber only once it is the button to press. */}
-            <Button variant={wizard.canProceed ? "default" : "outline"} onClick={wizard.next} disabled={!wizard.canProceed}>
+            <Button variant={canGoOn ? "default" : "outline"} onClick={wizard.next} disabled={!canGoOn}>
               Next
               <ArrowRight aria-hidden="true" />
             </Button>

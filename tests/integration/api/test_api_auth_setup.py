@@ -670,6 +670,29 @@ class TestSetupApi:
         plex.assert_called_once_with("http://pms:32400", "owner-token", follow_redirects=False)
         tautulli.assert_called_once_with("http://tautulli:8181", "k")
 
+    def test_the_probe_says_what_to_do_without_plex_pass(self, client: TestClient, monkeypatch):
+        from shortlist.server.services.setup import probe as setup_probe
+
+        self._sign_in_with_a_plex_token(client)
+        no_pass = {**OWNER_JSON, "subscription": {"active": False}}
+        monkeypatch.setattr(setup_probe, "plextv_account", lambda *a, **k: no_pass)
+        monkeypatch.setattr(
+            setup_probe,
+            "PlexClient",
+            MagicMock(
+                return_value=SimpleNamespace(
+                    version="1.43.3.10793", machine_id="m1", server_name="Home Server", sections=lambda: []
+                )
+            ),
+        )
+
+        checks = client.post("/api/setup/probe", json={"plex_url": "http://pms:32400"}).json()["checks"]
+
+        assert checks["plex_pass"] == {
+            "ok": False,
+            "message": "Shortlist needs Plex Pass to keep rows private. Add it to your Plex account, then check again.",
+        }
+
     def test_the_probe_still_answers_when_there_is_no_tautulli(self, client: TestClient, monkeypatch):
         """`checks.tautulli` is the one check that can be absent, which is why it carries a default —
         without one it would be REQUIRED, and every Tautulli-less server would get a 500 here instead

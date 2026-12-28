@@ -1147,13 +1147,13 @@ class TestAFailedTestIsAFinishedSentence:
                 httpx.HTTPStatusError(
                     "bad key", request=httpx.Request("GET", "http://radarr:7878"), response=httpx.Response(401)
                 ),
-                "Radarr refused the key. Check it and press Test. It said: bad key",
+                "Radarr refused the key. Check it, then test it again. It said: bad key",
             ),
             (
                 httpx.HTTPStatusError(
                     '{"code": 7}', request=httpx.Request("GET", "http://radarr:7878"), response=httpx.Response(401)
                 ),
-                "Radarr refused the key. Check it and press Test.",
+                "Radarr refused the key. Check it, then test it again.",
             ),
             (ValueError("weird"), "weird"),
         ],
@@ -1192,7 +1192,7 @@ class TestAFailedTestIsAFinishedSentence:
 
         assert client.post("/api/settings/test/llm").json() == {
             "ok": False,
-            "message": f"{name} refused the key. Check it, then press Test.",
+            "message": f"{name} refused the key. Check it, then test it again.",
         }
 
     def test_another_ai_error_keeps_its_words_without_the_body(self, client: TestClient, monkeypatch):
@@ -1206,7 +1206,7 @@ class TestAFailedTestIsAFinishedSentence:
     @pytest.mark.parametrize(
         ("said", "shown"),
         [
-            ('{"status":"fail"}', "Tautulli returned an error. Check it, then press Test."),
+            ('{"status":"fail"}', "Tautulli returned an error. Check it, then test it again."),
             (r'Tautulli: {"message":"no \"admin\" user\nfound"}', 'Tautulli: no "admin" user found'),
             ('Tautulli: [{"errorMessage": "Invalid path"}]', "Tautulli: Invalid path"),
             ('library ["Films"] not found', 'library ["Films"] not found'),

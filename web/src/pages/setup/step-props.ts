@@ -18,4 +18,6 @@ export type StepProps = Pick<
   back?: WizardApi["back"];
   /** Overrides the shell's header for this step; pass null to restore the static one. */
   setHeader?: (header: StepHeader | null) => void;
+  /** Keeps Next closed, and says beside it what it waits for; null opens it again. */
+  setWaitingFor?: (reason: string | null) => void;
 };

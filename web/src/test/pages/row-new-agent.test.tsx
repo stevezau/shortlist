@@ -72,6 +72,8 @@ describe("RowNewPage: the AI row tile", () => {
     await userEvent.click(tiles().getByRole("button", { name: /^AI row/ }));
 
     expect(await screen.findByText(/You choose the genres and titles yourself/)).toBeInTheDocument();
+    expect(tiles().getByRole("button", { name: /^AI row/ })).toHaveTextContent("or connect an AI to do it for you");
+    expect(tiles().getByRole("button", { name: /^AI row/ })).not.toHaveTextContent("the AI fills it");
     expect(screen.getByRole("radio", { name: /^New list every/ })).toBeDisabled();
     expect(screen.getByRole("radio", { name: "Keep the same list" })).toBeChecked();
     expect(screen.queryByRole("textbox", { name: "What should this row be?" })).not.toBeInTheDocument();

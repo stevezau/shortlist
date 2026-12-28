@@ -7,7 +7,7 @@ describe("StepWelcome", () => {
   it("says what the wizard needs and offers Get started", () => {
     render(<StepWelcome data={{}} update={vi.fn()} next={vi.fn()} complete={vi.fn()} />);
 
-    expect(screen.getByText(/You need a Plex server and a free TMDB key/)).toBeInTheDocument();
+    expect(screen.getByText(/You need a Plex server with Plex Pass, and a free TMDB key/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Get started" })).toBeInTheDocument();
   });
 });

@@ -137,12 +137,12 @@ class TestTheAiProbe:
         request = SimpleNamespace(app=SimpleNamespace(state=state))
         return asyncio.run(settings_api.test_connection("llm", request))
 
-    def test_a_provider_that_can_ping_reports_its_reply(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
+    def test_a_provider_that_answers_is_reported_as_connected(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         result = self._test_llm(
             app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping_is_status=False, ping=lambda: "pong")
         )
 
-        assert result == {"ok": True, "message": "Curator replied: 'pong'"}
+        assert result == {"ok": True, "message": "The AI server is connected."}
 
     def test_an_agent_model_of_its_own_is_pinged_too(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         with app_sessions() as session:
@@ -153,7 +153,7 @@ class TestTheAiProbe:
 
         assert result == {
             "ok": True,
-            "message": "Curator replied: 'pong'. The model for AI rows that make new lists replied: 'pong'",
+            "message": "The AI server is connected. The model for AI rows that make new lists works too.",
         }
 
     def test_a_status_sentence_is_shown_as_it_is(self, app_sessions, monkeypatch: pytest.MonkeyPatch):

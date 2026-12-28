@@ -100,6 +100,12 @@ describe("StepCustomize seeds from what is already saved", () => {
     expect(putSettings).not.toHaveBeenCalled();
   });
 
+  it("calls the row every new server starts with included, not one they already have", async () => {
+    renderStep();
+    expect(await screen.findByText("Included")).toBeInTheDocument();
+    expect(screen.queryByText(/You have this/)).not.toBeInTheDocument();
+  });
+
   it("keeps arbitrary row sizes available beside the preset shortcuts", async () => {
     renderStep();
     await screen.findByDisplayValue("25");

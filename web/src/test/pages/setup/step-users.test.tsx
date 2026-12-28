@@ -123,6 +123,14 @@ describe("StepUsers — the owner's own line", () => {
     expect(screen.getByText(/Plex can.t hide rows from the server owner/i)).toBeInTheDocument();
   });
 
+  it("says nothing about other people's rows when there are no other people", async () => {
+    getUsers.mockResolvedValue([OWNER]);
+    renderStep();
+
+    expect(await screen.findByRole("switch", { name: "Give steve a row" })).toBeInTheDocument();
+    expect(screen.queryByText("Server owner")).not.toBeInTheDocument();
+  });
+
   it("offers the fix here rather than pointing at a page the owner has no reason to visit", async () => {
     // Issue #85. This step used to end with "look for You see everyone's rows on the Users page" —
     // homework, handed out during setup, for a problem that only becomes visible in Plex days later.

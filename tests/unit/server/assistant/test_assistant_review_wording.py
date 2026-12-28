@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -9,6 +12,9 @@ from shortlist.server.assistant.review_wording import _ROW_WORDS, CAPABILITY_WOR
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
 from shortlist.server.services.rows.models import CollectionIn
+
+#: What the Rows page calls each schedule. `web/src/test/lib/cron.test.ts` reads the same list.
+_SCHEDULE_WORDS = json.loads((Path(__file__).parents[4] / "web/src/test/lib/schedule-words.json").read_text())
 
 
 @pytest.fixture
@@ -74,6 +80,12 @@ def test_a_new_row_lists_only_what_differs_from_a_plain_one(session):
         "Every other setting is the default for a new row.",
     ]
     assert lines["access"] == ["Plex libraries: Movies, library 9"]
+
+
+def test_what_a_new_row_does_later_is_said_once(session):
+    lines = review_lines(session, {"future_effects": {"plex_delivery": True, "first_delivery": True}}, {}, [])
+
+    assert [line for section in lines.values() for line in section] == ["Writes the row to Plex when it runs."]
 
 
 def test_every_row_setting_has_words():
@@ -147,3 +159,26 @@ def test_a_field_with_no_wording_is_still_listed(session):
     assert lines["change"] == ["Brand new field: row Weekend picks, value yes"]
     assert lines["access"] == ["Brand new limit: 4"]
     assert lines["after"] == ["Brand new: a 1"]
+
+
+@pytest.mark.parametrize(
+    ("cron", "words"),
+    [
+        *((cron, f"Runs {words}.") for cron, words in _SCHEDULE_WORDS.items()),
+        ("*/15 * * * *", "Runs on the schedule: */15 * * * *"),
+        ("0 24 * * *", "Runs on the schedule: 0 24 * * *"),
+        ("75 3 * * *", "Runs on the schedule: 75 3 * * *"),
+    ],
+)
+def test_a_schedule_is_said_as_a_time(session, cron, words):
+    lines = review_lines(session, {"future_scope": {"recurring_schedule": cron}}, {}, [])
+
+    assert lines["after"] == [words]
+
+
+def test_a_changed_schedule_is_said_as_times(session):
+    diff = {"schedule": {"before": "30 3 * * *", "after": "0 4 * * 5"}}
+
+    lines = review_lines(session, {"configuration_diff": diff}, {}, [])
+
+    assert lines["change"] == ["Schedule: from every day at 3:30 AM to every Friday at 4:00 AM."]

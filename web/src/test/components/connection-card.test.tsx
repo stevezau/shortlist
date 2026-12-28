@@ -558,7 +558,7 @@ describe("ConnectionCard when the service or the server fails", () => {
   });
 
   it("says the connection failed, and why in the server's own words, when the service does not answer", async () => {
-    const message = "TMDB didn't answer. Check the connection and press Test.";
+    const message = "TMDB didn't answer. Check the connection, then test it again.";
     testConnection.mockResolvedValue({ ok: false, message });
     renderCard(saved, key);
 

@@ -150,7 +150,7 @@ TMDB key) written in as comments. The wizard can take all of them instead.
 Open `http://your-host:5959`. A fresh install goes straight into the wizard. Signing in with your Plex
 account claims the instance: from then on Shortlist only opens for that account.
 
-The Shortlist setup wizard on its Welcome step, with a seven-segment progress bar and a Get started button
+The Shortlist setup wizard on its Welcome step, showing an example row, what you need and a Get started button
 The wizard's Welcome step.
 
 > Set Shortlist up on your own network first. Until you sign in with Plex and link a server,
