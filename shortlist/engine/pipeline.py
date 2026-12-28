@@ -9,7 +9,7 @@ guarantees that depend on it."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -239,7 +239,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         return report
     # After the merge and its read-back, before anything is promoted. False means an undo failed.
     if filters_ok and users and not ctx.config.users_scoped and ctx.config.group_labels and ctx.pms_for_user:
-        filters_ok = _trim_phase(ctx, users, report)
+        filters_ok = _trim_phase(ctx, users, stored_labels, report)
 
     # Only now, with the exclusions in place, promote rows onto shared Home.
     emit(ctx, "Shortlist", "promoting", {})
@@ -407,7 +407,9 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
         )
 
 
-def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> bool:
+def _trim_phase(
+    ctx: EngineContext, users: list[UserProfile], stored_labels: Mapping[str, str], report: RunReport
+) -> bool:
     """Verify group excludes on the server, then trim person labels they cover. Returns False when a trim leaked
     (promotion is blocked this run).
 
@@ -429,6 +431,12 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
     if believed is None:
         logger.warning("trim skipped: a row of ours reads as unlabelled, so the label read is not believed")
         return True
+    # The first pass of a run excludes everyone who might get a row. The exclude of someone who then got none comes out
+    # here with the rest, or it would lengthen every filter for good, and Home gets slower with each name on a filter.
+    # This listing alone can't say who has none: it can answer 200 with rows missing, and a missing row may lack its
+    # group labels. So a row this run saw or built (`stored_labels`), or the ledger recorded, keeps its owner's name.
+    may_have_row = {*owned, *stored_labels, *(slug for slug, _row, _library in ctx.delivered_keys)}
+    _credit_first_rows(believed, users, {user.slug: user.label for user in users}, may_have_row)
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     audience = _server_audience(users, roster, own_slugs)
     try:
@@ -443,6 +451,23 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
         for account_id in unconfirmed:
             filter_flush.clear_group_verification(ctx, report, account_id)
         return not unconfirmed
+
+
+def _credit_first_rows(
+    row_groups: dict[str, list[frozenset[str]]],
+    users: list[UserProfile],
+    labels: Mapping[str, str],
+    may_have_row: Container[str],
+) -> None:
+    """Add to `row_groups` the group labels that the first row of each of `users` not in `may_have_row` will carry.
+
+    They are guaranteed: delivery deletes a row whose group labels do not persist. The code comes from the profile,
+    which is what delivery labels the row from, never from the map a failed claim left ahead.
+    """
+    for user in users:
+        if user.group_code is not None and user.slug in labels and user.slug not in may_have_row:
+            groups = frozenset(row_group_labels(user.group_code))
+            row_groups.setdefault(labels[user.slug].lower(), []).append(groups)
 
 
 def _new_rows(ctx: EngineContext, users: list[UserProfile], stored_labels: dict[str, str]) -> dict[str, str]:
@@ -822,8 +847,8 @@ def _exclude_first_rows(
     whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
     gets its person label everywhere.
 
-    It runs before anything is built, for the rows already on the server and everyone new, just before a new shared
-    row is created, and again as each first row is written.
+    It runs before anything is built, for the rows already on the server and every new row, and again as each first
+    row is written.
     """
     started = time.monotonic()
     try:
@@ -834,12 +859,7 @@ def _exclude_first_rows(
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
     if row_groups is not None:
-        # The code the row is labelled with: delivery reads the profile, never the map a failed claim left ahead.
-        labels = {**stored_labels, **planned}
-        for user in users:
-            if user.group_code is not None and user.slug in labels and user.slug not in start_rows:
-                groups = frozenset(row_group_labels(user.group_code))
-                row_groups.setdefault(labels[user.slug].lower(), []).append(groups)
+        _credit_first_rows(row_groups, users, {**stored_labels, **planned}, start_rows)
     audience = _server_audience(users, roster, own_slugs)
     written_accounts = _merge_early(
         ctx, audience, roster, own_slugs, stored_labels, row_groups, report, who=who, planned=planned

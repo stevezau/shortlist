@@ -24,7 +24,10 @@ under the write lock:
   (2026-12-28, PMS 1.43.6, `pms_exclude_before_label_exists.json`: written for a label that had never existed, it hid
   the row in the first listing after the label went on, and nothing had to be sent again). The labels are predictable.
   - An exclude for a row that is then not built stays, so nothing is rewritten on later nights: a person's is pruned
-    only once they have left, a shared row's only once it is gone from the config too.
+    only once they have left, a shared row's only once it is gone from the config too. Where group labels cover
+    the account, `_trim_phase` takes the person's label out with the rest, crediting the group labels their row
+    would carry, since each name left behind slows Home (see group labels below). Only for someone the listing,
+    the run (`stored_labels`) and the ledger all show without a row: a listing can answer 200 with rows missing.
   - The person's own filter is left alone. An allow list would be given their label now and lose it again at the end
     of every run that builds them no row.
 - Again as soon as a new row's first library is written (created, labelled, browse-hide and poster set), inside the

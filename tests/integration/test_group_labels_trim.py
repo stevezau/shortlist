@@ -9,6 +9,7 @@ Time is virtual: the engine's clock and sleep and the fake's clock are one count
 
 from __future__ import annotations
 
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -39,6 +40,9 @@ from tests.integration.group_labels_support import (  # noqa: F401
 from tests.log_support import captured_messages
 
 FIELDS = ("filterMovies", "filterTelevision")
+
+# What a run knows of the rows it saw at its start or built: here, everybody's.
+STORED = {name: f"Shortlist_{name}" for name in NAMES.values()}
 
 
 class TestVerify:
@@ -616,7 +620,7 @@ class TestEveryAccountOnTheServerIsCovered:
     def test_accounts_outside_the_run_are_verified_and_trimmed(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
 
-        ok = _trim_phase(ctx, [world.profile(201)], report)
+        ok = _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert ok
         assert set(report.filter_trims) == set(CODES)
@@ -627,7 +631,7 @@ class TestEveryAccountOnTheServerIsCovered:
     def test_accounts_outside_the_run_are_verified_when_they_have_no_record(self, world):
         ctx, report = world.ctx(), _report()
 
-        _trim_phase(ctx, [world.profile(201)], report)
+        _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert report.group_verifications == CODES
 
@@ -640,14 +644,14 @@ class TestEveryAccountOnTheServerIsCovered:
         del ctx.group_codes[203]
 
         first = _report()
-        _trim_phase(ctx, [world.profile(201)], first)
+        _trim_phase(ctx, [world.profile(201)], STORED, first)
 
         assert first.group_verifications[203] == PAIR_CODE
         assert "Shortlist_sarah" in world.filter_of(203), "verified this run, trimmed the next"
 
         ctx.group_verified = dict(first.group_verifications)
         second = _report()
-        assert _trim_phase(ctx, [world.profile(201)], second)
+        assert _trim_phase(ctx, [world.profile(201)], STORED, second)
 
         assert world.filter_of(203) == "label!=" + ",".join(sorted(pair))
         assert world.foreign_rows_visible_to(203, lists_own_row=False) == set()
@@ -660,9 +664,86 @@ class TestEveryAccountOnTheServerIsCovered:
         ctx.unmanaged_account_ids = {203}
         before = {a: world.filter_of(a) for a in (202, 203)}
 
-        _trim_phase(ctx, [world.profile(201)], _report())
+        _trim_phase(ctx, [world.profile(201)], STORED, _report())
 
         assert {a: world.filter_of(a) for a in (202, 203)} == before
+
+
+class TestAPersonWhoGotNoRowLeavesNoNameBehind:
+    """A run excludes everyone who might get a row before it builds any. Someone who then gets none has a name in
+    every filter that hides nothing."""
+
+    STORED: ClassVar = {slug: label for slug, label in STORED.items() if slug != "jess"}
+
+    def _jess_has_no_row(self, world: World) -> None:
+        del world.state.collections[ROW_KEYS[203]]
+
+    def test_the_name_is_trimmed_and_the_next_run_does_not_write_it_again(self, world):
+        self._jess_has_no_row(world)
+        ctx, users = world.ctx(verified=tuple(CODES)), [world.profile(a) for a in CODES]
+        assert "Shortlist_jess" in world.filter_of(201) and "Shortlist_jess" in world.filter_of(202)
+
+        assert _trim_phase(ctx, users, self.STORED, _report())
+
+        trimmed = {a: world.filter_of(a) for a in CODES}
+        assert trimmed == {a: "label!=" + ",".join(sorted(group_excludes(code))) for a, code in CODES.items()}
+        ctx.plex.invalidate_collections_cache()
+        start_rows = ctx.plex.owned_collections()
+        start_marked = (ctx.plex.marked_account_ids(), set(ctx.plex.marked_collections()))
+        stored = {slug: row.label for slug, row in start_rows.items()}
+        assert _exclude_first_rows(
+            ctx,
+            users,
+            stored,
+            _report(),
+            who="new rows",
+            planned={"jess": "Shortlist_jess"},
+            start_rows=start_rows,
+            start_marked=start_marked,
+        )
+        assert {a: world.filter_of(a) for a in CODES} == trimmed
+
+    def test_a_first_row_built_after_the_trim_is_hidden_from_everyone_else(self, world):
+        self._jess_has_no_row(world)
+        assert _trim_phase(world.ctx(verified=tuple(CODES)), [world.profile(a) for a in CODES], self.STORED, _report())
+
+        world.state.collections[ROW_KEYS[203]] = FakeCollection(
+            rating_key=ROW_KEYS[203],
+            title="Row of jess" + row_marker(203),
+            section_id=1,
+            labels=["Shortlist", "Shortlist_jess", *(x.capitalize() for x in row_group_labels(CODES[203]))],
+        )
+
+        assert world.foreign_rows_visible_to(201) == set()
+        assert world.foreign_rows_visible_to(202) == set()
+
+    def test_the_name_of_a_person_with_no_code_stays(self, world):
+        self._jess_has_no_row(world)
+        ctx, users = world.ctx(verified=(201, 202)), [world.profile(a) for a in CODES]
+        users[2].group_code = None
+
+        assert _trim_phase(ctx, users, self.STORED, _report())
+
+        assert "Shortlist_jess" in world.filter_of(201), "their row would carry no group label to hide it by"
+        assert "Shortlist_mike" not in world.filter_of(201), "everyone else is still trimmed"
+
+    @pytest.mark.parametrize("missing", [(202,), tuple(CODES)], ids=["one-row", "every-row"])
+    @pytest.mark.parametrize("known_from", ["this-run", "ledger"])
+    def test_a_row_missing_from_the_listing_is_not_a_person_without_one(self, world, missing, known_from):
+        """Plex can answer 200 with rows left out. Mike's row lacks its group labels, so only the name hides it."""
+        world.state.collections[ROW_KEYS[202]].labels = ["Shortlist", "Shortlist_mike"]
+        ctx, stored = world.ctx(verified=tuple(CODES)), dict(STORED)
+        if known_from == "ledger":
+            stored = {}
+            ctx.delivered_keys = {(NAMES[a], "picked", "1"): ROW_KEYS[a] for a in CODES}
+        left_out = {ROW_KEYS[a]: world.state.collections.pop(ROW_KEYS[a]) for a in missing}
+
+        _trim_phase(ctx, [world.profile(a) for a in CODES], stored, _report())
+
+        world.state.collections.update(left_out)
+        assert "Shortlist_mike" in world.filter_of(201) and "Shortlist_mike" in world.filter_of(203)
+        assert world.foreign_rows_visible_to(201) == set()
+        assert world.foreign_rows_visible_to(203) == set()
 
 
 def _strip_group_labels_after_the_read(world: World, owner: int) -> None:
@@ -957,7 +1038,7 @@ class TestAFailureInTheTrimPhaseNeverCrashesTheRun:
         ctx, report = world.ctx(), _report()
         monkeypatch.setattr(PlexClient, "visible_collection_keys", lambda self: (_ for _ in ()).throw(OSError("down")))
         with captured_messages("ERROR") as errors:
-            ok = _trim_phase(ctx, [world.profile(201)], report)
+            ok = _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert ok is True, "a trim that never ran changed nothing"
         assert errors
@@ -972,7 +1053,7 @@ class TestAFailureInTheTrimPhaseNeverCrashesTheRun:
 
         monkeypatch.setattr(group_labels, "_exposed", boom)
 
-        ok = _trim_phase(ctx, [world.profile(201)], report)
+        ok = _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert ok is False, "a trim that was never read back may have leaked"
         assert 201 in report.group_verifications_cleared
@@ -988,7 +1069,7 @@ class TestAnUntrustworthyEnumerationTrimsNothing:
         before = {a: world.filter_of(a) for a in CODES}
         next_key = world.state.next_rating_key
 
-        ok = _trim_phase(ctx, [world.profile(201)], report)
+        ok = _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert ok is True
         assert {a: world.filter_of(a) for a in CODES} == before
@@ -1050,7 +1131,7 @@ class TestAMarkedRowThatReadsUnlabelledGivesNoCredit:
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
         before = {a: world.filter_of(a) for a in CODES}
 
-        ok = _trim_phase(ctx, [world.profile(201)], report)
+        ok = _trim_phase(ctx, [world.profile(201)], STORED, report)
 
         assert ok is True
         assert {a: world.filter_of(a) for a in CODES} == before
