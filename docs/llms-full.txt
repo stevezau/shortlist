@@ -1399,7 +1399,7 @@ These changes apply to Plex without waiting for a run. Titles stay in your libra
 The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
 last checked them. **Check now** reads your libraries again.
 
-- Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
+- Type a title, a person, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
 - **More like this** lists the titles closest to one you found.

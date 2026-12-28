@@ -34,6 +34,8 @@ _WEIGHTS = "5.0, 1.0, 2.0, 2.0"
 _MAX_WORDS = 20
 #: How alike two spellings must be, 0 to 1. "the matirx" and "The Matrix" are 0.9; at 0.7 short names match by chance.
 _CLOSE_SPELLING = 0.8
+#: What people leave off a title they type: "godfathr" for "The Godfather".
+_ARTICLES = ("the ", "an ", "a ")
 #: More close names than titles wanted, because the filters drop some of them.
 _CLOSE_NAMES = 20
 #: How long a vector no title uses is kept, for a title taken out and put back.
@@ -754,9 +756,13 @@ class LibraryTable:
         only = "" if media is None else " WHERE media = ?"
         names: dict[str, list[str]] = {}
         for (title,) in self._read(f"SELECT DISTINCT title FROM titles{only}", [] if media is None else [str(media)]):
-            names.setdefault(title.casefold(), []).append(title)
+            name = title.casefold()
+            names.setdefault(name, []).append(title)
+            for article in _ARTICLES:
+                if name.startswith(article):
+                    names.setdefault(name.removeprefix(article), []).append(title)
         close = get_close_matches(" ".join(words.casefold().split()), names, _CLOSE_NAMES, _CLOSE_SPELLING)
-        spelled = [title for name in close for title in names[name]]
+        spelled = list(dict.fromkeys(title for name in close for title in names[name]))
         return self._lookup("t.title", spelled, media, (), lambda row: row.title, **filters)[:limit]
 
     def _lookup(
