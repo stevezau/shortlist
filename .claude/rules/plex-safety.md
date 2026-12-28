@@ -33,10 +33,12 @@ fixtures, history). Before touching any handler that changes who can see what, f
      set), inside the same hold of the write lock, so no other collection is written in between. It covers a first
      pass that failed and a label Plex stored under another name, and admits the row to its owner's allow list.
      Step (c) still runs at the end, reads every filter fresh, and gates promotion.
-   - While a person is still on the server, their name comes off other accounts' filters only in `_trim_phase`: only
-     where the account's verified group excludes would hide their row, and, when they have no row, only when the
-     server listing, this run and the ledger all show none (a listing can answer 200 with rows missing). Once they
-     have left, step (c) prunes it.
+   - While a person is still on the server, their name comes off other accounts' filters only in `_trim_phase`
+     (an account set to `manage_sharing=0` aside, rule 3): only where the account's verified group excludes would
+     hide their row, and, when they have no row, only when the server listing, this run and the ledger all show none
+     (a listing can answer 200 with rows missing). Once they have left, step (c) prunes it, but only when a complete,
+     non-empty read of the collections shows no row of theirs by label or by title marker. Leaving alone is never
+     enough.
    - A new Plex account's filter is empty, so it lists every row until one is written. Before (a), every run writes
      the group excludes to each account whose filter enforces nothing of ours (`_hide_rows_from_new_accounts`) and
      sends them again after `NEW_ACCOUNT_RESEND_S`. That earns no credit, settles no flush and replaces no step above.
