@@ -234,7 +234,7 @@ A task-based index of the Shortlist guides, from changing how often a row refres
 | Move a row to the top of the shelf               | [Row placement](https://shortlistapp.dev/guides/rows/placement/#row-placement-recommended-shelf)         |
 | Give a row its own artwork                       | [Row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters)                               |
 | Give a row a description, or sort it in Collections | [Description and sort order](https://shortlistapp.dev/guides/rows/placement/#description-and-sort-order) |
-| Search your library, or check it is up to date | [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) |
+| Search your library, or see when it was last checked | [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) |
 | Change where the suggestions come from           | [Where picks come from](https://shortlistapp.dev/guides/title-sources/#recommendation-sources)                           |
 | Stop one film skewing someone's picks            | [Blocking a watch](https://shortlistapp.dev/guides/title-sources/#blocking-a-watch)                     |
 | Change how often a row's picks change            | [How often rows rebuild](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) |

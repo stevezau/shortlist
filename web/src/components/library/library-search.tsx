@@ -73,6 +73,7 @@ export function LibrarySearch() {
   const options = useLibraryFilters(only);
 
   // Which filters came from typed words rather than a menu. They go when the next search is typed; a picked one stays.
+  // Kept out of the address on purpose: a link someone opens is a fresh choice, so all its filters count as picked.
   const typed = (useLocation().state as { typed?: AddressKey[] } | null)?.typed ?? [];
   const change = (edit: (out: URLSearchParams) => void, stillTyped = typed) =>
     setParams(
