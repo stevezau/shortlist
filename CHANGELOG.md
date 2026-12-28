@@ -172,6 +172,7 @@ All notable changes to this project are documented here. This project follows
 - Alerts no longer disappear or repeat wrongly, open the right page, and say which rows or errors they mean.
 - Saving settings no longer undoes changes made in another tab or by an assistant, and setting boxes save when you leave them or press Enter.
 - Schedules that can't be read as typed are refused instead of saving something different, and leaving a schedule box unchanged no longer saves it.
+- The message a running job puts up no longer covers the main button at the bottom of a page. It now sits at the bottom centre.
 - Failed actions across the dashboard, rows, requests, users and jobs now show why and offer a retry, instead of looking done or loading for ever.
 - Setup no longer loses saved progress, re-enables people you switched off, or offers a server that was only shared with you, and it says when Plex or plex.tv can't be read.
 - Pressing **Override** on a row's person tag, amount of a show or language now starts on your server's setting, so saving changes nothing until you do.
