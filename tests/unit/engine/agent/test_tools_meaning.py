@@ -165,9 +165,29 @@ def test_their_taste_puts_only_titles_that_match_the_words_in_order(tmp_path, so
 
     answer = box.call("search_library", {"words": "lighthouse", "sort": sort})
 
-    # By meaning, then by the word itself.
-    assert answer.names == ("Quiet (2000)", "Echo (2000)")
+    # One matches by meaning and one by the word. The film the order starts from has the word too, and comes last.
+    assert answer.names == ("Quiet (2000)", "Echo (2000)", "Anchor (2000)")
     assert answer.asked == f"lighthouse, {THEIR_TASTE}"
+
+
+def test_a_title_the_words_find_is_kept_when_it_cannot_be_ranked_by_taste(tmp_path):
+    similar = FakeSimilar([FITS])
+    similar.nearest = lambda to, **kw: [FITS]
+
+    assert ids(tools(tmp_path, similar, viewer=LIKED), "search_library", words="Echo") == ["m3", "m2"]
+
+
+def test_a_match_far_down_the_words_can_lead_in_order_of_taste(tmp_path):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", [ANCHOR, *(film(n, f"Lighthouse {n}") for n in range(100, 160))])
+    similar = FakeSimilar([])
+    similar.nearest = lambda to, **kw: [film(n, f"Lighthouse {n}") for n in sorted(kw["among"], reverse=True)][:1]
+    box = Toolbox(table, media=(MediaType.MOVIE,), similar_titles=similar, viewer=LIKED)
+
+    listed = ids(box, "search_library", words="lighthouse")
+
+    assert listed[0] == "m159" and len(listed) == 25
+    assert "m159" not in ids(box, "search_library", words="lighthouse", sort="best match")
 
 
 def test_an_answer_in_order_of_taste_still_says_when_no_title_has_the_words(tmp_path):

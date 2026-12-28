@@ -482,7 +482,7 @@ class Toolbox:
         keys = [key for key in self._liked if key[1] is media] or self._liked
         kind = keys[0][1]
         liked = self._table.by_tmdb(kind, [tmdb_id for tmdb_id, of in keys if of is kind][:_LIKED_MAX])
-        worded = True
+        found, worded = [], True
         if words:
             found, worded = self._matching(words, media, "", _WORDS_POOL, filters)
             passing = {row.rating_key for row in found}
@@ -498,7 +498,12 @@ class Toolbox:
             among=passing,
             keep=self._allowed,
         )
-        return (nearest, worded) if nearest else None
+        if not nearest:
+            return None
+        # A title added a moment ago has no vector to be ranked by, but may be the one the words name.
+        ranked = {row.tmdb_id for row in nearest}
+        unranked = [row for row in found if row.tmdb_id not in ranked]
+        return (nearest + unranked)[:limit], worded
 
     def _unknown_genres(self, genres: list[str]) -> str:
         """The genres to choose from, when one asked for is not among them: small models invent their own."""
