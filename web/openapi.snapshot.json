@@ -1979,6 +1979,10 @@
             "title": "Expires At",
             "type": "string"
           },
+          "first_delivery": {
+            "title": "First Delivery",
+            "type": "boolean"
+          },
           "grant_id": {
             "title": "Grant Id",
             "type": "string"
@@ -2021,6 +2025,7 @@
           "requirements",
           "effects",
           "lines",
+          "first_delivery",
           "content_hash",
           "expires_at",
           "approved",

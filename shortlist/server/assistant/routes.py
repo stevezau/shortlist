@@ -47,6 +47,7 @@ class ChangeReviewOut(PassthroughModel):
     requirements: dict[str, Any]
     effects: list[dict[str, Any]]
     lines: ReviewLinesOut
+    first_delivery: bool
     content_hash: str
     expires_at: str
     approved: bool
@@ -115,6 +116,7 @@ def review_change(
             "requirements": change.requirements,
             "effects": change.effects,
             "lines": review_lines(session, change.summary, change.requirements, change.effects),
+            "first_delivery": bool((change.summary.get("future_effects") or {}).get("first_delivery")),
             "content_hash": change.content_hash,
             "expires_at": iso_utc(change.expires_at),
             "approved": change.approved_by is not None,

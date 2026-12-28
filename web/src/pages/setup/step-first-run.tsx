@@ -31,9 +31,18 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { displayNameLookup, personName } from "@/lib/people/user-names";
-import { onlyTheOwner, profileBlocksRows } from "@/lib/people/user-state";
+import { profileBlocksRows } from "@/lib/people/user-state";
+import { onlyTheOwner } from "@/lib/rows/placement";
 import { formatDuration, plural, people } from "@/lib/format";
 
+/**
+ * Each title once: it can be in several of a person's rows, or in two libraries. Without a year two titles can
+ * share a name, so those are told apart by their Plex id.
+ */
+function oncePerTitle(picks: Pick[]): Pick[] {
+  const byTitle = new Map(picks.map((pick) => [pick.year ? `${pick.title} (${pick.year})` : pick.rating_key, pick]));
+  return [...byTitle.values()];
+}
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out, and so is the row:
  *  a new install has one, and the engine sends its short internal name. */
@@ -162,8 +171,7 @@ function ProgressCard({
           proof the run did something. Posters come from the owner's own Plex via the pick proxy. */}
       {runFinished && picks.length > 0 && (
         <div className="grid grid-cols-6 gap-2" data-testid={`picks-${user.slug}`}>
-          {/* A title can be in several of their rows, or in two libraries; the strip shows it once. */}
-          {[...new Map(picks.map((pick) => [pick.year ? `${pick.title} (${pick.year})` : pick.rating_key, pick])).values()].slice(0, 6).map((pick) => (
+          {oncePerTitle(picks).slice(0, 6).map((pick) => (
             <TitlePoster
               key={`${pick.rank}-${pick.rating_key}`}
               ratingKey={pick.rating_key}

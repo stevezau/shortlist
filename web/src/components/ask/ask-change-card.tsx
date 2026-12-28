@@ -48,8 +48,6 @@ export function AskChangeCard({
   }
 
   const done = apply.isSuccess || change.data.operation_id !== null;
-  const later = change.data.summary.future_effects as { first_delivery?: boolean } | undefined;
-  const reachesPlexLater = later?.first_delivery === true;
   const expired = new Date(change.data.expires_at) <= new Date();
   return (
     <Card>
@@ -78,7 +76,7 @@ export function AskChangeCard({
               ) : (
                 <span>
                   Done.
-                  {reachesPlexLater && (
+                  {change.data.first_delivery && (
                     <>
                       {" "}The row goes on Plex the next time it runs. See it on{" "}
                       <Link to="/rows" onClick={onNavigate} className="underline underline-offset-4">

@@ -45,6 +45,11 @@ export function othersCount(users: User[]): number {
   return users.filter((user) => user.user_type !== "owner").length;
 }
 
+/** Whether the server is shared with nobody, so there is no one else to talk about. */
+export function onlyTheOwner(users: User[] | undefined): boolean {
+  return !!users?.length && othersCount(users) === 0;
+}
+
 function surfaces(home: boolean, library: boolean, whose: string): string {
   return joinList(
     [

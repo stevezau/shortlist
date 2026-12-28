@@ -272,7 +272,7 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
     if isinstance(error, PlexUnreachable):
         return str(error)
     if _no_answer(error):
-        return unanswered(name, url) if url else f"{name} didn't answer. Check the connection and press Test."
+        return unanswered(name, url) if url else f"{name} didn't answer. Check the connection, then test it again."
     if service in _AI_SERVICES:
         advice = advice_for(error)
         if advice == KEY_REFUSED:
@@ -283,9 +283,9 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
             return "Nothing found at that address. Check the server URL."
     text = _without_body(redact(str(error)))
     if service not in _AI_SERVICES and _key_refused(error):
-        return f"{name} refused the key. Check it and press Test." + (f" It said: {text}" if text else "")
+        return f"{name} refused the key. Check it, then test it again." + (f" It said: {text}" if text else "")
     if not text and str(error).strip():
-        return f"{name} returned an error. Check it, then press Test."
+        return f"{name} returned an error. Check it, then test it again."
     return text or error_text(error)
 
 

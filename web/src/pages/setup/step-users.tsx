@@ -27,7 +27,8 @@ import {
 } from "@/lib/queries";
 import { personName } from "@/lib/people/user-names";
 import { profileName } from "@/lib/people/user-profile";
-import { onlyTheOwner, profileBlocksRows, seesEveryRow, userState } from "@/lib/people/user-state";
+import { profileBlocksRows, seesEveryRow, userState } from "@/lib/people/user-state";
+import { onlyTheOwner } from "@/lib/rows/placement";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */

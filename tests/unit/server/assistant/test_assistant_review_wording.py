@@ -164,6 +164,8 @@ def test_a_field_with_no_wording_is_still_listed(session):
         ("0 20 * * 0", "Runs every Sunday at 8:00 PM."),
         ("0 20 * * 7", "Runs every Sunday at 8:00 PM."),
         ("*/15 * * * *", "Runs on the schedule: */15 * * * *"),
+        ("0 24 * * *", "Runs on the schedule: 0 24 * * *"),
+        ("75 3 * * *", "Runs on the schedule: 75 3 * * *"),
     ],
 )
 def test_a_schedule_is_said_as_a_time(session, cron, words):

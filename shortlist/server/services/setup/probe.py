@@ -71,7 +71,9 @@ def run_capability_probe(
     result["checks"]["plex_pass"] = {
         "ok": bool(plex_pass),
         "message": (
-            "Plex Pass active" if plex_pass else "No Plex Pass on your account. Shortlist needs it to keep rows private"
+            "Plex Pass active"
+            if plex_pass
+            else "Shortlist needs Plex Pass to keep rows private. Add it to your Plex account, then check again."
         ),
     }
     sections = [{"key": s.key, "title": s.title, "type": s.type, "count": s.totalSize} for s in plex.sections()]
