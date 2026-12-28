@@ -31,6 +31,7 @@ from shortlist.server.services.rows.models import AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.similar_titles import popular_recent
+from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_rotation import call_once, rotating_users, target_lock
 from shortlist.server.services.themes.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
@@ -285,13 +286,22 @@ def agent_status(request: Request) -> dict:
 
 @router.get("/agent-rows/instructions", response_model=AgentInstructionsOut)
 def agent_instructions(
+    request: Request,
     scope: Literal["everyone", "person"] = "everyone",
     size: Annotated[int, Query(ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)] = 15,
     ask_missing: bool = False,
 ) -> dict:
     """What the AI is told before the request, so the owner can read the rules it works to."""
-    person = scope == "person"
-    return {"text": system_prompt(today=datetime.now().date(), size=size, person=person, ask_missing=ask_missing)}
+    with request.app.state.sessions() as session:
+        name_language = ai_name_language(session)
+    text = system_prompt(
+        today=datetime.now().date(),
+        size=size,
+        person=scope == "person",
+        ask_missing=ask_missing,
+        name_language=name_language,
+    )
+    return {"text": text}
 
 
 @router.post("/agent-rows/try", status_code=202, response_model=AgentStartedOut)

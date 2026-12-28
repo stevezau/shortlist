@@ -280,7 +280,7 @@ class TestTrailersAndAfterwards:
         monkeypatch.setattr(client.app.state, "new_accounts", Listener("new accounts"), raising=False)
         monkeypatch.setattr(server_replace.library_index, "forget", lambda: done.append("index"))
         monkeypatch.setattr(setup_api, "rebuild_schedule", lambda app: done.append("schedule"))
-        monkeypatch.setattr(server_replace.jobs, "enqueue", lambda sessions, kind: done.append(kind))
+        monkeypatch.setattr(server_replace.jobs, "enqueue", lambda sessions, kind, payload=None: done.append(kind))
         with client.app.state.sessions() as session:
             session.add(TrailerFile(tmdb_id=1, media="movie", section_key="4", folder="f", state="ready"))
             session.commit()

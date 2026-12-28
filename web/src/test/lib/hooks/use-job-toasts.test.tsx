@@ -192,6 +192,18 @@ describe("useJobToasts", () => {
     await poll([job({ id: 11, kind: "privacy.sync", status: "running", payload: {} })]);
     await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
   });
+
+  it("does not pop a spinner toast for a library read Shortlist queued by itself", async () => {
+    // Plex reconnecting queues one, many times a day. Its spinner sat on the page's main button.
+    const { poll } = await renderToasts();
+
+    await poll([job({ id: 12, kind: "library.index", status: "running", payload: { automatic: true, connected: true } })]);
+    await act(async () => {});
+    expect(toastLoading).not.toHaveBeenCalled();
+
+    await poll([job({ id: 13, kind: "library.index", status: "running", payload: { full: true } })]);
+    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
+  });
 });
 
 describe("useJobToasts — not announcing the same decision twice", () => {
