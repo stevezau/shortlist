@@ -174,6 +174,10 @@ describe("useJobToasts", () => {
 
     await poll([job({ id: 9, status: "running" })]);
     await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
+    expect(toastStarted).toHaveBeenCalledWith(
+      "Back up the database…",
+      expect.objectContaining({ id: "job-9", duration: 5_000 }),
+    );
     expect(toastSuccess).not.toHaveBeenCalled();
 
     await poll([job({ id: 9, status: "done", detail: "All good" })]);
