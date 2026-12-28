@@ -457,6 +457,52 @@ class TestConnectionLifecycle:
 
         assert stream._library.wait_s() is None, "its item keys name nothing on the new server"
 
+    def test_the_libraries_are_followed_only_while_nothing_reported_can_be_missing(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        changed = {"identifier": "com.plexapp.plugins.library", "sectionID": "1", "itemID": "42", "type": 1, "state": 5}
+        assert stream.library_followed_since is None, "never connected"
+
+        asyncio.run(stream._mark_connected())
+        since = stream.library_followed_since
+        assert since is not None
+
+        stream._on_timeline([changed])
+        assert stream.library_followed_since is None, "a change is held until its burst ends"
+        stream._queue_library_update(stream._library.take())
+        assert stream.library_followed_since == since
+
+        asyncio.run(stream._mark_dropped())
+        assert stream.library_followed_since is None
+
+    def test_a_replaced_server_is_not_followed_until_it_answers(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        asyncio.run(stream._mark_connected())
+        assert stream.library_followed_since is not None
+
+        asyncio.run(stream.reconnect())
+
+        assert stream.library_followed_since is None
+
+    def test_a_change_that_could_not_be_queued_leaves_a_full_check_owed(self, sessions, monkeypatch):
+        stream = WatchStream(sessions, lambda **_: None)
+        asyncio.run(stream._mark_connected())
+        with sessions() as session:
+            session.query(Job).delete()  # the check that connecting queued has been and gone
+            session.commit()
+
+        def locked(*_):
+            raise OperationalError("insert", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(watch_stream.library_live, "queue_update", locked)
+        stream._queue_library_update({"1": [42]})
+        assert stream.library_followed_since is None
+
+        stream._queue_library_index()
+
+        assert stream.library_followed_since is not None
+        with sessions() as session:
+            assert [kind for (kind,) in session.query(Job.kind)] == ["library.index"]
+
     def test_reconnect_cuts_short_the_wait_for_a_server_that_did_not_answer(self, sessions, monkeypatch):
         attempts: list[int] = []
 

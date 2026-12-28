@@ -247,6 +247,11 @@ class WatchStream:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="watch-stream")
         self._pool_shutdown: asyncio.Future[None] | None = None
 
+    @property
+    def library_followed_since(self) -> datetime | None:
+        """Since when every library change Plex reported has been queued; None while one is held or may be lost."""
+        return None if self._index_owed or self._library.held else self._up_since
+
     # -- health --------------------------------------------------------------------------
     #
     # A dropped socket is normal and self-healing, so none of this escalates a blip: the loop below
@@ -484,6 +489,7 @@ class WatchStream:
     def _forget_sessions(self) -> None:
         self._live, self._snapshot, self._snapshot_at = {}, {}, None
         self._library.take()  # changes noted on the old server, by its item keys
+        self._up_since = None  # nothing is followed until the new connection is up
 
     async def shutdown(self) -> None:
         """Join the private worker after the listener coroutine has stopped.
@@ -901,13 +907,14 @@ class WatchStream:
         future.add_done_callback(_WAKES.discard)
 
     def _queue_library_update(self, changed: dict[str, list[int]]) -> None:
-        """Queue the read of what changed. Never raises: the daily full read catches anything lost here."""
+        """Queue the read of what changed. Never raises: a full read is owed for anything lost here."""
         if not changed:
             return
         try:
             library_live.queue_update(self._sessions, changed)
             self._wake_the_worker()
         except Exception as e:
+            self._index_owed = True
             self._log_failure("watch-stream: could not queue the library update", e, (SQLAlchemyError,))
 
     def _queue_library_index(self) -> None:

@@ -44,6 +44,30 @@ def test_a_library_is_stale_a_day_after_its_last_listing(held: LibraryTable):
     assert not reader.is_stale(held, "1", "4:100", now=time.time())
 
 
+@pytest.mark.parametrize(
+    ("signature", "stale"),
+    [("5:200", False), ("4:100:phabc", True), (None, True)],
+    ids=["changed", "a stand-in was labelled", "nothing to tell by"],
+)
+def test_a_followed_library_is_listed_again_only_for_a_stand_in(held: LibraryTable, signature, stale):
+    assert reader.is_stale(held, "1", "5:200")
+
+    assert reader.is_stale(held, "1", signature, followed=True) is stale
+
+
+def test_a_followed_library_is_still_listed_once_a_day_and_when_it_is_new(held: LibraryTable):
+    assert reader.is_stale(held, "1", "4:100", followed=True, now=held.listed_at("1") + DAY + 1)
+    assert reader.is_stale(held, "2", "4:100", followed=True)
+
+
+def test_followed_libraries_that_changed_are_not_listed(held: LibraryTable):
+    films = section(listing("films"))
+
+    assert reader.refresh_library(held, plex_client("5:200"), [films], followed=True).unchanged == 1
+
+    films.all.assert_not_called()
+
+
 def test_a_few_titles_are_updated_and_the_missing_ones_removed(held: LibraryTable):
     films, plex = section(listing("films")), plex_client()
     returned = [i for i in listing("films") if i._data.get("ratingKey") == "2"]

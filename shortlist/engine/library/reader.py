@@ -137,12 +137,18 @@ def _change_count(section: LibrarySection) -> str:
     return count if isinstance(count, str) else ""
 
 
+def _stand_ins(signature: str) -> str:
+    """The part of a `PlexClient.section_signature` that changes with which titles are stand-in trailers."""
+    return signature.partition(":ph")[2]
+
+
 def is_stale(
     table: LibraryTable,
     section_key: str | int,
     signature: str | None,
     *,
     changes: str | None = None,
+    followed: bool = False,
     now: float | None = None,
 ) -> bool:
     """Whether a library's rows need building.
@@ -150,9 +156,16 @@ def is_stale(
     Its contents changed, it has no signature to tell by, or it was last listed over a day before ``now`` (Unix
     time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: only the index
     job does, because every row a run writes moves the count and the whole library would be listed again.
+    ``followed`` says every change Plex reported is in the rows already. A stand-in trailer gets its label after Plex
+    reports the title, so a change in those still counts.
     """
     saved, _, counted = (table.signature(section_key) or "").partition("|")
-    if signature is None or saved != signature or (changes is not None and counted != changes):
+    if signature is None:
+        return True
+    if followed:
+        if _stand_ins(saved) != _stand_ins(signature):
+            return True
+    elif saved != signature or (changes is not None and counted != changes):
         return True
     listed = table.listed_at(section_key)
     return listed is None or (time.time() if now is None else now) - listed > _RELIST_AFTER_S
@@ -229,6 +242,7 @@ def refresh_library(
     *,
     relist: Collection[str] = (),
     by_changes: bool = False,
+    followed: bool = False,
 ) -> RefreshResult:
     """Rebuild each of these libraries whose contents changed. Never raises.
 
@@ -239,6 +253,7 @@ def refresh_library(
         relist: Keys of libraries known to have changed, listed even when nothing Plex reports about them moved.
         by_changes: Also list a library when only Plex's change count moved. Each row Shortlist writes moves it, so
             this is for the index job, never for a caller somebody is waiting on.
+        followed: Every change Plex reported is in the table already, so a library that only changed is left alone.
 
     Returns:
         What happened.
@@ -253,7 +268,7 @@ def refresh_library(
             continue
         key = str(section.key)
         changes = _change_count(section) if by_changes else None
-        if key not in relist and not is_stale(table, key, signature, changes=changes):
+        if key not in relist and not is_stale(table, key, signature, changes=changes, followed=followed):
             result.unchanged += 1
             continue
         count = refresh_section(table, plex, section, signature)

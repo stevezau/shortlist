@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from shortlist.engine.clients.plex_pms import content_sections
+from shortlist.engine.library import reader
 from shortlist.engine.library.embedder import EmbedderError
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig
@@ -16,6 +18,7 @@ from shortlist.server.db.models import Job
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.library import index, live
+from shortlist.server.services.requests import title_state
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
@@ -304,3 +307,65 @@ def test_update_reads_a_new_titles_ratings(server):
     run(server, "library.update", {"sections": {"1": [102]}})
 
     assert server.table.get([102])[0].imdb == 6.4
+
+
+def connect(server) -> None:
+    """A live connection that has just come up and loses nothing."""
+    server.app.watch_stream = SimpleNamespace(library_followed_since=datetime.now(UTC))
+
+
+def add_job(server, kind: str, status: str) -> None:
+    with server.app.sessions() as session:
+        session.add(Job(kind=kind, payload={}, status=status))
+        session.commit()
+
+
+class TestFollowingPlex:
+    def test_a_check_since_the_connection_came_up_is_needed(self, server):
+        assert not index.is_followed(server.app)  # no listener at all
+        run(server, "library.index")
+        connect(server)
+        assert not index.is_followed(server.app)  # what changed before it came up was never reported
+
+        run(server, "library.index")
+
+        assert index.is_followed(server.app)
+        server.app.watch_stream.library_followed_since = None
+        assert not index.is_followed(server.app)
+
+    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
+    @pytest.mark.parametrize(
+        ("status", "followed"), [("queued", False), ("running", False), ("failed", False), ("done", True)]
+    )
+    def test_a_later_library_job_must_have_finished_well(self, server, kind, status, followed):
+        connect(server)
+        run(server, "library.index")
+        add_job(server, kind, status)
+
+        assert index.is_followed(server.app) is followed
+
+    def test_a_good_check_makes_up_for_an_update_that_failed_before_it(self, server):
+        connect(server)
+        add_job(server, "library.update", "failed")
+        run(server, "library.index")
+
+        assert index.is_followed(server.app)
+
+    def test_what_plex_reported_is_answered_without_listing_a_library(self, server, fakes, monkeypatch):
+        connect(server)
+        run(server, "library.index")
+        gone, kept = (("movie", server.state.movies[key].tmdb_id) for key in (101, 102))
+        server.state.movies.pop(101)
+        run(server, "library.update", {"sections": {"1": [101]}})
+        # A new client, as every job has: it sees the library is not as it was when it was listed.
+        fresh = SimpleNamespace(plex=clients(*fakes[:2])[0], library_table=server.table, config=EngineConfig())
+        server.app.run_service.build_context = lambda **_kwargs: fresh
+        listed = []
+        monkeypatch.setattr(reader, "refresh_section", lambda _table, _plex, section, _sig: listed.append(section.key))
+
+        assert index.is_followed(server.app)
+        assert title_state.owned_titles(server.app, [gone, kept], followed=True) == {kept}
+        assert listed == []
+
+        title_state.owned_titles(server.app, [gone, kept])
+        assert listed == [1]
