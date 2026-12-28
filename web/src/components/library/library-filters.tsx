@@ -29,7 +29,7 @@ export function FilterBar({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 2xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
         <Filter
           label="Rated at least (IMDb)"
           empty="Any IMDb score"

@@ -103,14 +103,22 @@ const DURATION = [
   String.raw`|(?<minutes>\d{2,3})\s*-?(?:minutes?|mins?|m)|(?<halfHour>half\s+an\s+hour))`,
 ].join("");
 const LONG = String.raw`(?:\s+(?:long|in\s+length|(?:an?|per|each)\s+episode|each|episodes))?`;
-const LENGTH = pattern(
-  String.raw`${LEAD}(?:(?:lasting|running|run)\s+)?(?:under|below|(?:less|shorter)\s+than|no\s+(?:longer|more)\s+than|at\s+most|up\s+to)\s+${DURATION}${LONG}`,
-);
+const A_LENGTH = String.raw`(?:(?:with\s+)?(?:an?\s+)?(?:length|run\s?time|running\s+time)\s+(?:of\s+)?)`;
+const LASTING = String.raw`(?:(?:and|that\s+is|that\s+are)\s+)?(?:${A_LENGTH}|(?:lasting|running|runs?)\s+)?`;
+const SHORTER = [
+  String.raw`(?:under|below|(?:less|shorter)\s+than|at\s+most|up\s+to`,
+  String.raw`|(?:no|not|nothing)\s+(?:over|(?:longer|more)\s+than))`,
+].join("");
+/** Not "or under 90 minutes", which starts a second length. */
+const OR_LESS = String.raw`(?:\s+(?:or\s+(?:less|under|shorter)(?!\s+(?:\d|an?\s|one\s|two\s|half\s))|max(?:imum)?))`;
+const LENGTH = pattern(String.raw`${LASTING}${SHORTER}\s+${DURATION}${OR_LESS}?${LONG}`);
 /** "90 minutes or less". */
-const LENGTH_OR_LESS = pattern(String.raw`${LEAD}${DURATION}\s+(?:or\s+(?:less|under|shorter)|max(?:imum)?)${LONG}`);
-/** Beside these a length is part of a story: "solved in under 24 hours", "less than an hour to live". */
-const TIME_BEFORE = /\b(?:not|in|within|for|has|have|had|with|got)\s*$/iu;
-const TIME_AFTER = /^\s*(?:to|left|before|until|after|later|of|away|from\s+now|apart)\b/iu;
+const LENGTH_OR_LESS = pattern(String.raw`${LASTING}${DURATION}${OR_LESS}${LONG}`);
+/** Beside these a length is ruled out, or part of a story: "solved in under 24 hours", "less than an hour to live". */
+const NOT_BEFORE =
+  /\b(?:(?:no|not|nothing|never)(?:\s+(?:films?|movies?|shows?|series|anything))?|in|within|for|has|have|had|with|got|takes?|taking|took)\s*$/iu;
+const NOT_AFTER =
+  /^\s*(?:to(?!\s+watch\b)|left|remaining|before|until|after|later|into|of|away|from\s+now|apart|(?:a|per|each|every)\s+(?:day|night|week))\b/iu;
 const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
 
 interface Part {
@@ -167,19 +175,26 @@ function minutesOf(groups: Record<string, string | undefined>): number {
   return Math.round((COUNTS[count] ?? Number(count)) * 60) + half + Number(groups.extra ?? 0);
 }
 
-/** `bareAtStart` when "30 minutes or less" comes first, as in the film of that name. */
-function readLength(text: string): { value: string; part: Part; bareAtStart: boolean } | null {
-  const found = [LENGTH, LENGTH_OR_LESS].flatMap((regex) =>
-    matches(text, regex).map((match) => ({
-      minutes: minutesOf(match.groups ?? {}),
-      part: span(match),
-      bareAtStart: regex === LENGTH_OR_LESS && match.index === 0,
-    })),
-  );
+function readLength(text: string, options: Options): { value: string; part: Part } | null {
+  const found = matches(text, LENGTH).map((match) => ({ match, orLess: false }));
+  for (const match of matches(text, LENGTH_OR_LESS)) {
+    // "under 2 hours or less" is one length, not two.
+    const { start, end } = span(match);
+    if (!found.some((other) => start < span(other.match).end && span(other.match).start < end)) {
+      found.push({ match, orLess: true });
+    }
+  }
   const [only, second] = found;
-  if (!only || second || only.minutes < 1 || only.minutes > MAX_RUNTIME_MINUTES) return null;
-  if (TIME_BEFORE.test(text.slice(0, only.part.start)) || TIME_AFTER.test(text.slice(only.part.end))) return null;
-  return { value: String(only.minutes), part: only.part, bareAtStart: only.bareAtStart };
+  if (!only || second) return null;
+  const minutes = minutesOf(only.match.groups ?? {});
+  const part = span(only.match);
+  if (minutes < 1 || minutes > MAX_RUNTIME_MINUTES) return null;
+  if (NOT_BEFORE.test(text.slice(0, part.start)) || NOT_AFTER.test(text.slice(part.end))) return null;
+  // "30 Minutes or Less" is a film, so that one counts only with shows, a genre, an age rating or a country.
+  const rest = without(text, [part]);
+  const aTitle = only.orLess && minutes === 30 && readKind(rest) !== "show";
+  if (aTitle && Object.keys(readChoices(rest, options)).length === 0) return null;
+  return { value: String(minutes), part };
 }
 
 /** `bare` when a range stands with no word that says it is about when a title came out. */
@@ -358,31 +373,26 @@ export function readQuery(
 ): { words: string; filters: Found } {
   const filters: Found = {};
   const rating = readRating(text);
-  const length = readLength(text);
-  const others = length ? [length.part] : [];
+  const length = readLength(text, options);
   const onlyFilters = (rest: string) => onlyFiller(rest) || Object.keys(readChoices(rest, options)).length > 0;
   let years = readYears(text, thisYear);
   // "The Great War 1914-1918" may be a title or a story, so a bare range counts only beside other filters.
-  if (years.bare && !onlyFilters(without(text, [...years.parts, ...others, ...(rating ? [rating.part] : [])]))) {
+  if (years.bare && !onlyFilters(without(text, [...years.parts, ...[length, rating].flatMap((found) => found?.part ?? [])]))) {
     years = { parts: [] };
   }
   const parts = [...years.parts];
+  if (length) {
+    filters.length = length.value;
+    parts.push(length.part);
+  }
   if (years.from !== undefined) filters.from = String(years.from);
   if (years.to !== undefined) filters.to = String(years.to);
   // "7+ Up" may be a title: a bare "7+" up front counts only when nothing but filters and filler follows.
   if (rating) {
-    const rest = without(text, [...parts, ...others, rating.part]);
+    const rest = without(text, [...parts, rating.part]);
     if (!rating.bareAtStart || onlyFilters(rest)) {
       filters.rating = rating.value;
       parts.push(rating.part);
-    }
-  }
-  // "30 Minutes or Less" is a film: up front, a length counts only beside other filters or "films" and the like.
-  if (length) {
-    const rest = without(text, [...parts, length.part]);
-    if (!length.bareAtStart || (rest.trim() && onlyFilters(rest))) {
-      filters.length = length.value;
-      parts.push(length.part);
     }
   }
   const rest = without(text, parts);

@@ -33,6 +33,7 @@ from shortlist.engine.curator.base import (
     ToolsUnsupported,
     UserText,
 )
+from shortlist.engine.models import MAX_RUNTIME_MINUTES
 from shortlist.server.assistant import ask_lookups, docs
 from shortlist.server.assistant.policy import AuthGrantPolicy
 from shortlist.server.assistant.review_wording import review_lines
@@ -255,7 +256,7 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         country: str = "",
         year_from: int | None = None,
         year_to: int | None = None,
-        max_minutes: Annotated[int | None, Field(ge=1)] = None,
+        max_minutes: Annotated[int | None, Field(ge=1, le=MAX_RUNTIME_MINUTES)] = None,
         sort: find.Sort = "best",
     ) -> dict:
         require_authorized(principal(), [Capability.CONFIG_READ])  # What reading the list of libraries asks for.
