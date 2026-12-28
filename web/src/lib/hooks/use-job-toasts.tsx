@@ -1,8 +1,12 @@
+import { Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { jobTransitions, statusMap, useJobActivity, useJobLabels } from "@/lib/jobs/job-activity";
 import type { Job } from "@/lib/types";
+
+/** How long "it started" stays up. The job can take minutes, and the message may sit on a button. */
+const STARTED_MS = 5_000;
 
 /** Steps whose SUCCESS is already announced by the page that triggers them, naming the person
  *  and the decision rather than the machinery. Failures are never suppressed. */
@@ -23,8 +27,8 @@ function announcedByThePage(job: Job): boolean {
   );
 }
 
-/** Whether a job gets a toast. One rule for starting and finishing: a loading toast never times
- *  out, so one that no finishing toast replaces stays on screen until a reload. */
+/** Whether a job gets a toast. One rule for starting and finishing, so nothing is announced as started
+ *  and then never heard of again. */
 function shouldAnnounce(job: Job): boolean {
   return job.status === "failed" || !announcedByThePage(job);
 }
@@ -39,6 +43,10 @@ function jobTarget(job: Job): string | undefined {
   if (typeof reason === "string" && reason) return reason;
   return undefined;
 }
+
+/** Two ids, not one updated in place: an update that lands while the first message is fading out goes with it. */
+const startedId = (job: Job) => `job-${job.id}`;
+const endedId = (job: Job) => `job-${job.id}-ended`;
 
 /**
  * A toast when background work starts or finishes. Call it once, in the app shell: two callers would
@@ -69,9 +77,13 @@ export function useJobToasts(): void {
       // No "Running in the background" — the spinner already says that, and repeating it on every
       // toast stacked identical second lines that carried no information. The TARGET does: a
       // cleanup for one person reads very differently from one for forty.
-      toast.loading(`${labelFor(job.kind)}…`, {
-        id: `job-${job.id}`,
+      // Not `toast.loading`: sonner never times that one out, and gives it no close button. The header count
+      // shows the job for as long as it runs.
+      toast(`${labelFor(job.kind)}…`, {
+        id: startedId(job),
         description: jobTarget(job),
+        icon: <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />,
+        duration: STARTED_MS,
       });
     }
     for (const job of finished) {
@@ -80,14 +92,16 @@ export function useJobToasts(): void {
       // rows · Removed 0 row(s) for sarah") is a second, vaguer toast for one decision. Failures
       // still speak: nothing else would say the cleanup didn't work.
       if (!shouldAnnounce(job)) continue;
+      toast.dismiss(startedId(job));
       toast.success(labelFor(job.kind), {
-        id: `job-${job.id}`,
+        id: endedId(job),
         description: job.detail || undefined,
       });
     }
     for (const job of failed) {
+      toast.dismiss(startedId(job));
       toast.error(labelFor(job.kind), {
-        id: `job-${job.id}`,
+        id: endedId(job),
         description: job.error || "Open Jobs for the details.",
       });
     }
