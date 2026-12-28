@@ -1,5 +1,5 @@
 {
-  "_recorded": "2026-12-28, PMS 1.43.6.11212. One film's Genre and Country tags; tag ids, filters and the film's ratingKey removed. The counts are from comparing 10,137 films and shows.",
+  "_recorded": "2026-12-28, PMS 1.43.6.11212. One film's Genre and Country tags; tag ids and filters removed, ratingKey replaced. The counts are from comparing 10,137 films and shows.",
   "_why": "A listing gives the first two genres, the first two countries and the first three of the cast. GET /library/metadata/<ids> gives them all.",
   "_compared": {
     "titles": 10137,
@@ -13,6 +13,7 @@
     "_request": "GET /library/sections/<key>/all?type=1&title=The%20Mummy",
     "Metadata": [
       {
+        "ratingKey": "101",
         "type": "movie",
         "title": "The Mummy",
         "year": 1999,
@@ -36,6 +37,7 @@
     "_request": "GET /library/metadata/<ratingKey>",
     "Metadata": [
       {
+        "ratingKey": "101",
         "type": "movie",
         "title": "The Mummy",
         "year": 1999,

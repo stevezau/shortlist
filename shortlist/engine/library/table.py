@@ -656,7 +656,10 @@ class LibraryTable:
                 [(key, tmdb_id, s.imdb, s.rt_critic, s.rt_audience, s.tmdb, now) for key, tmdb_id, s in rows],
             )
             conn.executemany(
-                "INSERT OR REPLACE INTO full_tags VALUES (?, ?, ?, ?)",
+                # A read that left the title out must not wipe what an earlier one found.
+                "INSERT INTO full_tags VALUES (?, ?, ?, ?) ON CONFLICT (rating_key) DO UPDATE SET "
+                "tmdb_id = excluded.tmdb_id, genres = excluded.genres, countries = excluded.countries "
+                "WHERE excluded.genres IS NOT NULL OR full_tags.tmdb_id != excluded.tmdb_id",
                 [(key, tmdb_id, _joined(s.genres), _joined(s.countries)) for key, tmdb_id, s in rows],
             )
             for key, tmdb_id, scores in rows:

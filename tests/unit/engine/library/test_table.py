@@ -335,11 +335,20 @@ class TestGenresAListingLeavesOut:
         assert table.get([1])[0].genres == self.LISTED
         assert table.unrated(0) == []
 
+    def test_a_later_read_that_leaves_the_title_out_does_not_wipe_them(self, table: LibraryTable):
+        table.save_ratings([(1, 1001, TitleScores())])
+        table.replace_section("1", "b", [row(1, "Old Tomb", genres=self.LISTED, countries="France\nSpain")])
+
+        assert titles(table.search(genres=["horror"], countries=["malta"])) == ["Old Tomb"]
+
     def test_another_title_given_the_same_rating_key_does_not_get_them(self, table: LibraryTable):
         table.replace_section("1", "b", [row(1, "New Tomb", tmdb_id=5, genres=self.LISTED)])
 
         assert table.get([1])[0].genres == self.LISTED
         assert table.unrated(0) == [(1, 5)]
+
+        table.save_ratings([(1, 5, TitleScores())])
+        assert table.unrated(0) == [], "left out of the read, so it waits its turn"
 
     def test_a_file_from_before_they_were_kept_reads_them_without_a_relist(self, table: LibraryTable):
         with closing(sqlite3.connect(table.path)) as conn:

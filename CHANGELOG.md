@@ -148,8 +148,7 @@ All notable changes to this project are documented here. This project follows
 - An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
 - Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title or have excluded genres rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
-- Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
-- Genre avoidance now counts every genre of the titles in your libraries, so a genre Plex lists third or later no longer looks rare.
+- Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more, counts every genre of a library title and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
 - TMDB discover suggests titles from any of a person's top genres, and AI web search credits titles with non-Latin or accented names.
 - A row whose only source isn't set up is left as it is and the run says what is missing. One failed TMDB or Trakt lookup no longer drops the other suggestions.
 - A row set to lean older no longer has Claude, GPT or Gemini search mainly for new releases.
