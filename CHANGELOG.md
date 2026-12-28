@@ -62,6 +62,7 @@ All notable changes to this project are documented here. This project follows
 ### Changed
 
 - The privacy sync and the **Privacy** page finish sooner on a server with hundreds of rows.
+- On a server with a long history, Shortlist does far less work each time someone starts or stops playing something.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.

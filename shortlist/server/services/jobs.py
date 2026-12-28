@@ -1406,7 +1406,7 @@ def _watch_reconcile(state, payload: dict) -> dict:
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
-    changed = reconcile_from_events(state.sessions)
+    changed = reconcile_from_events(state.sessions, payload.get("account_id"))
     if changed:
         invalidate_report_cache()
         state.bus.publish("sync.finished", {"kind": "credited", "ok": True, "count": changed})

@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import batched
 
 from loguru import logger
-from sqlalchemy import Integer, cast, func, select, true
+from sqlalchemy import Integer, cast, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import section_kind
@@ -183,8 +183,8 @@ class _StartEvent:
     title_keys: frozenset[tuple[int, str]] = frozenset()
 
 
-def played(session: Session) -> tuple[set[int], set[int]]:
-    """The accounts and rating keys of every play a credit pass can scan.
+def played(session: Session, only: Among[int] | None = None) -> tuple[set[int], set[int]]:
+    """The accounts and rating keys of every play a credit pass can scan, or of these Plex accounts' plays.
 
     What a pass has to look up, and no more: the pick and snapshot tables grow every night, and the pass
     runs each time anyone starts or stops a video.
@@ -196,15 +196,21 @@ def played(session: Session) -> tuple[set[int], set[int]]:
         query = session.query(model.plex_account_id, model.rating_key, model.show_rating_key).distinct()
         if floor is not None:
             query = query.filter(when >= floor)
+        if only is not None:
+            query = query.filter(model.plex_account_id.in_(only))
         for account_id, rating_key, show_rating_key in query:
             accounts.add(account_id)
             rating_keys.update(k for k in (rating_key, show_rating_key) if k)
     return accounts, rating_keys
 
 
-def delivery_snapshots(session: Session) -> list[RowDeliverySnapshot]:
-    """Every delivery snapshot, oldest first. Read once per pass and handed to both of its readers."""
-    return session.query(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id).all()
+def delivery_snapshots(session: Session, only: Among[int] | None = None) -> list[RowDeliverySnapshot]:
+    """Every delivery snapshot, oldest first, or the shared rows' and these Plex accounts' own."""
+    query = session.query(RowDeliverySnapshot)
+    if only is not None:
+        theirs = select(User.id).where(User.plex_account_id.in_(only))
+        query = query.filter(or_(RowDeliverySnapshot.shared.is_(True), RowDeliverySnapshot.user_id.in_(theirs)))
+    return query.order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id).all()
 
 
 def _delivered(session: Session, rating_keys: set[int] | None) -> Iterator[dict]:
@@ -256,7 +262,7 @@ def tmdb_by_rating_key(
     Args:
         session: Open session.
         rating_keys: Only these keys, or every key when None.
-        snapshots: `delivery_snapshots`, when the caller has already read them.
+        snapshots: every delivery snapshot, when the caller has already read them all.
     """
     query = (
         session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type)
@@ -403,7 +409,10 @@ def title_keys(row: WatchEvent | WatchSession, tmdb_of: dict[int, tuple[int, str
 
 
 def _session_starts(
-    session: Session, since: datetime | None = None, tmdb_of: dict[int, tuple[int, str]] | None = None
+    session: Session,
+    since: datetime | None = None,
+    tmdb_of: dict[int, tuple[int, str]] | None = None,
+    only: Among[int] | None = None,
 ) -> list[tuple[WatchSession, set[tuple[int, str]]]]:
     """Every session row with the title keys it resolves to — one entry per SITTING.
 
@@ -418,6 +427,8 @@ def _session_starts(
     query = session.query(WatchSession)
     if since is not None:
         query = query.filter(WatchSession.started_at >= since)
+    if only is not None:
+        query = query.filter(WatchSession.plex_account_id.in_(only))
     out: list[tuple[WatchSession, set[tuple[int, str]]]] = []
     for row in query.all():
         keys = title_keys(row, tmdb_of)
@@ -427,7 +438,10 @@ def _session_starts(
 
 
 def session_progress(
-    session: Session, since: datetime | None = None, tmdb_of: dict[int, tuple[int, str]] | None = None
+    session: Session,
+    since: datetime | None = None,
+    tmdb_of: dict[int, tuple[int, str]] | None = None,
+    only: Among[int] | None = None,
 ) -> dict[tuple[int, int, str], tuple[datetime, int | None]]:
     """`(plex_account_id, tmdb_id, media_type)` -> the earliest start we saw, and the furthest they got.
 
@@ -439,7 +453,7 @@ def session_progress(
     (70% of rows on a real server), and the type is required because TMDB namespaces its ids.
     """
     out: dict[tuple[int, int, str], tuple[datetime, int | None]] = {}
-    for row, keys in _session_starts(session, since, tmdb_of):
+    for row, keys in _session_starts(session, since, tmdb_of, only):
         for tmdb_id, media_type in keys:
             slot = (row.plex_account_id, tmdb_id, media_type)
             started = row.started_at
@@ -462,9 +476,10 @@ def session_progress(
 
 
 def scan_plays(
-    session: Session, tmdb_of: dict[int, tuple[int, str]] | None = None
+    session: Session, tmdb_of: dict[int, tuple[int, str]] | None = None, only: Among[int] | None = None
 ) -> list[tuple[int, datetime, set[tuple[int, str]]]]:
-    """Every credit-bearing play, oldest first: `(plex_account_id, when, resolved title keys)`.
+    """Every credit-bearing play, oldest first: `(plex_account_id, when, resolved title keys)`. `only` limits it to
+    these Plex accounts.
 
     One scan, two consumers — `event_credits` (personal rows) and `shared_credits` (shared rows) —
     because the sources, the key resolution and the ordering must be identical for the two to agree
@@ -492,7 +507,7 @@ def scan_plays(
             viewed_at=row.started_at,
             title_keys=frozenset(keys),
         )
-        for row, keys in _session_starts(session, floor, tmdb_of)
+        for row, keys in _session_starts(session, floor, tmdb_of, only)
     ]
     # `source='transfer'` rows are somebody ELSE's watches, copied onto this account by the
     # watching-account transfer to carry the true dates across. They are real watches for
@@ -504,6 +519,8 @@ def scan_plays(
     events = session.query(WatchEvent).filter(WatchEvent.source.not_in(NOT_THEIR_PLAY))
     if floor is not None:
         events = events.filter(WatchEvent.viewed_at >= floor)
+    if only is not None:
+        events = events.filter(WatchEvent.plex_account_id.in_(only))
 
     out: list[tuple[int, datetime, set[tuple[int, str]]]] = []
     for event in sorted([*events.all(), *starts], key=lambda e: e.viewed_at):

@@ -2201,6 +2201,13 @@ class TestWatchReconcileTellsTheDashboard:
             pick = s.query(PickRow).filter_by(tmdb_id=550).one()
             assert pick.watched_at is not None and pick.max_percent == 30
 
+    @pytest.mark.parametrize(("account_id", "credited"), [(99, 1), (98, 0)])
+    def test_it_credits_only_the_person_it_was_queued_for(self, app_sessions, account_id, credited):
+        self._world(app_sessions)
+        state, _ = self._state(app_sessions)
+
+        assert jobs._HANDLERS["watch.reconcile"](state, {"account_id": account_id})["users_credited"] == credited
+
     def test_a_second_pass_over_the_same_data_says_nothing(self, app_sessions):
         """A session ends every time anyone stops anything, and this recomputes from the whole event
         log. Announcing a refresh that moved no number has every dashboard on the server refetch for

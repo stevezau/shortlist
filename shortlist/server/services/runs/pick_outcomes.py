@@ -445,13 +445,14 @@ class _CreditInputs:
     _session: Session
     _tmdb_of: dict[int, tuple[int, str]]
     _scan: list[tuple[int, datetime, set[tuple[int, str]]]]
+    _only: frozenset[int] | None
 
     @cached_property
     def progress(self) -> dict[tuple[int, int, str], tuple[datetime, int | None]]:
         """How far each title actually got, keyed the same way the events are. Stamped onto the pick
         so the report can separate "opened and closed" from "gave it a real go" without joining
         sessions on every read."""
-        return session_progress(self._session, attribution_floor(self._session), self._tmdb_of)
+        return session_progress(self._session, attribution_floor(self._session), self._tmdb_of, self._only)
 
     @cached_property
     def observed(self) -> dict[int, set[tuple[int, str]]]:
@@ -463,7 +464,7 @@ class _CreditInputs:
         return out
 
 
-def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
+def _credit_inputs(session: Session, *, snapshot_path: bool, only: frozenset[int] | None = None) -> _CreditInputs:
     """Read the play log once and derive everything the credit passes decide from.
 
     Membership is a question about the PAST — "was this in their row when they pressed play" —
@@ -477,12 +478,14 @@ def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
         session: Open session.
         snapshot_path: Whether the caller also credits titles Plex flags watched with no play behind
             them. That asks about people with no play, so membership then holds everyone.
+        only: Just these Plex accounts, with the credits a pass over everyone would give them.
     """
-    accounts, rating_keys = played(session)
-    snapshots = delivery_snapshots(session)
+    accounts, rating_keys = played(session, only)
+    snapshots = delivery_snapshots(session, only)
     membership = RowMembership(session, snapshots, accounts=None if snapshot_path else accounts)
-    tmdb_of = tmdb_by_rating_key(session, rating_keys, snapshots)
-    scan = scan_plays(session, tmdb_of)
+    # A title's rating key can be recorded in somebody else's row only, so the map always reads every snapshot.
+    tmdb_of = tmdb_by_rating_key(session, rating_keys, snapshots if only is None else None)
+    scan = scan_plays(session, tmdb_of, only)
     return _CreditInputs(
         membership=membership,
         credits=event_credits(session, membership, scan),
@@ -493,10 +496,11 @@ def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
         _session=session,
         _tmdb_of=tmdb_of,
         _scan=scan,
+        _only=only,
     )
 
 
-def reconcile_from_events(sessions: sessionmaker[Session]) -> int:
+def reconcile_from_events(sessions: sessionmaker[Session], account_id: int | None = None) -> int:
     """Apply the credits that PLAYBACK alone can justify, reading nothing from Plex. Returns the
     number of people whose picks changed.
 
@@ -518,10 +522,17 @@ def reconcile_from_events(sessions: sessionmaker[Session]) -> int:
 
     Idempotent, like every job handler: it recomputes from the same events and writes the same
     answers, and `_apply_outcomes` never moves a stamp that is already there.
+
+    Args:
+        sessions: Session factory.
+        account_id: The Plex account that just played something, or None for everyone. A pass over everyone reads
+            every play and every row ever delivered, so on a big server it takes many seconds.
     """
     changed = 0
     with sessions() as session:
-        inputs = _credit_inputs(session, snapshot_path=False)
+        inputs = _credit_inputs(
+            session, snapshot_path=False, only=None if account_id is None else frozenset({account_id})
+        )
         # Before `inputs.progress` is read, so the lazy field is never computed on the path that
         # returns here — which is most stops, since most plays are not of anything we recommended.
         if not inputs.credits and not inputs.shared:
