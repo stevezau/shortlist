@@ -166,7 +166,6 @@ def _schema(properties: dict, required: Sequence[str] = ()) -> dict:
     return {"type": "object", "properties": properties, "required": list(required)}
 
 
-_KIND = {"type": "string", "enum": ["film", "show"]}
 _TEXT = {"type": "string"}
 #: Small models type "excellent 2026 drama" here, which finds titles with those words in their names.
 _SEARCH_WORDS = {
@@ -243,6 +242,7 @@ class Toolbox:
 
     def specs(self) -> list[ToolSpec]:
         """The tools this run offers, ``build_row`` last."""
+        kind = {"type": "string", "enum": [name for name, media in _KINDS.items() if media in self.media]}
         described = (
             ' Words may also describe the story, such as "a slow, sad film about grief".' if self._meaning else ""
         )
@@ -262,7 +262,7 @@ class Toolbox:
                 _schema(
                     {
                         "words": _SEARCH_WORDS,
-                        "kind": _KIND,
+                        "kind": kind,
                         "genres": _NAMES,
                         "without_genres": _NAMES,
                         "year_from": _NUMBER,
@@ -280,7 +280,7 @@ class Toolbox:
                 ToolSpec(
                     "trending",
                     "What is trending right now, marking what the library holds.",
-                    _schema({"kind": _KIND, "when": {"type": "string", "enum": ["day", "week"]}}, ["kind"]),
+                    _schema({"kind": kind, "when": {"type": "string", "enum": ["day", "week"]}}, ["kind"]),
                 )
             )
         if self._search is not None:
@@ -315,7 +315,7 @@ class Toolbox:
             "titles": {"type": "array", "items": _schema({"id": _TEXT, "reason": _TEXT}, ["id", "reason"])},
         }
         if self.ask_missing:
-            wanted = {"title": _TEXT, "year": _NUMBER, "kind": _KIND, "reason": _TEXT}
+            wanted = {"title": _TEXT, "year": _NUMBER, "kind": kind, "reason": _TEXT}
             build["missing"] = {"type": "array", "items": _schema(wanted, ["title", "year", "kind"])}
         specs.append(
             ToolSpec(

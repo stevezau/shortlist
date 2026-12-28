@@ -47,3 +47,11 @@ def test_run_facts_scales_the_recency_line(recency, line):
 
 def test_run_facts_leaves_age_out_at_zero():
     assert facts(recency=0.0) == facts()
+
+
+@pytest.mark.parametrize("recency", [0.2, 1.0, -0.8])
+def test_a_lean_on_release_date_is_not_a_year_limit(recency):
+    line = "This is no reason to set year_from or year_to. Set those only for years named in the request or above."
+
+    assert line in facts(recency=recency).splitlines()
+    assert line not in facts().splitlines()

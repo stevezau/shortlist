@@ -146,6 +146,9 @@ Use the **Let AI pick** tab on the **Library** page when a search isn't enough, 
 they would like". It needs an AI provider. Your [ChatGPT plan](ai.md#use-your-chatgpt-plan) works too when you pick
 for anyone.
 
+Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
+titles and you want older ones too, say "any year" in your request.
+
 1. Say what you are looking for, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.

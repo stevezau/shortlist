@@ -78,13 +78,17 @@ def _limit_lines(limits: RowLimits) -> list[str]:
     return lines
 
 
-def _recency_line(recency: float) -> str:
-    """How hard to lean on release date, in three strengths; "" when age doesn't count."""
+def _recency_lines(recency: float) -> list[str]:
+    """How hard to lean on release date, in three strengths; none when age doesn't count."""
     if not recency:
-        return ""
+        return []
     strength = abs(recency)
     lean = "Lean a little towards" if strength <= 0.33 else "Prefer" if strength <= 0.66 else "Strongly prefer"
-    return f"{lean} {'newer' if recency > 0 else 'older'} titles, unless the request says otherwise."
+    return [
+        f"{lean} {'newer' if recency > 0 else 'older'} titles, unless the request says otherwise.",
+        # A small model otherwise turns the lean into a year limit on every search, even when asked for any year.
+        "This is no reason to set year_from or year_to. Set those only for years named in the request or above.",
+    ]
 
 
 def run_facts(
@@ -116,8 +120,7 @@ def run_facts(
     if watched_share > 0:
         lines.append(f'At most {int(size * watched_share)} of your titles may be ones marked "watched".')
     lines += _limit_lines(limits or RowLimits())
-    if line := _recency_line(recency):
-        lines.append(line)
+    lines += _recency_lines(recency)
     return "\n".join(lines)
 
 
