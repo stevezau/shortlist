@@ -21,8 +21,9 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof ApiModule>()), api }));
 
-const URL_TO_OPEN = "https://auth.openai.com/api/accounts/authorize?state=abc";
-const ADDRESS = "http://127.0.0.1:47899/auth/callback?code=xyz&state=abc";
+const CALLBACK = "http://127.0.0.1:47899/auth/callback";
+const URL_TO_OPEN = `https://auth.openai.com/api/accounts/authorize?redirect_uri=${encodeURIComponent(CALLBACK)}&state=abc`;
+const ADDRESS = `${CALLBACK}?code=xyz&state=abc`;
 
 const status = (over: Partial<ChatGptStatus> = {}): ChatGptStatus => ({
   status: "signed_out",
@@ -76,7 +77,7 @@ describe("ChatGptCard", () => {
 
     await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
 
-    expect(await screen.findByText("a page that can’t load")).toBeVisible();
+    expect(await screen.findByText(/You land on a page that can’t load/)).toBeVisible();
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -120,6 +121,33 @@ describe("ChatGptCard", () => {
 
     act(() => box.blur());
     act(() => void window.dispatchEvent(new Event("focus")));
+    expect(box).not.toHaveFocus();
+  });
+
+  it("leaves the cursor alone when the owner is typing somewhere else", async () => {
+    const user = userEvent.setup();
+    renderCard();
+    const other = document.body.appendChild(document.createElement("input"));
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await user.click(await screen.findByRole("link", { name: "Open ChatGPT" }));
+    act(() => other.focus());
+    act(() => void window.dispatchEvent(new Event("focus")));
+
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
+  it("forgets the trip to ChatGPT when the owner starts again", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await user.click(await screen.findByRole("link", { name: "Open ChatGPT" }));
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+    const box = await screen.findByRole("textbox");
+    act(() => void window.dispatchEvent(new Event("focus")));
+
     expect(box).not.toHaveFocus();
   });
 

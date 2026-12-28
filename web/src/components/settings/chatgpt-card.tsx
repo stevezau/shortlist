@@ -16,8 +16,6 @@ import { useChatGpt, useChatGptChanged, useChatGptModels } from "@/lib/queries";
 import type { ChatGptStatus } from "@/lib/types";
 
 const USAGE_URL = "https://chatgpt.com/settings/usage";
-/** Where every sign-in ends (`REDIRECT_URI` on the server). OpenAI allows an app like this no other address. */
-const CALLBACK = "http://127.0.0.1:47899/auth/callback?";
 const LINK = "inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground";
 
 /** The owner's own ChatGPT plan, a second AI connection beside the provider. */
@@ -123,10 +121,14 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
     },
   });
 
-  // Back from ChatGPT with the address copied: ready to paste.
+  // The server names the address ChatGPT sends the owner to inside the link it made.
+  const callback = start.data ? new URL(start.data.url).searchParams.get("redirect_uri") : null;
+
+  // Back from ChatGPT with the address copied: ready to paste, unless they are typing somewhere else.
   useEffect(() => {
     const back = () => {
-      if (wentToChatGpt.current) field.current?.focus();
+      const typing = document.activeElement?.matches("input, textarea, select");
+      if (wentToChatGpt.current && !typing) field.current?.focus();
       wentToChatGpt.current = false;
     };
     window.addEventListener("focus", back);
@@ -136,6 +138,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
   const begin = () => {
     finish.reset();
     setAddress("");
+    wentToChatGpt.current = false;
     start.mutate();
   };
 
@@ -146,7 +149,8 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
 
   const paste = (event: ClipboardEvent) => {
     const pasted = event.clipboardData.getData("text").trim();
-    if (!pasted.startsWith(CALLBACK) || finish.isPending) return;
+    wentToChatGpt.current = false;
+    if (!callback || !pasted.startsWith(`${callback}?`) || finish.isPending) return;
     event.preventDefault();
     setAddress(pasted);
     finish.mutate(pasted);
@@ -181,8 +185,8 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
             </li>
             <li>
               <p>
-                You land on <strong>a page that can’t load</strong>. That is expected, and you’re nearly done. Copy its
-                whole address, which starts with <span className="[overflow-wrap:anywhere]">http://127.0.0.1</span>.
+                You land on a page that can’t load. That is expected, and you’re nearly done. Copy its whole address,
+                which starts with <span className="[overflow-wrap:anywhere]">http://127.0.0.1</span>.
               </p>
             </li>
             <li className="space-y-2">
@@ -194,7 +198,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
                   ref={field}
                   id={addressId}
                   value={address}
-                  placeholder={`${CALLBACK}code=…`}
+                  placeholder={callback ? `${callback}?code=…` : undefined}
                   autoComplete="off"
                   spellCheck={false}
                   className="min-w-0 flex-1 basis-56"
