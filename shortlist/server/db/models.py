@@ -626,6 +626,9 @@ class Run(Base):
 
 class RunUser(Base):
     __tablename__ = "run_users"
+    # `unique_slug` looks through every row's `rows_considered` while it holds the write lock. The index holds that
+    # column alone, so SQLite need not read the traces stored beside it.
+    __table_args__ = (Index("ix_run_users_rows_considered", "rows_considered"),)
 
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), primary_key=True)
     # RESTRICT: run history is the only copy of what happened. See User's cascade policy.
