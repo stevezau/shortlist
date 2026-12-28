@@ -495,7 +495,13 @@ def test_filing_that_fails_keeps_the_saved_list(sessions, tmp_path, monkeypatch)
     assert result.status == "ok" and row(sessions, row_id)[0] is not None
 
 
-def test_a_persons_searches_start_from_what_they_watched_and_did_not_rate_low(sessions, tmp_path):
+@pytest.mark.parametrize(("use_ratings", "compared"), [(True, [1]), (False, [1, 2])])
+def test_a_persons_searches_start_from_what_they_watched_and_did_not_rate_low(
+    sessions, tmp_path, use_ratings, compared
+):
+    with sessions() as s:
+        SettingsStore(s, Secrets()).set("recommendations.use_plex_ratings", use_ratings)
+        s.commit()
     row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
     watched = [make_watched("Film 1", tmdb_id=1), make_watched("Film 2", tmdb_id=2, user_rating=1.0)]
     similar = MagicMock()
@@ -506,7 +512,7 @@ def test_a_persons_searches_start_from_what_they_watched_and_did_not_rate_low(se
     make(replace(made, similar_titles=similar), sessions, row_id, user_id)
 
     [asked] = similar.nearest.call_args_list
-    assert [row.tmdb_id for row in asked.args[0]] == [1]
+    assert [row.tmdb_id for row in asked.args[0]] == compared
 
 
 def test_a_persons_list_reads_their_history_to_the_rows_length_and_their_watchlist(sessions, tmp_path):

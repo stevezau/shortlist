@@ -70,16 +70,18 @@ class SimilarTitles:
         media: MediaType | None = None,
         section_keys: Collection[str] = (),
         limit: int = 20,
+        among: Collection[int] | None = None,
         keep: Callable[[TitleRow], bool] | None = None,
     ) -> list[TitleRow] | None:
         """The titles most like ``to``, most alike first, never ``to`` itself, one per TMDB title.
 
         Args:
             to: A title of the library, or one `prepare` was given. With several, each title is judged by the one
-                it is most like, and those with no vector yet are passed over.
+                it is most like, these too by the others, and those with no vector yet are passed over.
             media: Only films or only shows.
             section_keys: Only these libraries; empty is every library.
             limit: Most titles returned.
+            among: Only these ratingKeys. Quicker than ``keep`` when few titles pass.
             keep: Titles it answers False for are passed over and do not count towards ``limit``.
 
         Returns:
@@ -105,18 +107,22 @@ class SimilarTitles:
             chosen = self._chosen(np, snapshot, media, section_keys)
             if chosen is None:
                 return None
+            if among is not None:
+                chosen = chosen[np.isin(snapshot.rating_keys[chosen], list(among))]
             anchors = np.empty((VECTOR_BYTES // 2, len(read)), dtype=np.float32)
             for n, (row, vector) in enumerate(read):
                 anchor = np.frombuffer(vector, "<f2").astype(np.float32) - snapshot.means.get(str(row.media), 0)
                 anchors[:, n] = anchor / (np.linalg.norm(anchor) or 1.0)
-                same = (snapshot.tmdb_ids[chosen] == row.tmdb_id) & (snapshot.media[chosen] == str(row.media))
-                chosen = chosen[~same]
             # The cosine of each row and each anchor, both less their mean, without holding a centred copy.
             scores = snapshot.vectors[chosen] @ anchors
             for name, mean in snapshot.means.items():
                 scores[snapshot.media[chosen] == name] -= mean @ anchors
+            for n, (row, _vector) in enumerate(read):
+                same = (snapshot.tmdb_ids[chosen] == row.tmdb_id) & (snapshot.media[chosen] == str(row.media))
+                scores[same, n] = -np.inf
             scores = scores.max(axis=1) / snapshot.centred_lengths[chosen]
-            return self._rows(np, snapshot, chosen, scores, limit, keep)
+            other = np.isfinite(scores)
+            return self._rows(np, snapshot, chosen[other], scores[other], limit, keep)
         except Exception as e:
             logger.warning("similar titles: could not search ({}: {})", type(e).__name__, e)
             return None

@@ -244,10 +244,11 @@ def ask_agent(
         if person:
             try:
                 with deps.sessions() as session:
+                    store = SettingsStore(session, deps.secrets)
                     share = brief.watched_pct
                     if share is None:
-                        share = float(SettingsStore(session, deps.secrets).get("recommendations.watched_pct") or 0.0)
-                    disliked_at = dislike_threshold(SettingsStore(session, deps.secrets))
+                        share = float(store.get("recommendations.watched_pct") or 0.0)
+                    disliked_at = dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
                     if "watchlist" in brief.tools:
                         watchlist = _watchlist(session, user_id)
                     profile = deps.profile_for(session, user_id)

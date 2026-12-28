@@ -99,9 +99,16 @@ class TestNearest:
         assert films.table.revision() == before
         assert len(names(films.nearest(gone))) == 4
 
-    def test_with_several_each_title_is_judged_by_the_one_it_is_most_like(self, films: SimilarTitles):
-        assert names(films.nearest([ANCHOR, FAR])) == ["Near", "Middle"]
-        assert names(films.nearest([MIDDLE, FAR])) == ["Near", "Anchor"]
+    def test_with_several_each_title_is_judged_by_the_one_it_is_most_like_but_itself(self, films: SimilarTitles):
+        # Anchor is judged by Far, the only other one, and Far by Anchor.
+        assert names(films.nearest([ANCHOR, FAR]))[:2] == ["Near", "Middle"]
+        # Each is the other's closest, so both lead.
+        assert set(names(films.nearest([ANCHOR, NEAR]))[:2]) == {"Anchor", "Near"}
+        assert names(films.nearest([ANCHOR])) == names(films.nearest(ANCHOR))
+
+    def test_only_the_asked_titles(self, films: SimilarTitles):
+        assert names(films.nearest(ANCHOR, among={MIDDLE.rating_key, FAR.rating_key})) == ["Middle", "Far"]
+        assert films.nearest(ANCHOR, among=set()) == []
 
     def test_with_several_one_with_no_vector_is_passed_over(self, films: SimilarTitles):
         unread = title(90, "Unread")

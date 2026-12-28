@@ -44,8 +44,8 @@ MISSING_MAX = 10
 THEIR_TASTE = "closest to their taste"
 #: How many of the titles they watched last a search is matched to.
 _LIKED_MAX = 20
-#: How many titles with the words asked for are put in order of taste.
-_WORDS_POOL = 200
+#: How many of the best matches for the words asked for are put in order of taste.
+_WORDS_POOL = 100
 #: A title added longer ago than this is not news worth a field.
 _NEW_DAYS = 90
 _KINDS = {"film": MediaType.MOVIE, "show": MediaType.SHOW}
@@ -420,36 +420,23 @@ class Toolbox:
             "added_since": since,
         }
         limit = LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2
-        by_taste = bool(self._liked) and (sort == THEIR_TASTE or not (words or sort in SORTS))
+        by_taste = bool(self._liked) and sort not in SORTS and not (words and sort == "best match")
         rows: list[TitleRow] = []
         has_words = not words
-        matched_taste = False
+        fell_back = not by_taste
         for media in [kind] if kind else self.media:
             if media not in self.media:
                 continue
             if by_taste and (closest := self._closest_to_taste(words, media, limit, filters)):
-                rows += closest
-                has_words = matched_taste = True
-                continue
-            found = self._table.search(
-                words, media=media, sort=sort, limit=limit, section_keys=self._sections, keep=self._allowed, **filters
-            )
-            has_words = has_words or bool(found)
-            if words and sort not in SORTS and self._meaning is not None:
-                passing = self._table.passing(media=media, section_keys=self._sections, **filters)
-                matched = self._meaning.matching(
-                    words,
-                    media=media,
-                    section_keys=self._sections,
-                    limit=limit,
-                    keep=lambda row, passing=passing: row.rating_key in passing and self._allowed(row),
-                )
-                if matched is not None:
-                    found = _turns(found, matched)[:limit]
+                found, worded = closest
+            else:
+                found, worded = self._matching(words, media, sort, limit, filters)
+                fell_back = fell_back or bool(found)
+            has_words = has_words or worded
             rows += found
         asked = [words, *genres, *(f"no {g}" for g in without), *_filter_words(numbers, rating)]
-        # Said only when it was done: with too few titles read, the order falls back to best match.
-        sort = THEIR_TASTE if matched_taste else "" if sort == THEIR_TASTE else sort
+        # Said only when every kind was: with too few titles read, the order falls back to best match.
+        sort = THEIR_TASTE if rows and not fell_back else "" if sort == THEIR_TASTE else sort
         # A sort alone is no search for words, so it is reported as the order it is.
         order = sort if sort in (THEIR_TASTE, *SORTS) and not any(asked) else ""
         if not order:
@@ -464,29 +451,54 @@ class Toolbox:
             order=order,
         )
 
-    def _closest_to_taste(self, words: str, media: MediaType, limit: int, filters: dict) -> list[TitleRow]:
-        """Titles that pass the search, most like what they watched lately first. Empty when that can't be told."""
-        if self._meaning is None:
-            return []
-        same_kind = [tmdb_id for tmdb_id, kind in self._liked if kind is media][:_LIKED_MAX]
-        liked = self._table.by_tmdb(media, same_kind)
-        if words:
-            found = self._table.search(
-                words, media=media, limit=_WORDS_POOL, section_keys=self._sections, keep=self._allowed, **filters
+    def _matching(
+        self, words: str, media: MediaType, sort: str, limit: int, filters: dict
+    ) -> tuple[list[TitleRow], bool]:
+        """Titles that pass the search, by words and by meaning, and whether any title has the words."""
+        found = self._table.search(
+            words, media=media, sort=sort, limit=limit, section_keys=self._sections, keep=self._allowed, **filters
+        )
+        worded = bool(found)
+        if words and sort not in SORTS and self._meaning is not None:
+            passing = self._table.passing(media=media, section_keys=self._sections, **filters)
+            matched = self._meaning.matching(
+                words,
+                media=media,
+                section_keys=self._sections,
+                limit=limit,
+                keep=lambda row: row.rating_key in passing and self._allowed(row),
             )
+            if matched is not None:
+                found = _turns(found, matched)[:limit]
+        return found, worded
+
+    def _closest_to_taste(
+        self, words: str, media: MediaType, limit: int, filters: dict
+    ) -> tuple[list[TitleRow], bool] | None:
+        """As `_matching`, those most like what they watched lately first. None when that can't be told."""
+        if self._meaning is None:
+            return None
+        # Someone who only watches films still has a taste in shows.
+        keys = [key for key in self._liked if key[1] is media] or self._liked
+        kind = keys[0][1]
+        liked = self._table.by_tmdb(kind, [tmdb_id for tmdb_id, of in keys if of is kind][:_LIKED_MAX])
+        worded = True
+        if words:
+            found, worded = self._matching(words, media, "", _WORDS_POOL, filters)
             passing = {row.rating_key for row in found}
         else:
             passing = self._table.passing(media=media, section_keys=self._sections, **filters)
         if not liked or not passing:
-            return []
+            return None
         nearest = self._meaning.nearest(
             liked,
             media=media,
             section_keys=self._sections,
             limit=limit,
-            keep=lambda row: row.rating_key in passing and self._allowed(row),
+            among=passing,
+            keep=self._allowed,
         )
-        return nearest or []
+        return (nearest, worded) if nearest else None
 
     def _unknown_genres(self, genres: list[str]) -> str:
         """The genres to choose from, when one asked for is not among them: small models invent their own."""
@@ -601,7 +613,9 @@ class Toolbox:
 
     def _similar_titles(self, arguments: dict) -> Answer:
         like = one_line(arguments.get("like"), 150)
-        anchor = self.handed.get(like) or self._named(*_named_year(like), media=tuple(MediaType))
+        title, year = _named_year(like)
+        # A film and a show can share a name, and TMDB's suggestions are of the same kind.
+        anchor = self.handed.get(like) or self._named(title, year) or self._named(title, year, media=tuple(MediaType))
         asked = one_line(like, _ASKED_MAX)
         if anchor is None:
             return Answer("The library doesn't have that title. Name one it holds.", asked, is_error=True)
