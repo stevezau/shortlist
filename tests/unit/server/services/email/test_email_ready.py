@@ -450,6 +450,31 @@ def test_the_test_email_shows_samples_of_each_kind_when_there_is_nothing(mailing
     assert "A sample film" in text and "A sample show" in text
 
 
+def test_the_test_email_shows_a_sample_when_the_owner_has_nothing_ready_to_watch(mailing):
+    mailing.set("email.count", 1)
+
+    ok, said = sender.send_test(mailing.state)
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok
+    assert said.endswith("The title ready to watch is a sample, because your own rows have nothing to show yet.")
+    assert "A sample film" in text and "steve film 1" in text and "A sample show" not in text
+
+
+def test_the_test_email_shows_a_sample_when_there_is_nothing_to_offer_the_owner(mailing):
+    mailing.set("email.count", 1)
+    deliver(mailing, OWNER, [1])
+    with mailing.sessions() as session:
+        session.query(MissingPick).delete()
+        session.commit()
+
+    ok, said = sender.send_test(mailing.state)
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok and said.endswith("The title to request is a sample, because there is none to offer you yet.")
+    assert "Held 1" in text and "A sample show" in text and "A sample film" not in text
+
+
 def test_the_test_email_leaves_out_what_a_real_one_would_and_says_so(mailing):
     mailing.set("email.count", 1)
     mailing.set("requests.enabled", False)

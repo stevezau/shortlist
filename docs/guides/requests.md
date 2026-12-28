@@ -475,7 +475,7 @@ Most titles also link to IMDb. The email is off until you set it up, and starts 
 4. Under **Change the wording** you can write your own **Subject**, put **Your message** at the top, and change **How to
    ask**: how to request a title and what happens then, including whether it is approved first.
 5. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page
-   under **Users**, or your Plex account's if that is empty.
+   under **Users**, or your Plex account's if that is empty. A part with nothing for you yet shows a sample title.
 6. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
    list under **Who gets it**.
 

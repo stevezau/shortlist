@@ -794,7 +794,7 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, str(e)
     if owner is None or contact is None or not contact.address:
         return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
-    titles, ready, sampled = _sample_titles(state, token, cfg, owner, asks)
+    titles, ready, note = _test_titles(state, token, cfg, owner, asks)
     held = len(titles) + len(ready)
     if force_dry_run():
         would = f"{held} {'title' if held == 1 else 'titles'}"
@@ -811,7 +811,6 @@ def send_test(state: State) -> tuple[bool, str]:
     with state.sessions() as session:
         add_audit(session, "email.test", "info", titles=held)
         session.commit()
-    note = " It shows sample titles, because there is nothing to offer you yet." if sampled else ""
     if cfg.count and not asks:
         note += f" It leaves out titles to request. {cfg.ask_problem}"
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
@@ -850,10 +849,14 @@ def _samples(asks: int, ready_count: int) -> tuple[list[MailTitle], list[MailTit
     return ([], [film, show]) if ready_count else ([film, show], [])
 
 
-def _sample_titles(
+def _test_titles(
     state: State, token: str, cfg: EmailConfig, owner: Person, asks: int
-) -> tuple[list[MailTitle], list[MailTitle], bool]:
-    """Up to ``asks`` titles to request and the ones ready to watch for a test, and whether they are samples."""
+) -> tuple[list[MailTitle], list[MailTitle], str]:
+    """Up to ``asks`` titles to request and the ones ready to watch for a test, and a note on any samples.
+
+    A real email leaves out a part with nothing in it. A test shows a sample there, so an owner whose own account
+    has no rows still sees every part they chose.
+    """
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
     try:
@@ -868,9 +871,15 @@ def _sample_titles(
         facts.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
-    if titles or ready:
-        return titles, ready, False
-    return *_samples(asks, cfg.ready_count), True
+    sample_titles, sample_ready = _samples(asks, cfg.ready_count)
+    if not titles and not ready:
+        return sample_titles, sample_ready, " It shows sample titles, because there is nothing to offer you yet."
+    if not titles and sample_titles:
+        return sample_titles, ready, " The title to request is a sample, because there is none to offer you yet."
+    if not ready and sample_ready:
+        note = " The title ready to watch is a sample, because your own rows have nothing to show yet."
+        return titles, sample_ready, note
+    return titles, ready, ""
 
 
 @dataclass(frozen=True)
