@@ -120,12 +120,10 @@ class TestRowsHidden:
 
     def test_visible_collection_keys_lists_what_the_account_sees(self):
         pms = plex_client()
-        pms.sections = lambda: ["s1", "s2"]
-        pms._section_collections = lambda s: (
-            [SimpleNamespace(ratingKey=5), SimpleNamespace(ratingKey=6)]
-            if s == "s1"
-            else [SimpleNamespace(ratingKey=7)]
-        )
+        pms.sections = lambda: [
+            SimpleNamespace(collections=lambda: [SimpleNamespace(ratingKey=5), SimpleNamespace(ratingKey=6)]),
+            SimpleNamespace(collections=lambda: [SimpleNamespace(ratingKey=7)]),
+        ]
         assert pms.visible_collection_keys() == {5, 6, 7}
 
 

@@ -1,0 +1,73 @@
+{
+ "_why": [
+  "A batch of collections carries every <Label>, which the listing never does (pms_collections_listing.json).",
+  "PlexClient._with_labels depends on this: it reads 100 rows a request instead of one."
+ ],
+ "recorded": "2026-12-28",
+ "pms_version": "1.43.6.11212",
+ "request": "GET /library/metadata/<60 live collection keys>,<1 key that does not exist>",
+ "container_size": 60,
+ "_note": "The first Directory, with its ids, dates, names and labels replaced. The key that does not exist is simply absent.",
+ "directory_attributes": [
+  "addedAt",
+  "childCount",
+  "collectionMode",
+  "collectionSort",
+  "content",
+  "contentRating",
+  "guid",
+  "index",
+  "key",
+  "librarySectionID",
+  "librarySectionKey",
+  "librarySectionTitle",
+  "ratingCount",
+  "ratingKey",
+  "smart",
+  "subtype",
+  "summary",
+  "thumb",
+  "title",
+  "titleSort",
+  "type",
+  "updatedAt"
+ ],
+ "directory": {
+  "type": "collection",
+  "key": "/library/collections/<ratingKey>/children",
+  "smart": "1",
+  "collectionMode": "0",
+  "collectionSort": "2"
+ },
+ "label_elements": [
+  "Shortlist_<person>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlistgroup_<n>_<n>",
+  "Shortlist"
+ ],
+ "field_elements": [
+  "title",
+  "titleSort",
+  "thumb",
+  "label"
+ ],
+ "compared_with_reading_each": {
+  "collections": 557,
+  "same_labels": 557,
+  "same_title_and_smart": 557,
+  "requests_batched": 6,
+  "requests_one_by_one": 557
+ },
+ "every_key_missing": 404,
+ "container_library": {
+  "_note": "librarySectionID on the MediaContainer. plexapi copies it onto every row.",
+  "three rows from library 1": "1",
+  "three rows from library 2": "2",
+  "one row from library 1, then one from library 2": "1"
+ }
+}

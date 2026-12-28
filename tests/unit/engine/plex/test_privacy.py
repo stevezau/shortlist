@@ -1288,10 +1288,14 @@ class TestRowsWeCannotHide:
             self._visible = visible
 
         def sections(self):
-            return [SimpleNamespace(key=k, title=k) for k in self._visible]
+            return [
+                SimpleNamespace(key=k, title=k, collections=lambda keys=keys: [self._row(rk) for rk in keys])
+                for k, keys in self._visible.items()
+            ]
 
-        def _section_collections(self, section):
-            return [SimpleNamespace(rating_key=rk, title=f"row {rk}") for rk in self._visible[section.key]]
+        @staticmethod
+        def _row(rating_key):
+            return SimpleNamespace(rating_key=rating_key, title=f"row {rating_key}")
 
         def visible_collection_keys(self):
             return PlexClient.visible_collection_keys(self)

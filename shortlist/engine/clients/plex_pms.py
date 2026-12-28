@@ -863,8 +863,30 @@ class PlexClient:
         scan, every delivery, and every promote — the biggest single source of repeated PMS reads.
         """
         if section.key not in self._collections_cache:
-            self._collections_cache[section.key] = section.collections()
+            self._collections_cache[section.key] = self._with_labels(section.collections())
         return self._collections_cache[section.key]
+
+    def _with_labels(self, listed: list[Collection]) -> list[Collection]:
+        """The listed collections, read again in batches that carry their labels.
+
+        A listing has no labels (`pms_collections_listing.json`), so plexapi asks for each collection by itself
+        when `.labels` is read. A batch carries them all (`pms_collections_batch.json`).
+
+        Pass one library's collections at a time: a batch names only its first row's library, and plexapi gives
+        every row in it that one.
+
+        The listing still decides which collections exist: one the batch leaves out keeps its listed object. One
+        that comes back with no label is still asked for by itself, by plexapi, when `.labels` is read.
+        """
+        if not listed:
+            return listed
+        try:
+            read, _missing = self.fetch_items([_rating_key(collection) for collection in listed])
+        except Exception as e:
+            logger.warning("PMS · collections could not be read in batches, reading each one ({})", type(e).__name__)
+            return listed
+        by_key = {_rating_key(collection): collection for collection in read}
+        return [by_key.get(_rating_key(collection), collection) for collection in listed]
 
     def invalidate_collections_cache(self, section_key: int | None = None) -> None:
         """Make the next collection read hit the PMS: for one library, or for every library with no key.
@@ -1290,10 +1312,10 @@ class PlexClient:
         read can un-hide a live row (see ``privacy.dead_private``, which now requires both sources to
         agree before it removes anything).
 
-        Independent because the marker travels in the TITLE, which arrives inline in the collections
-        listing that a real PMS returns — no per-collection re-read, and therefore not the read that
-        can come back silently empty. Costs no extra PMS calls either: ``_section_collections`` is
-        cached for the run.
+        Independent because the marker travels in the TITLE, a different field from the labels: a read
+        that loses the ``<Label>`` children still carries it. The two can come from one response
+        (``_with_labels``), so this guards against missing labels, not against a wrong answer as a whole.
+        Costs no extra PMS calls: ``_section_collections`` is cached for the run.
 
         Not a replacement for the label read: a marked row with no label is exactly the orphan
         ``sweep_broken_rows`` deletes, and only the label is what a ``label!=`` exclude can match on.
@@ -1304,8 +1326,8 @@ class PlexClient:
     def marked_collections(self) -> dict[int, int]:
         """ratingKey -> marker account id for every marker-carrying collection (a shared row's is 0).
 
-        Read from the titles of the cached listing, like `marked_account_ids`, so it does not depend on the label
-        re-read that can come back empty. A key here that `owned_collections` did not return is a row of ours
+        Read from the titles, like `marked_account_ids`, so it does not depend on the labels, which can come back
+        empty. A key here that `owned_collections` did not return is a row of ours
         whose labels read empty.
         """
         marked: dict[int, int] = {}
@@ -1350,8 +1372,8 @@ class PlexClient:
 
         The guard on the only destructive decision Shortlist makes from a label read. A real PMS does
         NOT return ``<Label>`` children in the section listing — verified on 1.43.3.10861: 103
-        collections, zero labels — so ``collection.labels`` is only ever populated because plexapi
-        silently re-reads each collection behind the attribute access. That is an implementation
+        collections, zero labels — so ``collection.labels`` is populated by a second read: `_with_labels`, or
+        plexapi silently re-reading the collection behind the attribute access. That is an implementation
         detail of a third-party library sitting on the path to ``delete()``. A re-read that FAILS raises
         and is caught; the dangerous case is a re-read that SUCCEEDS carrying no ``<Label>``, which is
         indistinguishable from a genuinely unlabelled row.
@@ -1635,11 +1657,12 @@ class PlexClient:
         """ratingKeys of every collection this client's account can list in any library.
 
         Read AS that account (build the client with its token). A failed read raises: it must never look like
-        "nothing visible".
+        "nothing visible". The plain listing, because the labels `_section_collections` adds cost another read per
+        100 collections, and this runs for every account checked while a trimmed filter waits.
         """
         visible: set[int] = set()
         for section in self.sections():
-            for collection in self._section_collections(section):
+            for collection in section.collections():
                 key = _collection_key(collection)
                 if key is not None:
                     visible.add(key)
@@ -1652,8 +1675,8 @@ class PlexClient:
         An empty label read is not proof (rule 4): a collection that reads as holding no real label must also end
         in the random suffix we add, and a fresh re-read must still show one of those label sets.
         """
-        # The title first: reading `collection.labels` is a PMS round trip per collection, and a foreign one never
-        # has this title.
+        # The title first: a collection with no labels costs a PMS round trip when `.labels` is read, and a foreign
+        # one never has this title.
         if not collection.title.startswith(SENTINEL_TITLE_PREFIX):
             return False
         labels = {name.lower() for name in _label_names(collection)}
