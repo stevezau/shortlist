@@ -476,8 +476,9 @@ def validate(result: object) -> list[dict] | None:
 
 
 def _listed_path(path: str) -> str:
-    """A path as a reviewer may write it, without a leading `./`, `a/` or `b/`."""
-    return re.sub(r"^(\./|[ab]/)", "", path.strip())
+    """A path as a reviewer may write it, without quotes, a leading `./`, `a/` or `b/`, or a line range or note."""
+    path = re.sub(r"(?::\d+(?:-\d+)?|\s\(.*\))$", "", path.strip().strip("`'\""))
+    return re.sub(r"^(\./|[ab]/)", "", path.strip("`'\""))
 
 
 def _total(values: list[object]) -> int | float | None:

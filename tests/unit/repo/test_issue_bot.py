@@ -131,6 +131,7 @@ class TestReply:
             "Install the latest version and pull the new image.",
             "Remove the library from the row, then add a new row for it.",
             "Titles come from The Movie Database, and a new row fills on the next run.",
+            "Shortlist will start again after the container restarts.",
             "Overseerr, Jellyseerr and Seerr all work. Then pick Settings → Requests.",
         ],
     )

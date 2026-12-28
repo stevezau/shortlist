@@ -1462,7 +1462,15 @@ class TestSecondLook:
         assert "code-review did not read 1 app file(s)" in (out / "ai-review.md").read_text()
 
     @pytest.mark.parametrize(
-        "spelling", ["/home/runner/work/pr/shortlist/three.py", "three.py", "./shortlist/three.py"]
+        "spelling",
+        [
+            "/home/runner/work/pr/shortlist/three.py",
+            "three.py",
+            "./shortlist/three.py",
+            "`shortlist/three.py`",
+            "`three.py` (too large)",
+            "shortlist/three.py:10-90",
+        ],
     )
     def test_an_unread_file_counts_however_the_reviewer_spells_it(self, split_job, spelling):
         head, out, _, _, setup, _ = split_job

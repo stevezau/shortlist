@@ -78,7 +78,7 @@ LOSES_DATA = re.compile(
     r"\b(?:config|database|db|volume|folder|directory|library|libraries|shortlist|plex|collections?)\b"
     rf"|\b(?:remov(?:e|ing)|mov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|renam(?:e|ing)){_NEAR}"
     r"\b(?:config|database|db|volume|folder|directory)\b"
-    r"|\b(?:roll(?:ing)? back|start(?:ing)? (?:over|again|from scratch))\b",
+    r"|\b(?:roll(?:ing)? back|start(?:ing)? (?:over|from scratch))\b",
     re.IGNORECASE,
 )
 
