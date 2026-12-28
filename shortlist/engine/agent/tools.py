@@ -234,7 +234,9 @@ class Toolbox:
         self.ask_missing = ask_missing and tmdb is not None
         self._limits = limits or RowLimits()
         self._only = None if only is None else frozenset(only)
-        self._liked = viewer.liked if viewer is not None and similar_titles is not None else ()
+        self._liked: tuple[tuple[int, MediaType], ...] = ()
+        if viewer is not None and similar_titles is not None:
+            self._liked = viewer.liked
         self._searches = 0
         #: ID -> the title, for every ID a tool has returned in this run.
         self.handed: dict[str, TitleRow] = {}
