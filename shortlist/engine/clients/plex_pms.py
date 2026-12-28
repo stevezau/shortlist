@@ -835,6 +835,27 @@ class PlexClient:
             section.shortlist_trailers = str(section.key) in self.trailer_library_keys
         return listed
 
+    def library_moved(self, section: LibrarySection) -> bool:
+        """Whether a library's contents changed since ``section`` was read, by the two times ``GET /library/sections``
+        gives (tests/fixtures/pms_sections_change_count.xml.txt).
+
+        Asks Plex every time, never this client's saved list. Not being able to tell counts as yes.
+        """
+        try:
+            response = http_retry.get(
+                self._server.url("/library/sections", includeToken=False),
+                headers={"X-Plex-Token": self._token},
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+            listed = {element.get("key"): element for element in ET.fromstring(response.text)}
+            now = listed[str(section.key)]
+        except Exception as e:
+            logger.warning("library '{}': could not check it for changes ({})", section.title, type(e).__name__)
+            return True
+        read = getattr(section, "_data", {})
+        return any(now.get(stamp) != read.get(stamp) for stamp in ("updatedAt", "contentChangedAt"))
+
     def _section_collections(self, section: LibrarySection) -> list[Collection]:
         """This section's collections, fetched once per run and reused (busted on create/delete).
 

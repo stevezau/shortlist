@@ -57,6 +57,11 @@ class PendingChanges:
             ids.add(item)
             self._last = now
 
+    @property
+    def held(self) -> bool:
+        """Whether any change is waiting to be queued. Safe to ask from any thread."""
+        return bool(self._ids)
+
     def wait_s(self) -> float | None:
         """Seconds until `take_due` has something, or None when nothing is held."""
         if not self._ids:

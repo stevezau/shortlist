@@ -100,13 +100,14 @@ def _library_index(
     # dial is off — an owner who never enables this makes exactly the call they always did.
     listing: list = []
     wanted: dict = {"listing": listing} if stale_table else {}
+    since = stale_table.revision() if stale_table else None
     if genre_counts is None:
         index = ctx.plex.build_library_index(section, **wanted)
     else:
         index = ctx.plex.build_library_index(section, genre_counts=section_genres, **wanted)
         genre_counts.update(section_genres)
     if stale_table:
-        reader.refresh_section(stale_table, ctx.plex, section, signature, listing=listing)
+        reader.refresh_section(stale_table, ctx.plex, section, signature, listing=listing, since=since)
     if cache_key:
         ctx.index_cache.set(
             cache_key,
