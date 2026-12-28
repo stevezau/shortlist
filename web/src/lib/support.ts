@@ -79,7 +79,7 @@ export function newBugReportUrl(
     "1. ",
     "2. ",
     "",
-    "**Diagnostics** (Copy the full report from Have an issue? It contains no secrets.)",
+    "**Diagnostics** (In Have an issue?, select Switch on the checks, then Copy the summary at the bottom. It includes Plex usernames, so check it before posting.)",
     "",
     "",
     "---",

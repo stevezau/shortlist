@@ -29,9 +29,8 @@ and changes to the review's own files are in [release-and-branching.md](docs/rel
 
 ## On GitHub
 
-- A bot labels each new issue and posts a first reply ([triage.yml](../.github/workflows/triage.yml)). Its AI has
-  no tools and every reply passes a filter; `tests/unit/repo/test_issue_bot.py` holds one case per attack tried.
-  It can still misdirect in plain English, so each reply says it is automatic.
+- A bot labels each new issue and may post a first reply ([triage.yml](../.github/workflows/triage.yml)). Its AI has
+  no tools and only picks from lists; [issue_bot.py](../scripts/issue_bot.py) holds every sentence it can post.
 - `needs reply` means someone is waiting on you; `waiting response` means the bot asked the author for details.
   Unanswered requests close after three weeks.
 - Comment `@claude` on an issue or PR to plan it on a fresh runner. It is read-only until you comment `@claude go`
