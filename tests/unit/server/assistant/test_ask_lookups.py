@@ -184,6 +184,13 @@ class TestPersonWatches:
 
         assert ask_lookups.person_watches(state, name, "30")["person"] == "Jane Doe"
 
+    @pytest.mark.parametrize(("name", "account"), [("mike@(hidden)", 9), ("mike@example.com", 9), ("mike", 2)])
+    def test_an_address_is_never_mixed_up_with_the_name_it_starts_with(self, state, name, account):
+        _add(state, User(id=9, plex_account_id=9, username="mike@example.com", slug="mike-2", user_type="shared"))
+
+        with state.sessions() as session:
+            assert ask_lookups._person(session, name).id == account
+
     @pytest.mark.parametrize(("name", "close"), [("ara", "Sarah"), ("mikae", "mikaela"), ("mi", "mike, mikaela")])
     def test_a_part_of_a_word_suggests_names_and_answers_about_nobody(self, state, name, close):
         with pytest.raises(ToolError, match=f"Close names: {close}. Ask the owner who they mean."):

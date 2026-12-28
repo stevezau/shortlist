@@ -153,10 +153,12 @@ def _shared_row(
     for user in audience:
         # Empty for someone this run builds no rows for. Reading everyone takes a minute or more on a large
         # server, so the next shared row reuses what this one read.
-        if not user.history and user.slug not in ctx.shared_histories:
-            fetched = ctx.history_source.fetch(user)
-            ctx.shared_histories[user.slug] = [item for item in fetched if not item.only_played_earlier]
-        for item in user.history or ctx.shared_histories[user.slug]:
+        history = user.history or ctx.shared_histories.get(user.slug)
+        if history is None:
+            history = [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
+            if not user.history_read_failed:
+                ctx.shared_histories[user.slug] = history
+        for item in history:
             if since is not None:
                 if is_undated(item.watched_at):
                     undated += 1

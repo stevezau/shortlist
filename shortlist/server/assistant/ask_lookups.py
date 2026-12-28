@@ -35,7 +35,7 @@ from shortlist.server.notifications import SOURCE_NAMES, build_notifications
 from shortlist.server.services import report_service
 from shortlist.server.services.audit import service_error_filters
 from shortlist.server.services.library import find
-from shortlist.server.services.redaction import HIDDEN_DOMAIN, known_identifiers, redact_all
+from shortlist.server.services.redaction import hide_address_domains, known_identifiers, redact_all
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids, current_snapshots
 from shortlist.server.services.rows.wizard_facts import read_wizard_facts
 from shortlist.server.settings_store import SettingsStore
@@ -66,17 +66,15 @@ def _person(session: Session, name: str) -> User:
         ToolError: Nobody, or more than one person, has it. Names it is only a part of are suggested, never used:
             "Ann" must not answer with what Joanna watched.
     """
-    wanted = name.strip().casefold().removesuffix(HIDDEN_DOMAIN)
-    people = session.scalars(select(User).where(User.removed_at.is_(None)).order_by(User.id)).all()
+    wanted = name.strip().casefold()
+    people = []
+    for person in session.scalars(select(User).where(User.removed_at.is_(None)).order_by(User.id)):
+        names = [value for value in (person.nickname, person.friendly_name, person.username) if value]
+        # The AI is shown an e-mail address without its domain, and asks by what it was shown.
+        people.append((person, {value.casefold() for name in names for value in (name, hide_address_domains(name))}))
 
     def named(fits: Callable[[str], bool]) -> list[User]:
-        return [
-            person
-            for person in people
-            if any(
-                value and fits(value.casefold()) for value in (person.nickname, person.friendly_name, person.username)
-            )
-        ]
+        return [person for person, values in people if any(map(fits, values))]
 
     word = re.compile(rf"(?<!\w){re.escape(wanted)}(?!\w)")
     found = named(lambda value: value == wanted) or (named(lambda value: bool(word.search(value))) if wanted else [])
