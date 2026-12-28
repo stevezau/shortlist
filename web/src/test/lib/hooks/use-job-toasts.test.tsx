@@ -8,19 +8,21 @@ import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 const {
   getJobs,
   getJobCatalog,
-  toastLoading,
+  toastStarted,
   toastSuccess,
   toastError,
+  toastDismiss,
 } = vi.hoisted(() => ({
   getJobs: vi.fn(),
   getJobCatalog: vi.fn(),
-  toastLoading: vi.fn(),
+  toastStarted: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  toastDismiss: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
-  toast: { loading: toastLoading, success: toastSuccess, error: toastError },
+  toast: Object.assign(toastStarted, { success: toastSuccess, error: toastError, dismiss: toastDismiss }),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -103,9 +105,10 @@ beforeEach(() => {
   getJobs.mockResolvedValue([]);
   getJobCatalog.mockReset();
   getJobCatalog.mockResolvedValue([]);
-  toastLoading.mockClear();
+  toastStarted.mockClear();
   toastSuccess.mockClear();
   toastError.mockClear();
+  toastDismiss.mockClear();
 });
 
 describe("useJobToasts", () => {
@@ -134,7 +137,7 @@ describe("useJobToasts", () => {
     await waitFor(() => expect(getJobCatalog).toHaveBeenCalled());
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
-    expect(toastLoading).not.toHaveBeenCalled();
+    expect(toastStarted).not.toHaveBeenCalled();
   });
 
   it("announces a job that finished between two polls", async () => {
@@ -147,7 +150,7 @@ describe("useJobToasts", () => {
 
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Back up the database", {
-        id: "job-7",
+        id: "job-7-ended",
         description: "Removed 2 rows",
       }),
     );
@@ -160,7 +163,7 @@ describe("useJobToasts", () => {
 
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Back up the database", {
-        id: "job-8",
+        id: "job-8-ended",
         description: "Plex is down",
       }),
     );
@@ -170,14 +173,29 @@ describe("useJobToasts", () => {
     const { poll } = await renderToasts();
 
     await poll([job({ id: 9, status: "running" })]);
-    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
+    expect(toastStarted).toHaveBeenCalledWith(
+      "Back up the database…",
+      expect.objectContaining({ id: "job-9", duration: 5_000 }),
+    );
     expect(toastSuccess).not.toHaveBeenCalled();
 
     await poll([job({ id: 9, status: "done", detail: "All good" })]);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
-    // Same toast id, so the spinner is REPLACED rather than stacking a second card.
-    expect(toastSuccess.mock.calls[0]?.[1]).toMatchObject({ id: "job-9" });
-    expect(toastLoading).toHaveBeenCalledTimes(1);
+    // The first message is taken down if it is still up, rather than stacking a second card on it.
+    expect(toastDismiss).toHaveBeenCalledWith(toastStarted.mock.calls[0]?.[1].id);
+    expect(toastStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the first message down when the job fails, too", async () => {
+    const { poll } = await renderToasts();
+
+    await poll([job({ id: 14, status: "running" })]);
+    await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
+
+    await poll([job({ id: 14, status: "failed", error: "Plex is down" })]);
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastDismiss).toHaveBeenCalledWith(toastStarted.mock.calls[0]?.[1].id);
   });
 
   it("does not pop a spinner toast for a job the timer started, only for work someone asked for", async () => {
@@ -187,10 +205,10 @@ describe("useJobToasts", () => {
 
     await poll([job({ id: 10, kind: "privacy.sync", status: "running", payload: { scheduled: true } })]);
     await act(async () => {});
-    expect(toastLoading).not.toHaveBeenCalled();
+    expect(toastStarted).not.toHaveBeenCalled();
 
     await poll([job({ id: 11, kind: "privacy.sync", status: "running", payload: {} })]);
-    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
   });
 
   it("does not pop a spinner toast for a library read Shortlist queued by itself", async () => {
@@ -199,10 +217,10 @@ describe("useJobToasts", () => {
 
     await poll([job({ id: 12, kind: "library.index", status: "running", payload: { automatic: true, connected: true } })]);
     await act(async () => {});
-    expect(toastLoading).not.toHaveBeenCalled();
+    expect(toastStarted).not.toHaveBeenCalled();
 
     await poll([job({ id: 13, kind: "library.index", status: "running", payload: { full: true } })]);
-    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -248,7 +266,7 @@ describe("useJobToasts — not announcing the same decision twice", () => {
     expect(toastSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it("puts up no spinner toast for a per-user job, since nothing would ever take it down", async () => {
+  it("puts up no spinner toast for a per-user job, since nothing would say how it ended", async () => {
     const { poll } = await renderToasts();
 
     await poll([job({ id: 7, kind: "user.cleanup", status: "queued" })]);
@@ -256,7 +274,7 @@ describe("useJobToasts — not announcing the same decision twice", () => {
     await poll([job({ id: 7, kind: "user.cleanup", status: "done" })]);
     await act(async () => {});
 
-    expect(toastLoading).not.toHaveBeenCalled();
+    expect(toastStarted).not.toHaveBeenCalled();
   });
 
   it("still announces a per-user job that FAILS", async () => {
