@@ -9,7 +9,6 @@ import {
   type RowKindChoice,
 } from "@/lib/rows/row-kind-meta";
 import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/rows/row-templates.generated";
-import { DEFAULT_ROW_LANGUAGE } from "@/lib/rows/row-language";
 import { findRowTemplate, inLanguage } from "@/lib/rows/row-templates";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasons/seasonal-sources";
 import type { CollectionInput, RowSources } from "@/lib/types";
@@ -52,8 +51,8 @@ export interface RowKindContext {
   builtinSeasons: readonly string[];
   /** The pause-all switch (`paused_all`): no run or Plex pass happens until it is lifted. */
   pausedAll?: boolean;
-  /** `row.language`: what a name this switch proposes is written in. English when omitted. */
-  language?: string;
+  /** `row.language`: what a name this switch proposes is written in. */
+  language: string;
 }
 
 type KindGlobals = Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName">;
@@ -955,7 +954,7 @@ const FILL_TEMPLATE_ID: Readonly<Record<RowFill, string>> = {
   popular: "popular-here",
 };
 
-function templateName(fill: RowFill, language = DEFAULT_ROW_LANGUAGE): string {
+function templateName(fill: RowFill, language: string): string {
   const template = findRowTemplate(FILL_TEMPLATE_ID[fill]);
   const name = template && inLanguage(template, language).values.name;
   if (!name) throw new Error(`No row template names the ${fill} kind`);

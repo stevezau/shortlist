@@ -147,9 +147,12 @@ describe("RowNewPage", () => {
     expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
   });
 
-  it("opens the full editor with the name in that language", async () => {
-    getSettings.mockResolvedValue({ "row.language": "da" });
-    renderPage("/rows/new/full?template=from-the-vault", <RowEditPage />);
+  it("opens the full editor with the name in that language, however late the settings arrive", async () => {
+    let arrive: (settings: object) => void = () => undefined;
+    getSettings.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const client = renderPage("/rows/new/full?template=from-the-vault", <RowEditPage />);
+    await waitFor(() => expect(client.getQueryData(queryKeys.collections)).toEqual([]));
+    await act(async () => arrive({ "row.language": "da" }));
 
     expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("🕰️ {library_name} fra gemmerne");
   });

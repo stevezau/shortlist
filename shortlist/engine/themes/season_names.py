@@ -137,7 +137,7 @@ SEASON_NAMES: dict[str, dict[str, str]] = {
         "fathers_day": "Dzień Ojca",
         "fathers_day_au_nz": "Dzień Ojca",
         "star_wars_day": "Dzień Gwiezdnych wojen",
-        "star_trek_day": "Dzień Star Trek",
+        "star_trek_day": "Dzień Star Treka",
         "james_bond_day": "Dzień Jamesa Bonda",
         "earth_day": "Dzień Ziemi",
         "pride_month": "Miesiąc Dumy",

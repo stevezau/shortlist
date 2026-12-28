@@ -581,7 +581,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "because-you-watched": "🎯 Porque você assistiu a {top_seed}",
     "seen-it-already": "☕ Para ver de novo: {library_name}",
     "your-requests": "📬 A seu pedido: {library_name}",
-    "from-your-watchlist": "🔖 {library_name} da sua lista",
+    "from-your-watchlist": "🔖 {library_name} da Minha Lista",
     "trailers": "{library_name}: adicione à Minha Lista para receber o título",
     "fresh-finds": "🌱 Novidades para experimentar: {library_name}",
     "seasonal": "{season_emoji} {season}: nossa seleção",

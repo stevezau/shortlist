@@ -42,7 +42,7 @@ export function RowLanguageField({ settings }: { settings: Settings }) {
         ))}
       </Select>
       <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-        Used to name rows you add from now on, and seasons in every row from its next run; names you typed stay.
+        Used for rows you add, and for season names in every row from its next run. Names you typed stay.
       </p>
     </div>
   );

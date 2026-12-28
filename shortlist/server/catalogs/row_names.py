@@ -9,8 +9,6 @@ A library can be called anything ("Film", "Serier"), so a name never inflects a 
 
 from __future__ import annotations
 
-from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE
-
 MOVIE_NIGHT = "movie-night-together"
 WATCHED_AT_HOME = "watched-at-home"
 
@@ -141,7 +139,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         "because-you-watched": "🎯 Porque você assistiu a {top_seed}",
         "seen-it-already": "☕ Para ver de novo: {library_name}",
         "your-requests": "📬 A seu pedido: {library_name}",
-        "from-your-watchlist": "🔖 {library_name} da sua lista",
+        "from-your-watchlist": "🔖 {library_name} da Minha Lista",
         "trailers": "{library_name}: adicione à Minha Lista para receber o título",
         "fresh-finds": "🌱 Novidades para experimentar: {library_name}",
         "seasonal": "{season_emoji} {season}: nossa seleção",
@@ -189,7 +187,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
 }
 
 
-def row_name(key: str, english: str, language: str = DEFAULT_ROW_LANGUAGE) -> str:
+def row_name(key: str, english: str, language: str) -> str:
     """A ready-made row's name in ``language``, or its English one where there is no other.
 
     Args:

@@ -4311,7 +4311,7 @@ GET /api/catalogs/settings
 GET /api/catalogs/templates
 ```
 
-`settings` -> `[setting definitions]`: every setting Shortlist knows, with its options, numeric range, prerequisites and what changing it affects. `templates` -> `[row template definitions]`: the templates Add a row offers, with their creation defaults. Both require the owner browser session. They describe what exists and carry none of your values.
+`settings` -> `[setting definitions]`: every setting Shortlist knows, with its options, numeric range, prerequisites and what changing it affects. `templates` -> `[row template definitions]`: the templates Add a row offers, with their creation defaults. Both require the owner browser session. They describe what exists and carry none of your values, except that a template's row name is in the language set in `row.language`.
 
 ## Requests
 

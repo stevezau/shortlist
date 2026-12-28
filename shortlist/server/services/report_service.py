@@ -567,8 +567,8 @@ class RowNamer:
         # A seasonal row's name follows the calendar and a report spans it, so it reads as what it is.
         template = template.replace(placeholders.SEASON_EMOJI, "").replace(placeholders.SEASON, "Seasonal")
         name = _PLACEHOLDER.sub(lambda m: library if m.group(0) == placeholders.LIBRARY_NAME else "\u2026", template)
-        # Collapse the space the placeholder left behind, so it reads "watched…" not "watched …".
-        name = " ".join(name.split()).replace(" \u2026", "\u2026")
+        # Drop the space the placeholder left behind, so it reads "watched…" not "watched …", but not one after a colon.
+        name = re.sub(r"(?<!:) \u2026", "\u2026", " ".join(name.split()))
         if any(char.isalnum() for char in name):
             return name
         # A template that is nothing but a placeholder ("{top_seed}" alone) would render as a bare "…".

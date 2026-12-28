@@ -647,6 +647,9 @@ class TestRowNamerLabel:
             self.label(sessions, "👥 Popular {library_name} on Home Server", library="") == "👥 Popular on Home Server"
         )
 
+    def test_the_space_after_a_colon_stays(self, sessions):
+        assert self.label(sessions, "🎯 Po obejrzeniu: {top_seed}") == "🎯 Po obejrzeniu: …"
+
     def test_a_trailing_per_person_placeholder_becomes_an_ellipsis(self, sessions):
         """The case this exists for — and no space before it."""
         assert self.label(sessions, "🎯 Because you watched {top_seed}") == "🎯 Because you watched…"
