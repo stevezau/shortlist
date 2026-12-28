@@ -144,9 +144,9 @@ they would like". It needs an AI provider. Your [ChatGPT plan](ai.md#use-your-ch
 for anyone.
 
 1. Say what you are looking for, and choose films, shows or both.
-2. Leave **Pick for** on **Anyone**, or choose a person. The AI then reads what they watched and what is on their
-   Watchlist, and leaves out titles they have watched.
-3. Click **Find titles**. It takes about a minute, and each look-up shows as it happens.
+2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
+   their Watchlist, and leaves out titles they have watched.
+3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens.
 
 You get titles from your library with a reason for each. Under **What it looked up**, click a count such as
 **31 titles** to see what that look-up found. **Make an AI row from this** opens a new

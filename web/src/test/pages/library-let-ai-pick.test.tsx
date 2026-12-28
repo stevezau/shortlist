@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { AgentRun, AgentStatus, User } from "@/lib/types";
 import { LibraryPage } from "@/pages/library";
 
@@ -41,6 +42,7 @@ const HEAT = { media: "movie", tmdb_id: 949, title: "Heat", year: 1995, reason: 
 function run(patch: Partial<AgentRun> = {}): AgentRun {
   return {
     id: 5,
+    user_id: null,
     status: "ok",
     name: "Clever Thrillers",
     idea: "Heists that go wrong.",
@@ -166,6 +168,7 @@ describe("Let AI pick on the Library page", () => {
   });
 
   it("makes a row for that person only", async () => {
+    api.getAgentRun.mockResolvedValue(run({ user_id: 3 }));
     const router = renderAt("/library?tab=ai&ask=Clever+thrillers&for=3&media=movie&run=5");
     await screen.findByRole("option", { name: "sarah" });
     await userEvent.click(await screen.findByRole("button", { name: "Make an AI row from this" }));
@@ -177,7 +180,73 @@ describe("Let AI pick on the Library page", () => {
       media: "movie",
       audience: "subset",
       audience_user_ids: [3],
+      watched_pct: 0,
+      agent_max_steps: 14,
+      agent_max_tokens: 250_000,
     });
+  });
+
+  it.each([
+    ["can't be read", () => api.getUsers.mockRejectedValue(new ApiError(500, "The list of people failed."))],
+    ["no longer has them", () => api.getUsers.mockResolvedValue([{ ...SARAH, enabled: false }])],
+  ])("never turns one person's list into a request or a row for everyone when Users %s", async (_why, arrange) => {
+    arrange();
+    api.getAgentRun.mockResolvedValue(run({ user_id: 3 }));
+    renderAt("/library?tab=ai&ask=Clever+thrillers&for=3&run=5");
+
+    expect(await screen.findByRole("heading", { name: "Clever Thrillers" })).toBeInTheDocument();
+    expect(await screen.findByText(/The list of people failed\.|turned off or gone\. Choose who/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Pick for" })).not.toHaveDisplayValue("Anyone");
+    expect(find()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
+  });
+
+  it("clears the list when films or shows is changed, so a row is never made for the other kind", async () => {
+    const router = renderAt("/library?tab=ai&ask=Clever+thrillers&run=5");
+    await screen.findByRole("heading", { name: "Clever Thrillers" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Shows" }));
+
+    expect(screen.queryByRole("heading", { name: "Clever Thrillers" })).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe("?tab=ai&ask=Clever+thrillers&media=show");
+  });
+
+  it("says when an answer is no longer kept, with nothing to retry", async () => {
+    api.getAgentRun.mockRejectedValue(new ApiError(404, "No such run."));
+    renderAt("/library?tab=ai&ask=Clever+thrillers&run=999");
+
+    expect(await screen.findByText("That answer is no longer kept. Click Find titles to ask again.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(find()).toBeEnabled();
+  });
+
+  it("goes on showing a request that was running when the page was reloaded", async () => {
+    api.getAgentRun.mockResolvedValue(run({ status: "running", picks: [], finished_at: null }));
+    renderAt("/library?tab=ai&ask=Clever+thrillers&run=5");
+
+    expect(await screen.findByRole("heading", { name: "Looking for titles" })).toBeInTheDocument();
+    expect(await screen.findByText("42 titles")).toBeInTheDocument();
+    expect(find()).toBeDisabled();
+    expect(api.tryAgentRow).not.toHaveBeenCalled();
+  });
+
+  it("says why it could not start", async () => {
+    api.tryAgentRow.mockRejectedValue(new ApiError(409, "Another try is still running. Wait for it to finish."));
+    renderAt("/library?tab=ai&ask=Clever+thrillers");
+    await box();
+    await userEvent.click(find());
+
+    expect(await screen.findByText(/Another try is still running/)).toBeInTheDocument();
+    expect(find()).toBeEnabled();
+  });
+
+  it("keeps what was typed while looking at the search", async () => {
+    renderAt("/library?tab=ai");
+    await userEvent.type(await box(), "Quiet films for Sunday");
+    await userEvent.click(screen.getByRole("tab", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Let AI pick" }));
+
+    expect(await box()).toHaveValue("Quiet films for Sunday");
   });
 
   it("starts from what was searched for", async () => {
@@ -189,7 +258,14 @@ describe("Let AI pick on the Library page", () => {
     expect(api.tryAgentRow).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("tab", { name: "Search" }));
-    expect(await screen.findByRole("searchbox")).toHaveValue("heists");
+    const search = await screen.findByRole("searchbox");
+    expect(search).toHaveValue("heists");
+
+    // Untouched, it follows the next search.
+    await userEvent.clear(search);
+    await userEvent.type(search, "comedies{Enter}");
+    await userEvent.click(screen.getByRole("tab", { name: "Let AI pick" }));
+    expect(await box()).toHaveValue("comedies, released 1995 or later, Crime");
   });
 
   it("is offered when a search finds nothing", async () => {

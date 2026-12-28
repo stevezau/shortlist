@@ -138,8 +138,8 @@ it for goes to OpenAI.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, Let AI pick and AI rows with a new list on a schedule send
-when something was watched.
+only as the part before the @. Only Ask Shortlist, Let AI pick for one person, and AI rows with a new list on
+a schedule send when something was watched.
 
 ## What if I uninstall?
 

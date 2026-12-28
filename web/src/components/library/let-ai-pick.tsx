@@ -5,12 +5,13 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState, QueryBoundary } from "@/components/query-boundary";
-import { AgentList, AgentSteps } from "@/components/rows/agent/agent-result";
+import { AgentFailure, AgentList, AgentSteps } from "@/components/rows/agent/agent-result";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { personName } from "@/lib/people/user-names";
@@ -32,7 +33,7 @@ import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import type { AgentRun, AgentStatus, User } from "@/lib/types";
 
 const TOOLS: AgentTool[] = ["trending", "web", "similar", "popular", "watchlist"];
-/** Roomier than a row's own limits: nobody is waiting at night, and a request here can be about anything. */
+/** Roomier than a new row's: a request here can be about anything. A row made from the answer keeps them. */
 const LIMITS = { max_steps: 14, max_tokens: 250_000 };
 
 const YEAR = new Date().getFullYear();
@@ -48,7 +49,8 @@ const FOR_ONE = [
 ];
 
 /** Why nothing can be asked for now, or null. */
-function blocked(status: AgentStatus, person: User | undefined): string | null {
+function blocked(status: AgentStatus, person: User | undefined, gone: boolean): string | null {
+  if (gone) return "The person this was for is turned off or gone. Choose who to pick for.";
   if (person && needsApiKey(status, "person")) {
     return "Picking for one person needs an API key. Your ChatGPT plan can pick for anyone.";
   }
@@ -81,13 +83,17 @@ export function LetAiPick() {
   );
 }
 
-/** The request, who it is for and the list made live in the address, so Back and a reload keep them. */
+/** The request, who it is for and the answer live in the address, so another page and a reload keep them. */
 function Picker({ status }: { status: AgentStatus }) {
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
   const navigate = useNavigate();
-  const users = (useUsers().data ?? []).filter((user) => user.enabled);
-  const person = users.find((user) => String(user.id) === params.get("for"));
+  const everyone = useUsers();
+  const users = (everyone.data ?? []).filter((user) => user.enabled);
+  const wanted = params.get("for");
+  const person = users.find((user) => String(user.id) === wanted);
+  // Never picked for anyone instead: that is another request, and it costs money.
+  const unknown = wanted !== null && person === undefined;
   const chosen = params.get("media");
   const media: Media = chosen === "movie" || chosen === "show" ? chosen : "both";
   const [text, setText] = useState(params.get("ask") ?? "");
@@ -110,19 +116,24 @@ function Picker({ status }: { status: AgentStatus }) {
   const box = useId();
   const who = useId();
   const scope = person ? "person" : "everyone";
-  const reason = blocked(status, person);
+  const reason = blocked(status, person, unknown && everyone.data !== undefined);
+  const lost = run.error instanceof ApiError && run.error.status === 404;
   const short = request.length > 0 && request.length < AGENT_PROMPT_MIN;
-  const patch = agentScopePatch(scope, TOOLS.filter((tool) => toolAvailable(tool, status)));
+  const tools = TOOLS.filter((tool) => toolAvailable(tool, status));
 
   const ask = () =>
-    go({ prompt: request, scope, tools: patch.agent_tools, media, user_id: person?.id ?? null, watched_pct: 0, ...LIMITS });
+    go({ prompt: request, scope, tools: agentScopePatch(scope, tools).agent_tools, media, user_id: person?.id ?? null, watched_pct: 0, ...LIMITS });
+  // Who the answer was made for, not who the address names: a list for one person never becomes a row for everyone.
+  const madeFor = tried?.user_id ?? null;
   const makeRow = () =>
     void navigate("/rows/new/full?template=ai-agent", {
       state: {
-        ...patch,
+        ...agentScopePatch(madeFor === null ? "everyone" : "person", tools),
         agent_prompt: params.get("ask") || request,
+        agent_max_steps: LIMITS.max_steps,
+        agent_max_tokens: LIMITS.max_tokens,
         media,
-        ...(person ? { audience: "subset", audience_user_ids: [person.id] } : {}),
+        ...(madeFor === null ? {} : { audience: "subset", audience_user_ids: [madeFor], watched_pct: 0 }),
       },
     });
 
@@ -147,6 +158,8 @@ function Picker({ status }: { status: AgentStatus }) {
             value={text}
             className="min-h-16 bg-card text-base"
             onChange={(event) => setText(event.target.value)}
+            // Kept for coming back, but never put in place of the request an answer was for.
+            onBlur={() => !running && !params.has("run") && change({ ask: request })}
           />
           {!running && !tried && (
             <ul aria-label="Examples" className="flex flex-wrap gap-2">
@@ -157,7 +170,10 @@ function Picker({ status }: { status: AgentStatus }) {
                     variant="outline"
                     size="sm"
                     className="h-auto min-h-8 whitespace-normal text-left font-normal"
-                    onClick={() => setText(example)}
+                    onClick={() => {
+                      setText(example);
+                      change({ ask: example });
+                    }}
                   >
                     {example}
                   </Button>
@@ -172,7 +188,7 @@ function Picker({ status }: { status: AgentStatus }) {
             <Select
               id={who}
               className="w-48 sm:w-56"
-              value={person?.id ?? ""}
+              value={wanted ?? ""}
               disabled={running}
               onChange={(event) => {
                 clear();
@@ -180,6 +196,7 @@ function Picker({ status }: { status: AgentStatus }) {
               }}
             >
               <option value="">Anyone</option>
+              {unknown && <option value={wanted}>{everyone.data ? "Someone turned off or gone" : "Loading"}</option>}
               {users.map((user) => (
                 <option key={user.id} value={user.id}>
                   {personName(user)}
@@ -191,10 +208,13 @@ function Picker({ status }: { status: AgentStatus }) {
             ariaLabel="Films or shows"
             joined
             value={media}
-            options={MEDIA_OPTIONS}
-            onChange={(next) => change({ media: next === "both" ? null : next })}
+            options={MEDIA_OPTIONS.map((option) => ({ ...option, disabled: running }))}
+            onChange={(next) => {
+              clear();
+              change({ media: next === "both" ? null : next, run: null });
+            }}
           />
-          <Button type="submit" loading={running} disabled={reason !== null || request.length < AGENT_PROMPT_MIN}>
+          <Button type="submit" loading={running} disabled={reason !== null || unknown || request.length < AGENT_PROMPT_MIN}>
             Find titles
           </Button>
         </div>
@@ -213,23 +233,27 @@ function Picker({ status }: { status: AgentStatus }) {
         {running ? "Looking for titles" : tried?.status === "ok" ? `Found ${plural(tried.picks.length, "title")}` : ""}
       </p>
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
-      {runFailed && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
+      {wanted !== null && everyone.isError && (
+        <ErrorState compact error={everyone.error} onRetry={() => void everyone.refetch()} />
+      )}
+      {lost && <p className="text-sm text-muted-foreground">That answer is no longer kept. Click Find titles to ask again.</p>}
+      {runFailed && !lost && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && (
         <section className="space-y-2" aria-labelledby={`${box}-doing`}>
           <h2 id={`${box}-doing`} className="flex items-center gap-3 text-lg font-semibold">
             <Loader2 aria-hidden="true" className="size-5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
             Looking for titles
           </h2>
-          <p className="text-sm text-muted-foreground">This takes about a minute. Each step shows here as it happens.</p>
+          <p className="text-sm text-muted-foreground">This can take a minute or two. Each step shows here as it happens.</p>
           {run.data && <AgentSteps steps={run.data.steps} />}
         </section>
       )}
-      {tried && <Answer run={tried} onMakeRow={makeRow} />}
+      {tried && <Answer run={tried} onMakeRow={madeFor === null || users.some((user) => user.id === madeFor) ? makeRow : undefined} />}
     </div>
   );
 }
 
-function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow: () => void }) {
+function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow?: () => void }) {
   if (run.status === "ok") {
     return (
       <div className="space-y-4">
@@ -237,12 +261,14 @@ function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow: () => void }) {
           run={run}
           level={2}
           action={
-            <div className="space-y-1 sm:text-right">
-              <Button type="button" variant="outline" onClick={onMakeRow}>
-                Make an AI row from this
-              </Button>
-              <p className="text-xs text-muted-foreground">An AI row asks again each week, so its titles change.</p>
-            </div>
+            onMakeRow && (
+              <div className="space-y-1 sm:text-right">
+                <Button type="button" variant="outline" onClick={onMakeRow}>
+                  Make an AI row from this
+                </Button>
+                <p className="text-xs text-muted-foreground">An AI row asks again each week, so its titles change.</p>
+              </div>
+            )
           }
         />
         <p className="text-sm text-muted-foreground">{runCost(run)}</p>
@@ -250,18 +276,14 @@ function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow: () => void }) {
     );
   }
   return (
-    <div className="space-y-4">
-      <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
-        {run.status === "capped"
+    <AgentFailure
+      run={run}
+      level={2}
+      message={
+        run.status === "capped"
           ? "The AI looked at a lot and ran out of room before choosing. Ask for something narrower."
-          : (run.error ?? "Nothing was picked. Try again.")}
-      </p>
-      {run.steps.length > 0 && (
-        <section className="space-y-1">
-          <h2 className="text-base font-semibold">What it looked up</h2>
-          <AgentSteps steps={run.steps} />
-        </section>
-      )}
-    </div>
+          : (run.error ?? "Nothing was picked. Try again.")
+      }
+    />
   );
 }

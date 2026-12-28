@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { TitlePoster } from "@/components/title-poster";
 import { plural } from "@/lib/format";
-import { stepWords } from "@/lib/rows/agent";
+import { runCost, stepWords } from "@/lib/rows/agent";
 import type { AgentRun, AgentStep } from "@/lib/types";
 
 /** A list's titles with why each is there. */
@@ -39,6 +39,25 @@ function MissingTitles({ missing }: { missing: AgentRun["missing"] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Why there is no list, what was looked up before it stopped and what that cost. */
+export function AgentFailure({ run, message, level = 4 }: { run: AgentRun; message: string; level?: 2 | 4 }) {
+  const Heading = `h${level}` as const;
+  return (
+    <div className="space-y-4">
+      <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+        {message}
+      </p>
+      {run.steps.length > 0 && (
+        <div className="space-y-1">
+          <Heading className="text-sm font-semibold">What it looked up</Heading>
+          <AgentSteps steps={run.steps} />
+        </div>
+      )}
+      <p className="text-sm text-muted-foreground">{runCost(run)}</p>
     </div>
   );
 }

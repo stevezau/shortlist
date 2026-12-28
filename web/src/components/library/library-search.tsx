@@ -81,6 +81,10 @@ export function LibrarySearch() {
       (current) => {
         const out = new URLSearchParams(current);
         edit(out);
+        // Kept for Let AI pick: its answer is for the films or shows it was asked for, and a request that only
+        // repeats the last search follows the new one.
+        if (out.get("media") !== current.get("media")) out.delete("run");
+        if (!out.has("run") && out.get("ask") === searchAsRequest(current)) out.delete("ask");
         return out;
       },
       { state: { typed: stillTyped } },
