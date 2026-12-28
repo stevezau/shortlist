@@ -262,6 +262,36 @@ describe("LibraryPage: search", () => {
     );
   });
 
+  it("a search typed before the genres have arrived waits for them, then sets the genre", async () => {
+    let arrive = (_: LibraryFilterOptions) => {};
+    api.getLibraryFilters.mockReturnValue(new Promise<LibraryFilterOptions>((resolve) => (arrive = resolve)));
+    const router = renderAt();
+    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+    await screen.findByText(/Checked/);
+    expect(screen.queryByText(/Try one of these/)).not.toBeInTheDocument();
+
+    await userEvent.type(box, "dramas under 90 minutes{Enter}");
+    expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
+    expect(router.state.location.search).toBe("");
+    expect(api.searchLibraryTitles).not.toHaveBeenCalled();
+
+    arrive(OPTIONS);
+    await waitFor(() => expect(router.state.location.search).toBe("?genre=Drama&length=90"));
+    expect(box).toHaveValue("");
+    await waitFor(() =>
+      expect(api.searchLibraryTitles.mock.calls).toEqual([["", null, { genre: "Drama", max_minutes: 90 }]]),
+    );
+    expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
+  });
+
+  it("still searches by words when the genres can’t be read", async () => {
+    api.getLibraryFilters.mockRejectedValue(new Error("down"));
+    const router = renderAt();
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "heat{Enter}");
+    expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
+    expect(router.state.location.search).toBe("?q=heat");
+  });
+
   it("Search with nothing to search for puts the cursor in the box", async () => {
     const router = renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Search" }));

@@ -152,6 +152,7 @@ export function LibrarySearch() {
         words={words}
         media={media}
         searching={found.isFetching}
+        ready={!options.isPending}
         filtered={filtered}
         // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
         onMedia={(next) => pick("media", next === "both" ? "" : next)}
@@ -171,7 +172,7 @@ export function LibrarySearch() {
           )
         }
       />
-      {!asked && <Examples onPick={searchFor} />}
+      {!asked && !options.isPending && <Examples onPick={searchFor} />}
       {like && (
         <div className="space-y-1">
           <Link
@@ -258,6 +259,7 @@ function SearchForm({
   words,
   media,
   searching,
+  ready,
   filtered,
   onMedia,
   onSearch,
@@ -266,6 +268,8 @@ function SearchForm({
   words: string;
   media: Media;
   searching: boolean;
+  /** The library's genres, ages and countries are here. Until then a search waits, or "comedies" would be a title. */
+  ready: boolean;
   /** A filter is set, so a search needs no words. */
   filtered: boolean;
   onMedia: (media: Media) => void;
@@ -282,12 +286,20 @@ function SearchForm({
     setText(words);
   }
   const box = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (waiting && ready) form.current?.requestSubmit();
+  }, [waiting, ready]);
   return (
     <form
+      ref={form}
       role="search"
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
+        setWaiting(!ready);
+        if (!ready) return;
         const next = text.trim();
         if (next || filtered) setText(onSearch(next));
         else box.current?.focus();
@@ -310,7 +322,7 @@ function SearchForm({
             onChange={(event) => setText(event.target.value)}
           />
         </div>
-        <Button type="submit" loading={searching} className="h-12 px-6">
+        <Button type="submit" loading={searching || waiting} className="h-12 px-6">
           Search
         </Button>
       </div>
