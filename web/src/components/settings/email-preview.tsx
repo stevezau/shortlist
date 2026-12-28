@@ -132,7 +132,7 @@ export function NoTitlesYet({ children, needs }: { children: string; needs: Requ
           <Link to={needs.to} className="underline underline-offset-4">
             {needs.text}
           </Link>
-          , so that rows look for some.
+          , so your rows can look for some.
         </p>
       ) : running ? (
         <p className="text-muted-foreground">

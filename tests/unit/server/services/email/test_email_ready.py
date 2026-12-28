@@ -381,7 +381,8 @@ def test_a_request_button_opens_the_title_in_overseerr(mailing):
     text = body(mailing, ALEX)
     assert f"Request it: https://requests.example.com/base/movie/{ALEX * 100 + 1}" in text
     assert f"Request it: https://requests.example.com/base/tv/{ALEX * 100 + 2}" in text
-    assert "Tap Request it, then Request on the page that opens." in text
+    assert "Tap Request it, then Request on the page that opens. If it asks you to sign in, use your Plex" in text
+    assert "then come back and tap Request it again." in text
     assert "Watchlist" not in text
 
 

@@ -827,7 +827,7 @@ def _owner(state: State) -> Person | None:
 
 
 def _local_offers(state: State, user_id: int, count: int) -> list[Offer]:
-    """A person's offers from what is on file: no AI, no apps, and the library table as it stands."""
+    """A person's offers from what is on file: no AI, no apps or holds, and the library table as it stands."""
     if not count:
         return []
     with state.sessions() as session:
