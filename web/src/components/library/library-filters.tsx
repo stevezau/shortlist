@@ -1,10 +1,9 @@
-import { useId } from "react";
-
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { filtersFrom, type FilterKey, narrows, RATINGS, SORTS } from "@/lib/library-filters";
 import { useLibraryFilters } from "@/lib/queries";
+import { selectedClass } from "@/lib/selected";
+import { cn } from "@/lib/utils";
 
 /** The filters under the search box. Each change applies at once. */
 export function FilterBar({
@@ -25,59 +24,56 @@ export function FilterBar({
   const years =
     first === null || last === null ? [] : Array.from({ length: last - first + 1 }, (_, n) => String(last - n));
   const text = (value: number | string | undefined) => (value === undefined ? "" : String(value));
-  const plain = (values: string[] | undefined) => (values ?? []).map((value) => ({ value, label: value }));
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <Filter
           label="Rated at least (IMDb)"
-          empty="Any"
+          empty="Any IMDb score"
           value={text(filters.min_rating)}
-          options={plain(RATINGS)}
+          values={RATINGS}
+          say={(score) => `IMDb ${score}+`}
           onChange={(value) => onChange("rating", value)}
         />
         <Filter
           label="Genre"
-          empty="Any"
+          empty="Any genre"
           value={text(filters.genre)}
-          options={plain(options.data?.genres)}
+          values={options.data?.genres}
           onChange={(value) => onChange("genre", value)}
         />
         <Filter
           label="Age rating"
-          empty="Any"
+          empty="Any age rating"
           value={text(filters.age_rating)}
-          options={plain(options.data?.age_ratings)}
+          values={options.data?.age_ratings}
+          say={(age) => `Rated ${age}`}
           onChange={(value) => onChange("age", value)}
         />
         <Filter
           label="Country"
-          empty="Any"
+          empty="Any country"
           value={text(filters.country)}
-          options={plain(options.data?.countries)}
+          values={options.data?.countries}
           onChange={(value) => onChange("country", value)}
         />
         {/* Each year list stops at the other one, so the two can't be picked the wrong way round. */}
         <Filter
           label="From year"
-          empty="Any"
+          empty="From any year"
           value={text(filters.year_from)}
-          options={plain(years.filter((year) => Number(year) <= (filters.year_to ?? Infinity)))}
+          values={years.filter((year) => Number(year) <= (filters.year_to ?? Infinity))}
+          say={(year) => `From ${year}`}
           onChange={(value) => onChange("from", value)}
         />
         <Filter
           label="To year"
-          empty="Any"
+          empty="To any year"
           value={text(filters.year_to)}
-          options={plain(years.filter((year) => Number(year) >= (filters.year_from ?? -Infinity)))}
+          values={years.filter((year) => Number(year) >= (filters.year_from ?? -Infinity))}
+          say={(year) => `To ${year}`}
           onChange={(value) => onChange("to", value)}
-        />
-        <Filter
-          label="Sort by"
-          value={filters.sort ?? "best"}
-          options={SORTS}
-          onChange={(value) => onChange("sort", value === "best" ? "" : value)}
         />
       </div>
       {(narrows(filters) || filters.sort !== undefined) && (
@@ -92,35 +88,56 @@ export function FilterBar({
   );
 }
 
+/** The order of the results. `value` is empty for the best match first. */
+export function SortBy({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="w-full sm:w-56">
+      <Filter
+        label="Sort by"
+        value={value || "best"}
+        values={SORTS.map((sort) => sort.value)}
+        say={(chosen) => SORTS.find((sort) => sort.value === chosen)?.label ?? chosen}
+        onChange={(next) => onChange(next === "best" ? "" : next)}
+      />
+    </div>
+  );
+}
+
 function Filter({
   label,
   empty,
   value,
-  options,
+  values = [],
+  say = (choice) => choice,
   onChange,
 }: {
+  /** What a screen reader calls it: on screen the chosen option says what it filters. */
   label: string;
   /** The choice that sets nothing, where there is one. */
   empty?: string;
   value: string;
-  options: { value: string; label: string }[];
+  values?: string[];
+  /** A choice as the menu shows it. With no label beside the menu, a bare number or letter would say too little. */
+  say?: (choice: string) => string;
   onChange: (value: string) => void;
 }) {
-  const id = useId();
   // What the address asks for stays shown, even when films or shows has no such choice.
-  const missing = value !== "" && !options.some((option) => option.value === value);
+  const missing = value !== "" && !values.includes(value);
+  const set = empty ? value !== "" : value !== values[0];
   return (
-    <div className="flex min-w-0 flex-col justify-end gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {empty && <option value="">{empty}</option>}
-        {missing && <option value={value}>{value}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <Select
+      aria-label={label}
+      value={value}
+      className={cn("min-w-0", set ? selectedClass : "text-muted-foreground")}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {empty && <option value="">{empty}</option>}
+      {missing && <option value={value}>{say(value)}</option>}
+      {values.map((choice) => (
+        <option key={choice} value={choice}>
+          {say(choice)}
+        </option>
+      ))}
+    </Select>
   );
 }

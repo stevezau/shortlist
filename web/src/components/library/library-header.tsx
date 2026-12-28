@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { QueryBoundary } from "@/components/query-boundary";
+import { PageHeader } from "@/components/page-header";
+import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { describeCron } from "@/lib/cron";
-import { plural, timeAgo } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { queryKeys, useLibraryStatus, useSchedule } from "@/lib/queries";
 import { agentKeys } from "@/lib/rows/agent";
 import type { LibraryStatus } from "@/lib/types";
@@ -27,8 +28,8 @@ function howOften(cron: string): string {
   return words.startsWith("Every ") ? words.toLowerCase() : "on its schedule";
 }
 
-/** What Shortlist holds of the libraries, how current it is, and the button that reads them again. */
-export function LibraryStatusLines() {
+/** The page's title, what Shortlist holds of the libraries, and the button that reads them again. */
+export function LibraryHeader() {
   // The last full check when the button was pressed: a different one means that read has ended.
   const [pressed, setPressed] = useState<{ since: string | null; late: boolean } | null>(null);
   const waiting = (status: LibraryStatus | undefined) => pressed !== null && status?.checked_at === pressed.since;
@@ -61,34 +62,19 @@ export function LibraryStatusLines() {
   }, [checkedAt, queryClient]);
 
   const running = reading || (queued && !pressed?.late) || check.isPending;
+  const status = query.data;
 
   return (
     <div className="space-y-3">
-      <QueryBoundary query={query} skeleton={<Skeleton className="h-24 w-full" />}>
-        {(status) => (
-          <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-4 shadow-elevated sm:flex-row sm:justify-between">
-            <div className="min-w-0 space-y-1 text-sm">
-              <Held status={status} />
-              {status.problem && (
-                <p role="alert" className="text-warning">
-                  {status.problem}
-                </p>
-              )}
-              {status.updated_at && (
-                <p className="text-muted-foreground">Last change picked up {timeAgo(status.updated_at)}.</p>
-              )}
-              {status.checked_at && <Checked at={status.checked_at} />}
-              {!status.live && status.titles > 0 && (
-                <p className="text-muted-foreground">
-                  Plex isn’t sending changes right now, so new titles are picked up by the check{" "}
-                  {howOften(schedule.data?.jobs.find((job) => job.kind === "library.index")?.cron ?? "")}.
-                </p>
-              )}
-            </div>
+      <PageHeader
+        title="Library"
+        className="mb-0"
+        subtitle={status ? <Held status={status} /> : query.isPending && <Loading />}
+        actions={
+          status && (
             <Button
               type="button"
               variant="outline"
-              className="shrink-0"
               loading={running}
               onClick={() => {
                 setPressed({ since: status.checked_at, late: false });
@@ -97,9 +83,14 @@ export function LibraryStatusLines() {
             >
               Check now
             </Button>
-          </div>
-        )}
-      </QueryBoundary>
+          )
+        }
+      />
+      {status ? (
+        <Notices status={status} cron={schedule.data?.jobs.find((job) => job.kind === "library.index")?.cron ?? ""} />
+      ) : (
+        query.isError && <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />
+      )}
       <p role="status" className="sr-only">
         {running ? "Checking your libraries" : ""}
       </p>
@@ -108,46 +99,58 @@ export function LibraryStatusLines() {
   );
 }
 
+/** The size of the line it stands in for, so the page doesn't move when the counts arrive. */
+function Loading() {
+  return (
+    <span className="inline-block h-3 w-64 max-w-full animate-pulse rounded-md bg-muted align-middle">
+      <span className="sr-only">Loading your library</span>
+    </span>
+  );
+}
+
 function Held({ status }: { status: LibraryStatus }) {
-  if (status.titles === 0) return <p>Shortlist hasn’t read your libraries yet.</p>;
-  const shows = status.titles - status.films;
+  if (status.titles === 0) return "Shortlist hasn’t read your libraries yet.";
+  const checked = status.checked_at ? dayAndTime(status.checked_at) : null;
   return (
     <>
-      <p className="font-medium">
-        {status.titles.toLocaleString()} {status.titles === 1 ? "title" : "titles"} read:{" "}
-        {plural(status.films, "film").replace(String(status.films), status.films.toLocaleString())} and{" "}
-        {plural(shows, "show").replace(String(shows), shows.toLocaleString())}.
-      </p>
-      {!status.enabled ? (
+      {plural(status.films, "film")} and {plural(status.titles - status.films, "show")}.
+      {checked && ` Checked ${midSentence(checked.day)} at ${checked.time}.`}
+    </>
+  );
+}
+
+/** Only what the owner should know or do something about: a healthy library has no line here. */
+function Notices({ status, cron }: { status: LibraryStatus; cron: string }) {
+  if (status.titles === 0 && !status.problem) return null;
+  const { ready, titles } = status;
+  const unread = ready < titles && `${ready.toLocaleString()} of ${titles.toLocaleString()}`;
+  return (
+    <div className="max-w-3xl space-y-1 text-sm text-muted-foreground empty:hidden">
+      {status.problem && (
+        <p role="alert" className="flex gap-2 text-warning">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          {status.problem}
+        </p>
+      )}
+      {titles > 0 && !status.enabled && (
         <p>
           Search by description is off.{" "}
           <Link to="/settings#sources" className="underline underline-offset-2 hover:text-foreground">
             Turn it on
           </Link>
         </p>
-      ) : // The warning below says what is wrong, so nothing here says all is well.
-      status.problem ? null : status.ready >= status.titles ? (
-        <p>All ready to search by description.</p>
-      ) : status.reading ? (
+      )}
+      {/* The warning above says what is wrong, so pressing Check now would not help. */}
+      {status.enabled && !status.problem && unread && (
         <p>
-          Reading what they are about: {status.ready.toLocaleString()} of {status.titles.toLocaleString()} done.
-        </p>
-      ) : (
-        <p>
-          {status.ready.toLocaleString()} of {status.titles.toLocaleString()} ready to search by description. Press
-          Check now to read the rest.
+          {status.reading
+            ? `Reading what they are about: ${unread} done.`
+            : `${unread} titles are ready to search by description. Press Check now to read the rest.`}
         </p>
       )}
-    </>
-  );
-}
-
-function Checked({ at }: { at: string }) {
-  const when = dayAndTime(at);
-  if (!when) return null;
-  return (
-    <p className="text-muted-foreground">
-      Last full check {midSentence(when.day)} at {when.time}.
-    </p>
+      {titles > 0 && !status.live && (
+        <p>Plex isn’t sending changes right now, so new titles are picked up by the check {howOften(cron)}.</p>
+      )}
+    </div>
   );
 }
