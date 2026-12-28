@@ -276,6 +276,10 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
             if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
                 stored.add(user.id)
+            elif user_report.status == "error" and status != "running":
+                # A run cut short stays "running": the next boot promotes the people saved as built, which is
+                # the step that failed (`unpromoted_by_restart`).
+                _record_late_failure(session, run_id, user, user_report, report.dry_run)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_hub_orderings(session, report, dry_run=report.dry_run, run_id=run_id)
@@ -539,6 +543,20 @@ def _persist_user_report(session: Session, run_id: int, user: User, user_report,
         exa_searches=user_report.exa_searches,
         error=_masked(user_report.error),
     )
+
+
+def _record_late_failure(session: Session, run_id: int, user: User, user_report, dry_run: bool) -> None:
+    """Mark a person failed when a later step failed after `persist_user_live` had saved them.
+
+    A share filter plex.tv refuses and a row Plex won't put on Home both come after a person's rows are built. The
+    picks and the delivery stay as saved, because the rows are on Plex.
+    """
+    row = session.get(RunUser, (run_id, user.id))
+    error = _masked(user_report.error)
+    if row is None or (row.status, row.error) == ("error", error):
+        return
+    row.status, row.error = "error", error
+    add_event(session, "run.user", "error", run_id, dry_run=dry_run, user=user_report.slug, status="error", error=error)
 
 
 def _requests_warnings(requests) -> list[str]:
