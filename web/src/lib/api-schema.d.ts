@@ -377,110 +377,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/chatgpt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Chatgpt Status */
-        get: operations["chatgpt_status_api_chatgpt_get"];
-        /** Update Chatgpt */
-        put: operations["update_chatgpt_api_chatgpt_put"];
-        post?: never;
-        /** Forget */
-        delete: operations["forget_api_chatgpt_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chatgpt/models": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Chatgpt Models */
-        get: operations["chatgpt_models_api_chatgpt_models_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chatgpt/sign-in": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign In */
-        post: operations["sign_in_api_chatgpt_sign_in_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chatgpt/sign-in/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign In Finish */
-        post: operations["sign_in_finish_api_chatgpt_sign_in_finish_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chatgpt/sign-out": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign Out */
-        post: operations["sign_out_api_chatgpt_sign_out_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/chatgpt/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Test Chatgpt */
-        post: operations["test_chatgpt_api_chatgpt_test_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/collections": {
         parameters: {
             query?: never;
@@ -1372,6 +1268,149 @@ export interface paths {
         get: operations["pick_poster_api_picks__rating_key__poster_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plans */
+        get: operations["plans_api_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Plan */
+        put: operations["update_plan_api_plans_current_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/current/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Models
+         * @description The plan's own list, the usual model first.
+         */
+        get: operations["plan_models_api_plans_current_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/current/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Out */
+        post: operations["sign_out_api_plans_current_sign_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/current/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Plan */
+        post: operations["test_plan_api_plans_current_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign In Status */
+        get: operations["sign_in_status_api_plans_sign_in_get"];
+        put?: never;
+        post?: never;
+        /** Cancel Sign In */
+        delete: operations["cancel_sign_in_api_plans_sign_in_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/sign-in/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Paste Code */
+        post: operations["paste_code_api_plans_sign_in_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plans/{plan_id}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Sign In
+         * @description Open the company's sign-in, in place of any sign-in under way. Its program is fetched first if needed.
+         */
+        post: operations["start_sign_in_api_plans__plan_id__sign_in_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4588,7 +4627,7 @@ export interface components {
             library_indexed: boolean;
             /**
              * Plan Ready
-             * @description A ChatGPT plan is signed in. It makes lists for everyone only.
+             * @description An AI plan is signed in. It makes lists for everyone only.
              */
             plan_ready: boolean;
             /**
@@ -5173,53 +5212,6 @@ export interface components {
             summary: {
                 [key: string]: unknown;
             };
-        } & {
-            [key: string]: unknown;
-        };
-        /** ChatGPTIn */
-        ChatGPTIn: {
-            /** Background */
-            background?: boolean | null;
-            /** Model */
-            model?: string | null;
-        };
-        /** ChatGPTModelOut */
-        ChatGPTModelOut: {
-            /** Display Name */
-            display_name: string;
-            /** Slug */
-            slug: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** ChatGPTOut */
-        ChatGPTOut: {
-            /**
-             * Background
-             * @description Scheduled rows for everyone may use the plan.
-             */
-            background: boolean;
-            /** Email */
-            email: string;
-            /**
-             * Model
-             * @description "" means the first model the account lists.
-             */
-            model: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "signed_out" | "connected" | "sign_in_again";
-        } & {
-            [key: string]: unknown;
-        };
-        /** ChatGPTTestOut */
-        ChatGPTTestOut: {
-            /** Message */
-            message: string;
-            /** Ok */
-            ok: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -8141,6 +8133,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PlanChoiceOut */
+        PlanChoiceOut: {
+            /**
+             * Available
+             * @description False when the company has no program for this kind of server.
+             */
+            available: boolean;
+            /**
+             * Download Mb
+             * @description What the first sign-in downloads, 0 for nothing.
+             */
+            download_mb: number;
+            /**
+             * Id
+             * @description "chatgpt", "claude", "copilot", "grok" or "google".
+             */
+            id: string;
+            /**
+             * Pastes Code
+             * @description The owner copies something back into Shortlist: a code, or for ChatGPT the whole address.
+             */
+            pastes_code: boolean;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanCodeIn */
+        PlanCodeIn: {
+            /** Code */
+            code: string;
+        };
         /**
          * PlanEntryOut
          * @description One unit of Plex work an edit would cause.
@@ -8160,6 +8184,112 @@ export interface components {
             only_user_ids: number[];
             /** Reason */
             reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanIn */
+        PlanIn: {
+            /** Background */
+            background?: boolean | null;
+            /** Model */
+            model?: string | null;
+        };
+        /** PlanModelOut */
+        PlanModelOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanOut */
+        PlanOut: {
+            /**
+             * Account
+             * @description Whose sign-in it is, or blank when the company's program doesn't say.
+             */
+            account: string;
+            /**
+             * Background
+             * @description Scheduled rows for everyone may use the plan.
+             */
+            background: boolean;
+            /**
+             * Connected
+             * @description False once the company ended the sign-in.
+             */
+            connected: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Model
+             * @description "" means the usual one.
+             */
+            model: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanSignInOut */
+        PlanSignInOut: {
+            /**
+             * Code
+             * @description What to type there, or blank when the page needs nothing.
+             */
+            code: string;
+            /** Id */
+            id: string;
+            /**
+             * Message
+             * @description Why it failed or, once done, why the plan can't be used just now.
+             */
+            message: string;
+            /**
+             * Percent
+             * @description How much of the program is downloaded.
+             */
+            percent: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "downloading" | "opening" | "waiting" | "checking" | "done" | "failed";
+            /**
+             * Url
+             * @description The company's sign-in page, once `phase` is waiting.
+             */
+            url: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanSignOutOut */
+        PlanSignOutOut: {
+            /**
+             * Revoked
+             * @description False when the company didn't confirm it; disconnect in its own settings.
+             */
+            revoked: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlanTestOut */
+        PlanTestOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlansOut */
+        PlansOut: {
+            /** Choices */
+            choices: components["schemas"]["PlanChoiceOut"][];
+            /** @description The one signed in to. Signing in to another takes its place. */
+            plan: components["schemas"]["PlanOut"] | null;
+            sign_in: components["schemas"]["PlanSignInOut"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -10070,55 +10200,6 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
-        };
-        /** SignInFinishIn */
-        SignInFinishIn: {
-            /**
-             * Address
-             * @description The whole address the browser landed on.
-             */
-            address: string;
-        };
-        /** SignInFinishOut */
-        SignInFinishOut: {
-            /**
-             * Background
-             * @description Scheduled rows for everyone may use the plan.
-             */
-            background: boolean;
-            /** Email */
-            email: string;
-            /** First Time */
-            first_time: boolean;
-            /**
-             * Model
-             * @description "" means the first model the account lists.
-             */
-            model: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "signed_out" | "connected" | "sign_in_again";
-        } & {
-            [key: string]: unknown;
-        };
-        /** SignInOut */
-        SignInOut: {
-            /** Url */
-            url: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** SignOutOut */
-        SignOutOut: {
-            /**
-             * Revoked
-             * @description False when ChatGPT did not confirm it; disconnect in ChatGPT's settings.
-             */
-            revoked: boolean;
-        } & {
-            [key: string]: unknown;
         };
         /**
          * SnapshotOut
@@ -12474,192 +12555,6 @@ export interface operations {
             };
         };
     };
-    chatgpt_status_api_chatgpt_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGPTOut"];
-                };
-            };
-        };
-    };
-    update_chatgpt_api_chatgpt_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatGPTIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGPTOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    forget_api_chatgpt_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignOutOut"];
-                };
-            };
-        };
-    };
-    chatgpt_models_api_chatgpt_models_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGPTModelOut"][];
-                };
-            };
-        };
-    };
-    sign_in_api_chatgpt_sign_in_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignInOut"];
-                };
-            };
-        };
-    };
-    sign_in_finish_api_chatgpt_sign_in_finish_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SignInFinishIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignInFinishOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sign_out_api_chatgpt_sign_out_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignOutOut"];
-                };
-            };
-        };
-    };
-    test_chatgpt_api_chatgpt_test_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGPTTestOut"];
-                };
-            };
-        };
-    };
     list_collections_api_collections_get: {
         parameters: {
             query?: never;
@@ -14136,6 +14031,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plans_api_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansOut"];
+                };
+            };
+        };
+    };
+    update_plan_api_plans_current_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_models_api_plans_current_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanModelOut"][];
+                };
+            };
+        };
+    };
+    sign_out_api_plans_current_sign_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanSignOutOut"];
+                };
+            };
+        };
+    };
+    test_plan_api_plans_current_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanTestOut"];
+                };
+            };
+        };
+    };
+    sign_in_status_api_plans_sign_in_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanSignInOut"] | null;
+                };
+            };
+        };
+    };
+    cancel_sign_in_api_plans_sign_in_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    paste_code_api_plans_sign_in_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanSignInOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_sign_in_api_plans__plan_id__sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanSignInOut"];
                 };
             };
             /** @description Validation Error */

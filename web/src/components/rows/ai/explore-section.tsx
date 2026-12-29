@@ -64,7 +64,7 @@ export function ExploreSection({
   const minId = useId();
   const exploring = input.theme_mode === "explore";
   const capabilities = useThemeCapabilities();
-  // A ChatGPT plan never writes one person's theme.
+  // An AI plan never writes one person's theme.
   const planOnly = capabilities.data?.ai === false && capabilities.data.plan;
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";

@@ -176,7 +176,7 @@ function CadenceChoice({
   isNewList: boolean;
   days: number;
   noProvider: boolean;
-  /** A ChatGPT plan and no API key. */
+  /** An AI plan and no API key. */
   planOnly: boolean;
   /** The plan may not be used on a schedule yet. */
   needsConsent: boolean;
@@ -225,7 +225,7 @@ function CadenceChoice({
         </p>
         {planOnly && (
           <p className="text-sm text-muted-foreground">
-            With your ChatGPT plan it is one list for everyone. A list for each person needs an API key.
+            With your AI plan it is one list for everyone. A list for each person needs an API key.
           </p>
         )}
         {needsConsent && isNewList && <PlanScheduleNote />}

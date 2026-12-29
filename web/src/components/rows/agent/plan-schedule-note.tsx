@@ -6,8 +6,7 @@ import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 export function PlanScheduleNote() {
   return (
     <p className="text-sm text-warning">
-      New lists won’t be made on a schedule until you turn on <b>Let scheduled rows for everyone use your ChatGPT plan</b>
-      .{" "}
+      New lists won’t be made on a schedule until you let scheduled rows for everyone use your AI plan.{" "}
       <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2">
         Allow it in Settings
       </Link>

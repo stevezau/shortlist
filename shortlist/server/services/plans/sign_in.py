@@ -1,7 +1,8 @@
-"""Signing in with a company's own program: it is fetched, its sign-in page is passed on, and its answer is waited for.
+"""Signing in to a plan. One sign-in runs at a time, and the page asks how it is going.
 
-One sign-in runs at a time. It runs on its own thread and the page asks how it is going, because fetching a program
-and the owner's own steps take minutes.
+A company's own program is fetched, its sign-in page is passed on, and its answer is waited for. That runs on its own
+thread, because fetching a program and the owner's own steps take minutes. ChatGPT needs no program: its sign-in ends
+with the address the owner pastes.
 """
 
 from __future__ import annotations
@@ -10,17 +11,19 @@ import contextlib
 import re
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, replace
 from typing import Literal
 
 from loguru import logger
 
 from shortlist.engine.curator.base import PlanError
-from shortlist.server.services.chatgpt import tokens
+from shortlist.server.services.chatgpt import oauth, tokens
 from shortlist.server.services.plans import connection, install, process
 from shortlist.server.services.plans.connection import Connection, place_of
 from shortlist.server.services.plans.conversation import SignedOut, could_not_run, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
+from shortlist.server.services.plans.plan import CHATGPT
 from shortlist.server.services.plans.programs.base import Program
 from shortlist.server.settings_store import SettingsStore
 
@@ -36,7 +39,8 @@ Phase = Literal["downloading", "opening", "waiting", "checking", "done", "failed
 class SignIn:
     """One sign-in under way, read by the page while its thread moves it on."""
 
-    program: Program
+    #: None for ChatGPT.
+    program: Program | None
     phase: Phase = "downloading"
     percent: int = 0
     url: str = ""
@@ -47,6 +51,12 @@ class SignIn:
     pasted: bool = False
     deadline: threading.Timer | None = None
     cancelled: bool = False
+    #: ChatGPT only: when its page stops accepting an answer.
+    ends_at: float = 0
+
+    @property
+    def id(self) -> str:
+        return self.program.id if self.program else CHATGPT
 
     @property
     def under_way(self) -> bool:
@@ -57,15 +67,23 @@ _starting = threading.Lock()
 
 
 def current(state) -> SignIn | None:
-    return getattr(state, "plan_sign_in", None)
+    sign_in = getattr(state, "plan_sign_in", None)
+    if sign_in is not None and sign_in.program is None and sign_in.under_way and time.monotonic() > sign_in.ends_at:
+        sign_in.phase, sign_in.message = "failed", oauth.TIMED_OUT
+    return sign_in
 
 
-def begin(state, program: Program) -> SignIn:
-    """Start signing in, in place of any sign-in under way."""
+def begin(state, program: Program | None) -> SignIn:
+    """Start signing in, in place of any sign-in under way. ``program`` is None for ChatGPT."""
     with _starting:
         cancel(state)
         sign_in = SignIn(program)
+        if program is None:
+            sign_in.url, sign_in.phase = tokens.start_sign_in(state), "waiting"
+            sign_in.ends_at = time.monotonic() + oauth.PENDING_S
         state.plan_sign_in = sign_in
+    if program is None:
+        return sign_in
     threading.Thread(target=_work, args=(state, sign_in), name=f"plan-sign-in-{program.id}", daemon=True).start()
     return sign_in
 
@@ -76,19 +94,24 @@ def cancel(state) -> None:
     state.plan_sign_in = None
     if sign_in is not None and sign_in.under_way:
         sign_in.cancelled = True
-        if sign_in.process is not None:
+        if sign_in.program is None:
+            state.chatgpt_pending = None
+        elif sign_in.process is not None:
             process.stop(sign_in.process, place_of(state, sign_in.program))
 
 
 def paste(state, code: str) -> None:
-    """Hand over the code the owner copied from the company's page.
+    """Hand over what the owner copied from the company's page: a code, or the whole address for ChatGPT.
 
     Raises:
         PlanError: it is not a whole code, or no sign-in waits for one.
     """
     sign_in = current(state)
-    if sign_in is None or sign_in.phase != "waiting" or not sign_in.program.pastes_code:
+    if sign_in is None or sign_in.phase != "waiting" or (sign_in.program and not sign_in.program.pastes_code):
         raise PlanError("That sign-in is no longer waiting. Start again.")
+    if sign_in.program is None:
+        _finish_chatgpt(state, sign_in, code)
+        return
     code = code.strip()
     if not re.fullmatch(sign_in.program.code_shape, code):
         raise PlanError(f"That isn't the whole code. Copy all of it from {sign_in.program.title}'s page.")
@@ -97,6 +120,15 @@ def paste(state, code: str) -> None:
         sign_in.process.stdin.write(code + "\n")
         sign_in.process.stdin.flush()
     _stop_after(state, sign_in, _CODE_S)
+
+
+def _finish_chatgpt(state, sign_in: SignIn, address: str) -> None:
+    try:
+        tokens.finish_sign_in(state, address)
+    except oauth.SignInError as error:
+        raise PlanError(str(error)) from None
+    connection.sign_out(state)  # The owner has one plan at a time.
+    sign_in.phase = "done"
 
 
 def _stop_after(state, sign_in: SignIn, seconds: float) -> None:
@@ -114,10 +146,12 @@ def _work(state, sign_in: SignIn) -> None:
         account = _sign_in(state, sign_in)
         sign_in.phase = "checking"
         sign_in.message = _try_it(state, program)
-        if not sign_in.cancelled:
-            _keep(state, program, account)
-            sign_in.phase = "done"
-            logger.info("plans: signed in to {}", program.id)
+        if sign_in.cancelled:
+            _drop(state, program)
+            return
+        _keep(state, program, account)
+        sign_in.phase = "done"
+        logger.info("plans: signed in to {}", program.id)
     except (PlanError, install.InstallError) as error:
         sign_in.message, sign_in.phase = str(error), "failed"
     except Exception as error:
@@ -149,6 +183,8 @@ def _sign_in(state, sign_in: SignIn) -> str:
             sign_in.process = running = process.start(program, place, list(program.sign_in))
         except OSError as error:
             raise could_not_run(program, error) from None
+        if sign_in.cancelled:  # While it was starting, when `cancel` had nothing to stop.
+            process.stop(running, place)
         _stop_after(state, sign_in, _PATIENCE_S)
         try:
             said = _follow(sign_in)
@@ -200,6 +236,15 @@ def _try_it(state, program: Program) -> str:
     except PlanError as error:
         return str(error)
     return ""
+
+
+def _drop(state, program: Program) -> None:
+    """Forget a sign-in the company accepted and the owner cancelled, unless the program is wanted again already."""
+    with state.sessions() as session:
+        saved = connection.read(SettingsStore(session, state.secrets))
+    newer = current(state)
+    if (saved is None or saved.id != program.id) and (newer is None or newer.id != program.id):
+        connection.remove(state, program)
 
 
 def _keep(state, program: Program, account: str) -> None:

@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ASK_MESSAGE_MAX, type Ask } from "@/lib/hooks/use-ask";
 import { findProvider } from "@/lib/providers";
+import { planWords } from "@/lib/plans";
 
 /** The provider the owner has accepted the notice for, so a different one asks again. */
 const NOTICE_KEY = "shortlist:ask-notice";
@@ -21,9 +22,8 @@ const SUGGESTIONS = [
 ];
 
 function providerName(provider: string): string {
-  if (provider === "chatgpt") return "ChatGPT";
   if (provider === "openai_compatible") return "your local or OpenAI-compatible server";
-  return findProvider(provider)?.label ?? provider;
+  return findProvider(provider)?.label ?? planWords({ id: provider, title: provider }).company;
 }
 
 function acceptedProvider(): string | null {
@@ -123,11 +123,11 @@ export function AskPanel({
           {!available && (
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
-                Ask Shortlist needs an AI to answer you. Connect your ChatGPT plan, an API key for Claude, OpenAI or
-                Gemini, or a local AI such as Ollama.
+                Ask Shortlist needs an AI to answer you. Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, or
+                connect an API key or your own AI server.
               </p>
               <Button id="ask-first" size="sm" asChild>
-                <Link to="/settings/connections#connection-llm" onClick={onClose}>
+                <Link to="/settings/connections#connections-ai" onClick={onClose}>
                   Connect an AI
                 </Link>
               </Button>

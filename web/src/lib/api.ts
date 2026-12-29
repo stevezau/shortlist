@@ -64,9 +64,9 @@ import type {
   AssistantConsentFlow,
   AskApplied,
   AskAvailability,
-  ChatGptModel,
-  ChatGptSignedIn,
-  ChatGptStatus,
+  Plans,
+  PlanModel,
+  PlanSignIn,
   AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
@@ -469,16 +469,18 @@ export const api = {
   // --- Ask Shortlist ---
   getAsk: (): Promise<AskAvailability> => request("/api/assistant/ask"),
 
-  getChatGpt: (): Promise<ChatGptStatus> => request("/api/chatgpt"),
-  startChatGptSignIn: (): Promise<{ url: string }> => request("/api/chatgpt/sign-in", { method: "POST" }),
-  finishChatGptSignIn: (address: string): Promise<ChatGptSignedIn> =>
-    request("/api/chatgpt/sign-in/finish", { method: "POST", body: JSON.stringify({ address }) }),
-  signOutChatGpt: (): Promise<{ revoked: boolean }> => request("/api/chatgpt/sign-out", { method: "POST" }),
-  forgetChatGpt: (): Promise<{ revoked: boolean }> => request("/api/chatgpt", { method: "DELETE" }),
-  saveChatGpt: (body: { model?: string; background?: boolean }): Promise<ChatGptStatus> =>
-    request("/api/chatgpt", { method: "PUT", body: JSON.stringify(body) }),
-  getChatGptModels: (): Promise<ChatGptModel[]> => request("/api/chatgpt/models"),
-  testChatGpt: (): Promise<ConnectionTestResult> => request("/api/chatgpt/test", { method: "POST" }),
+  getPlans: (): Promise<Plans> => request("/api/plans"),
+  startPlanSignIn: (planId: string): Promise<PlanSignIn> =>
+    request(`/api/plans/${encodeURIComponent(planId)}/sign-in`, { method: "POST" }),
+  pastePlanCode: (code: string): Promise<PlanSignIn> =>
+    request("/api/plans/sign-in/code", { method: "POST", body: JSON.stringify({ code }) }),
+  /** Stops a sign-in under way, or puts away how the last one went. */
+  cancelPlanSignIn: (): Promise<void> => request("/api/plans/sign-in", { method: "DELETE" }),
+  savePlan: (body: { model?: string; background?: boolean }): Promise<Plans> =>
+    request("/api/plans/current", { method: "PUT", body: JSON.stringify(body) }),
+  getPlanModels: (): Promise<PlanModel[]> => request("/api/plans/current/models"),
+  testPlan: (): Promise<ConnectionTestResult> => request("/api/plans/current/test", { method: "POST" }),
+  signOutOfPlan: (): Promise<{ revoked: boolean }> => request("/api/plans/current/sign-out", { method: "POST" }),
 
   startOpenRouterSignIn: (): Promise<components["schemas"]["OpenRouterSignInOut"]> =>
     request("/api/openrouter/sign-in", { method: "POST" }),

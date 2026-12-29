@@ -545,10 +545,12 @@ export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 export type AskAvailability = Schemas["AskStatusOut"];
 export type AskApplied = Schemas["AskApplyOut"];
 
-// --- ChatGPT plan ---
-export type ChatGptStatus = Schemas["ChatGPTOut"];
-export type ChatGptSignedIn = Schemas["SignInFinishOut"];
-export type ChatGptModel = Schemas["ChatGPTModelOut"];
+// --- AI plans ---
+export type Plans = Schemas["PlansOut"];
+export type Plan = Schemas["PlanOut"];
+export type PlanChoice = Schemas["PlanChoiceOut"];
+export type PlanSignIn = Schemas["PlanSignInOut"];
+export type PlanModel = Schemas["PlanModelOut"];
 
 // --- Dashboard / report ---
 

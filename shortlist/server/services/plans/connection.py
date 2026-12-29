@@ -64,24 +64,29 @@ def mark_ended(state, program: Program) -> None:
         save(state, replace(now, ended=True))
 
 
-def sign_out(state) -> None:
-    """Forget the program the owner signed in with: its sign-in, its folder and what they chose for it."""
+def sign_out(state) -> bool:
+    """Forget the program the owner signed in with: its sign-in, its folder and what they chose for it.
+
+    False when its company wasn't told.
+    """
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         connection = read(store)
         store.unset_in_transaction(KEY)
         session.commit()
-    if connection is not None:
-        remove(state, connection.program)
+    return connection is None or remove(state, connection.program)
 
 
-def remove(state, program: Program) -> None:
-    """Sign ``program`` out at its company, as far as it can, and delete its folder."""
+def remove(state, program: Program) -> bool:
+    """Sign ``program`` out at its company, as far as it can, and delete its folder. False when it couldn't."""
     place = place_of(state, program)
+    told = bool(program.sign_out)
     if program.sign_out:
         try:
             run_alone(program, place, list(program.sign_out))
         except PlanError as error:
+            told = False
             logger.warning("plans: {} could not be signed out by its own program ({})", program.id, error)
     shutil.rmtree(place.root, ignore_errors=True)
     logger.info("plans: signed out of {}", program.id)
+    return told

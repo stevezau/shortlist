@@ -154,9 +154,9 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
-    label: "ChatGPT plan",
-    keywords: "openai subscription sign in no api key",
-    to: at("connections", "connection-chatgpt"),
+    label: "AI plan",
+    keywords: "chatgpt openai claude github copilot grok google gemini subscription sign in no api key",
+    to: at("connections", "connection-plan"),
     where: "Connections",
   },
   {

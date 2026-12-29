@@ -11,12 +11,13 @@ company's plan is used through its own program (`programs`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 
 from shortlist.engine.curator.base import Curator, PlanError
-from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator
+from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator, plan_models
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection
 from shortlist.server.services.plans.conversation import signed_out
@@ -138,3 +139,42 @@ def plan_curator(state, use: PlanUse) -> Curator | None:
         raise signed_out(program)
     place = connection.place_of(state, program)
     return ProgramCurator(program, place, plan.model, partial(connection.mark_ended, state, program))
+
+
+def models(state, plan: Plan) -> list[tuple[str, str]]:
+    """The models ``plan`` offers as (id, name).
+
+    Raises:
+        PlanError: the company didn't give a list.
+    """
+    if plan.id == CHATGPT:
+        return [(m["slug"], m["display_name"]) for m in plan_models(partial(tokens.access_token, state))]
+    return [(name, name) for name in plan_curator(state, PlanUse.ASK).list_models()]
+
+
+def choose(state, plan: Plan, *, model: str | None, background: bool | None) -> None:
+    """Save the model, and whether scheduled rows for everyone may use ``plan``. None leaves either as it is."""
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        if plan.id == CHATGPT:
+            if model is not None:
+                store.set_in_transaction(tokens.MODEL_KEY, model)
+            if background is not None:
+                consent = {"background": background, "at": datetime.now(UTC).isoformat()}
+                store.set_in_transaction(tokens.CONSENT_KEY, consent)
+            session.commit()
+            return
+        saved = connection.read(store)
+    if saved is None or saved.id != plan.id:
+        return
+    if model is not None:
+        saved = replace(saved, model=model)
+    if background is not None:
+        saved = connection.allow_background(saved, background)
+    connection.save(state, saved)
+
+
+def sign_out(state) -> bool:
+    """Forget the owner's plan. False when its company didn't confirm that the sign-in is over."""
+    told = connection.sign_out(state)
+    return tokens.sign_out(state) and told

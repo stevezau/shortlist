@@ -31,7 +31,6 @@ from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
     agent_rows,
     ai,
-    chatgpt,
     collections,
     events,
     library,
@@ -668,10 +667,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
 
     async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
         # The usual answer repeats what was sent, and a pasted sign-in address holds a one-time code.
-        if request.url.path.endswith("/chatgpt/sign-in/finish"):
-            return JSONResponse({"detail": "Paste the whole address from your browser."}, 422)
         if request.url.path.endswith("/plans/sign-in/code"):
-            return JSONResponse({"detail": "Paste the code from the sign-in page."}, 422)
+            return JSONResponse({"detail": "Paste everything the sign-in page asks you to copy."}, 422)
         if request.url.path.endswith("/openrouter/sign-in/finish"):
             return JSONResponse({"detail": "Paste the code OpenRouter shows you."}, 422)
         try:
@@ -725,7 +722,6 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         runs,
         collections,
         agent_rows,
-        chatgpt,
         openrouter,
         plans,
         library,

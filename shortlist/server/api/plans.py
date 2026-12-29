@@ -1,12 +1,10 @@
-"""The AI plans an owner can sign in to, and the sign-in under way. Owner browser session only.
+"""The AI plans an owner can sign in to, the one signed in to, and the sign-in under way.
 
-ChatGPT has a sign-in for apps and its own routes (`api/chatgpt`). Every other company is reached through its own
-program (`services/plans`). No route answers with a sign-in, and a sign-in page or code is never logged.
+Owner browser session only. No route answers with a token, and a sign-in page or code is never logged.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -15,10 +13,9 @@ from pydantic import Field, StringConstraints
 from shortlist.engine.curator.base import PlanError
 from shortlist.server.auth import require_browser_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.plans import connection, install, sign_in
-from shortlist.server.services.plans.plan import CHATGPT, PlanUse, plan_curator, plan_of
+from shortlist.server.services.plans import install, plan, sign_in
+from shortlist.server.services.plans.plan import CHATGPT, Plan, PlanUse, plan_curator, plan_of
 from shortlist.server.services.plans.programs import PROGRAMS
-from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/plans", tags=["plans"], dependencies=[Depends(require_browser_owner)])
 
@@ -28,7 +25,9 @@ class PlanChoiceOut(PassthroughModel):
     title: str
     available: bool = Field(description="False when the company has no program for this kind of server.")
     download_mb: int = Field(description="What the first sign-in downloads, 0 for nothing.")
-    pastes_code: bool = Field(description="The owner copies something from the company's page back into Shortlist.")
+    pastes_code: bool = Field(
+        description="The owner copies something back into Shortlist: a code, or for ChatGPT the whole address."
+    )
 
 
 class PlanOut(PassthroughModel):
@@ -64,6 +63,15 @@ class PlanIn(StrictRequestModel):
     background: bool | None = None
 
 
+class PlanModelOut(PassthroughModel):
+    id: str
+    name: str
+
+
+class PlanSignOutOut(PassthroughModel):
+    revoked: bool = Field(description="False when the company didn't confirm it; disconnect in its own settings.")
+
+
 class PlanTestOut(PassthroughModel):
     ok: bool
     message: str
@@ -74,7 +82,7 @@ def _sign_in_view(state) -> dict | None:
     if under_way is None:
         return None
     return {
-        "id": under_way.program.id,
+        "id": under_way.id,
         "phase": under_way.phase,
         "percent": under_way.percent,
         "url": under_way.url,
@@ -84,7 +92,7 @@ def _sign_in_view(state) -> dict | None:
 
 
 def _view(state) -> dict:
-    plan = plan_of(state)
+    mine = plan_of(state)
     here = install.arch() is not None
     chatgpt = {"id": CHATGPT, "title": "ChatGPT", "available": True, "download_mb": 0, "pastes_code": True}
     return {
@@ -101,7 +109,7 @@ def _view(state) -> dict:
                 for p in PROGRAMS.values()
             ),
         ],
-        "plan": None if plan is None else {name: getattr(plan, name) for name in PlanOut.model_fields},
+        "plan": None if mine is None else {name: getattr(mine, name) for name in PlanOut.model_fields},
         "sign_in": _sign_in_view(state),
     }
 
@@ -113,11 +121,11 @@ def plans(request: Request) -> dict:
 
 @router.post("/{plan_id}/sign-in", response_model=PlanSignInOut, status_code=202)
 def start_sign_in(plan_id: str, request: Request) -> dict:
-    """Fetch the company's program if needed and open its sign-in, in place of any sign-in under way."""
+    """Open the company's sign-in, in place of any sign-in under way. Its program is fetched first if needed."""
     program = PROGRAMS.get(plan_id)
-    if program is None:
+    if program is None and plan_id != CHATGPT:
         raise HTTPException(status_code=404, detail="Shortlist doesn't know that plan.")
-    if install.arch() is None:
+    if program is not None and install.arch() is None:
         raise HTTPException(status_code=409, detail=f"{program.title} has no program for this kind of server.")
     sign_in.begin(request.app.state, program)
     return _sign_in_view(request.app.state)
@@ -142,35 +150,29 @@ def cancel_sign_in(request: Request) -> None:
     sign_in.cancel(request.app.state)
 
 
-def _program_plan(session, state) -> connection.Connection:
-    saved = connection.read(SettingsStore(session, state.secrets))
-    if saved is None:
+def _mine(state) -> Plan:
+    mine = plan_of(state)
+    if mine is None:
         raise HTTPException(status_code=409, detail="Sign in to a plan first.")
-    return saved
+    return mine
 
 
 @router.put("/current", response_model=PlansOut)
 def update_plan(body: PlanIn, request: Request) -> dict:
     state = request.app.state
-    with state.sessions() as session:
-        saved = _program_plan(session, state)
-    if body.background and saved.ended:
-        raise HTTPException(status_code=409, detail=f"Sign in to {saved.program.title} again first.")
-    if body.model is not None:
-        saved = replace(saved, model=body.model)
-    if body.background is not None:
-        saved = connection.allow_background(saved, body.background)
-    connection.save(state, saved)
+    mine = _mine(state)
+    if body.background and not mine.connected:
+        raise HTTPException(status_code=409, detail=f"Sign in to {mine.title} again first.")
+    plan.choose(state, mine, model=body.model, background=body.background)
     return _view(state)
 
 
-@router.get("/current/models", response_model=list[str])
-def plan_models(request: Request) -> list[str]:
+@router.get("/current/models", response_model=list[PlanModelOut])
+def plan_models(request: Request) -> list[dict]:
+    """The plan's own list. A blank model means its usual one."""
     state = request.app.state
-    with state.sessions() as session:
-        _program_plan(session, state)
     try:
-        return plan_curator(state, PlanUse.ASK).list_models()
+        return [{"id": model, "name": name} for model, name in plan.models(state, _mine(state))]
     except PlanError as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
 
@@ -178,20 +180,15 @@ def plan_models(request: Request) -> list[str]:
 @router.post("/current/test", response_model=PlanTestOut)
 def test_plan(request: Request) -> dict:
     state = request.app.state
+    mine = _mine(state)
     try:
-        curator = plan_curator(state, PlanUse.ASK)
-        if curator is None:
-            return {"ok": False, "message": "Sign in to a plan first."}
-        curator.ping()
+        plan_curator(state, PlanUse.ASK).ping()
     except PlanError as error:
         return {"ok": False, "message": str(error)}
-    return {"ok": True, "message": f"{plan_of(state).title} answered."}
+    return {"ok": True, "message": f"{mine.title} answered."}
 
 
-@router.post("/current/sign-out", response_model=PlansOut)
+@router.post("/current/sign-out", response_model=PlanSignOutOut)
 def sign_out(request: Request) -> dict:
-    state = request.app.state
-    with state.sessions() as session:
-        _program_plan(session, state)
-    connection.sign_out(state)
-    return _view(state)
+    sign_in.cancel(request.app.state)
+    return {"revoked": plan.sign_out(request.app.state)}
