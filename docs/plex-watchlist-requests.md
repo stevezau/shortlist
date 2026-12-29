@@ -2,7 +2,7 @@
 title: Request movies and shows from a Plex Watchlist
 description: Plex doesn't send Watchlists to Radarr or Sonarr by itself. How to do it with Seerr, Pulsarr, Radarr's and Sonarr's own lists or Shortlist, and what each one needs from the people on your server.
 heading: How to turn Plex Watchlists into requests
-updated: 2026-12-29
+updated: 2026-12-30
 byline: true
 ---
 
@@ -58,8 +58,11 @@ requests for approval, set quotas, and route titles to different Radarr or Sonar
 Both can read a Watchlist without another tool.
 
 1. In Radarr or Sonarr, go to **Settings → Import Lists** and add a **Plex Watchlist** list.
-2. Sign in with the Plex account whose list you want.
-3. Repeat for each person. Every list needs that person's own sign-in.
+2. In Radarr, turn on **Enable**. It is off at first.
+3. Turn on **Search on Add** in Radarr, or **Search for Missing Episodes** in Sonarr. Both are off at first, and without
+   them a title is added but nothing goes looking for it.
+4. Choose a **Root Folder**, then sign in with the Plex account whose list you want.
+5. Repeat for each person. Every list needs that person's own sign-in.
 
 Lists are read every 6 hours, and titles are added without asking you. That suits one or two people.
 
