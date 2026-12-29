@@ -110,8 +110,12 @@ function Offer({
         <p className={words.note.risk ? "text-warning" : "text-muted-foreground"}>{words.note.text}</p>
       )}
       <p className="text-muted-foreground">
-        {words.company} gets titles, plots and your requests, plus people’s names and what they watched when you ask
-        about them.
+        {words.company} gets titles, plots and your requests, how many people watched a title for ideas and rows that use
+        it, and people’s names and what they watched when you ask about them.
+      </p>
+      <p>
+        Shortlist will use your plan when you ask for something, and for scheduled rows for everyone. Both count towards
+        your plan’s limits.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" loading={starting} onClick={onContinue}>

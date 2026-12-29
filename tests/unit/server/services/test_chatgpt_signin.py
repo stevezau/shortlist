@@ -245,16 +245,13 @@ def test_any_account_may_sign_in_once_the_first_is_signed_out(state):
     assert support.get(state, tokens.CLIENT_KEY)["subject"] == "subject-two"
 
 
-@pytest.mark.parametrize(("subject", "kept"), [(support.SUBJECT, True), ("subject-two", False)])
 @respx.mock
-def test_the_consent_is_kept_only_for_the_account_that_gave_it(state, subject, kept):
-    support.connect(state, background=True)
-    support.put(state, tokens.CONNECTION_KEY, "")  # No sign-in saved, so another account may sign in.
+def test_signing_in_lets_scheduled_rows_use_the_plan(state):
     query = _start(state)
-    _openai(support.token_response(query["nonce"], sub=subject))
+    _openai(support.token_response(query["nonce"]))
 
     tokens.finish_sign_in(state, _address(query))
 
     consent = support.get(state, tokens.CONSENT_KEY)
-    # Another account's owner is asked, and until they answer no API key is used in its place.
-    assert (consent["background"], consent.get("undecided", False)) == ((True, False) if kept else (False, True))
+    assert consent["background"] is True
+    assert consent["at"]

@@ -52,8 +52,8 @@ The optional AI model and the web search behind the `llm_web` source. See [AI we
 for what AI does and what it costs.
 The `curator.*` keys are set by the **OpenRouter**, **API key** and **Your own AI server** cards under **AI**, and
 the search keys on the **AI web search** card.
-The [AI plan](../guides/ai.md#use-an-ai-plan) card is set up by signing in, with the model and the
-scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
+The [AI plan](../guides/ai.md#use-an-ai-plan) card is set up by signing in, with the model on
+the card. `PUT /api/settings` can't change either.
 
 | Key | Default | Notes |
 | --- | --- | --- |

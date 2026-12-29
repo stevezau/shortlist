@@ -8310,8 +8310,11 @@ export interface components {
         };
         /** PlanIn */
         PlanIn: {
-            /** Background */
-            background?: boolean | null;
+            /**
+             * Background
+             * @description Let scheduled rows for everyone use the plan. Signing in does this too.
+             */
+            background?: true | null;
             /** Model */
             model?: string | null;
         };
@@ -8333,7 +8336,7 @@ export interface components {
             account: string;
             /**
              * Background
-             * @description Scheduled rows for everyone may use the plan.
+             * @description Scheduled rows for everyone may use the plan. False only on a sign-in from an older version.
              */
             background: boolean;
             /**
@@ -8350,11 +8353,6 @@ export interface components {
             model: string;
             /** Title */
             title: string;
-            /**
-             * Undecided
-             * @description They were allowed to until somebody signed in again, and wait for the owner to say once more.
-             */
-            undecided: boolean;
         } & {
             [key: string]: unknown;
         };

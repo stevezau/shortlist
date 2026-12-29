@@ -16,7 +16,7 @@ import type { Plan, PlanSignIn as SignIn } from "@/lib/types";
 
 import { PlanSignIn } from "./plan-sign-in";
 
-/** The owner's AI plan: which one, signing in to it, and what it may do. The same in setup and in Settings. */
+/** The owner's AI plan: which one, signing in to it, and its model. The same in setup and in Settings. */
 export function PlanPanel({ onBegin }: { onBegin?: () => void }) {
   const plans = usePlans();
   const changed = usePlansChanged();
@@ -107,7 +107,6 @@ function Connected({
   onChange?: () => void;
 }) {
   const modelId = useId();
-  const waitingId = useId();
   const { cancel } = usePlanSignIn();
   const models = usePlanModels(plan);
   const save = useSavePlan();
@@ -155,37 +154,14 @@ function Connected({
       </div>
       {models.isError && <MutationAlert error={models.error} fallback="Couldn’t list models. Try again." />}
       <TestResult result={test.data} error={test.error} />
-      {plan.undecided ? (
-        <div role="group" aria-labelledby={waitingId} className="space-y-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm">
-          <p id={waitingId}>
-            Scheduled rows are waiting since the last sign-in. Can they use this {plan.title} plan?
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={save.isPending} onClick={() => save.mutate({ background: true })}>
-              Yes
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() => save.mutate({ background: false })}
-            >
-              No
-            </Button>
-          </div>
+      {/* Signed in before the sign-in page said so. */}
+      {!plan.background && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p>Scheduled rows for everyone don’t use your {plan.title} plan yet.</p>
+          <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => save.mutate({ background: true })}>
+            Let them use it
+          </Button>
         </div>
-      ) : (
-        <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 shrink-0 accent-primary"
-            checked={save.isPending ? (save.variables.background ?? plan.background) : plan.background}
-            disabled={save.isPending}
-            onChange={(event) => save.mutate({ background: event.target.checked })}
-          />
-          Let scheduled rows for everyone use your {plan.title} plan
-        </label>
       )}
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save that. Try again." />}
       <div className="flex flex-wrap items-center gap-2">

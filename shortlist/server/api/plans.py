@@ -43,9 +43,8 @@ class PlanOut(PassthroughModel):
     connected: bool = Field(description="False once the company ended the sign-in.")
     account: str = Field(description="Whose sign-in it is, or blank when the company's program doesn't say.")
     model: str = Field(description='"" means the usual one.')
-    background: bool = Field(description="Scheduled rows for everyone may use the plan.")
-    undecided: bool = Field(
-        description="They were allowed to until somebody signed in again, and wait for the owner to say once more."
+    background: bool = Field(
+        description="Scheduled rows for everyone may use the plan. False only on a sign-in from an older version."
     )
 
 
@@ -70,7 +69,10 @@ class PlanCodeIn(StrictRequestModel):
 
 class PlanIn(StrictRequestModel):
     model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
-    background: bool | None = None
+    background: Literal[True] | None = Field(
+        default=None,
+        description="Let scheduled rows for everyone use the plan. Signing in does this too.",
+    )
 
 
 class PlanModelOut(PassthroughModel):
@@ -180,7 +182,7 @@ def update_plan(body: PlanIn, request: Request) -> dict:
     mine = _mine(state)
     if body.background and not mine.connected:
         raise HTTPException(status_code=409, detail=f"Sign in to {mine.title} again first.")
-    plan.choose(state, mine, model=body.model, background=body.background)
+    plan.choose(state, mine, model=body.model, allow_background=bool(body.background))
     return _view(state)
 
 

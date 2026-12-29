@@ -10,7 +10,8 @@ import json
 import threading
 import time
 import uuid
-from datetime import datetime
+from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 from loguru import logger
@@ -145,8 +146,13 @@ def cancel_sign_in(state) -> None:
     state.chatgpt_pending = None
 
 
-def finish_sign_in(state, address: str, *, undecided: bool = False) -> None:
-    """Save the sign-in the pasted address completes. ``undecided`` makes scheduled rows wait for the owner's answer.
+def consent_now() -> dict:
+    """The owner lets scheduled rows for everyone use the plan. Signing in is agreeing: the page says so."""
+    return {"background": True, "at": datetime.now(UTC).isoformat()}
+
+
+def finish_sign_in(state, address: str, cancelled: Callable[[], bool] = lambda: False) -> None:
+    """Save the sign-in the pasted address completes, unless it was ``cancelled`` while ChatGPT answered.
 
     Raises:
         oauth.SignInError: with the reason.
@@ -170,6 +176,9 @@ def finish_sign_in(state, address: str, *, undecided: bool = False) -> None:
             if not pending.client_id:
                 state.chatgpt_issued = client_id
             raise
+        if cancelled():
+            _drop(client_id, response)
+            raise oauth.SignInError(oauth.SPENT)
         saved, previous = _read(state)
         if saved and previous and (previous.get("client_id"), previous.get("subject")) != (client_id, claims["sub"]):
             _drop(client_id, response)
@@ -185,14 +194,8 @@ def finish_sign_in(state, address: str, *, undecided: bool = False) -> None:
             store = SettingsStore(session, state.secrets)
             # The client is kept either way, so the next try signs in to it and registers no second one.
             store.set_in_transaction(CLIENT_KEY, client)
-            if previous.get("subject") != claims["sub"]:  # What one account's owner allowed.
-                consent = store.get(CONSENT_KEY) or {}
-                store.unset_in_transaction(CONSENT_KEY)
-                if consent.get("background") or consent.get("undecided"):  # Not a paid API key, without asking.
-                    store.set_in_transaction(CONSENT_KEY, {"background": False, "undecided": True})
             if allowed and complete:
-                if undecided:
-                    store.set_in_transaction(CONSENT_KEY, {"background": False, "undecided": True})
+                store.set_in_transaction(CONSENT_KEY, consent_now())
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
             session.commit()
         state.chatgpt_unsaved, state.chatgpt_issued = None, ""

@@ -277,8 +277,8 @@ export function usePlansChanged() {
   }, [queryClient]);
 }
 
-/** Saves the plan's model or its scheduled-rows tick. The answer is shown at once, or the old value would come back
- *  until the next read. */
+/** Saves the plan's model, or lets scheduled rows use the plan. The answer is shown at once, or the old value would
+ *  come back until the next read. */
 export function useSavePlan() {
   const queryClient = useQueryClient();
   return useMutation({

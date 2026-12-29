@@ -50,8 +50,7 @@ const plan = (id: string, over: Partial<Plan> = {}): Plan => ({
   connected: true,
   account: "",
   model: "",
-  background: false,
-  undecided: false,
+  background: true,
   ...over,
 });
 const signIn = (id: string, phase: PlanSignIn["phase"], over: Partial<PlanSignIn> = {}): PlanSignIn => ({
@@ -116,7 +115,9 @@ describe("PlanPanel: choosing a plan", () => {
     await pick(user, title);
 
     expect(screen.getByRole("button", { name: `Continue with ${title}` })).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests, how many people watched a title`))).toBeInTheDocument();
+    // Signing in is the consent, so what it covers is said first.
+    expect(screen.getByText(/^Shortlist will use your plan .* scheduled rows for everyone/)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();
     if (download) expect(screen.getByText(download)).toBeInTheDocument();
     else expect(screen.queryByText(/^Downloads /)).not.toBeInTheDocument();
@@ -557,7 +558,6 @@ describe("PlanPanel: following a sign-in", () => {
 
 describe("PlanPanel: signed in", () => {
   const modelBox = () => screen.findByRole("combobox", { name: "Model" });
-  const tickBox = () => screen.findByRole("checkbox", { name: "Let scheduled rows for everyone use your Claude plan" });
 
   it("shows whose it is and offers no sign-in", async () => {
     serve({ plan: plan("claude", { account: "sarah@example.com" }) });
@@ -604,46 +604,27 @@ describe("PlanPanel: signed in", () => {
     expect(screen.queryByRole("alert") !== null).toBe(!result.ok);
   });
 
-  it("shows the scheduled-rows tick at once and saves it", async () => {
-    const user = userEvent.setup();
-    serve({ plan: plan("claude") });
-    api.savePlan.mockReturnValue(new Promise(() => undefined));
-    renderWithProviders(<PlanPanel />);
-
-    expect(await tickBox()).not.toBeChecked();
-    await user.click(await tickBox());
-
-    expect(await tickBox()).toBeChecked();
-    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
-  });
-
-  it.each([
-    ["Yes", true],
-    ["No", false],
-  ])("asks once more after a new sign-in, and %s answers it", async (answer, background) => {
-    const user = userEvent.setup();
-    serve({ plan: plan("claude", { background: true, undecided: true }) });
-    renderWithProviders(<PlanPanel />);
-
-    const question = await screen.findByRole("group", { name: /Can they use this Claude plan\?/ });
-    expect(screen.queryByRole("checkbox", { name: /scheduled rows/ })).toBeNull();
-    await user.click(within(question).getByRole("button", { name: answer }));
-
-    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background });
-  });
-
-  it("keeps the tick once it is saved, before the plans are read again", async () => {
-    const user = userEvent.setup();
+  it("says nothing about scheduled rows when they use the plan", async () => {
     serve({ plan: plan("claude") });
     renderWithProviders(<PlanPanel />);
-    await tickBox();
-    api.savePlan.mockResolvedValue(plans({ plan: plan("claude", { background: true }) }));
+
+    await modelBox();
+    expect(screen.queryByText(/scheduled rows/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("lets scheduled rows use an older sign-in with one click", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude", { background: false }) });
+    renderWithProviders(<PlanPanel />);
+    const allow = await screen.findByRole("button", { name: "Let them use it" });
+    api.savePlan.mockResolvedValue(plans({ plan: plan("claude") }));
     api.getPlans.mockReturnValue(new Promise(() => undefined));
 
-    await user.click(await tickBox());
+    await user.click(allow);
 
-    await waitFor(async () => expect(await tickBox()).toBeEnabled());
-    expect(await tickBox()).toBeChecked();
+    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
+    await waitFor(() => expect(allow).not.toBeInTheDocument());
   });
 
   it.each([
@@ -711,7 +692,7 @@ describe("PlanPanel: signed in", () => {
     await waitFor(() => expect(screen.queryByText("Grok said no.")).not.toBeInTheDocument());
     expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
-    expect(await tickBox()).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Model" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change plan" })).toHaveAttribute("aria-expanded", "false");
   });
 
