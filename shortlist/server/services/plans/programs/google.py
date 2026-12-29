@@ -29,7 +29,7 @@ _CALLING = f"Call these tools with call_mcp_tool, with {NAME} as the ServerName:
 class GoogleProgram(Program):
     def release(self, http: httpx.Client, arch: str) -> Release:
         newest = fetch_json(http, f"{_RELEASES}/linux_{'amd64' if arch == 'x64' else 'arm64'}.json")
-        return Release(newest["version"], newest["url"], "sha512", newest["sha512"])
+        return Release(newest["version"], newest["url"], "sha512", newest["sha512"], packed_as="antigravity")
 
     def account(self, run: Run, said: str) -> str | None:
         code, printed = run(["login", "--status"])
@@ -87,6 +87,5 @@ GOOGLE = GoogleProgram(
     sign_in_hosts=("accounts.google.com",),
     sign_in=("login", "--no-browser"),
     sign_out=("logout",),
-    packed_as="antigravity",
     extra_environment={"AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"},
 )

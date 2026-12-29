@@ -26,15 +26,17 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof ApiModule>()), api }));
 
-const choice = (id: string, title: string, download_mb: number, pastes_code: boolean): PlanChoice => ({
+const choice = (id: string, title: string, download_mb: number, pastes_code: boolean, other_way_to = ""): PlanChoice => ({
   id,
   title,
   download_mb,
   pastes_code,
+  other_way_to,
   available: true,
 });
 const CHOICES = [
-  choice("chatgpt", "ChatGPT", 0, true),
+  choice("chatgpt", "ChatGPT", 0, true, "codex"),
+  choice("codex", "ChatGPT", 130, false),
   choice("claude", "Claude", 210, true),
   choice("copilot", "GitHub Copilot", 120, false),
   choice("grok", "Grok", 90, false),
@@ -94,7 +96,7 @@ describe("PlanPanel: choosing a plan", () => {
     renderWithProviders(<PlanPanel />);
 
     const buttons = within(await picker()).getAllByRole("button");
-    expect(buttons.map((button) => button.textContent)).toEqual(CHOICES.map(({ title }) => title));
+    expect(buttons.map((button) => button.textContent)).toEqual(["ChatGPT", "Claude", "GitHub Copilot", "Grok", "Google AI"]);
     for (const button of buttons) expect(button).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: /^Continue with/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/gets titles/)).not.toBeInTheDocument();
@@ -102,7 +104,7 @@ describe("PlanPanel: choosing a plan", () => {
   });
 
   it.each([
-    ["ChatGPT", "OpenAI", null, null],
+    ["ChatGPT", "OpenAI", null, "Downloads Codex, OpenAI’s own program, first (130 MB)."],
     ["Claude", "Anthropic", /Anthropic hasn’t approved using a Claude plan/, "Downloads Claude Code first (210 MB)."],
     ["GitHub Copilot", "GitHub", /Copilot plans include Claude, GPT and Gemini/, "Downloads Copilot CLI first (120 MB)."],
     ["Grok", "xAI", /For SuperGrok and X Premium/, "Downloads Grok CLI first (90 MB)."],
@@ -194,6 +196,7 @@ describe("PlanPanel: a sign-in under way", () => {
   });
 
   it.each([
+    ["codex", "ChatGPT"],
     ["copilot", "GitHub"],
     ["grok", "Grok"],
   ])("gives the code to enter for %s, with nothing to paste back", async (id, site) => {
@@ -297,7 +300,86 @@ describe("PlanPanel: a sign-in under way", () => {
   });
 });
 
-describe("PlanPanel: ChatGPT's sign-in", () => {
+describe("PlanPanel: ChatGPT's two ways to sign in", () => {
+  it("starts with the code, and says which switch to turn on first", async () => {
+    const user = userEvent.setup();
+    api.startPlanSignIn.mockImplementation(async (id: string) => {
+      serve({ sign_in: waiting(id, { code: "WXYZ-98765" }) });
+      return waiting(id);
+    });
+    renderWithProviders(<PlanPanel />);
+
+    await pick(user, "ChatGPT");
+    await user.click(screen.getByRole("button", { name: "Continue with ChatGPT" }));
+
+    expect(await screen.findByText("WXYZ-98765")).toBeInTheDocument();
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("codex");
+    const steps = screen.getAllByRole("listitem");
+    expect(steps[0]).toHaveTextContent(/Turn on “Enable device code sign-in for Codex”/);
+    expect(within(steps[0]!).getByRole("link", { name: "Open security settings" })).toHaveAttribute(
+      "href",
+      "https://chatgpt.com/#settings/Security",
+    );
+    expect(steps[2]).toHaveTextContent("It asks about Codex, the program Shortlist signs in with.");
+  });
+
+  it.each([
+    ["not started", null],
+    ["downloading", signIn("codex", "downloading", { percent: 5 })],
+    ["opening", signIn("codex", "opening")],
+    ["waiting", waiting("codex", { code: "WXYZ-98765" })],
+    ["failed", signIn("codex", "failed", { message: "ChatGPT said no." })],
+  ])("offers the other way while the code sign-in is %s", async (_, underWay) => {
+    const user = userEvent.setup();
+    serve({ sign_in: underWay });
+    api.startPlanSignIn.mockImplementation(async (id: string) => {
+      serve({ sign_in: waiting(id) });
+      return waiting(id);
+    });
+    renderWithProviders(<PlanPanel />);
+    if (!underWay) await pick(user, "ChatGPT");
+
+    await user.click(await screen.findByRole("button", { name: /^Sign in another way/ }));
+
+    expect(await screen.findByRole("textbox", { name: /Paste the address here/ })).toBeInTheDocument();
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("chatgpt");
+    expect(within(await picker()).getByRole("button", { name: "ChatGPT" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /^Sign in another way/ })).not.toBeInTheDocument();
+  });
+
+  it("offers no other way for a plan that has one way", async () => {
+    serve({ sign_in: waiting("copilot", { code: "WXYZ-1234" }) });
+    renderWithProviders(<PlanPanel />);
+
+    await screen.findByText("WXYZ-1234");
+    expect(screen.queryByRole("button", { name: /^Sign in another way/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open security settings" })).not.toBeInTheDocument();
+  });
+
+  it("signs in again with the code when the other way has ended", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("chatgpt", { connected: false }) });
+    api.startPlanSignIn.mockResolvedValue(signIn("codex", "opening"));
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("codex");
+    expect(screen.queryByText(/^This replaces/)).not.toBeInTheDocument();
+  });
+
+  it("offers only the other plans while ChatGPT is connected the other way", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("chatgpt") });
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Change plan" }));
+
+    expect(within(await picker()).queryByRole("button", { name: "ChatGPT" })).not.toBeInTheDocument();
+  });
+});
+
+describe("PlanPanel: pasting ChatGPT's address back", () => {
   beforeEach(() => {
     serve({ sign_in: waiting("chatgpt") });
     api.pastePlanCode.mockResolvedValue(signIn("chatgpt", "checking"));
@@ -565,6 +647,7 @@ describe("PlanPanel: signed in", () => {
   });
 
   it.each([
+    ["codex", "https://chatgpt.com/settings/usage"],
     ["chatgpt", "https://chatgpt.com/settings/usage"],
     ["claude", "https://claude.ai/settings/usage"],
     ["copilot", "https://github.com/settings/copilot"],

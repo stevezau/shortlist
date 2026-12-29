@@ -145,8 +145,8 @@ def cancel_sign_in(state) -> None:
     state.chatgpt_pending = None
 
 
-def finish_sign_in(state, address: str) -> None:
-    """Save the sign-in the pasted address completes.
+def finish_sign_in(state, address: str, *, undecided: bool = False) -> None:
+    """Save the sign-in the pasted address completes. ``undecided`` makes scheduled rows wait for the owner's answer.
 
     Raises:
         oauth.SignInError: with the reason.
@@ -191,6 +191,8 @@ def finish_sign_in(state, address: str) -> None:
                 if consent.get("background") or consent.get("undecided"):  # Not a paid API key, without asking.
                     store.set_in_transaction(CONSENT_KEY, {"background": False, "undecided": True})
             if allowed and complete:
+                if undecided:
+                    store.set_in_transaction(CONSENT_KEY, {"background": False, "undecided": True})
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
             session.commit()
         state.chatgpt_unsaved, state.chatgpt_issued = None, ""

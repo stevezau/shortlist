@@ -8263,12 +8263,17 @@ export interface components {
             download_mb: number;
             /**
              * Id
-             * @description "chatgpt", "claude", "copilot", "grok" or "google".
+             * @description "codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or "claude", "copilot", "grok" or "google".
              */
             id: string;
             /**
+             * Other Way To
+             * @description Set on a second way to sign in to a plan that is also listed: that one's id. Else blank.
+             */
+            other_way_to: string;
+            /**
              * Pastes Code
-             * @description The owner copies something back into Shortlist: a code, or for ChatGPT the whole address.
+             * @description The owner copies something back into Shortlist: a code, or for chatgpt the whole address.
              */
             pastes_code: boolean;
             /** Title */

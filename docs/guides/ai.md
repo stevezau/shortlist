@@ -168,6 +168,15 @@ follow the steps for it.
 
 For ChatGPT:
 
+1. The first time, click **Open security settings** and turn on **Enable device code sign-in for Codex**, near the
+   bottom of the page. On a work account, your workspace's admin turns it on.
+2. Copy the code Shortlist shows.
+3. Click **Open ChatGPT**, sign in, enter the code within 15 minutes and allow access. ChatGPT asks about Codex, the
+   program Shortlist signs in with. There is nothing to bring back to Shortlist.
+
+If that doesn't work for you, click **Sign in another way**. It downloads nothing. On a server that can't run Codex,
+Shortlist shows these steps straight away:
+
 1. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
 2. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10
    minutes. If you typed the address or dropped it in, click **Finish sign-in**.
@@ -187,10 +196,11 @@ Then choose a model and click **Test**.
 
 #### The program Shortlist downloads
 
-For every plan except ChatGPT, Shortlist downloads the company's own program at the first sign-in:
+Shortlist downloads the company's own program at the first sign-in. Only ChatGPT's other way to sign in needs none:
 
 | Plan           | Program         | Download |
 | -------------- | --------------- | -------- |
+| ChatGPT        | Codex           | 130 MB   |
 | Claude         | Claude Code     | 330 MB   |
 | GitHub Copilot | Copilot CLI     | 190 MB   |
 | Grok           | Grok CLI        | 240 MB   |
@@ -223,7 +233,8 @@ about them.
 
 **Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
 Shortlist says the company may still list it, which is always the case for GitHub Copilot, remove it in your account
-settings there. Look for the program's name, or for Shortlist if the plan is ChatGPT.
+settings there. Look for the program's name, or for Shortlist if
+you signed in to ChatGPT the other way.
 
 **Manage usage**, shown for ChatGPT, Claude and GitHub Copilot, opens your usage on the company's site.
 

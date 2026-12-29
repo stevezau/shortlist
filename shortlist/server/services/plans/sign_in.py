@@ -1,8 +1,8 @@
 """Signing in to a plan. One sign-in runs at a time, and the page asks how it is going.
 
 A company's own program is fetched, its sign-in page is passed on, and its answer is waited for. That runs on its own
-thread, because fetching a program and the owner's own steps take minutes. ChatGPT needs no program: its sign-in ends
-with the address the owner pastes.
+thread, because fetching a program and the owner's own steps take minutes. ChatGPT can also be signed in to without a
+program, which ends with the address the owner pastes.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.plan import CHATGPT
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.plans.programs.base import Program
+from shortlist.server.services.plans.programs.codex import CODEX
 from shortlist.server.settings_store import SettingsStore
 
 #: How long the owner has to finish at the company's page.
@@ -40,7 +41,7 @@ Phase = Literal["downloading", "opening", "waiting", "checking", "done", "failed
 class SignIn:
     """One sign-in under way, read by the page while its thread moves it on."""
 
-    #: None for ChatGPT.
+    #: None for ChatGPT called directly.
     program: Program | None
     phase: Phase = "downloading"
     percent: int = 0
@@ -54,7 +55,7 @@ class SignIn:
     cancelled: bool = False
     #: The company's program finished signing in, so there is a sign-in to end if Shortlist doesn't keep it.
     accepted: bool = False
-    #: ChatGPT only: when its page stops accepting an answer.
+    #: ChatGPT called directly only: when its page stops accepting an answer.
     ends_at: float = 0
 
     @property
@@ -77,7 +78,8 @@ def current(state) -> SignIn | None:
 
 
 def begin(state, program: Program | None) -> SignIn:
-    """Start signing in, in place of any sign-in under way. ``program`` is None for ChatGPT."""
+    """Start signing in, in place of any sign-in under way. ``program`` is None for ChatGPT called
+    directly."""
     with _starting:
         cancel(state)
         sign_in = SignIn(program)
@@ -126,8 +128,11 @@ def paste(state, code: str) -> None:
 
 
 def _finish_chatgpt(state, sign_in: SignIn, address: str) -> None:
+    before = connection.load(state)
+    # As in `_keep`: ask again before a paid API key takes over the scheduled rows.
+    undecided = before is not None and before.program is CODEX and (before.background or before.undecided)
     try:
-        tokens.finish_sign_in(state, address)
+        tokens.finish_sign_in(state, address, undecided=undecided)
     except oauth.SignInError as error:
         raise PlanError(str(error)) from None
     connection.sign_out(state)  # The owner has one plan at a time.
@@ -304,9 +309,13 @@ def _replace_account(state, program: Program, account: str) -> None:
 def _keep(state, program: Program, account: str) -> None:
     """Make this the plan Shortlist uses, in place of any other: two plans would leave it unclear which one is used."""
     with state.sessions() as session:
-        chatgpt = tokens.connection_status(SettingsStore(session, state.secrets)) != tokens.SIGNED_OUT
+        store = SettingsStore(session, state.secrets)
+        chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
+        consent = (store.get(tokens.CONSENT_KEY) or {}) if chatgpt else {}
+    # The same plan reached another way, perhaps on another account: ask again before a paid API key takes over.
+    undecided = program is CODEX and bool(consent.get("background") or consent.get("undecided"))
     if connection.change(state, program.id, lambda saved: replace(saved, ended=False)) is None:
-        before = connection.save(state, Connection(program.id, account))
+        before = connection.save(state, Connection(program.id, account, undecided=undecided))
         if before is not None and before.id != program.id:
             connection.remove(state, before.program)
     if chatgpt:

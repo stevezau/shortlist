@@ -396,14 +396,14 @@ POST   /api/plans/current/test
 POST   /api/plans/current/sign-out
 ```
 
-These need the owner's browser session. `plan_id` is `chatgpt`, `claude`, `copilot`, `grok` or `google`.
+These need the owner's browser session. `plan_id` is `codex` (ChatGPT), `chatgpt` (ChatGPT without its program), `claude`, `copilot`, `grok` or `google`.
 
-- `GET /api/plans` -> `{choices: [{id, title, available, download_mb, pastes_code}], plan, sign_in}`. `available` is false when the company has no program for this kind of server. `download_mb` is what the first sign-in downloads. `pastes_code` means you copy something back: a code, or for ChatGPT the whole address.
+- `GET /api/plans` -> `{choices: [{id, title, available, download_mb, pastes_code, other_way_to}], plan, sign_in}`. `available` is false when the company has no program for this kind of server. `download_mb` is what the first sign-in downloads. `pastes_code` means you copy something back: a code, or for `chatgpt` the whole address. `other_way_to` is set on a second way to sign in to a plan that is also listed, and names that one. `codex` is left out on a server its program can't run on.
 - `plan` is `{id, title, connected, account, model, background}` or null. `connected` is false once the company ends the sign-in. `account` can be blank, an empty `model` means the usual one, and `background` lets scheduled rows for everyone use the plan.
 - `sign_in` is `{id, phase, percent, url, code, message}` or null. `phase` is `downloading`, `opening`, `waiting`, `checking`, `done` or `failed`. `percent` is the download. `url` is the company's page and `code` what to type there, if anything. `message` says why it failed or, once `done`, why the plan can't be used just now.
-- `{plan_id}/sign-in` -> 202 with the `sign_in` object, replacing any sign-in under way. 404 for an unknown plan, 409 when it has no program for this server. ChatGPT waits 10 minutes, the others 15.
+- `{plan_id}/sign-in` -> 202 with the `sign_in` object, replacing any sign-in under way. 404 for an unknown plan, 409 when it has no program for this server. `chatgpt` waits 10 minutes, the others 15.
 - `GET /api/plans/sign-in` -> the `sign_in` object or null. Poll it while a sign-in is under way.
-- `sign-in/code` takes the code the company shows, or for ChatGPT the whole address the browser landed on (1 to 4000 characters), and returns the `sign_in` object. 422 when the code isn't whole or no sign-in is waiting for one.
+- `sign-in/code` takes the code the company shows, or for `chatgpt` the whole address the browser landed on (1 to 4000 characters), and returns the `sign_in` object. 422 when the code isn't whole or no sign-in is waiting for one.
 - `DELETE /api/plans/sign-in` -> 204. It cancels the sign-in.
 - `PUT current` -> the same answer as `GET /api/plans`. A field you leave out stays as it is. 409 with no plan, or when `background` is set to true on a plan that needs signing in again.
 - `current/models` -> `[{id, name}]`, the plan's own list. 409 with no plan or when the company gives no list.

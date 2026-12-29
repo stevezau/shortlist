@@ -69,6 +69,7 @@ def _sign_in_to(state, program_id: str = "claude") -> sign_in.SignIn:
 
 
 ACCOUNTS = {
+    "codex": "",
     "claude": "owner@example.com",
     "copilot": "octo-owner",
     "grok": "owner@example.com",
@@ -426,6 +427,50 @@ def test_a_sign_in_the_company_turns_away_is_not_kept(state, fake):
     assert _saved(state) is None
     assert ["auth", "logout"] in fake.commands()
     assert not _folder(state, "claude").exists()
+
+
+@pytest.mark.parametrize(
+    ("consent", "program_id", "waits"),
+    [
+        ({"background": True}, "codex", True),
+        ({"background": False, "undecided": True}, "codex", True),
+        ({"background": False}, "codex", False),
+        ({"background": True}, "claude", False),
+    ],
+)
+@respx.mock
+def test_scheduled_rows_wait_when_chatgpt_is_signed_in_to_through_its_program(state, fake, consent, program_id, waits):
+    respx.post(oauth.REVOKE_URL).respond(200)
+    chatgpt_support.connect(state)
+    chatgpt_support.put(state, tokens.CONSENT_KEY, consent)
+
+    _sign_in_to(state, program_id)
+
+    assert _saved(state) == Connection(program_id, ACCOUNTS[program_id], undecided=waits)
+    with state.sessions() as session:
+        assert plan.makes_scheduled_lists(SettingsStore(session, state.secrets)) is waits
+
+
+@pytest.mark.parametrize(("allowed", "waits"), [({"background": True}, True), ({"undecided": True}, True), ({}, False)])
+@respx.mock
+def test_scheduled_rows_wait_when_chatgpt_is_signed_in_to_the_other_way(state, fake, monkeypatch, allowed, waits):
+    connection.save(state, Connection("codex", **allowed))
+    under_way = sign_in.begin(state, None)
+    nonce = httpx.URL(under_way.url).params["nonce"]
+    respx.post(oauth.TOKEN_URL).respond(200, json=chatgpt_support.token_response(nonce))
+    respx.get(oauth.JWKS_URL).respond(200, json=chatgpt_support.JWKS)
+
+    asked = []
+    real = connection.sign_out
+    monkeypatch.setattr(
+        connection, "sign_out", lambda state: (asked.append(plan.plan_of(state).undecided), real(state))
+    )
+
+    sign_in.paste(state, _chatgpt_address(under_way.url))
+
+    # Already true when the new sign-in is first there: nothing may run in between.
+    assert (asked, plan.plan_of(state).undecided) == ([waits], waits)
+    assert _saved(state) is None
 
 
 def _chatgpt_address(url: str) -> str:

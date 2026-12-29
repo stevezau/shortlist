@@ -207,8 +207,14 @@ You see "Shortlist couldn't run … program". The config folder may not allow pr
 
 ### The processor is too old for a plan's program
 
-You see "… program needs a newer processor than this server has". That plan can't run on this server. Use
-ChatGPT, which needs no program, or an [API key](ai.md#connect-an-ai).
+You see "… program needs a newer processor than this server has". That plan can't run on this server. For
+ChatGPT, click **Sign in another way**, which needs no program. Otherwise use an
+[API key](ai.md#connect-an-ai).
+
+### ChatGPT asks you to enable device code sign-in
+
+Turn on **Enable device code sign-in for Codex** in ChatGPT under **Settings → Security**. Then click **Cancel** in
+Shortlist and start the sign-in again, so you get a new code. On a work account, your workspace's admin turns it on.
 
 ### GitHub Copilot refuses the request
 

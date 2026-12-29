@@ -16,17 +16,24 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.plans import install, plan, sign_in
 from shortlist.server.services.plans.plan import CHATGPT, Plan, plan_of
 from shortlist.server.services.plans.programs import PROGRAMS
+from shortlist.server.services.plans.programs.codex import CODEX
 
 router = APIRouter(prefix="/plans", tags=["plans"], dependencies=[Depends(require_browser_owner)])
 
 
 class PlanChoiceOut(PassthroughModel):
-    id: str = Field(description='"chatgpt", "claude", "copilot", "grok" or "google".')
+    id: str = Field(
+        description='"codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or '
+        '"claude", "copilot", "grok" or "google".'
+    )
     title: str
     available: bool = Field(description="False when the company has no program for this kind of server.")
     download_mb: int = Field(description="What the first sign-in downloads, 0 for nothing.")
     pastes_code: bool = Field(
-        description="The owner copies something back into Shortlist: a code, or for ChatGPT the whole address."
+        description="The owner copies something back into Shortlist: a code, or for chatgpt the whole address."
+    )
+    other_way_to: str = Field(
+        description="Set on a second way to sign in to a plan that is also listed: that one's id. Else blank."
     )
 
 
@@ -97,21 +104,28 @@ def _sign_in_view(state) -> dict | None:
 def _view(state) -> dict:
     mine = plan_of(state)
     here = install.arch() is not None
-    chatgpt = {"id": CHATGPT, "title": "ChatGPT", "available": True, "download_mb": 0, "pastes_code": True}
+    programs = [
+        {
+            "id": p.id,
+            "title": p.title,
+            "available": here,
+            "download_mb": p.size_mb,
+            "pastes_code": p.pastes_code,
+            "other_way_to": "",
+        }
+        for p in PROGRAMS.values()
+        if here or p is not CODEX  # ChatGPT works without its program, so it is never shown as missing.
+    ]
+    chatgpt = {
+        "id": CHATGPT,
+        "title": CODEX.title,
+        "available": True,
+        "download_mb": 0,
+        "pastes_code": True,
+        "other_way_to": CODEX.id if here else "",
+    }
     return {
-        "choices": [
-            chatgpt,
-            *(
-                {
-                    "id": p.id,
-                    "title": p.title,
-                    "available": here,
-                    "download_mb": p.size_mb,
-                    "pastes_code": p.pastes_code,
-                }
-                for p in PROGRAMS.values()
-            ),
-        ],
+        "choices": [chatgpt, *programs],
         "plan": None if mine is None else {name: getattr(mine, name) for name in PlanOut.model_fields},
         "sign_in": _sign_in_view(state),
     }

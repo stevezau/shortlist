@@ -92,9 +92,9 @@ def _fetch(
     try:
         _download(http, release, download, on_percent)
         ready = coming / "run"
-        if program.packed_as:
+        if release.packed_as:
             with tarfile.open(download) as packed:
-                inside = packed.extractfile(program.packed_as)
+                inside = packed.extractfile(release.packed_as)
                 if inside is None:
                     raise ValueError("the download does not hold the program")
                 with ready.open("wb") as file:

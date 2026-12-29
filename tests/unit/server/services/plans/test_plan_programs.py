@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tomllib
 
 import pytest
 
@@ -21,6 +22,34 @@ from tests.unit.server.services.plans.plans_support import PROGRAM_IDS, TOOLS
 KEPT_BACK = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "SHORTLIST_CONFIG", "PLEX_TOKEN", "XAI_API_KEY", "GH_TOKEN")
 
 ARGS = {
+    "codex": [
+        "exec",
+        "--json",
+        "--color=never",
+        "--ephemeral",
+        "--ignore-rules",
+        "--skip-git-repo-check",
+        "--sandbox=read-only",
+        "--web-search=disabled",
+        "--no-subagents",
+        "--disable=shell_tool",
+        "--disable=code_mode_host",
+        "--disable=view_image",
+        "--disable=image_generation",
+        "--disable=browser_use",
+        "--disable=browser_use_external",
+        "--disable=in_app_browser",
+        "--disable=computer_use",
+        "--disable=apps",
+        "--disable=plugins",
+        "--disable=hooks",
+        "--disable=multi_agent",
+        "--disable=goals",
+        "--disable=tool_suggest",
+        "--disable=skill_mcp_dependency_install",
+        "--disable=daemon_auto_start",
+        "-",
+    ],
     "claude": [
         "--print",
         "--output-format=stream-json",
@@ -71,6 +100,7 @@ ARGS = {
     ],
 }
 WRITTEN = {
+    "codex": ["tmp/system.txt", "home/.codex/config.toml"],
     "claude": ["tmp/tools.json", "tmp/system.txt"],
     "copilot": ["tmp/tools.json", "home/.copilot/settings.json"],
     "grok": ["tmp/system.txt", "tmp/message.txt", "home/.grok/config.toml"],
@@ -136,7 +166,23 @@ def test_what_is_written_for_it_is_readable_by_nobody_else(program, run):
 
 def test_its_settings_name_only_shortlists_server_and_deny_the_rest(program, place, run):
     url = run["url"]
-    if program.id == "claude":
+    if program.id == "codex":
+        settings = tomllib.loads((place.home / ".codex/config.toml").read_text())
+        assert settings["mcp_servers"] == {
+            "shortlist": {
+                "url": url,
+                "required": True,
+                "default_tools_approval_mode": "approve",
+                "supports_parallel_tool_calls": True,
+                "omit_tools_from": ["deferred", "code_mode"],
+                "tool_timeout_sec": 300,
+            }
+        }
+        assert settings["features"] == {"code_mode": {"direct_only_tool_namespaces": ["mcp__shortlist"]}}
+        assert (settings["approval_policy"], settings["analytics"]) == ("never", {"enabled": False})
+        assert settings["skills"] == {"include_instructions": False, "bundled": {"enabled": False}}
+        assert (settings["history"], settings["feedback"]) == ({"persistence": "none"}, {"enabled": False})
+    elif program.id == "claude":
         assert json.loads((place.tmp / "tools.json").read_text()) == {
             "mcpServers": {"shortlist": {"type": "http", "url": url}}
         }
@@ -201,7 +247,7 @@ def test_a_helper_left_running_from_the_folder_is_found(tmp_path):
 
 def _link(program, *, host: str | None = None, end: str = "\n") -> str:
     host = host or program.sign_in_hosts[0]
-    code = "" if program.pastes_code else "Code: ABCD-1234\n"
+    code = "" if program.pastes_code else "   ABCD-1234\n"
     return f"{code}Open https://{host}/device?x=1{end}"
 
 
@@ -222,11 +268,32 @@ def test_a_line_still_being_printed_is_not_a_link(program):
     assert program.link(_link(program, end="")) is None
 
 
-@pytest.mark.parametrize("program_id", ["copilot", "grok"])
+@pytest.mark.parametrize("program_id", ["codex", "copilot", "grok"])
 def test_a_link_waits_for_its_code(program_id):
     program = PROGRAMS[program_id]
 
     assert program.link(f"Open https://{program.sign_in_hosts[0]}/device \n") is None
+
+
+def test_chatgpts_code_is_read_through_the_colours_it_is_printed_in():
+    said = "\x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n   \x1b[94mWXYZ-98765\x1b[0m\n"
+
+    link = PROGRAMS["codex"].link(said)
+
+    assert (link.url, link.code) == ("https://auth.openai.com/codex/device", "WXYZ-98765")
+
+
+def test_a_hiccup_chatgpt_gets_over_is_no_failure():
+    reply = Reply()
+    for event in (
+        {"type": "error", "message": "Reconnecting... 1/5"},
+        {"type": "item.completed", "item": {"type": "error", "message": "Code Mode is unavailable"}},
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "Heat."}},
+        {"type": "turn.completed", "usage": {"input_tokens": 50, "cached_input_tokens": 40, "output_tokens": 9}},
+    ):
+        PROGRAMS["codex"].read(event, reply)
+
+    assert reply == Reply(text="Heat.", tokens=59, output_tokens=9)
 
 
 def _answering(code: int, printed: str, asked: list | None = None):
@@ -241,6 +308,8 @@ def _answering(code: int, printed: str, asked: list | None = None):
 @pytest.mark.parametrize(
     ("program_id", "code", "printed", "said", "account", "command"),
     [
+        ("codex", 0, "Logged in using ChatGPT", "", "", ["login", "status"]),
+        ("codex", 1, "Not logged in", "", None, ["login", "status"]),
         ("claude", 0, '{"loggedIn": true, "email": "a@example.com"}', "", "a@example.com", ["auth", "status"]),
         ("claude", 0, 'note\n{"loggedIn": true}', "", "", ["auth", "status"]),
         ("claude", 0, '{"loggedIn": false}', "", None, ["auth", "status"]),
@@ -268,6 +337,14 @@ def test_whose_sign_in_it_holds(program_id, code, printed, said, account, comman
 @pytest.mark.parametrize(
     ("program_id", "printed", "models"),
     [
+        (
+            "codex",
+            'WARNING: a note\n{"models": [{"slug": "a", "visibility": "list", "tool_mode": "code_mode_only"}, '
+            '{"slug": "b", "visibility": "hide", "tool_mode": "code_mode_only"}, '
+            '{"slug": "changes-files", "visibility": "list", "tool_mode": null}]}\n',
+            ["a"],
+        ),
+        ("codex", "no list", []),
         ("claude", "", ["sonnet", "opus", "haiku"]),
         (
             "copilot",
@@ -305,5 +382,5 @@ def test_what_a_whole_code_looks_like(program_id, code, whole):
 
 
 def test_a_program_is_listed_under_its_own_id():
-    assert list(PROGRAMS) == ["claude", "copilot", "grok", "google"]
+    assert list(PROGRAMS) == ["codex", "claude", "copilot", "grok", "google"]
     assert all(connection.Connection(name).program.id == name for name in PROGRAMS)

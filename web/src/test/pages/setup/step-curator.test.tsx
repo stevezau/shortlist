@@ -47,6 +47,7 @@ const CHOICES = ["ChatGPT", "Claude", "GitHub Copilot", "Grok", "Google AI"].map
   available: true,
   download_mb: 0,
   pastes_code: true,
+  other_way_to: "",
 }));
 const signedOut: Plans = { choices: CHOICES, plan: null, sign_in: null };
 const connected: Plans = {
