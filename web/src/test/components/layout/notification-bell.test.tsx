@@ -175,6 +175,19 @@ describe("NotificationBell call to action", () => {
     await waitFor(() => expect(dismissNotification).toHaveBeenCalledWith("star-on-github"));
   });
 
+  it("dismisses on a middle click, which opens the link without a click event, and not on a right click", async () => {
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [STAR] });
+    renderBell();
+    await userEvent.click(await screen.findByRole("button", { name: /Notifications/ }));
+    const star = screen.getByRole("link", { name: "Star on GitHub" });
+
+    await userEvent.pointer({ keys: "[MouseRight]", target: star });
+    expect(dismissNotification).not.toHaveBeenCalled();
+
+    await userEvent.pointer({ keys: "[MouseMiddle]", target: star });
+    await waitFor(() => expect(dismissNotification).toHaveBeenCalledWith("star-on-github"));
+  });
+
   it("leaves an ordinary action as a text link that does not dismiss", async () => {
     getNotifications.mockResolvedValue({ dismissed: [], notifications: [FAILED, UPDATE] });
     renderBell();

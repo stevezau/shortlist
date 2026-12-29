@@ -5,6 +5,7 @@ import { HeaderPopover } from "./header-popover";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { whenFollowed } from "@/lib/click-target";
 import { useDismissNotification, useNotifications } from "@/lib/queries";
 import type { AppNotification } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ function NotificationRow({
                 href={item.action_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => onDismiss(item.id)}
+                {...whenFollowed(() => onDismiss(item.id))}
               >
                 <Star aria-hidden="true" />
                 {item.action_label}
