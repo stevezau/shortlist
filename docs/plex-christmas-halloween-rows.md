@@ -73,8 +73,9 @@ Christmas, Halloween and Valentine's Day are built in. You can add twenty more o
 your own dates. The row appears at midnight on its first day and is hidden after its last.
 
 1. On **Rows**, press **Add a row** and pick the **Seasonal** template.
-2. Tick the seasons you want.
-3. Choose **Per person** or **Shared**, then save. The next run builds it.
+2. Christmas, Halloween and Valentine's Day start ticked. Untick any you don't want.
+3. The row starts **Shared**. For films chosen for each person, switch it to **Per person**. Then save, and the next run
+   builds it.
 
 It only uses films already in your library. Shortlist runs in Docker and is free:
 [Getting started](getting-started.md).

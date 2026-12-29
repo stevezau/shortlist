@@ -43,7 +43,8 @@ Plex has no filter for this. Watched marks belong to each account, and a filter 
 Choose who is watching and it lists films in your library that none of them has seen and all of them are allowed to
 watch. With an AI connected you can also say what you're in the mood for.
 
-The films go in a row on the Home screen of the people you picked, hidden from other accounts, and the row is removed the morning after.
+The films go in a row on the Home screen of the people you picked, hidden from the other people you share
+with, and the row is removed the morning after. You can still find it in the library as the owner.
 [Movie night together](guides/rows.md#movie-night-together) has the steps. It comes with the next release. Until then it is
 in the [`:dev` image](getting-started.md#release-channels).
 

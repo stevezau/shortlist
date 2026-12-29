@@ -22,6 +22,7 @@ def test_the_site_names_the_newest_release_that_was_not_withdrawn() -> None:
 
 # Written by hand for people deciding whether to install. The feed and llms-full.txt are generated.
 PUBLIC_TEXT = ["README.md", ".github/dockerhub-overview.md", "docs/llms.txt", "docs/**/*.md", "docs/**/*.html"]
+NOT_ON_THE_SITE = "docs/README.md"  # tells whoever makes the release to take these sentences out
 
 
 def _still_promised(changelog: str, pages: dict[str, str]) -> list[str]:
@@ -30,14 +31,15 @@ def _still_promised(changelog: str, pages: dict[str, str]) -> list[str]:
     assert unreleased, "CHANGELOG.md has no [Unreleased] heading"
     if unreleased.group(1).strip():
         return []
-    return [name for name, text in pages.items() if re.search(r"next\s+release", text)]
+    return [name for name, text in pages.items() if re.search(r"next[\s>]+release", text, re.I)]
 
 
 def test_nothing_is_still_promised_for_a_release_that_is_out() -> None:
     pages = {
-        str(path.relative_to(REPO)): path.read_text(encoding="utf-8")
+        name: path.read_text(encoding="utf-8")
         for pattern in PUBLIC_TEXT
         for path in sorted(REPO.glob(pattern))
+        if (name := str(path.relative_to(REPO))) != NOT_ON_THE_SITE
     }
     assert "README.md" in pages and "docs/_layouts/home.html" in pages
     late = _still_promised((REPO / "CHANGELOG.md").read_text(encoding="utf-8"), pages)
@@ -45,6 +47,6 @@ def test_nothing_is_still_promised_for_a_release_that_is_out() -> None:
 
 
 def test_the_promise_check_waits_for_the_release() -> None:
-    pages = {"a.md": "It comes with the next\nrelease.", "b.md": "Install it."}
+    pages = {"a.md": "It comes with the next\nrelease.", "b.md": "Install it.", "c.md": "> Next\n> release: x."}
     assert _still_promised("## [Unreleased]\n\n### Added\n\n- x\n\n## [1.0.0]\n", pages) == []
-    assert _still_promised("## [Unreleased]\n\n## [1.0.0]\n\n- x\n", pages) == ["a.md"]
+    assert _still_promised("## [Unreleased]\n\n## [1.0.0]\n\n- x\n", pages) == ["a.md", "c.md"]

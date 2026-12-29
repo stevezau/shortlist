@@ -95,7 +95,7 @@ OpenRouter or a ChatGPT plan come with the next release. Until then they are in 
 - Every other account is told to hide a person's row before that row reaches the Home screen.
   [How it works](https://shortlistapp.dev/plex-per-user-collections/), and
   [how the filters stay short](https://shortlistapp.dev/reference/concepts/#group-labels) on a big server.
-- Plex won't hide rows from an account with a Little Kid, Older Kid or Teen profile, so that account can see
+- Plex won't hide rows from an account with a Younger Kid, Older Kid or Teen profile, so that account can see
   other people's rows.
 - Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
   original filters first, and uninstall takes Shortlist's changes back out.

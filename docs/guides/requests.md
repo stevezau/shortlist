@@ -358,6 +358,8 @@ failure makes their watchlist look empty, and their row is removed until the nex
 
 ## Titles from Plex Watchlists
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 A title someone adds to their Plex Watchlist can become a request. Choose what happens under
 **Settings → Requests from people → Watchlist requests**. It needs **Find missing titles** switched on.
 
@@ -401,6 +403,8 @@ With **Also ask for titles you don't have** on, an [AI row with a new list on a 
 to the Requests page, where they wait for you. **Try it** shows them without adding them.
 
 ## Show them in Plex
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person gets a row of films
 and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
@@ -459,6 +463,8 @@ Do it when nobody is watching.
 </figure>
 
 ## Email people their picks
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
 one out:

@@ -158,7 +158,7 @@ change and writes nothing to Plex.
 ## Managed users and kids' accounts?
 
 Both can get rows. Shortlist never changes their parental controls. Plex refuses label filters on an
-account with a restriction profile (Little Kid, Older Kid or Teen), so Shortlist can't hide other people's
+account with a restriction profile (Younger Kid, Older Kid or Teen), so Shortlist can't hide other people's
 rows from it. The **Privacy** page shows what it can see.
 
 ## What if a Plex update breaks label hiding?

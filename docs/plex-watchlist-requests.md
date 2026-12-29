@@ -26,7 +26,8 @@ read Watchlists as the server owner, so two things have to be true:
   [profile](https://support.plex.tv/articles/profile/), then the privacy settings, and set Watchlist to **Friends Only** or
   wider. A private Watchlist looks the same as an empty one.
 
-Seerr signs in as each person, so neither applies there.
+Seerr signs in as each person, so neither applies there. Shortlist can also read the list of anyone who has signed in to
+your Overseerr or Seerr.
 
 Managed accounts in a Plex Home can't sign in by themselves, so don't expect any of these tools to read their lists.
 
@@ -73,8 +74,8 @@ default. Its request limits and approval rules apply. If you already run it, loo
 Home screen picked from what they've watched. It can also show people titles your server doesn't have, in Plex or in an
 email, and treat adding one to their Watchlist as asking for it.
 
-You choose what happens under **Settings → Requests from people**. A new title can wait for your approval, or be sent
-to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
+Turn on **Find missing titles**, then choose what happens under **Settings → Requests from people → Watchlist requests**.
+A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
 [Titles from Plex Watchlists](guides/requests.md#titles-from-plex-watchlists) has the details.
 
 Watchlist requests come with the next release. Until then they are in the

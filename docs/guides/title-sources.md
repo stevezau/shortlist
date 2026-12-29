@@ -142,6 +142,8 @@ Filtering by IMDb score leaves out titles that have none.
 
 ### Let AI pick
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
 they would like". It needs an AI provider. Your [ChatGPT plan](ai.md#use-your-chatgpt-plan) works too when you pick
 for anyone.

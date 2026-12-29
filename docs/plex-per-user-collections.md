@@ -35,7 +35,7 @@ Keep the gap short.
 ### Two things to watch out for
 
 The server owner can't be restricted, so you see every labelled collection whatever you do. Plex also refuses label
-restrictions on an account with a restriction profile (Little Kid, Older Kid or Teen), so you can't hide the collection
+restrictions on an account with a restriction profile (Younger Kid, Older Kid or Teen), so you can't hide the collection
 from that account.
 
 Movies and TV need separate rows. A collection lives in one library, and Plex keeps label
@@ -77,8 +77,9 @@ and the menus that look like they would help apply to everybody:
 
 - **Manage Recommendations** sets which rows appear, and in what order, for you and for all shared users together.
 - **Visible On** publishes a collection to your own Home screen, everyone else's, or both. It can't name one person.
-- Managed users get their own watch history and content restrictions, but the same library rows.
-- Each person can pin and reorder libraries in their own app. They all choose from the same rows.
+- Managed users have their own watch history and content restrictions. Those can hide a label, which is
+  what the method above uses.
+- Each person can pin and reorder libraries in their own app. That moves whole libraries, not one row.
 
 {% include seo-closing.html shot="two-account.webp" shot_w="1440" shot_h="811"
    shot_alt="Two Plex Homes on one server side by side. Sarah's shows Movies and TV Shows Picked for You and lists Jess's 2 rows and Mike's row as not on this Home; Mike's shows TV Shows Picked for You and lists Jess's and Sarah's rows as not on his."

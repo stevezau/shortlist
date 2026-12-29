@@ -33,7 +33,8 @@ Plex keeps watch history for each account, and on your server these follow the p
 - An **Unplayed** filter shows their own list. A smart collection
   [can do the same](improve-plex-recommendations.md#smart-collections).
 
-**Discover** suggestions are personal too, but mostly point at streaming services and not your library. **Popular in Your
+**Discover** suggestions are personal too, but mostly point at streaming services and not your library. Each person
+controls them in their own Plex account settings. **Popular in Your
 Libraries** counts what everyone on the server watched and shows it to all of them.
 
 What's missing is a row that suggests something new because of what a person watched. Plex users have
@@ -45,7 +46,7 @@ What's missing is a row that suggests something new because of what a person wat
 parts of it, and [the comparison](plex-recommendation-tools.md) covers them. To build it yourself:
 
 1. Read the history for one person. Either ask the Plex server with the access key that comes with that person's
-   share, or read it from Tautulli. Using the admin's history for everyone gives one set of picks under several names.
+   share, or read it from Tautulli. Using the owner's history for everyone gives one set of picks under several names.
 2. Find titles like the ones they finished. [TMDB](https://www.themoviedb.org/) is the usual source, through shared
    genres, keywords, cast and crew. An AI model can rank the list at the end
    ([what works and what doesn't](plex-ai-recommendations.md)).

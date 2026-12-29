@@ -770,6 +770,8 @@ with 20 titles watched by at least three people.
 
 ## Movie night together
 
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
 One row for the people watching together, hidden from everyone else.
 
 1. On **Rows**, add a row and pick **Movie night together**.
@@ -1482,6 +1484,8 @@ Filtering by IMDb score leaves out titles that have none.
 
 ### Let AI pick
 
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
 Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
 they would like". It needs an AI provider. Your [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) works too when you pick
 for anyone.
@@ -1661,6 +1665,8 @@ them.
 
 ### OpenRouter
 
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
 OpenRouter charges by use.
 
 1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
@@ -1716,6 +1722,8 @@ If a source fails during a run, such as an AI provider that stops answering, the
 
 ### Ask Shortlist
 
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
 Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
@@ -1741,6 +1749,8 @@ people. The conversation stays in your browser tab and is not saved on the serve
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
 ### Use your ChatGPT plan
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
 [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI row's list, and
@@ -1887,6 +1897,8 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 **Activity → Errors**.
 
 ### AI rows with a new list on a schedule
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
@@ -2357,6 +2369,8 @@ failure makes their watchlist look empty, and their row is removed until the nex
 
 ## Titles from Plex Watchlists
 
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
 A title someone adds to their Plex Watchlist can become a request. Choose what happens under
 **Settings → Requests from people → Watchlist requests**. It needs **Find missing titles** switched on.
 
@@ -2400,6 +2414,8 @@ With **Also ask for titles you don't have** on, an [AI row with a new list on a 
 to the Requests page, where they wait for you. **Try it** shows them without adding them.
 
 ## Show them in Plex
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person gets a row of films
 and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
@@ -2455,6 +2471,8 @@ The Row in Plex settings: a picture of the clip, the setup steps, the film folde
 Settings → Requests from people → Row in Plex after a Check.
 
 ## Email people their picks
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
 one out:
@@ -5470,7 +5488,7 @@ change and writes nothing to Plex.
 ## Managed users and kids' accounts?
 
 Both can get rows. Shortlist never changes their parental controls. Plex refuses label filters on an
-account with a restriction profile (Little Kid, Older Kid or Teen), so Shortlist can't hide other people's
+account with a restriction profile (Younger Kid, Older Kid or Teen), so Shortlist can't hide other people's
 rows from it. The **Privacy** page shows what it can see.
 
 ## What if a Plex update breaks label hiding?
@@ -5655,7 +5673,8 @@ Plex keeps watch history for each account, and on your server these follow the p
 - An **Unplayed** filter shows their own list. A smart collection
   [can do the same](https://shortlistapp.dev/improve-plex-recommendations/#smart-collections).
 
-**Discover** suggestions are personal too, but mostly point at streaming services and not your library. **Popular in Your
+**Discover** suggestions are personal too, but mostly point at streaming services and not your library. Each person
+controls them in their own Plex account settings. **Popular in Your
 Libraries** counts what everyone on the server watched and shows it to all of them.
 
 What's missing is a row that suggests something new because of what a person watched. Plex users have
@@ -5667,7 +5686,7 @@ What's missing is a row that suggests something new because of what a person wat
 parts of it, and [the comparison](https://shortlistapp.dev/plex-recommendation-tools/) covers them. To build it yourself:
 
 1. Read the history for one person. Either ask the Plex server with the access key that comes with that person's
-   share, or read it from Tautulli. Using the admin's history for everyone gives one set of picks under several names.
+   share, or read it from Tautulli. Using the owner's history for everyone gives one set of picks under several names.
 2. Find titles like the ones they finished. [TMDB](https://www.themoviedb.org/) is the usual source, through shared
    genres, keywords, cast and crew. An AI model can rank the list at the end
    ([what works and what doesn't](https://shortlistapp.dev/plex-ai-recommendations/)).
@@ -5744,7 +5763,7 @@ Keep the gap short.
 ### Two things to watch out for
 
 The server owner can't be restricted, so you see every labelled collection whatever you do. Plex also refuses label
-restrictions on an account with a restriction profile (Little Kid, Older Kid or Teen), so you can't hide the collection
+restrictions on an account with a restriction profile (Younger Kid, Older Kid or Teen), so you can't hide the collection
 from that account.
 
 Movies and TV need separate rows. A collection lives in one library, and Plex keeps label
@@ -5786,8 +5805,9 @@ and the menus that look like they would help apply to everybody:
 
 - **Manage Recommendations** sets which rows appear, and in what order, for you and for all shared users together.
 - **Visible On** publishes a collection to your own Home screen, everyone else's, or both. It can't name one person.
-- Managed users get their own watch history and content restrictions, but the same library rows.
-- Each person can pin and reorder libraries in their own app. They all choose from the same rows.
+- Managed users have their own watch history and content restrictions. Those can hide a label, which is
+  what the method above uses.
+- Each person can pin and reorder libraries in their own app. That moves whole libraries, not one row.
 
   Shortlist does this for you
   Shortlist builds each person's rows nightly from their own watch history and hides them from other accounts with share filters.
@@ -5837,7 +5857,8 @@ read Watchlists as the server owner, so two things have to be true:
   [profile](https://support.plex.tv/articles/profile/), then the privacy settings, and set Watchlist to **Friends Only** or
   wider. A private Watchlist looks the same as an empty one.
 
-Seerr signs in as each person, so neither applies there.
+Seerr signs in as each person, so neither applies there. Shortlist can also read the list of anyone who has signed in to
+your Overseerr or Seerr.
 
 Managed accounts in a Plex Home can't sign in by themselves, so don't expect any of these tools to read their lists.
 
@@ -5884,8 +5905,8 @@ default. Its request limits and approval rules apply. If you already run it, loo
 Home screen picked from what they've watched. It can also show people titles your server doesn't have, in Plex or in an
 email, and treat adding one to their Watchlist as asking for it.
 
-You choose what happens under **Settings → Requests from people**. A new title can wait for your approval, or be sent
-to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
+Turn on **Find missing titles**, then choose what happens under **Settings → Requests from people → Watchlist requests**.
+A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
 [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) has the details.
 
 Watchlist requests come with the next release. Until then they are in the
@@ -5983,8 +6004,9 @@ Christmas, Halloween and Valentine's Day are built in. You can add twenty more o
 your own dates. The row appears at midnight on its first day and is hidden after its last.
 
 1. On **Rows**, press **Add a row** and pick the **Seasonal** template.
-2. Tick the seasons you want.
-3. Choose **Per person** or **Shared**, then save. The next run builds it.
+2. Christmas, Halloween and Valentine's Day start ticked. Untick any you don't want.
+3. The row starts **Shared**. For films chosen for each person, switch it to **Per person**. Then save, and the next run
+   builds it.
 
 It only uses films already in your library. Shortlist runs in Docker and is free:
 [Getting started](https://shortlistapp.dev/getting-started/).
@@ -6042,7 +6064,8 @@ Plex has no filter for this. Watched marks belong to each account, and a filter 
 Choose who is watching and it lists films in your library that none of them has seen and all of them are allowed to
 watch. With an AI connected you can also say what you're in the mood for.
 
-The films go in a row on the Home screen of the people you picked, hidden from other accounts, and the row is removed the morning after.
+The films go in a row on the Home screen of the people you picked, hidden from the other people you share
+with, and the row is removed the morning after. You can still find it in the library as the owner.
 [Movie night together](https://shortlistapp.dev/guides/rows/#movie-night-together) has the steps. It comes with the next release. Until then it is
 in the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
 
