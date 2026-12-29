@@ -42,6 +42,7 @@ import {
   queryKeys,
   useAskAvailability,
   useCollections,
+  useDismissNotification,
   useRequestsWaiting,
   useSession,
   useSettings,
@@ -192,12 +193,8 @@ function SessionFooter({ collapsed }: { collapsed: boolean }) {
  *  over the page or follows people around: people self-host to get away from being sold to. A
  *  one-time notification in the bell is the only ask. Exported for its test. */
 export function SupportLinks() {
-  const queryClient = useQueryClient();
-  // No message when it fails: GitHub still opened, and the bell only asks once more.
-  const answerStarAsk = useMutation({
-    mutationFn: () => api.dismissNotification(STAR_ASK_ID),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
-  });
+  // Quiet: GitHub still opened, and the bell only asks once more.
+  const answerStarAsk = useDismissNotification({ quiet: true });
   return (
     <>
       <a
@@ -206,7 +203,7 @@ export function SupportLinks() {
         rel="noopener noreferrer"
         aria-label="Star on GitHub"
         title="Star on GitHub"
-        {...whenFollowed(() => answerStarAsk.mutate())}
+        {...whenFollowed(() => answerStarAsk.mutate(STAR_ASK_ID))}
         className={cn(iconLinkClass, navLinkIdleClass)}
       >
         <Star className="h-4 w-4 shrink-0 fill-primary text-primary" aria-hidden="true" />

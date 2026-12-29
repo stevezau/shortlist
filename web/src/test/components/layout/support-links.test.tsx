@@ -9,6 +9,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SupportLinks } from "@/components/layout/app-shell";
@@ -74,6 +75,16 @@ describe("following the star link", () => {
     await userEvent.pointer({ keys: button, target: star() });
 
     await waitFor(() => expect(dismissNotification).toHaveBeenCalledExactlyOnceWith("star-on-github"));
+  });
+
+  it("says nothing when the answer can't be saved, because GitHub opened anyway", async () => {
+    dismissNotification.mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(toast, "error");
+    await userEvent.click(star());
+
+    await waitFor(() => expect(dismissNotification.mock.settledResults[0]?.type).toBe("rejected"));
+    await Promise.resolve();
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("does not count opening its right-click menu, or buying a coffee", async () => {

@@ -47,6 +47,7 @@ from shortlist.engine.models import (
 from shortlist.engine.picking.candidates import KNOWN_SOURCES as CANDIDATE_SOURCES
 from shortlist.engine.picking.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
 from shortlist.logging_config import LOG_LEVELS
+from shortlist.server.notifications import PERMANENT_DISMISSALS
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[3] / "web" / "src"
@@ -183,3 +184,9 @@ def test_the_web_app_lists_the_providers_the_engine_can_search_with() -> None:
     native = {provider for provider in providers if supports_native_web_search(provider)}
 
     assert set(_strings("lib/rows/sources.ts", "NATIVE_WEB_SEARCH_PROVIDERS")) == native
+
+
+def test_the_star_link_answers_an_ask_the_bell_really_makes() -> None:
+    """With an id the server doesn't know, the sidebar's star would be saved as an answer to nothing."""
+    found = re.search(r'STAR_ASK_ID = "([^"]+)"', _typescript("lib/support.ts"))
+    assert found and found.group(1) in PERMANENT_DISMISSALS
