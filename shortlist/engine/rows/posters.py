@@ -136,7 +136,8 @@ def draw_posters(
             if image is None and poster.mode == "text" and names_a_seed(poster.title):
                 # The font can't draw this film's title, and the poster on Plex still names an earlier one.
                 title = poster.title.replace(TOP_SEED, "")
-                image = artist.render(**request | {"title": render_poster_text(title, profile, own, library_name)})
+                request["title"] = render_poster_text(title, profile, own, library_name)
+                image = artist.render(**request)
             drawn.images[key] = image
         except Exception as exc:  # cosmetic: a poster must never break delivery
             # Only the exception TYPE, not its message: a provider auth error can carry a key fragment.
