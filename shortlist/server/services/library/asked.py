@@ -61,22 +61,9 @@ _SPELLED_MIN = 5
 #: What says how long, old or good, and never what a story is about: "no longer than 2 hours", "but not too long".
 _LIMITS = frozenset(
     {
-        *(
-            "as",
-            "longer",
-            "more",
-            "less",
-            "later",
-            "older",
-            "earlier",
-            "newer",
-            "over",
-            "under",
-            "before",
-            "after",
-            "too",
-        ),
-        *("long", "short", "old", "new", "good", "bad", "boring", "very", "so", "that", "really", "in", "on", "from"),
+        *("as", "longer", "more", "less", "later", "older", "earlier", "newer", "over", "under", "before", "after"),
+        *("too", "long", "short", "old", "new", "good", "bad", "boring", "very", "so", "that", "really", "in", "on"),
+        "from",
     }
 )
 #: Other names for a genre, and the names a server may list it under. The search box reads filters out of the same words
