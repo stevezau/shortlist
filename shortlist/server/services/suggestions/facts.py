@@ -30,7 +30,7 @@ from shortlist.server.db.models import (
     Theme,
     User,
 )
-from shortlist.server.db.scopes import people_with_rows
+from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.services import report_service
 from shortlist.server.settings_store import SettingsStore
 
@@ -66,7 +66,10 @@ def row_facts(session: Session, secrets, now: datetime) -> list[RowFacts]:
     store = SettingsStore(session, secrets)
     default_template = str(store.get("row.name_template") or "")
     global_refresh = int(store.get("recommendations.refresh_days"))
-    enabled_people = {user.id: user.slug for user in people_with_rows(session)}
+    enabled = session.scalars(select(User).where(*BUILT_FOR)).all()
+    # Someone paused has no row of their own, and still sees and plays from one everybody shares.
+    everyone = {user.id: user.slug for user in enabled}
+    with_their_own = {user.id: user.slug for user in enabled if gets_rows(user)}
     rows = session.scalars(
         select(Collection).where(Collection.enabled.is_(True)).order_by(Collection.sort_order, Collection.id)
     ).all()
@@ -77,7 +80,7 @@ def row_facts(session: Session, secrets, now: datetime) -> list[RowFacts]:
         if age_days is None:
             continue
         template = default_template if row.slug == DEFAULT_SLUG else (row.name_template or row.name)
-        holders = _holders(session, row, enabled_people)
+        holders = _holders(session, row, everyone if row.build == "shared" else with_their_own)
         facts.append(
             RowFacts(
                 collection_id=row.id,

@@ -123,7 +123,9 @@ def _rows(session: Session, secrets, server: Server) -> list[tuple[str, str]]:
         if not row.enabled:
             about.append("switched off")
         elif (facts := use.get(row.id)) is not None and facts.people:
-            about.append(f"{_players(facts.played, server.fewest)} of {facts.people} people played from it this month")
+            # A shared row is also seen by people who get none of their own.
+            fewest = 2 if row.build == "shared" else server.fewest
+            about.append(f"{_players(facts.played, fewest)} of {facts.people} people played from it this month")
         if row.theme_mode == "agent" and row.agent_prompt:
             about.append(f"an AI fills it from this request: {scrub(session, row.agent_prompt)[:_PROMPT_SHOWN]}")
         found.append((scrub(session, display_name(session, row, template)), ", ".join(about)))
