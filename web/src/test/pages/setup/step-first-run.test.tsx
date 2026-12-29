@@ -152,6 +152,32 @@ it("claims live rows only when the recorded result contains delivered or retaine
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7", badge: { text: "OK", variant: "success" } }));
 });
 
+it("names a row for everyone that wasn't built, and why, beside the rows that were", () => {
+  state.run = {
+    id: 42, status: "ok",
+    users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }], diff: { added: ["A film"] } }],
+    shared_rows: [
+      { collection_slug: "ai", row_title: "Rainy Days", status: "skipped", reason: "The AI stopped without building a row.", error: null },
+      { collection_slug: "popular", row_title: "Popular", status: "ok", reason: null, error: null, diff: { added: ["A film"] } },
+    ],
+  };
+  mount(42);
+  expect(screen.getByText(/wasn’t built/)).toHaveTextContent("“Rainy Days” wasn’t built. The AI stopped without building a row.");
+  expect(screen.queryByText(/“Popular”/)).not.toBeInTheDocument();
+});
+
+it.each([
+  ["promote: NotFound: (404) not_found", "“Popular” had a problem. Plex didn’t put this row on Home. The full error says why."],
+  ["KeyError: 'ratingKey'", "“Popular” had a problem. Couldn’t build this shared row. See the log for the error."],
+])("says what went wrong with a row for everyone: %s", (error, line) => {
+  state.run = {
+    id: 42, status: "error", error: null, users: [],
+    shared_rows: [{ collection_slug: "popular", row_title: "Popular", status: "error", reason: null, error, diff: { added: ["A film"] } }],
+  };
+  mount(42);
+  expect(screen.getByText(/had a problem/)).toHaveTextContent(line);
+});
+
 it("says who will get a row before the run, with no invented time estimate", () => {
   mount();
   expect(screen.getByText("1 person gets a row")).toBeInTheDocument();

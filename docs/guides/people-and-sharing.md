@@ -76,8 +76,12 @@ rebuilding** or **Resume rebuilding** for several at once.
 
 ## Per-person settings
 
-On the **Rows** tab you see their picks. **Run now** rebuilds just that person. You can switch a row off
-for them, or [change its size and AI web search settings](title-sources.md#any-row-can-override-all-of-this).
+On the **Rows** tab you see their picks. **Run now** rebuilds just that person. You can
+[change a row's size and AI web search settings](title-sources.md#any-row-can-override-all-of-this) for them.
+
+To hide a row from one person, open **Users**, choose them, and switch the row off on their **Rows** tab. Everyone else
+keeps theirs. A row that is the same for everyone isn't listed there. To leave someone out of it, open it on the
+**Rows** page and change its **Audience**.
 
 The **Settings** tab has **Nickname**, the Overseerr account, **Sonarr and Radarr tags**, **Plex sharing**
 and [**Blocked titles**](title-sources.md#blocking-a-watch). Nickname and tag fields save when you leave

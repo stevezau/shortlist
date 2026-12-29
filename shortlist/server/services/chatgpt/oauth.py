@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ PENDING_S = 600
 
 WRONG_ADDRESS = "That isn't the address ChatGPT sent you to. Copy the whole address from your browser."
 TIMED_OUT = "The sign-in timed out. Click Start again."
+SPENT = "That address can't be used any more. Click Start again."
 OTHER_ATTEMPT = "That address is from an earlier sign-in. Click Start again."
 DENIED = "You didn't allow Shortlist to sign in, so nothing changed."
 FAILED = "ChatGPT didn't complete the sign-in. Click Start again."
@@ -46,6 +48,10 @@ class SignInError(Exception):
     """The sign-in did not happen; ``str(error)`` is plain English for the owner."""
 
 
+class CodeRefusedError(SignInError):
+    """ChatGPT did not accept the code. It wants the next try to use the client id it issued in this one."""
+
+
 @dataclass(frozen=True)
 class Pending:
     """One sign-in that has been started. Held in memory only, and used once."""
@@ -54,7 +60,7 @@ class Pending:
     nonce: str
     verifier: str
     client_id: str
-    """The saved client id, or "" for a first sign-in."""
+    """The client id ChatGPT issued before, or "" for a first sign-in."""
     expires_at: float
 
 
@@ -148,7 +154,8 @@ def exchange(client_id: str, code: str, verifier: str, nonce: str) -> tuple[dict
     """(token response, verified ID token claims) for a code.
 
     Raises:
-        SignInError: ChatGPT refused the code, or its ID token does not check out.
+        CodeRefusedError: ChatGPT refused the code.
+        SignInError: its answer could not be read, or its ID token does not check out.
     """
     try:
         with http_client() as http:
@@ -164,8 +171,8 @@ def exchange(client_id: str, code: str, verifier: str, nonce: str) -> tuple[dict
                 },
             )
             if response.status_code != 200:
-                logger.warning("chatgpt sign-in: the code was refused ({})", response.status_code)
-                raise SignInError(FAILED)
+                logger.warning("chatgpt sign-in: the code was refused ({} {})", response.status_code, _reason(response))
+                raise CodeRefusedError(FAILED)
             tokens = response.json()
             keys = http.get(JWKS_URL)
             keys.raise_for_status()
@@ -176,6 +183,15 @@ def exchange(client_id: str, code: str, verifier: str, nonce: str) -> tuple[dict
         # Class name only: these errors can quote the token.
         logger.warning("chatgpt sign-in: the answer could not be checked ({})", type(e).__name__)
         raise SignInError(FAILED) from None
+
+
+def _reason(response: httpx.Response) -> str:
+    """The error code in a refusal, and nothing else from it: the rest is free text."""
+    try:
+        reason = response.json().get("error")
+    except (ValueError, AttributeError):
+        return ""
+    return reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,60}", reason) else ""
 
 
 def verify_id_token(id_token: str, jwks: dict, *, client_id: str, nonce: str) -> dict:

@@ -67,6 +67,7 @@ function openStream(): () => void {
   let greeted = false;
 
   const connect = (): void => {
+    retryTimer = null;
     source = new EventSource(eventsUrl());
 
     source.onopen = () => {
@@ -93,11 +94,26 @@ function openStream(): () => void {
     };
   };
 
+  const disconnect = (): void => {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+    source?.close();
+    source = null;
+  };
+
+  // The browser keeps a page someone left, ready for Back, and its stream would stay open with it. A few of
+  // those use up every connection it allows, and the next page waits for one.
+  const onShow = (event: PageTransitionEvent): void => {
+    if (event.persisted && source === null && retryTimer === null) connect();
+  };
+  window.addEventListener("pagehide", disconnect);
+  window.addEventListener("pageshow", onShow);
   connect();
 
   return () => {
-    if (retryTimer !== null) clearTimeout(retryTimer);
-    source?.close();
+    window.removeEventListener("pagehide", disconnect);
+    window.removeEventListener("pageshow", onShow);
+    disconnect();
   };
 }
 

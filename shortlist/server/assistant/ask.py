@@ -100,6 +100,7 @@ ASK_TOOLS = _PLAN_TOOLS | frozenset(
     )
 )
 _REPORT_TOOL = f"{_PREFIX}report_bug"
+_DOCS_TOOL = f"{_PREFIX}search_docs"
 
 #: For each kind of change, the parts of its request that say what it is done to. Two plans with the same ones are
 #: one card, the newest.
@@ -122,6 +123,9 @@ _NAMED_IN = {"row": "values", "seasons": "definition", "setup": "theme", "theme"
 MAX_REPLIES = 16
 MAX_QUESTION_TOKENS = 150_000
 MAX_REPLY_TOKENS = 4_000
+#: Some models reword one search over and over. A plan's program says what it used only at the end, so the token
+#: limit can't stop that.
+MAX_DOC_SEARCHES = 5
 MAX_HISTORY_MESSAGES = 12
 MAX_HISTORY_CHARS = 4_000
 MAX_RESULT_CHARS = 24_000
@@ -143,6 +147,9 @@ REPORTED = (
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
+_ENOUGH_SEARCHES = (
+    "You have no docs searches left for this question. Answer from the parts you have, or say the docs don't cover it."
+)
 _ANSWER_NOW = "You have no look-ups left. Answer now with what you have."
 _PAGE = re.compile(r"^/[A-Za-z0-9/_-]*$")
 _UTC_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)")
@@ -486,6 +493,9 @@ async def run_ask(
                     return result
                 if call.name in ASK_TOOLS:
                     used.append(call.name)
+                if call.name == _DOCS_TOOL and used.count(_DOCS_TOOL) > MAX_DOC_SEARCHES:
+                    answers.append(ToolResult(call.id, call.name, _ENOUGH_SEARCHES, True))
+                    continue
                 on_status(_status(call.name))
                 answers.append(await _call_tool(state, server, call, prepared, result))
                 result.change_ids = [card.change_id for card in prepared.values()]

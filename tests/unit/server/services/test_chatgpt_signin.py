@@ -141,7 +141,54 @@ def test_an_address_works_once(state):
     with pytest.raises(oauth.SignInError) as refused:
         tokens.finish_sign_in(state, _address(query))
 
-    assert str(refused.value) == oauth.TIMED_OUT
+    assert str(refused.value) == oauth.SPENT
+
+
+@respx.mock
+def test_after_a_refused_code_one_try_uses_the_client_id_just_issued(state):
+    respx.post(oauth.TOKEN_URL).respond(400, json={"error": "invalid_grant", "error_description": "secret detail"})
+    first = _start(state)
+    with captured_messages("WARNING") as messages, pytest.raises(oauth.SignInError) as refused:
+        tokens.finish_sign_in(state, _address(first))
+    assert str(refused.value) == oauth.FAILED
+    assert "400 invalid_grant" in " ".join(messages)
+    assert "secret detail" not in " ".join(messages)
+
+    # Pressing the button again says what to do, not that ten minutes went by.
+    with pytest.raises(oauth.SignInError, match="can't be used any more"):
+        tokens.finish_sign_in(state, _address(first))
+
+    second = _start(state)
+    assert second["client_id"] == support.CLIENT_ID
+    with pytest.raises(oauth.SignInError):
+        tokens.finish_sign_in(state, _address(second))
+
+    assert _start(state)["client_id"] == "dynamic_agent_client"
+
+
+@respx.mock
+def test_signing_out_forgets_the_client_id_a_refused_code_issued(state):
+    respx.post(oauth.TOKEN_URL).respond(400, json={"error": "invalid_grant"})
+    with pytest.raises(oauth.SignInError):
+        tokens.finish_sign_in(state, _address(_start(state)))
+
+    tokens.sign_out(state)
+
+    assert _start(state)["client_id"] == "dynamic_agent_client"
+
+
+@respx.mock
+def test_a_sign_in_with_the_client_id_just_issued_is_saved(state):
+    respx.post(oauth.TOKEN_URL).respond(400, json={"error": "invalid_grant"})
+    with pytest.raises(oauth.SignInError):
+        tokens.finish_sign_in(state, _address(_start(state)))
+    query = _start(state)
+    _openai(support.token_response(query["nonce"]))
+
+    tokens.finish_sign_in(state, f"{oauth.REDIRECT_URI}?{httpx.QueryParams({'code': CODE, 'state': query['state']})}")
+
+    assert support.get(state, tokens.CLIENT_KEY)["client_id"] == support.CLIENT_ID
+    assert support.get(state, tokens.CONNECTION_KEY)
 
 
 @respx.mock
