@@ -44,6 +44,8 @@ def read(store: SettingsStore) -> Connection | None:
     saved = store.get(PLAN_CONNECTION_KEY)
     if not saved or saved.get("id") not in PROGRAMS:
         return None
+    if saved.get("undecided"):  # Saved by a dev build that waited for an answer. Signing in again gives it.
+        saved = {**saved, "background": True, "ended": True}
     # Another version of Shortlist may have saved more.
     return Connection(**{field.name: saved[field.name] for field in fields(Connection) if field.name in saved})
 

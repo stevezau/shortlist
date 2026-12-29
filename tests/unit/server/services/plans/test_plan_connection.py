@@ -286,6 +286,24 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
     take_turn(mine.program).release()
 
 
+@pytest.mark.parametrize("background", [True, False])
+@pytest.mark.parametrize("kind", ["chatgpt", "claude"])
+def test_a_plan_a_dev_build_left_waiting_for_an_answer_asks_for_a_new_sign_in(state, kind, background):
+    waiting = {"background": background, "undecided": True}
+    if kind == "chatgpt":
+        chatgpt_support.connect(state)
+        chatgpt_support.put(state, tokens.CONSENT_KEY, waiting)
+    else:
+        with state.sessions() as session:
+            SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, {"id": "claude", **waiting})
+
+    assert plan.plan_of(state).connected is False
+    # An error, and never the API key in its place.
+    with pytest.raises(PlanError, match="Sign in again"):
+        plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
+    assert _store_says(state, plan.makes_scheduled_lists) is True
+
+
 def test_a_request_stopped_by_signing_out_fetches_no_newer_program(state, fake, monkeypatch):
     program = PROGRAMS["claude"]
     place = connection.place_of(state, program)

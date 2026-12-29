@@ -115,7 +115,7 @@ describe("PlanPanel: choosing a plan", () => {
     await pick(user, title);
 
     expect(screen.getByRole("button", { name: `Continue with ${title}` })).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`^${company} gets titles, plots, your requests and how many people watched a title`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests, how many people watched a title`))).toBeInTheDocument();
     // Signing in is the consent, so what it covers is said first.
     expect(screen.getByText(/^Shortlist will use your plan .* scheduled rows for everyone/)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();

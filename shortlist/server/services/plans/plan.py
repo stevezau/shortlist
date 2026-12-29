@@ -79,13 +79,14 @@ def saved_plan(store: SettingsStore) -> Plan | None:
     if chosen_id(store) == CHATGPT:
         status = tokens.connection_status(store)
         consent = store.get(tokens.CONSENT_KEY) or {}
+        undecided = bool(consent.get("undecided"))  # As in `connection.read`.
         return Plan(
             CHATGPT,
             "ChatGPT",
-            status == tokens.CONNECTED,
+            status == tokens.CONNECTED and not undecided,
             (store.get(tokens.CLIENT_KEY) or {}).get("email", ""),
             str(store.get(tokens.MODEL_KEY) or ""),
-            bool(consent.get("background")),
+            bool(consent.get("background")) or undecided,
         )
     program = connection.read(store)
     if program is None:
@@ -128,7 +129,8 @@ def makes_scheduled_lists(store: SettingsStore) -> bool:
     lists then stop until the owner signs in again.
     """
     if chosen_id(store) == CHATGPT:  # Not `saved_plan`: an assistant's store can't read secrets.
-        return bool((store.get(tokens.CONSENT_KEY) or {}).get("background"))
+        consent = store.get(tokens.CONSENT_KEY) or {}
+        return bool(consent.get("background") or consent.get("undecided"))
     program = connection.read(store)
     return program is not None and program.background
 
