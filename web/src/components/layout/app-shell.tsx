@@ -35,6 +35,7 @@ import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
+import { whenFollowed } from "@/lib/click-target";
 import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy/privacy-attention";
 import {
@@ -53,7 +54,7 @@ import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 import { useRailCollapsed } from "@/lib/hooks/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
 import { useSSE } from "@/lib/sse";
-import { COFFEE_URL, DOCS_URL, STAR_URL } from "@/lib/support";
+import { COFFEE_URL, DOCS_URL, STAR_ASK_ID, STAR_URL } from "@/lib/support";
 import { toast, Toaster } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -191,6 +192,12 @@ function SessionFooter({ collapsed }: { collapsed: boolean }) {
  *  over the page or follows people around: people self-host to get away from being sold to. A
  *  one-time notification in the bell is the only ask. Exported for its test. */
 export function SupportLinks() {
+  const queryClient = useQueryClient();
+  // No message when it fails: GitHub still opened, and the bell only asks once more.
+  const answerStarAsk = useMutation({
+    mutationFn: () => api.dismissNotification(STAR_ASK_ID),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+  });
   return (
     <>
       <a
@@ -199,6 +206,7 @@ export function SupportLinks() {
         rel="noopener noreferrer"
         aria-label="Star on GitHub"
         title="Star on GitHub"
+        {...whenFollowed(() => answerStarAsk.mutate())}
         className={cn(iconLinkClass, navLinkIdleClass)}
       >
         <Star className="h-4 w-4 shrink-0 fill-primary text-primary" aria-hidden="true" />
