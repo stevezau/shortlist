@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
-import { errorBucket } from "@/lib/runs/run-format";
+import { errorBucket, friendlyError } from "@/lib/runs/run-format";
 import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
@@ -270,7 +270,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   );
 
   // Nobody's own results mention a row that is the same for everyone.
-  const notBuilt = (savedRun.data?.shared_rows ?? []).filter((row) => row.status === "error" || row.status === "skipped");
+  const troubled = (savedRun.data?.shared_rows ?? []).filter((row) => row.status === "error" || row.status === "skipped");
 
   const privacy = savedRun.data?.privacy;
   const flaggedNames = new Set(privacyWarnings(privacy).map((name) => name.toLowerCase()));
@@ -416,11 +416,12 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               )}
             </div>
           )}
-          {notBuilt.length > 0 && (
+          {troubled.length > 0 && (
             <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
-              {notBuilt.map((row) => (
+              {troubled.map((row) => (
                 <li key={row.collection_slug} className="[overflow-wrap:anywhere]">
-                  “{row.row_title || row.collection_slug}” wasn’t built. {row.reason ?? (row.error && errorBucket(row.error))}
+                  “{row.row_title || row.collection_slug}” {row.status === "error" ? "had a problem" : "wasn’t built"}.{" "}
+                  {row.reason ?? (row.error && friendlyError(row.error, "shared"))}
                 </li>
               ))}
             </ul>

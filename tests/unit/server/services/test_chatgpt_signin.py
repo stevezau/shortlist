@@ -167,6 +167,17 @@ def test_after_a_refused_code_one_try_uses_the_client_id_just_issued(state):
 
 
 @respx.mock
+def test_signing_out_forgets_the_client_id_a_refused_code_issued(state):
+    respx.post(oauth.TOKEN_URL).respond(400, json={"error": "invalid_grant"})
+    with pytest.raises(oauth.SignInError):
+        tokens.finish_sign_in(state, _address(_start(state)))
+
+    tokens.sign_out(state)
+
+    assert _start(state)["client_id"] == "dynamic_agent_client"
+
+
+@respx.mock
 def test_a_sign_in_with_the_client_id_just_issued_is_saved(state):
     respx.post(oauth.TOKEN_URL).respond(400, json={"error": "invalid_grant"})
     with pytest.raises(oauth.SignInError):

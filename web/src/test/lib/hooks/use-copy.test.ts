@@ -93,6 +93,23 @@ describe("useCopy", () => {
       expect(button).toHaveFocus();
     });
 
+    it("copies from inside an open dialog, which takes the focus back from anything outside it", async () => {
+      const dialog = document.body.appendChild(document.createElement("div"));
+      dialog.setAttribute("role", "dialog");
+      dialog.appendChild(document.createElement("button")).focus();
+      let inside = false;
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: () => (inside = dialog.contains(document.activeElement)),
+      });
+      const { result } = renderHook(() => useCopy());
+
+      act(() => result.current.copy("WXYZ-1234"));
+      await settle();
+
+      expect(inside).toBe(true);
+    });
+
     it("says so when the browser refuses", async () => {
       allowed = false;
       const { result } = renderHook(() => useCopy());

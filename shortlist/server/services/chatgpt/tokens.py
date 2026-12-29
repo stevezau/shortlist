@@ -193,7 +193,7 @@ def finish_sign_in(state, address: str) -> None:
             if allowed and complete:
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
             session.commit()
-        state.chatgpt_unsaved = None
+        state.chatgpt_unsaved, state.chatgpt_issued = None, ""
     if not (allowed and complete):
         _drop(client_id, response)
     if not allowed:
@@ -296,7 +296,7 @@ def sign_out(state) -> bool:
     """
     with _lock:
         saved, client = _read(state)
-        state.chatgpt_pending = None
+        state.chatgpt_pending, state.chatgpt_issued = None, ""
         with state.sessions() as session:
             # A saved sign-in this secret.key can't read is cleared below but can't be revoked.
             revoked = saved is not None or not SettingsStore(session).has_secret(CONNECTION_KEY)

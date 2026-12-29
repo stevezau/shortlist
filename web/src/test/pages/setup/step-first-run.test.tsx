@@ -166,6 +166,18 @@ it("names a row for everyone that wasn't built, and why, beside the rows that we
   expect(screen.queryByText(/“Popular”/)).not.toBeInTheDocument();
 });
 
+it.each([
+  ["promote: NotFound: (404) not_found", "“Popular” had a problem. Plex didn’t put this row on Home. The full error says why."],
+  ["KeyError: 'ratingKey'", "“Popular” had a problem. Couldn’t build this shared row. See the log for the error."],
+])("says what went wrong with a row for everyone: %s", (error, line) => {
+  state.run = {
+    id: 42, status: "error", error: null, users: [],
+    shared_rows: [{ collection_slug: "popular", row_title: "Popular", status: "error", reason: null, error, diff: { added: ["A film"] } }],
+  };
+  mount(42);
+  expect(screen.getByText(/had a problem/)).toHaveTextContent(line);
+});
+
 it("says who will get a row before the run, with no invented time estimate", () => {
   mount();
   expect(screen.getByText("1 person gets a row")).toBeInTheDocument();
