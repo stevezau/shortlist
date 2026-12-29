@@ -13,7 +13,6 @@ from pydantic import Field
 from starlette.responses import StreamingResponse
 
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.curator.base import PlanError
 from shortlist.server.assistant.ask import AskResult, run_ask
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant_auth import StoredGrantIdentity
@@ -23,9 +22,8 @@ from shortlist.server.auth import BrowserOwnerDep, require_browser_owner
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
-from shortlist.server.services.agents.lists import NO_PROVIDER
-from shortlist.server.services.plans.plan import PlanUse, plan_curator, plan_of
-from shortlist.server.services.runs.context_builder import saved_curator
+from shortlist.server.services.agents.owner_ai import NoOwnerAI, owner_curator
+from shortlist.server.services.plans.plan import plan_of
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/assistant/ask", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
@@ -100,19 +98,10 @@ async def ask_question(body: AskIn, request: Request) -> StreamingResponse:
     if running is not None and not running.done():
         raise HTTPException(status_code=409, detail=BUSY)
     # No `await` from the check above to the task below, so two requests cannot both pass it.
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        try:
-            curator = plan_curator(state, PlanUse.ASK) or saved_curator(store.get, agent=True)
-        except PlanError as error:
-            raise HTTPException(status_code=409, detail=str(error)) from None
-        except Exception as error:
-            logger.warning("ask: could not set up the AI provider ({})", type(error).__name__)
-            raise HTTPException(
-                status_code=409, detail="The AI provider settings are invalid. Check them in Settings."
-            ) from None
-    if curator is None:
-        raise HTTPException(status_code=409, detail=NO_PROVIDER)
+    try:
+        curator = owner_curator(state)
+    except NoOwnerAI as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
 
     queue: asyncio.Queue[dict] = asyncio.Queue()
     cancelled = asyncio.Event()

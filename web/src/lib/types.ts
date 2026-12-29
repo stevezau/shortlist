@@ -181,6 +181,9 @@ export type MovieNightPreviewInput = Partial<Schemas["MovieNightPreviewRequest"]
 export type MovieNightInput = Partial<Schemas["MovieNightRequest"]> & { user_ids: number[] };
 export type MovieNightEndsInput = Schemas["MovieNightEndsRequest"];
 export type MovieNight = Schemas["MovieNightOut"];
+/** GET /api/row-ideas: the newest search for ideas for new rows, and the ideas found last. */
+export type RowIdeas = Schemas["RowIdeasOut"];
+export type RowIdea = Schemas["RowIdeaOut"];
 /** GET /api/suggestions: the open suggested changes to the rows. */
 export type Suggestions = Schemas["SuggestionsOut"];
 export type Suggestion = Schemas["SuggestionOut"];

@@ -34,6 +34,7 @@ extend-select = ["TID251"]
 "shortlist.server.api.privacy".msg = "No module imports a router. Put shared code in api/offload.py or services/."
 "shortlist.server.api.report".msg = "No module imports a router. Put shared code in api/offload.py or services/."
 "shortlist.server.api.requests".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.row_ideas".msg = "No module imports a router. Put shared code in api/offload.py or services/."
 "shortlist.server.api.runs".msg = "No module imports a router. Put shared code in api/offload.py or services/."
 "shortlist.server.api.email".msg = "No module imports a router. Put shared code in api/offload.py or services/."
 "shortlist.server.api.movie_nights".msg = "No module imports a router. Put shared code in api/offload.py or services/."

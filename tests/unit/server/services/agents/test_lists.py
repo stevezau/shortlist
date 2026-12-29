@@ -869,3 +869,41 @@ def test_brief_inherits_server_recency(sessions, own, expected):
         brief = lists.brief_of(s, Secrets(), s.get(Collection, row_id))
 
     assert brief.recency == expected
+
+
+@pytest.mark.parametrize(
+    ("fields", "for_person", "told"),
+    [
+        ({"agent_tools": ["popular"]}, False, True),
+        ({"agent_tools": []}, False, False),
+        ({"agent_tools": ["popular"], "build": "per_person", "agent_scope": "person"}, True, False),
+    ],
+)
+def test_only_a_list_for_everyone_hears_how_many_people_watched_a_title(sessions, tmp_path, fields, for_person, told):
+    row_id, user_id = seed(sessions, **fields)
+    with sessions() as s:
+        other = User(plex_account_id=2, username="second", slug="second", enabled=True, user_type="shared")
+        s.add(other)
+        s.flush()
+        for watcher, tmdb_id in ((user_id, 3), (other.id, 3), (other.id, 4)):
+            s.add(
+                WatchedTitle(
+                    user_id=watcher,
+                    tmdb_id=tmdb_id,
+                    media_type="movie",
+                    title=f"Film {tmdb_id}",
+                    viewed_at=NOW,
+                    section_key="1",
+                    rating_key=tmdb_id,
+                )
+            )
+        s.commit()
+    curator = good()
+
+    _run, result = make(deps(sessions, tmp_path, curator), sessions, row_id, user_id if for_person else None)
+
+    assert result.status == "ok", result.error
+    sent = str(curator.seen)
+    assert ("watched by 2 here" in sent) is told
+    assert "watched by 1 here" not in sent
+    assert ("few or none here have watched it" in sent) is told

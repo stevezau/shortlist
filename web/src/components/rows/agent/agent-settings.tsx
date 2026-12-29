@@ -211,9 +211,11 @@ export function AgentSettings({
             id={`${id}-popular`}
             name="What people here watch"
             hint={
-              status.popular_available
-                ? "What two or more people here watched in the last 30 days. Nobody is named."
-                : "Nobody has watched the same title as someone else in the last 30 days."
+              !status.popular_available
+                ? "No two people here have watched the same title yet."
+                : perPerson
+                  ? "What two or more people here watched in the last 30 days. Nobody is named."
+                  : "What two or more people here have watched, and how many of them. Nobody is named."
             }
           >
             {toolSwitch("popular", "What people here watch")}

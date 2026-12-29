@@ -128,6 +128,20 @@ def test_the_facts_shown_are_the_counts(client: TestClient):
     assert only["reason"] == "10 people have this row and 1 played something from it in the last 30 days."
 
 
+# The eleventh is the account the test server starts with, which was never given a row of its own.
+@pytest.mark.parametrize(("build", "people"), [("per_person", 9), ("shared", 11)])
+def test_a_paused_person_counts_only_for_a_row_everybody_shares(client: TestClient, build, people):
+    """No run builds them a row of their own, and they still see the ones that are the same for all."""
+    seed_row(client, people=10, played=1, build=build)
+    with client.app.state.sessions() as session:
+        session.scalars(select(User).where(User.slug == "perpetua")).one().prefs = {"paused": True}
+        session.commit()
+
+    (only,) = check(client)
+
+    assert only["reason"] == f"{people} people have this row and 1 played something from it in the last 30 days."
+
+
 def test_a_row_nobody_played_is_offered_to_be_turned_off_only(client: TestClient):
     seed_row(client, people=6, played=0, stale=20)
 

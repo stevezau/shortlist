@@ -16,8 +16,8 @@ from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.themes.seasons import next_after, shown_on
 from shortlist.server.catalogs.templates import get_template_definition
-from shortlist.server.db.models import User, WatchedTitle, WatchlistTitle
-from shortlist.server.db.scopes import BUILT_FOR, gets_rows
+from shortlist.server.db.models import WatchedTitle, WatchlistTitle
+from shortlist.server.db.scopes import people_with_rows
 from shortlist.server.services.agents.lists import unusable
 from shortlist.server.services.plans.plan import signed_in
 from shortlist.server.services.rows.models import CollectionIn
@@ -44,7 +44,7 @@ def read_wizard_facts(state: State) -> dict:
         The fields of `WizardFactsOut`. A fact that cannot be told is None.
     """
     with state.sessions() as session:
-        people = [user for user in session.query(User).filter(*BUILT_FOR) if gets_rows(user)]
+        people = people_with_rows(session)
         ids = [user.id for user in people]
         accounts = {user.plex_account_id for user in people}
         home = sum(

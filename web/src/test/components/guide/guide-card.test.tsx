@@ -82,8 +82,8 @@ describe("Get more from Shortlist", () => {
     ]);
     renderWithProviders(<GuideCard />);
 
-    expect(await screen.findByText("6 of 7 done")).toBeInTheDocument();
-    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Open Rows"]);
+    expect(await screen.findByText("6 of 8 done")).toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Get ideas", "Open Rows"]);
   });
 
   it("ticks off the watching account once a history has been copied to one", async () => {
@@ -115,6 +115,15 @@ describe("Get more from Shortlist", () => {
     renderWithProviders(<GuideCard />);
     await userEvent.click(await screen.findByRole("link", { name: "Open Rows" }));
     await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ "dashboard.guide_hidden": ["rows"] }));
+  });
+
+  it("points to ideas for rows once there is an AI, until they are opened", async () => {
+    api.getPlans.mockResolvedValue({ ...noPlan, plan: { id: "claude", title: "Claude", connected: true } });
+    renderWithProviders(<GuideCard />);
+    const link = await screen.findByRole("link", { name: "Get ideas" });
+    expect(link).toHaveAttribute("href", "/rows/suggested");
+    await userEvent.click(link);
+    await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ "dashboard.guide_hidden": ["ideas"] }));
   });
 
   it("goes once everything is hidden", async () => {

@@ -20,6 +20,7 @@ AI is used in these places, each optional:
 - The [picks email](requests.md#email-people-their-picks) has the AI pick the titles to request and word their reasons.
 - A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](rows.md#suggestions) can propose one new row.
+- [**Find ideas**](rows.md#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
@@ -139,8 +140,8 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
-It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI
-row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone,
+[ideas for rows](rows.md#ideas-from-your-ai), writing an AI row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
 topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
 OpenAI or Gemini key.
@@ -212,7 +213,8 @@ the plan and an API key can both do a job, the plan is used. If the plan reaches
 out, Shortlist says so. It never switches to a paid API key by itself. After a new sign-in that may be to another
 account, scheduled rows wait until you say in **Settings → Connections** whether they can use it.
 
-The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
+The plan's company gets titles, plots, your requests and, for ideas and rows that ask for it, counts of what people
+watch, plus people's names and what they watched when you ask
 about them.
 
 **Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
@@ -417,7 +419,8 @@ the OpenRouter, API key or own server card under **Settings → Connections**.
 - **Similar titles**: titles in your library that are like one it names.
 - **Search by description**: its library search also takes a plain description of a story, unless
   [Compare titles by what they are about](title-sources.md#from-your-library) is off.
-- **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
+- **What people here watch**: titles two or more people watched in the last 30 days. For a list that is the same for
+  everyone, also how many people have ever watched a title, when two or more have. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
 - **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections → AI web search** (Exa,
   SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.

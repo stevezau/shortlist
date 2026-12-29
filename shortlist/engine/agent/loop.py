@@ -40,6 +40,24 @@ OUT_OF_TOKENS = "It reached this row's token limit before finishing."
 
 
 @dataclass(frozen=True)
+class Finish:
+    """The tool that ends the loop, and what is said around it."""
+
+    tool: str
+    #: Use the tool's arguments. Answers None when they are good, else what to tell the model.
+    take: Callable[[AgentResult, Toolbox, dict], str | None]
+    #: To a model that answers in words instead of calling a tool.
+    nudge: str
+    #: To a model with no look-ups left.
+    last: str
+    #: To the owner: its answer was refused twice, it stopped by itself, or it hit a limit.
+    unusable: str
+    stopped: str
+    out_of_steps: str = OUT_OF_STEPS
+    out_of_tokens: str = OUT_OF_TOKENS
+
+
+@dataclass(frozen=True)
 class AgentPick:
     key: TitleKey
     title: str
@@ -72,7 +90,7 @@ def built_step(name: str, titles: list[dict], missing: list[dict] | None = None)
     return step | {"missing": missing} if missing else step
 
 
-def _plain(text: object, limit: int) -> str:
+def plain(text: object, limit: int) -> str:
     """Model text fit to show: no links, no control characters, one line, cut between words where it can be."""
     line = one_line(_LINKS.sub(lambda m: m[1] or "", str(text or "")), limit + 1)
     if len(line) <= limit:
@@ -92,6 +110,7 @@ def run_agent(
     max_steps: int,
     max_tokens: int,
     on_step: Callable[[AgentResult], None] = lambda _result: None,
+    finish: Finish | None = None,
 ) -> AgentResult:
     """Ask the model for a row, running the tools it calls. A step is one reply from the model. Never raises.
 
@@ -103,7 +122,9 @@ def run_agent(
         max_steps: Most replies asked for.
         max_tokens: No call is made once this many tokens have been used.
         on_step: Told what has been looked up so far, after each reply that looked something up.
+        finish: What ends the loop, for something other than a row.
     """
+    end = finish or BUILD_ROW
     result = AgentResult()
     conversation: Conversation = [UserText(message)]
     specs = tools.specs()
@@ -117,9 +138,9 @@ def run_agent(
 
     for step in range(1, max_steps + 1):
         if result.tokens >= max_tokens:
-            return fail(OUT_OF_TOKENS, "capped")
+            return fail(end.out_of_tokens, "capped")
         try:
-            offered = [spec for spec in specs if spec.name == "build_row"] if last_step else specs
+            offered = [spec for spec in specs if spec.name == end.tool] if last_step else specs
             turn = curator.converse(system, conversation, offered)
         except ProviderCallRefused:
             return fail("This AI call was not approved.")
@@ -152,20 +173,20 @@ def run_agent(
         if turn.stop != "tools":
             silent += 1
             if silent >= 2:
-                return fail("The AI stopped without building a row.")
-            conversation.append(UserText("Use the tools. Call build_row when you have your titles."))
+                return fail(end.stopped)
+            conversation.append(UserText(end.nudge))
             continue
         silent = 0
         answers: list[ToolResult] = []
         for call in turn.calls:
-            if call.name == "build_row" and call.arguments is not None:
-                unusable = _build(result, tools, call.arguments)
+            if call.name == end.tool and call.arguments is not None:
+                unusable = end.take(result, tools, call.arguments)
                 if unusable is None:
                     result.status = "ok"
                     return result
                 rejected += 1
                 if rejected >= 2:
-                    return fail(f"The AI found fewer than {MIN_PICKS} usable titles.")
+                    return fail(end.unusable)
                 answers.append(ToolResult(call.id, call.name, unusable, is_error=True))
                 continue
             try:
@@ -178,8 +199,8 @@ def run_agent(
         conversation.append(answers)
         if last_step:
             # Not added to a look-up's answer: the system prompt says never to take instructions from those.
-            conversation.append(UserText("You have no look-ups left. Call build_row now with the titles you have."))
-    return fail(OUT_OF_STEPS, "capped")
+            conversation.append(UserText(end.last))
+    return fail(end.out_of_steps, "capped")
 
 
 def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str]) -> ToolResult:
@@ -221,18 +242,18 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
             continue
         key = TitleKey(row.tmdb_id, MediaType(row.media))
         picks.setdefault(
-            key, AgentPick(key, row.title, row.year, _plain(entry.get("reason"), REASON_MAX), row.rating_key)
+            key, AgentPick(key, row.title, row.year, plain(entry.get("reason"), REASON_MAX), row.rating_key)
         )
     if unusable:
         logger.info("agent: left out {} id(s) no tool gave: {}", len(unusable), ", ".join(unusable[:10]))
-    name = _plain(str(arguments.get("name") or "").replace("{", "").replace("}", ""), NAME_MAX)
+    name = plain(str(arguments.get("name") or "").replace("{", "").replace("}", ""), NAME_MAX)
     if len(picks) < MIN_PICKS or not name:
         problem = "Give the row a name. " if not name else ""
         if unusable:
             problem += f"These IDs did not come from a tool: {', '.join(unusable[:20])}. "
         return f"{problem}A row needs at least {MIN_PICKS} usable titles and you gave {len(picks)}. Try once more."
     result.name = name
-    result.idea = _plain(arguments.get("idea"), IDEA_MAX)
+    result.idea = plain(arguments.get("idea"), IDEA_MAX)
     result.picks = list(picks.values())[:PICKS_MAX]
     titles = [
         {
@@ -247,6 +268,16 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
     ]
     if tools.ask_missing:
         wanted = tools.missing(arguments.get("missing"))
-        result.missing = [{**t, "reason": _plain(t["reason"], REASON_MAX)} for t in wanted]
+        result.missing = [{**t, "reason": plain(t["reason"], REASON_MAX)} for t in wanted]
     result.steps.append(built_step(name, titles, result.missing))
     return None
+
+
+BUILD_ROW = Finish(
+    tool="build_row",
+    take=_build,
+    nudge="Use the tools. Call build_row when you have your titles.",
+    last="You have no look-ups left. Call build_row now with the titles you have.",
+    unusable=f"The AI found fewer than {MIN_PICKS} usable titles.",
+    stopped="The AI stopped without building a row.",
+)

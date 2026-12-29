@@ -469,6 +469,13 @@ class LibraryTable:
         found = self._read("SELECT COUNT(DISTINCT rating_key) FROM titles WHERE media = ?", (str(media),))
         return found[0][0] if found else 0
 
+    def titles(self) -> list[TitleRow]:
+        """Every title, one each however many libraries hold it. Never raises."""
+        found: dict[tuple[MediaType, int], TitleRow] = {}
+        for row in map(_row, self._read(f"{_SELECT} FROM {_FROM}", [])):
+            found.setdefault((row.media, row.tmdb_id), row)
+        return list(found.values())
+
     def genre_names(self) -> list[str]:
         """Every genre a title here has, by name. Never raises."""
         listed = self._read("SELECT DISTINCT genres FROM titles", ())

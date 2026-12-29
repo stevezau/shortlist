@@ -55,6 +55,7 @@ from shortlist.server.prefs import blocked_entries
 from shortlist.server.run_measurements import newest_measurement, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
+from shortlist.server.services.agents.records import IDEAS
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.email import sender as email_sender
 from shortlist.server.services.people.avatars import AvatarUnavailable, read_avatar
@@ -905,6 +906,11 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
         for model in ERASED_BY_USER_ID
     }
     delete_themes(session, own_themes)
+    # Ideas for rows belong to nobody, but can rest on what one person watched.
+    # One still running stays: it holds nothing yet, and SQLite would give its id to the next run.
+    session.query(AgentRun).filter(AgentRun.cause == IDEAS, AgentRun.status != "running").delete(
+        synchronize_session=False
+    )
     for model in (WatchEvent, WatchSession):
         session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
     session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)

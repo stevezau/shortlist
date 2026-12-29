@@ -19,6 +19,7 @@ from shortlist.server.assistant_auth.repository import AssistantAuthRepository, 
 from shortlist.server.assistant_auth.types import ASK_CLIENT_ID
 from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.db.assistant_models import AssistantChange
+from shortlist.server.services.agents import owner_ai
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID
@@ -35,7 +36,7 @@ def _provide(client: TestClient, monkeypatch, curator) -> None:
         store = SettingsStore(session, client.app.state.secrets)
         store.set_in_transaction("curator.provider", "anthropic")
         session.commit()
-    monkeypatch.setattr(ask_routes, "saved_curator", lambda *_args, **_kwargs: curator)
+    monkeypatch.setattr(owner_ai, "saved_curator", lambda *_args, **_kwargs: curator)
 
 
 def _events(response) -> list[dict]:

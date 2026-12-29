@@ -169,7 +169,7 @@ describe("rows the server has", () => {
     ["more-tv", { unstarted_only: true, media: "show" }],
     ["from-your-watchlist", { watchlist_row: true }],
     ["seen-it-already", { rewatch: true }],
-    ["ai-agent", { theme_mode: "agent", build: "shared" }],
+    ["ai-agent", { theme_mode: "agent", build: "shared", agent_tools: ["trending"] }],
   ] as const)("knows %s by what the row does", (id, patch) => {
     expect(existingRow(id, [DEFAULT_ROW, has(patch)], 10)?.id).toBe(9);
     expect(existingRow(id, [DEFAULT_ROW], 10)).toBeNull();
@@ -179,6 +179,11 @@ describe("rows the server has", () => {
     for (const patch of [{ theme_mode: "agent" }, { theme_id: 3 }, { ends_at: "2027-01-01T00:00:00Z" }]) {
       expect(existingRow("popular-here", [has({ build: "shared", ...patch })], 10)).toBeNull();
     }
+  });
+
+  it("does not count an AI row about something else as What people are talking about", () => {
+    const fromAnIdea = has({ theme_mode: "agent", build: "shared", agent_tools: ["similar", "popular"] });
+    expect(existingRow("ai-agent", [fromAnIdea], 10)).toBeNull();
   });
 
   it("lists a switched-on row whatever is ticked, locked and not removable", () => {
