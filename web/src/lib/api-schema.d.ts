@@ -4709,6 +4709,21 @@ export interface components {
              * @description For a search given only a sort order: that order.
              */
             order?: string | null;
+            /**
+             * Rating Keys
+             * @description Plex keys of the first 6 titles in `names`, in the same order. Empty for web pages.
+             */
+            rating_keys?: number[];
+            /**
+             * Seen
+             * @description How many titles it could choose from after this look-up.
+             */
+            seen?: number | null;
+            /**
+             * Terms
+             * @description What was asked in its separate parts, such as a genre and a length. Empty for older runs.
+             */
+            terms?: string[];
             /** Tool */
             tool: string;
         } & {
@@ -7340,6 +7355,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryAskedPartOut */
+        LibraryAskedPartOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "like" | "without" | "media";
+            /**
+             * Name
+             * @description The title, genre, person or words it names, or Films or Shows.
+             */
+            name: string;
+            /**
+             * Rest
+             * @description The search that is left when this part is taken off. Empty when nothing is.
+             */
+            rest: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * LibraryCollectionOut
          * @description A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it
@@ -7401,6 +7436,8 @@ export interface components {
              * @description With filters alone, how many titles fit them. `found` lists the first.
              */
             total?: number | null;
+            /** @description What was read out of words such as “films like Heat, without Ronin”. */
+            understood?: components["schemas"]["LibraryUnderstoodOut"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -7547,6 +7584,18 @@ export interface components {
             tmdb_id: number;
             /** Year */
             year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LibraryUnderstoodOut */
+        LibraryUnderstoodOut: {
+            /** Parts */
+            parts: components["schemas"]["LibraryAskedPartOut"][];
+            /**
+             * Words
+             * @description The words left to search for once the parts are read. May be empty.
+             */
+            words: string;
         } & {
             [key: string]: unknown;
         };

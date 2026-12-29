@@ -9,10 +9,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.library.meaning import text_key, title_text
+from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Job
 from shortlist.server.services.library import find
+from tests.unit.engine.library.meaning_support import vector
 
 
 def test_status_counts_the_titles_held(client: TestClient, monkeypatch):
@@ -270,3 +273,96 @@ def test_filter_options(client: TestClient):
     }
     client.cookies.clear()
     assert client.get("/api/library/filters").status_code == 401
+
+
+def test_a_title_ruled_out_is_not_found_and_the_answer_says_what_was_read(client: TestClient):
+    _hold(client, _title(1, "The Matrix"), _title(2, "Harbour"), _title(3, "Rain"))
+
+    found = client.get("/api/library/search", params={"words": "not the matrix"}).json()
+
+    assert (found["named"], found["close"]) == ([], [])
+    assert {t["title"] for t in found["found"]} == {"Harbour", "Rain"}
+    assert (found["how"], found["total"]) == ("filters", 2)
+    assert found["understood"] == {"words": "", "parts": [{"kind": "without", "name": "The Matrix", "rest": ""}]}
+
+
+def test_like_a_title_searches_by_likeness_and_leaves_out_what_was_ruled_out(client: TestClient, monkeypatch):
+    _hold(client, *(_title(n, name) for n, name in enumerate(("The Matrix", "Inception", "Harbour", "Rain"), 1)))
+    service = client.app.state.run_service
+    seen = {}
+
+    def nearest(to, *, media, limit, among, keep):
+        seen.update(to=[row.title for row in to], among=among, media=media)
+        return [row for row in service.library_table.titles() if keep(row)]
+
+    monkeypatch.setattr(service, "similar_titles", lambda: SimpleNamespace(nearest=nearest))
+
+    found = client.get("/api/library/search", params={"words": "films like the matrix but not inception"}).json()
+
+    assert seen == {"to": ["The Matrix"], "among": None, "media": MediaType.MOVIE}
+    assert ({t["title"] for t in found["found"]}, found["how"]) == ({"Harbour", "Rain"}, "alike")
+
+
+def test_other_words_beside_a_likeness_narrow_what_it_ranks(client: TestClient, monkeypatch):
+    _hold(client, *(_title(n, name) for n, name in enumerate(("The Matrix", "Harbour", "Rain"), 1)))
+    held = client.app.state.run_service.library_table
+    similar = SimpleNamespace(
+        matching=lambda words, **_: [row for row in held.titles() if words == "by the sea" and row.title == "Harbour"],
+        nearest=lambda to, among, **_: [row for row in held.titles() if row.rating_key in among],
+    )
+    monkeypatch.setattr(client.app.state.run_service, "similar_titles", lambda: similar)
+
+    found = client.get("/api/library/search", params={"words": "by the sea, like the matrix"}).json()
+
+    assert [t["title"] for t in found["found"]] == ["Harbour"]
+
+
+def test_like_a_title_goes_by_shared_words_while_titles_cannot_be_compared(client: TestClient):
+    _hold(
+        client,
+        _title(1, "The Matrix", "A hacker wakes from a simulation."),
+        _title(2, "Harbour", "A simulation of a storm."),
+        _title(3, "Inception", "A thief inside a simulation."),
+        _title(4, "Rain", "Two farmers wait."),
+    )
+
+    found = client.get("/api/library/search", params={"words": "films like the matrix but not inception"}).json()
+
+    assert ([t["title"] for t in found["found"]], found["how"]) == (["Harbour"], "alike")
+    assert [part["name"] for part in found["understood"]["parts"]] == ["The Matrix", "Inception", "Films"]
+
+
+def test_a_title_held_twice_is_counted_once_when_something_else_is_left_out(client: TestClient):
+    table = client.app.state.run_service.library_table
+    table.replace_section("1", "sig", [_title(1, "The Matrix"), _title(2, "Harbour")])
+    table.replace_section("2", "sig", [replace(_title(2, "Harbour"), section_key="2", rating_key=22)])
+
+    found = client.get("/api/library/search", params={"words": "not the matrix"}).json()
+
+    assert (len(found["found"]), found["total"]) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("words", "names"),
+    [
+        ("like the matrix", ["Harbour", "Rain", "Orchard"]),
+        ("like the matrix, without rain", ["Harbour", "Orchard"]),
+        # No model here to read "farmers", so the word itself is looked for.
+        ("farmers, like the matrix", ["Rain", "Orchard"]),
+    ],
+)
+def test_likeness_from_the_titles_own_vectors(client: TestClient, monkeypatch, words, names):
+    rows = {
+        _title(1, "The Matrix", "A hacker."): vector(1, 0, 0),
+        _title(2, "Harbour", "A storm."): vector(0.9, 0.1, 0),
+        _title(3, "Rain", "Two farmers wait."): vector(0.5, 0.5, 0),
+        _title(4, "Orchard", "The farmers plant."): vector(0, 0, 1),
+    }
+    _hold(client, *rows)
+    service = client.app.state.run_service
+    service.library_table.save_vectors([(text_key(title_text(row)), v) for row, v in rows.items()])
+    monkeypatch.setattr(service, "similar_titles", lambda: SimilarTitles(service.library_table, None))
+
+    found = client.get("/api/library/search", params={"words": words}).json()
+
+    assert [t["title"] for t in found["found"]] == names

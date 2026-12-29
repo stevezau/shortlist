@@ -33,6 +33,10 @@ HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 EMAIL = "<email>"
 HIDDEN_DOMAIN = "@(hidden)"
+ACCOUNT = "<account>"
+
+#: A number long enough to be a plex.tv account id.
+_ACCOUNT_ID = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 #: A word with an `@` in it, plain or URL-encoded. Tried once per word: from every letter of a very long one it
 #: would hold the whole app up for minutes.
@@ -77,6 +81,10 @@ _MACHINE_ID = re.compile(
 _BARE_IPV4 = re.compile(rf"(?<![\w.-])(?:\d{{1,3}}\.){{3}}\d{{1,3}}{_HOST_END}")
 
 
+#: A plex.direct name with no scheme. Its first label is the address: `203-0-113-7.<32hex>.plex.direct`.
+_PLEX_DIRECT = re.compile(r"(?<![\w-])[\w-]{1,63}\.[0-9a-f]{32}\.plex\.direct(?![\w-])", re.IGNORECASE)
+
+
 def shape_hosts(s: str) -> str:
     """Replace addresses with `<host>` and machine ids with `<machine-id>`, keeping scheme and port.
 
@@ -114,6 +122,7 @@ def shape_hosts(s: str) -> str:
     s = _HOST_KWARG.sub(rf"host=\g<1>{HOST}\g<1>", s)
     # After the URL pass, so `http://1.2.3.4:32400` has already kept its port.
     s = _BARE_IPV4.sub(HOST, s)
+    s = _PLEX_DIRECT.sub(HOST, s)
     return _MACHINE_ID.sub(MACHINE_ID, s)
 
 
@@ -143,13 +152,16 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
     Returns:
         The text with every known identifier replaced.
     """
+    lowered = s.lower()
     for literal, placeholder in literals.items():
-        if literal not in s:
+        if literal.lower() not in lowered:
             continue
         if placeholder == MACHINE_ID:
-            s = s.replace(literal, placeholder)
+            s = re.sub(re.escape(literal), placeholder, s, flags=re.IGNORECASE)
         else:
-            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}{_HOST_END}", placeholder, s)
+            # In any case, but for a one-word host: "Plex" is the product where `plex` is the container.
+            case = re.IGNORECASE if "." in literal or ":" in literal else 0
+            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}{_HOST_END}", placeholder, s, flags=case)
     return s
 
 
@@ -164,6 +176,11 @@ def hide_address_domains(s: str) -> str:
     return _AT_DOMAIN.sub(HIDDEN_DOMAIN, s)
 
 
+def hide_account_ids(s: str) -> str:
+    """For what an AI reads and what is posted in public. The owner's own support report keeps them."""
+    return _ACCOUNT_ID.sub(ACCOUNT, s)
+
+
 def redact_all(s: str, literals: Mapping[str, str]) -> str:
     """E-mail addresses, then literals, THEN patterns — the one canonical order, for every caller.
 
@@ -171,11 +188,12 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
     hostname embeds the machine id (`192-168-1-5.<32hex>.plex.direct`), so running the patterns first
     rewrites the middle of it to `<machine-id>`; the exact hostname then no longer matches, and the
     dashed LAN IP on the front survives into the export. Literals first replaces the whole hostname
-    and leaves the patterns nothing to break.
+    and leaves the patterns nothing to break. A bare plex.direct name goes before them, for the same reason.
 
     E-mail addresses go first, so one on a known host is not left as `name@<host>`.
     """
-    return shape_hosts(redact_literals(_AT_WORD.sub(_hide_address, s), literals))
+    s = _PLEX_DIRECT.sub(HOST, _AT_WORD.sub(_hide_address, s))
+    return shape_hosts(redact_literals(s, literals))
 
 
 def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:

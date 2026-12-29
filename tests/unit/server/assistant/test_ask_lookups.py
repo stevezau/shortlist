@@ -514,3 +514,14 @@ def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state
         ("Sarah", "Heat", "Hidden Gems")
     ]
     assert "shortlist_person_watches" in report["newest_watches_note"]
+
+
+def test_the_ai_is_told_what_a_search_was_read_as_and_how_many_fit(state):
+    found = ask_lookups.search_library(state, "films without comedy", "both", Filters(), "best")
+
+    assert (found["read_as"], found["titles_that_fit"]) == (["without: Comedy", "media: Films"], 2)
+    assert "note" not in found
+
+
+def test_a_plain_search_says_nothing_was_read_into_it(state):
+    assert "read_as" not in ask_lookups.search_library(state, "heat", "both", Filters(), "best")

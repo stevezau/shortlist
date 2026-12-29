@@ -76,6 +76,27 @@ def test_a_step_names_what_was_found_up_to_a_limit(tmp_path, monkeypatch):
     assert "names" not in built
 
 
+def test_a_step_keeps_the_parts_asked_for_and_the_titles_own_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr("shortlist.engine.agent.loop.KEYS_KEPT", 2)
+    look = calls(("search_library", {"kind": "film", "year_from": 2001, "max_minutes": 200, "genres": ["Drama"]}))
+
+    result = run(tmp_path, ScriptedCurator(look, search(), build(SIX)))
+
+    first, second, _built = result.steps
+    assert first["terms"] == ["Drama", "from 2001", "up to 200 minutes"]
+    held = {row.rating_key: f"{row.title} ({row.year})" for row in library_table(tmp_path).titles()}
+    assert [held[key] for key in second["rating_keys"]] == second["names"][:2]
+    assert (first["seen"], second["seen"]) == (first["found"], 12), "titles found twice are counted once"
+
+
+def test_a_long_check_of_names_says_how_many_it_leaves_out(tmp_path):
+    check = calls(("check_titles", {"names": [f"Film {i}" for i in range(1, 16)]}))
+
+    result = run(tmp_path, ScriptedCurator(check, search(), build(SIX)))
+
+    assert result.steps[0]["terms"][-2:] == ["Film 12", "and 3 more"]
+
+
 def test_an_id_no_tool_gave_is_refused_even_when_the_library_holds_it(tmp_path):
     # Film 9 is in the library, but this run never handed its id out.
     one = calls(("check_titles", {"names": [f"Film {i} ({2000 + i})" for i in range(1, 7)]}))

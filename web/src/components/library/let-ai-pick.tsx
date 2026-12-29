@@ -1,18 +1,20 @@
-import { Loader2, Sparkles } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
 import { useId, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState, QueryBoundary } from "@/components/query-boundary";
-import { AgentFailure, AgentList, AgentSteps } from "@/components/rows/agent/agent-result";
+import { AgentFailure, AgentList } from "@/components/rows/agent/agent-result";
+import { AgentTimeline } from "@/components/rows/agent/agent-timeline";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
-import { plural } from "@/lib/format";
+import { formatDuration, plural } from "@/lib/format";
+import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { personName } from "@/lib/people/user-names";
 import { useUsers } from "@/lib/queries";
@@ -22,6 +24,7 @@ import {
   agentScopePatch,
   type AgentTool,
   aiAccess,
+  lookUps,
   needsApiKey,
   runCost,
   toolAvailable,
@@ -139,9 +142,13 @@ function Picker({ status }: { status: AgentStatus }) {
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        An AI looks through your library and picks titles for you, with a reason for each.
-      </p>
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold">Try out your AI</h2>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          A place to experiment. Ask for anything and watch how the AI finds it. Nothing goes on Plex. Like the answer?
+          Turn it into a row.
+        </p>
+      </div>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -230,7 +237,9 @@ function Picker({ status }: { status: AgentStatus }) {
         )}
       </form>
       <p role="status" className="sr-only">
-        {running ? "Looking for titles" : tried?.status === "ok" ? `Found ${plural(tried.picks.length, "title")}` : ""}
+        {running
+          ? `Looking for titles. ${plural(lookUps(run.data?.steps ?? []).length, "look-up")} so far`
+          : tried?.status === "ok" ? `Found ${plural(tried.picks.length, "title")}` : ""}
       </p>
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
       {wanted !== null && everyone.isError && (
@@ -238,18 +247,52 @@ function Picker({ status }: { status: AgentStatus }) {
       )}
       {lost && <p className="text-sm text-muted-foreground">That answer is no longer kept. Click Find titles to ask again.</p>}
       {runFailed && !lost && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
-      {running && (
-        <section className="space-y-2" aria-labelledby={`${box}-doing`}>
-          <h2 id={`${box}-doing`} className="flex items-center gap-3 text-lg font-semibold">
-            <Loader2 aria-hidden="true" className="size-5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
-            Looking for titles
-          </h2>
-          <p className="text-sm text-muted-foreground">This can take a minute or two. Each step shows here as it happens.</p>
-          {run.data && <AgentSteps steps={run.data.steps} />}
-        </section>
-      )}
+      {running && <Working request={params.get("ask") || request} run={run.data} />}
       {tried && <Answer run={tried} onMakeRow={madeFor === null || users.some((user) => user.id === madeFor) ? makeRow : undefined} />}
     </div>
+  );
+}
+
+/** The request with how long it has taken, and each look-up as it happens. */
+function Working({ request, run }: { request: string; run: AgentRun | undefined }) {
+  const now = useLiveClock(true);
+  const looked = lookUps(run?.steps ?? []).length;
+  const ms = run ? Math.max(0, now - Date.parse(run.started_at)) : 0;
+  return (
+    <section className="space-y-5 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="ai-working">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b pb-4">
+        <h2 id="ai-working" className="sr-only">
+          Looking for titles
+        </h2>
+        <p className="min-w-0 font-medium [overflow-wrap:anywhere]">{request}</p>
+        <p className="shrink-0 text-sm tabular-nums text-muted-foreground">
+          {formatDuration(ms, "words")}, {plural(looked, "look-up")}
+        </p>
+      </div>
+      <AgentTimeline steps={run?.steps ?? []} working />
+      <p className="text-sm text-muted-foreground">This can take a minute or two.</p>
+    </section>
+  );
+}
+
+/** The look-ups of a finished run, folded away under its list. */
+function HowItGotHere({ run, open = false }: { run: AgentRun; open?: boolean }) {
+  const looked = lookUps(run.steps).length;
+  if (looked === 0) return null;
+  return (
+    <details open={open} className="group rounded-xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl p-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        <span className="font-medium">How it got here</span>
+        <span className="text-muted-foreground">{plural(looked, "look-up")}</span>
+      </summary>
+      <div className="border-t p-4">
+        <AgentTimeline steps={run.steps} />
+      </div>
+    </details>
   );
 }
 
@@ -260,6 +303,7 @@ function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow?: () => void }) {
         <AgentList
           run={run}
           level={2}
+          lookedUp={<HowItGotHere run={run} />}
           action={
             onMakeRow && (
               <div className="space-y-1 sm:text-right">
@@ -279,6 +323,8 @@ function Answer({ run, onMakeRow }: { run: AgentRun; onMakeRow?: () => void }) {
     <AgentFailure
       run={run}
       level={2}
+      // Open: with no list, what it tried is all there is to see.
+      lookedUp={<HowItGotHere run={run} open />}
       message={
         run.status === "capped"
           ? "The AI looked at a lot and ran out of room before choosing. Ask for something narrower."

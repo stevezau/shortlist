@@ -93,6 +93,43 @@ export function newBugReportUrl(
   return `${GITHUB_REPO}/issues/new?${params.toString()}`;
 }
 
+/** GitHub answers a longer address with an error page. Letters outside English take up to nine characters each. */
+const REPORT_URL_MAX = 7500;
+
+/** A "new issue" URL with a written report in it: what Ask Shortlist drafted and the owner has read. A long report is
+ *  cut to fit, its longest part first. */
+export function writtenBugReportUrl(
+  report: { title: string; what_happened: string; expected: string; error: string },
+  info?: Parameters<typeof newBugReportUrl>[0],
+): string {
+  // Longer than any run of backticks in the error, so the error can't end the block it is shown in.
+  const fence = "`".repeat(Math.max(3, ...[...report.error.matchAll(/`+/g)].map((run) => run[0].length + 1)));
+  const body = [
+    `**What happened?**\n\n${report.what_happened}`,
+    report.expected && `**What did you expect instead?**\n\n${report.expected}`,
+    report.error && `**Error**\n\n${fence}\n${report.error}\n${fence}`,
+    `---\nShortlist build: \`${buildParts(info).join(" ") || "unknown"}\`\nWritten with Ask Shortlist.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const url = `${GITHUB_REPO}/issues/new?${new URLSearchParams({ labels: "bug", title: report.title, body }).toString()}`;
+  if (url.length <= REPORT_URL_MAX) return url;
+  const parts = ["error", "expected", "what_happened"] as const;
+  const longest = parts.reduce((most, part) => (report[part].length > report[most].length ? part : most));
+  if (report[longest].length <= 100) return url;
+  // By letters, so none is cut in half.
+  const kept = [...report[longest].replace(/…$/, "")];
+  return writtenBugReportUrl({ ...report, [longest]: `${kept.slice(0, Math.floor(kept.length * 0.8)).join("")}…` }, info);
+}
+
+/** The reports, open and closed, that share words with a title. */
+export function similarReportsUrl(title: string): string {
+  // Any of the longest words, which say most of what it is about: all of them together would find almost nothing.
+  const words = [...new Set(title.match(/[\p{L}\p{N}]{4,}/gu))].sort((a, b) => b.length - a.length).slice(0, 3);
+  const q = words.length > 1 ? `is:issue (${words.join(" OR ")})` : ["is:issue", ...words].join(" ");
+  return `${GITHUB_REPO}/issues?${new URLSearchParams({ q }).toString()}`;
+}
+
 /** Why a smart collection can slow every run on a big TV library, and what to change. Linked from the run page. */
 export const DOCS_SLOW_RUNS_URL =
   "https://shortlistapp.dev/guides/troubleshooting/#runs-are-slow-on-a-big-tv-library";

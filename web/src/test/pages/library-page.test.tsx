@@ -596,3 +596,55 @@ describe("LibraryPage: search", () => {
     expect(await screen.findByText("Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.")).toBeInTheDocument();
   });
 });
+
+describe("LibraryPage: like and without", () => {
+  const READ: LibraryFound = {
+    named: [],
+    close: [],
+    found: [RONIN],
+    how: "alike",
+    understood: {
+      words: "",
+      parts: [
+        { kind: "like", name: "Heat", rest: "without Inception" },
+        { kind: "without", name: "Inception", rest: "like Heat" },
+      ],
+    },
+  };
+
+  it("shows what the search was read as, and searches again without a part that is taken off", async () => {
+    api.searchLibraryTitles.mockResolvedValue(READ);
+    const router = renderAt("/library?q=like+heat+but+not+inception");
+    const parts = await screen.findByRole("list", { name: "What this search was read as" });
+    expect(parts).toHaveTextContent("Like HeatWithout Inception");
+
+    await userEvent.click(screen.getByRole("button", { name: "Take off Without Inception" }));
+
+    await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("like Heat", null, {}));
+    expect(new URLSearchParams(router.state.location.search).get("q")).toBe("like Heat");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("searchbox")).toHaveValue("like Heat");
+  });
+
+  it("taking off the last part empties the search", async () => {
+    api.searchLibraryTitles.mockResolvedValue({
+      ...READ,
+      understood: { words: "", parts: [{ kind: "without", name: "Heat", rest: "" }] },
+    });
+    const router = renderAt("/library?q=not+heat");
+    await userEvent.click(await screen.findByRole("button", { name: "Take off Without Heat" }));
+
+    expect(router.state.location.search).toBe("");
+    expect(screen.queryByText("Ronin (1998)")).not.toBeInTheDocument();
+  });
+
+  it("heads the names with the words that were left to search for", async () => {
+    api.searchLibraryTitles.mockResolvedValue({
+      ...FOUND,
+      understood: { words: "heat", parts: [{ kind: "without", name: "Ronin", rest: "heat" }] },
+    });
+    renderAt("/library?q=heat,+without+ronin");
+
+    expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
+  });
+});

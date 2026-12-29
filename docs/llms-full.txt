@@ -1488,6 +1488,9 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+- Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
+  a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
+  not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
@@ -1504,12 +1507,17 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
+### Similar titles
+
+On the **Similar titles** tab, type a film or show you own and press **Find similar**. You get the titles you own that
+are closest to it. If several have that name, it asks which one you mean.
+
 ### Let AI pick
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
-they would like". It needs an AI provider. An [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) works too when you pick
+they would like", or to try out your AI. It needs an AI provider. An [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) works too when you pick
 for anyone.
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
@@ -1518,10 +1526,11 @@ titles and you want older ones too, say "any year" in your request.
 1. Say what you are looking for, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
-3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens.
+3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
+   what the AI asked for and what came back.
 
-You get titles from your library with a reason for each. Under **What it looked up**, click a count such as
-**31 titles** to see what that look-up found. **Make an AI row from this** opens a new
+You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
+click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
@@ -1764,6 +1773,10 @@ can ask:
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 A new row is for everyone, in every library that suits it, and switched on, unless you ask for something else.
+
+If something fails and neither your settings nor these docs explain it, Ask Shortlist writes a bug report. Read it and
+change what you like. **See if it’s already reported** looks for the same problem on GitHub. Then press **Open on GitHub**. Names, addresses and keys are
+taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
@@ -4471,7 +4484,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
-- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
+- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order, seen, names, terms, rating_keys}], tokens, error, started_at, finished_at}`. In a step, `names` are the first 40 titles or pages found, `rating_keys` the Plex keys of the first 6 titles, `terms` (up to 12, then `and N more`) what was asked in its parts, and `seen` how many titles it could choose from by then. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
@@ -4567,8 +4580,9 @@ Owner browser session only: an API token is refused, because a search can use th
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
 - `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, how, total}`. Owner only. No AI and no Plex call.
-  - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words` or `filters`.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, how, total, understood}`. Owner only. No AI and no Plex call.
+  - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words`, `alike` or `filters`.
+  - "like" and a title, and "not", "no", "without" or "except" and a title, genre, person or thing, are read out of `words` when the meaning is clear. A thing is read only after other words, so `no zombies` on its own is searched as typed. `understood` is then `{words, parts: [{kind, name, rest}]}`, else null: `words` are the ones left, `kind` is `like`, `without` or `media`, and `rest` is the search without that part. With no words left and no `like`, it answers as it does for filters alone.
   - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty, `found` holds up to 48 titles and `total` is how many fit. With words, `total` is null.
   - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200. `max_minutes` (1 to 600) is the longest film or usual episode of a show, and leaves out titles with no length.
   - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.

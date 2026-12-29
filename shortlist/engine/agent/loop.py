@@ -32,6 +32,10 @@ NAME_MAX = 40
 IDEA_MAX = 300
 #: Most titles a look-up's record names. ``found`` has the full count.
 NAMES_KEPT = 40
+#: And whose posters it keeps.
+KEYS_KEPT = 6
+#: Most parts of what was asked for that it keeps: a check of titles by name can hold 50.
+TERMS_KEPT = 12
 REASON_MAX = 140
 _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORECASE)
 
@@ -225,6 +229,13 @@ def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str
         step["order"] = answer.order
     if answer.names:
         step["names"] = list(answer.names[:NAMES_KEPT])
+    if answer.terms:
+        more = len(answer.terms) - TERMS_KEPT
+        step["terms"] = [*answer.terms[:TERMS_KEPT], *([f"and {more} more"] if more > 0 else [])]
+    if answer.keys:
+        step["rating_keys"] = list(answer.keys[:KEYS_KEPT])
+    # How many titles it can choose from by now.
+    step["seen"] = len(tools.handed)
     result.steps.append(step)
     return ToolResult(call.id, call.name, answer.text, is_error=answer.is_error)
 

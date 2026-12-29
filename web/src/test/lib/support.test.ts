@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { GITHUB_REPO, newBugReportUrl } from "@/lib/support";
+import { GITHUB_REPO, newBugReportUrl, similarReportsUrl, writtenBugReportUrl } from "@/lib/support";
 
 describe("newBugReportUrl", () => {
   it("targets the project's new-issue page with the bug label", () => {
@@ -36,5 +36,49 @@ describe("newBugReportUrl", () => {
     const body =
       new URL(newBugReportUrl(undefined)).searchParams.get("body") ?? "";
     expect(body).toContain("Shortlist build: `unknown`");
+  });
+});
+
+describe("writtenBugReportUrl", () => {
+  const report = { title: "A row fails", what_happened: "It fails.", expected: "", error: "" };
+  const body = (patch: Partial<typeof report>) =>
+    new URL(writtenBugReportUrl({ ...report, ...patch }, { current_version: "1.2.3" })).searchParams.get("body") ?? "";
+
+  it("says what happened and the build, and leaves out the parts with nothing in them", () => {
+    expect(body({})).toContain("**What happened?**\n\nIt fails.");
+    expect(body({})).toContain("1.2.3");
+    expect(body({})).not.toMatch(/Error|expect/);
+  });
+
+  it("keeps an error with backticks inside its block", () => {
+    expect(body({ error: "a ``` b" })).toContain("````\na ``` b\n````");
+  });
+});
+
+describe("writtenBugReportUrl, too long for GitHub", () => {
+  it("is cut to fit, its longest part first", () => {
+    const report = { title: "遅い", what_happened: "遅".repeat(400), expected: "", error: "誤".repeat(800) };
+    const url = writtenBugReportUrl(report, null);
+
+    expect(url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(url).searchParams.get("body")).toContain("遅".repeat(400));
+  });
+
+  it("keeps a short error whole when what happened is the long part", () => {
+    const report = { title: "遅い", what_happened: "遅".repeat(1200), expected: "", error: "誤".repeat(150) };
+    const url = writtenBugReportUrl(report, null);
+
+    expect(url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(url).searchParams.get("body")).toContain("誤".repeat(150));
+  });
+});
+
+describe("similarReportsUrl", () => {
+  it.each([
+    ["Runs", "is:issue Runs"],
+    ["A b c", "is:issue"],
+    ["Runs stop when the library is empty", "is:issue (library OR empty OR Runs)"],
+  ])("for %s asks for %s", (title, q) => {
+    expect(new URL(similarReportsUrl(title)).searchParams.get("q")).toBe(q);
   });
 });

@@ -1472,7 +1472,22 @@ export interface AskRequest {
 /** One server-sent event of an answer: what it is doing, then exactly one `done`. */
 export type AskEvent =
   | { type: "status"; text: string }
-  | { type: "done"; text: string; change_ids: string[]; tokens: number; error: string | null };
+  | {
+      type: "done";
+      text: string;
+      change_ids: string[];
+      tokens: number;
+      error: string | null;
+      bug_report?: AskBugReport | null;
+    };
+
+/** A bug report Ask Shortlist wrote, with names, addresses and keys taken out. */
+export interface AskBugReport {
+  title: string;
+  what_happened: string;
+  expected: string;
+  error: string;
+}
 
 const ASK_LOST = "Lost the connection to Shortlist. Try again.";
 

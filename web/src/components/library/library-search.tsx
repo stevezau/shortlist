@@ -1,20 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Search, SearchX } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Search, SearchX, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
 import { FilterBar, SortBy } from "@/components/library/library-filters";
+import { Titles, TitlesLoading } from "@/components/library/library-titles";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
-import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { FILTER_KEYS, type FilterKey, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery, searchAsRequest } from "@/lib/library-query";
+import { parseLike, withYear } from "@/lib/library-titles";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
 import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
 import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
@@ -27,36 +27,10 @@ const EXAMPLES = ["sci-fi rated above 7", "Tom Hanks"];
 /** What a search can set in the address besides its words. */
 type AddressKey = FilterKey | "media";
 
+const BOX_ID = "library-search-box";
+
 /** The API's limit on a search. */
 const WORDS_MAX = 300;
-
-/** `movie-949`, as `?like=` holds it. */
-function parseLike(like: string | null): { of: "movie" | "show"; id: number } | null {
-  const match = /^(movie|show)-(\d+)$/.exec(like ?? "");
-  return match ? { of: match[1] as "movie" | "show", id: Number(match[2]) } : null;
-}
-
-function withYear(title: LibraryMatch): string {
-  // Plex names some shows with their year, such as "V (2009)".
-  return title.year && !title.title.endsWith(`(${title.year})`) ? `${title.title} (${title.year})` : title.title;
-}
-
-/** "95 min, Rated PG-13, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience", with only what is known. */
-function facts(title: LibraryMatch): string {
-  const percent = (value: number) => `${Math.round(value * 10)}%`;
-  const rotten = [
-    title.rt_critic !== null && `${percent(title.rt_critic)} critics`,
-    title.rt_audience !== null && `${percent(title.rt_audience)} audience`,
-  ].filter(Boolean);
-  return [
-    title.minutes && `${title.minutes} min${title.media === "show" ? " per episode" : ""}`,
-    title.content_rating && `Rated ${title.content_rating}`,
-    title.imdb !== null && `IMDb ${title.imdb.toFixed(1)}`,
-    rotten.length > 0 && `Rotten Tomatoes ${rotten.join(", ")}`,
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
 
 /** The owner's search of their own library. The search, its filters and any "More like this" live in the address. */
 export function LibrarySearch() {
@@ -196,11 +170,7 @@ export function LibrarySearch() {
       )}
       {asked &&
         (found.isPending ? (
-          <div role="status" aria-label="Searching" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {[0, 1, 2, 3].map((n) => (
-              <Skeleton key={n} className="h-36 w-full" />
-            ))}
-          </div>
+          <TitlesLoading />
         ) : found.data === undefined ? (
           <ErrorState error={found.error} onRetry={() => void found.refetch()} />
         ) : (
@@ -212,6 +182,14 @@ export function LibrarySearch() {
             alike={like !== null}
             request={describeSearch(words, filters, only)}
             onMoreLike={moreLike}
+            onSearchFor={(next) => {
+              change((out) => {
+                if (next) out.set("q", next);
+                else out.delete("q");
+              });
+              // The button pressed is gone, so the keyboard goes on from the box it changed.
+              document.getElementById(BOX_ID)?.focus();
+            }}
           />
         ))}
     </div>
@@ -226,7 +204,7 @@ function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string)
   return (
     <div className="space-y-3 pt-2">
       <p className="text-sm text-muted-foreground">
-        Search in your own words. Try one of these:
+        Search in your own words. Say “like” and a title, or “but not” and a title, genre or person. Try one of these:
       </p>
       <ul className="flex flex-wrap gap-2">
         {examples.map((example) => (
@@ -321,6 +299,7 @@ function SearchForm({
           />
           <Input
             ref={box}
+            id={BOX_ID}
             type="search"
             value={text}
             aria-label="Title, person or description"
@@ -356,6 +335,7 @@ function Results({
   alike,
   request,
   onMoreLike,
+  onSearchFor,
 }: {
   found: LibraryFound;
   words: string;
@@ -365,18 +345,23 @@ function Results({
   /** The search in words, for an AI row. */
   request: string;
   onMoreLike: (title: LibraryMatch) => void;
+  /** Search for these words, exactly as they are. */
+  onSearchFor: (words: string) => void;
 }) {
   const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
   if (found.named.length + found.close.length + found.found.length === 0) {
     const hint = !filtered ? "Try other words." : words ? "Try other words or fewer filters." : "Try fewer filters.";
     return (
-      <EmptyState
-        icon={SearchX}
-        title="Nothing in your library matches."
-        hint={hint}
-        action={words && !alike && <LetAiLook />}
-      />
+      <div className="space-y-6">
+        <Understood parts={found.understood?.parts ?? []} onSearchFor={onSearchFor} />
+        <EmptyState
+          icon={SearchX}
+          title="Nothing in your library matches."
+          hint={hint}
+          action={words && !alike && <LetAiLook />}
+        />
+      </div>
     );
   }
   // Beside the first heading, whichever list that is.
@@ -394,14 +379,17 @@ function Results({
     </Button>
   );
   const { named, close } = found;
+  // "funny, without Up" is a search for "funny", so that is what the names were matched on.
+  const searched = found.understood?.words ?? words;
   return (
     <div className="space-y-6">
+      <Understood parts={found.understood?.parts ?? []} onSearchFor={onSearchFor} />
       {named.length > 0 && (
-        <Titles heading={`Titles named “${words}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
+        <Titles heading={`Titles named “${searched}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
       )}
       {close.length > 0 && (
         <Titles
-          heading={`Titles spelled like “${words}”`}
+          heading={`Titles spelled like “${searched}”`}
           action={named.length === 0 && makeRow}
           titles={close}
           onMoreLike={onMoreLike}
@@ -436,6 +424,41 @@ function Results({
   );
 }
 
+const PART_WORDS = { like: "Like ", without: "Without ", media: "" };
+
+/** What was read out of the words, each with a button that takes it off. */
+function Understood({
+  parts,
+  onSearchFor,
+}: {
+  parts: NonNullable<LibraryFound["understood"]>["parts"];
+  onSearchFor: (words: string) => void;
+}) {
+  if (parts.length === 0) return null;
+  return (
+    <ul aria-label="What this search was read as" className="flex flex-wrap gap-2">
+      {parts.map((part, index) => {
+        const name = `${PART_WORDS[part.kind]}${part.name}`;
+        return (
+          <li key={index} className="min-w-0">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-auto min-h-8 whitespace-normal rounded-full text-left font-normal [overflow-wrap:anywhere]"
+              aria-label={`Take off ${name}`}
+              onClick={() => onSearchFor(part.rest)}
+            >
+              {name}
+              <X aria-hidden="true" />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** The way on from a search that found nothing. Not offered with no AI connected. */
 function LetAiLook() {
   const status = useAgentStatus();
@@ -450,68 +473,5 @@ function LetAiLook() {
     <Button asChild variant="outline">
       <Link to={{ search: to.toString() }} state={state}>Let AI look for it</Link>
     </Button>
-  );
-}
-
-function Titles({
-  heading,
-  action,
-  titles,
-  onMoreLike,
-  children,
-}: {
-  /** Null where the list already has a heading above it. */
-  heading: string | null;
-  /** A button beside the heading. */
-  action?: ReactNode;
-  titles: LibraryMatch[];
-  onMoreLike: (title: LibraryMatch) => void;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="space-y-3" aria-labelledby={heading ? `${id}-heading` : undefined}>
-      {(heading || action) && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          {heading && (
-            <h2 id={`${id}-heading`} className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">
-              {heading}
-            </h2>
-          )}
-          {action}
-        </div>
-      )}
-      {children}
-      <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {titles.map((title) => {
-          const nameId = `${id}-${title.media}-${title.tmdb_id}`;
-          return (
-            <li key={nameId} className="flex min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-elevated">
-              <TitlePoster ratingKey={title.rating_key} />
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-1 [overflow-wrap:anywhere]">
-                <p id={nameId} className="font-medium leading-snug">
-                  {withYear(title)}
-                </p>
-                {title.genres.length > 0 && (
-                  <p className="text-xs text-muted-foreground">{title.genres.join(", ")}</p>
-                )}
-                {facts(title) && <p className="text-xs">{facts(title)}</p>}
-                <p className="line-clamp-2 text-sm text-muted-foreground">{title.summary}</p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="-ml-3 mt-auto"
-                  aria-describedby={nameId}
-                  onClick={() => onMoreLike(title)}
-                >
-                  More like this
-                </Button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }

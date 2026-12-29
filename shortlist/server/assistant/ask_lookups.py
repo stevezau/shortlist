@@ -35,7 +35,7 @@ from shortlist.server.notifications import SOURCE_NAMES, build_notifications
 from shortlist.server.services import report_service
 from shortlist.server.services.audit import service_error_filters
 from shortlist.server.services.library import find
-from shortlist.server.services.redaction import hide_address_domains, known_identifiers, redact_all
+from shortlist.server.services.redaction import hide_account_ids, hide_address_domains, known_identifiers, redact_all
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids, current_snapshots
 from shortlist.server.services.rows.wizard_facts import read_wizard_facts
 from shortlist.server.settings_store import SettingsStore
@@ -47,8 +47,6 @@ PICK_DAYS = 30
 PROBLEM_DAYS = 7
 ERRORS_SHOWN = 10
 MAX_ERROR_CHARS = 400
-#: A number long enough to be a plex.tv account id.
-_ACCOUNT_ID = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 
 def _kind(media_type: str) -> str:
@@ -357,7 +355,7 @@ def _masking(known: dict[str, str]) -> Callable[[object], str]:
 
     def shown(words: object) -> str:
         # Cut first: an error can hold a whole page, and the masking reads every character.
-        return _ACCOUNT_ID.sub("<account>", redact_all(redact(str(words or "")[:4000]), known))[:MAX_ERROR_CHARS]
+        return hide_account_ids(redact_all(redact(str(words or "")[:4000]), known))[:MAX_ERROR_CHARS]
 
     return shown
 
@@ -427,7 +425,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
         age_rating=_one_of("age rating", filters.age_rating, options.age_ratings),
         country=_one_of("country", filters.country, options.countries),
     )
-    words = words.strip()
+    words = " ".join(words.split())[: find.WORDS_MAX].strip()
     if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
     found = find.search(state, words, kind, filters, sort)
@@ -435,11 +433,15 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
     counts = (
         {"note": "These are only the closest matches and nobody counted the rest, so give the owner no number."}
-        if words
+        if found["how"] != "filters"
         else {"titles_that_fit": found["total"], "shown": len(titles)}
     )
+    understood = found.get("understood")
+    # Said, because "no zombies" leaves titles out and the owner should hear that it did.
+    read = {} if understood is None else {"read_as": [f"{p['kind']}: {p['name']}" for p in understood["parts"]]}
     return {
         **counts,
+        **read,
         "titles": [
             {
                 "title": title["title"],

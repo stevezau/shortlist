@@ -736,10 +736,10 @@ class LibraryTable:
         wanted = [int(key) for key in keys]
         if not wanted:
             return []
-        marks = ", ".join("?" * len(wanted))
         found = {
             row.rating_key: row
-            for row in map(_row, self._read(f"{_SELECT} FROM {_FROM} WHERE t.rating_key IN ({marks})", wanted))
+            for some in _chunks(wanted)
+            for row in map(_row, self._read(f"{_SELECT} FROM {_FROM} WHERE t.rating_key IN ({_marks(some)})", some))
         }
         return [found[key] for key in wanted if key in found]
 
@@ -768,6 +768,17 @@ class LibraryTable:
         for row in map(_row, self._read(query, [f"title : ({every})", *filtered])):
             found.setdefault((row.media, row.tmdb_id), row)
         return list(found.values())[:limit]
+
+    def with_phrase(self, phrase: str, *, people: bool = False) -> set[int]:
+        """The ratingKeys of the titles with these words together in their name, plot, genres or people. Never raises.
+
+        ``people`` looks only at who is in them or made them.
+        """
+        quoted = '"' + _clean(phrase).replace("\x00", " ").replace('"', " ") + '"'
+        if not any(ch.isalnum() for ch in quoted):
+            return set()
+        query = f"SELECT t.rating_key FROM {_WORDS_FROM} WHERE titles_fts MATCH ?"
+        return {key for (key,) in self._read(query, [f"people : {quoted}" if people else quoted])}
 
     def by_close_name(
         self, words: str, media: MediaType | None = None, limit: int = 3, **filters: Any

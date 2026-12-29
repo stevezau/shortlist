@@ -786,6 +786,34 @@
             "description": "For a search given only a sort order: that order.",
             "title": "Order"
           },
+          "rating_keys": {
+            "description": "Plex keys of the first 6 titles in `names`, in the same order. Empty for web pages.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rating Keys",
+            "type": "array"
+          },
+          "seen": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many titles it could choose from after this look-up.",
+            "title": "Seen"
+          },
+          "terms": {
+            "description": "What was asked in its separate parts, such as a genre and a length. Empty for older runs.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
           "tool": {
             "title": "Tool",
             "type": "string"
@@ -6954,6 +6982,37 @@
         "title": "LanguageFacet",
         "type": "object"
       },
+      "LibraryAskedPartOut": {
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "enum": [
+              "like",
+              "without",
+              "media"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The title, genre, person or words it names, or Films or Shows.",
+            "title": "Name",
+            "type": "string"
+          },
+          "rest": {
+            "description": "The search that is left when this part is taken off. Empty when nothing is.",
+            "title": "Rest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "rest"
+        ],
+        "title": "LibraryAskedPartOut",
+        "type": "object"
+      },
       "LibraryCollectionOut": {
         "additionalProperties": true,
         "description": "A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it\ncan anchor anything.",
@@ -7086,6 +7145,17 @@
             ],
             "description": "With filters alone, how many titles fit them. `found` lists the first.",
             "title": "Total"
+          },
+          "understood": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryUnderstoodOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was read out of words such as \u201cfilms like Heat, without Ronin\u201d."
           }
         },
         "required": [
@@ -7397,6 +7467,29 @@
           "year"
         ],
         "title": "LibraryTitleOut",
+        "type": "object"
+      },
+      "LibraryUnderstoodOut": {
+        "additionalProperties": true,
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryAskedPartOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "words": {
+            "description": "The words left to search for once the parts are read. May be empty.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "parts"
+        ],
+        "title": "LibraryUnderstoodOut",
         "type": "object"
       },
       "LinkRequest": {
