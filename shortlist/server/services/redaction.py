@@ -179,11 +179,12 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
     hostname embeds the machine id (`192-168-1-5.<32hex>.plex.direct`), so running the patterns first
     rewrites the middle of it to `<machine-id>`; the exact hostname then no longer matches, and the
     dashed LAN IP on the front survives into the export. Literals first replaces the whole hostname
-    and leaves the patterns nothing to break.
+    and leaves the patterns nothing to break. A bare plex.direct name goes before them, for the same reason.
 
     E-mail addresses go first, so one on a known host is not left as `name@<host>`.
     """
-    return shape_hosts(redact_literals(_AT_WORD.sub(_hide_address, s), literals))
+    s = _PLEX_DIRECT.sub(HOST, _AT_WORD.sub(_hide_address, s))
+    return shape_hosts(redact_literals(s, literals))
 
 
 def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:

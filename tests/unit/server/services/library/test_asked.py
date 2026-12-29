@@ -52,6 +52,8 @@ def table(tmp_path) -> LibraryTable:
             _row(14, "Step Up", genres="Drama"),
             _row(15, "Wizards: Tales of Arcadia", genres="Animation"),
             _row(16, "The Old Tower", summary="Two wizards fall out."),
+            _row(22, "Bad Boys"),
+            _row(23, "Bad Boys II"),
             _row(18, "As Good as It Gets"),
             _row(19, "So Long, Marianne", media=SHOW),
             _row(20, "The Fall", genres="Family"),
@@ -156,6 +158,10 @@ def test_a_thing_ruled_out_goes_by_what_titles_say_and_not_by_one_titles_name(ta
 def test_leaving_a_title_out_leaves_out_the_ones_that_continue_it(table):
     assert read(table, "films without the matrix").titles == {(FILM, 1), (FILM, 2)}
     assert read(table, "films without up").titles == {(FILM, 13)}, "Step Up is another film"
+
+
+def test_without_a_title_that_starts_with_a_word_like_bad_leaves_out_its_sequels(table):
+    assert read(table, "films without bad boys").titles == {(FILM, 22), (FILM, 23)}
 
 
 def test_a_year_picks_one_of_two_titles_with_the_same_name(table):

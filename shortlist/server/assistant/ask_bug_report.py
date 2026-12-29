@@ -5,7 +5,9 @@ It will be public, so names, addresses and keys come out here, whatever the mode
 
 from __future__ import annotations
 
+import json
 import re
+import string
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
@@ -29,6 +31,8 @@ _PLACEHOLDER = re.compile(r"<([a-z][a-z-]*)>")
 _KEY = re.compile(r"(?<![\w-])(?=[\w-]*[0-9])(?=[\w-]*[A-Za-z])[\w-]{20,}(?![\w-])")
 #: A shorter saved password could be an ordinary word.
 _SECRET_MIN = 6
+#: What an address or a key is made of.
+_WORD = string.ascii_letters + string.digits + "@._%+-"
 _NAME_PART_MIN = 3
 _NOT_NAMES = frozenset({"the", "and", "for"})
 
@@ -69,6 +73,12 @@ def _secrets(session: Session, secrets) -> list[str]:
     """Every password and key saved in Settings, longest first."""
     store = SettingsStore(session, secrets)
     values = {str(store.readable_secret(key) or "") for key in SECRET_KEYS}
+    for value in list(values):
+        if value.startswith("{"):  # A sign-in is kept as JSON, with its tokens inside.
+            try:
+                values |= {part for part in json.loads(value).values() if isinstance(part, str)}
+            except ValueError:
+                continue
     return sorted((value for value in values if len(value) >= _SECRET_MIN), key=len, reverse=True)
 
 
@@ -81,7 +91,8 @@ def write(session: Session, secrets, *, title: str, what_happened: str, expected
         text = text.strip()
         if len(text) > limit * 2:
             # Without its last word, which could be half an address or key that nothing recognises.
-            text = text[: limit * 2].rsplit(None, 1)[0]
+            text = text[: limit * 2]
+            text = text.rstrip(_WORD) or text
         for value in saved:
             text = text.replace(value, "(key)")
         safe = redact(text)

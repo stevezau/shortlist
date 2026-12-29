@@ -217,7 +217,7 @@ class _Reader:
             about = 0
         while True:
             left = self.text[at:]
-            length = self._like(left) if mark["like"] else self._without(left, about, bare=mark_word == "no")
+            length = self._like(left) if mark["like"] else self._without(left, about, said=mark_word)
             if length is None:
                 break
             end = at + length
@@ -246,9 +246,9 @@ class _Reader:
         self._add("like", rows, name)
         return len(name)
 
-    def _without(self, text: str, about: int, *, bare: bool) -> int | None:
+    def _without(self, text: str, about: int, *, said: str) -> int | None:
         """``about`` is the most words that may name a thing in a story and not a title, genre or person.
-        ``bare`` is a plain "no": "no zombies" means zombies, also when a title is called that."""
+        ``said`` is the word before it: "no zombies" means zombies, also when a title is called that."""
         names = _names(text)
         for name in names:
             if genres := sorted(self.genres.get(_plain(name), ())):
@@ -258,12 +258,13 @@ class _Reader:
                 self._add("without", genres[0] if len(genres) == 1 else name, name)
                 return len(name)
             rows = _titles(self.table, name, series=True)
-            if _plain(name).split(" ")[0] in _LIMITS:  # "not as good" is no word on As Good as It Gets.
+            # "not as good" is no word on As Good as It Gets. "Without bad boys" does mean all of them.
+            if said.startswith("no") and _plain(name).split(" ")[0] in _LIMITS:
                 rows = [row for row in rows if _plain(row.title) == _plain(name)]
             # "no wizards" is about wizards, though one title starts "Wizards:".
             if rows and (" " in name or not about or any(_plain(row.title) == _plain(name) for row in rows)):
                 self.asked.titles |= {(row.media, row.tmdb_id) for row in rows}
-                if bare and about and " " not in name:
+                if said == "no" and about and " " not in name:
                     self.asked.rating_keys |= self.table.with_phrase(name)
                 self._add("without", rows, name)
                 return len(name)

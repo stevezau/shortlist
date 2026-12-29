@@ -63,6 +63,8 @@ def test_an_address_with_someones_name_in_it_goes_whole(state):
         ("rose's row is empty", "(person)'s row is empty"),
         ("Could not reach Films.Example.net", "Could not reach (host)"),
         (f"203-0-113-7.{'ab' * 16}.plex.direct: refused", "(host): refused"),
+        (f"203-0-113-7.{'cd' * 16}.plex.direct: refused", "(host): refused"),
+        ("sent M.C5*first!part and got 401", "sent (key) and got 401"),
         ("My token is abcdEFGH1234ijklMNOP", "My token is (key)"),
         ("I typed correct-horse there", "I typed (key) there"),
         ("Error in shortlist.engine.clients.plex_pms", "Error in shortlist.engine.clients.plex_pms"),
@@ -71,7 +73,10 @@ def test_an_address_with_someones_name_in_it_goes_whole(state):
 def test_what_an_error_or_an_owner_would_give_away(state, said, shown):
     with state.sessions() as session:
         session.add(User(id=9, plex_account_id=9, slug="jo_smith", user_type="shared", username="jo.smith"))
-        SettingsStore(session, state.secrets).set("searxng.password", "correct-horse")
+        session.query(Server).one().machine_id = "cd" * 16
+        store = SettingsStore(session, state.secrets)
+        store.set("searxng.password", "correct-horse")
+        store.set("email.microsoft", '{"refresh_token": "M.C5*first!part", "at": 5}')
         session.commit()
 
     assert _write(state, error=said).error == shown

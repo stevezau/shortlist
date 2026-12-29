@@ -429,7 +429,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
         age_rating=_one_of("age rating", filters.age_rating, options.age_ratings),
         country=_one_of("country", filters.country, options.countries),
     )
-    words = words.strip()[:WORDS_MAX]
+    words = " ".join(words.split())[:WORDS_MAX].strip()
     if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
     found = find.search(state, words, kind, filters, sort)
