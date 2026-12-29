@@ -339,6 +339,44 @@ def test_signing_in_again_keeps_the_consent_only_for_the_same_account(state, bef
     assert _saved(state) == Connection("claude", "owner@example.com", "opus", kept, at if kept else "", False)
 
 
+@pytest.mark.parametrize("known", [True, False])
+def test_another_accounts_sign_in_has_no_consent_even_while_it_is_tried(state, monkeypatch, known):
+    connection.save(state, Connection("claude", "other@example.com", "opus", True, "2026-01-01T00:00:00+00:00"))
+    allowed: list[bool] = []
+    monkeypatch.setattr(sign_in, "_try_it", lambda *_args: allowed.append(_saved(state).background) or "")
+    if not known:
+        monkeypatch.setattr(type(CLAUDE), "account", lambda *_args: None)
+
+    under_way = _sign_in_to(state)
+
+    assert under_way.phase == ("done" if known else "failed")
+    assert allowed == ([False] if known else [])
+    assert _saved(state).background is False
+
+
+def test_an_accepted_sign_in_left_to_a_newer_one_ends_with_it(state, fake, monkeypatch):
+    newer: list[sign_in.SignIn] = []
+
+    def cancel_and_start_again(*_args):
+        sign_in.cancel(state)
+        newer.append(sign_in.begin(state, CLAUDE))
+        return ""
+
+    monkeypatch.setattr(sign_in, "_try_it", cancel_and_start_again)
+    first = sign_in.begin(state, CLAUDE)
+    _wait_for(first, "waiting")
+    sign_in.paste(state, "the-code#made-up")
+    wait_until(lambda: first.phase == "failed")
+    _wait_for(newer[0], "waiting")
+    assert _folder(state, "claude").exists()
+
+    sign_in.cancel(state)
+    _finished()
+
+    assert ["auth", "logout"] in fake.commands()
+    assert not _folder(state, "claude").exists()
+
+
 def test_a_plan_at_its_limit_still_connects_and_says_so(state, fake):
     fake.steer(run="FAIL limit")
 

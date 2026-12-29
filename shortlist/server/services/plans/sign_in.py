@@ -196,7 +196,11 @@ def _sign_in(state, sign_in: SignIn) -> str:
         if running.returncode != 0:
             raise PlanError("Cancelled." if sign_in.cancelled else _why_not(sign_in))
         sign_in.accepted = True
-        account = program.account(lambda args: process.run_once(program, place, args), said)
+        account = None
+        try:
+            account = program.account(lambda args: process.run_once(program, place, args), said)
+        finally:
+            _replace_account(state, program, account or "")
         if account is None:
             raise PlanError(_why_not(sign_in))
         return account
@@ -242,8 +246,8 @@ def _try_it(state, program: Program) -> str:
 def _give_up(state, sign_in: SignIn, why: str) -> None:
     """End the sign-in with the reason, and at the company too if it went through there."""
     try:
-        if sign_in.accepted and not _is_wanted(state, sign_in.program, besides=sign_in):
-            connection.remove(state, sign_in.program)
+        if sign_in.accepted:
+            _end_leftover(state, sign_in.program, besides=sign_in)
     finally:
         sign_in.message, sign_in.phase = why, "failed"
 
@@ -253,10 +257,15 @@ def _is_saved(state, program: Program) -> bool:
     return saved is not None and saved.id == program.id
 
 
-def _is_wanted(state, program: Program, besides: SignIn | None = None) -> bool:
-    """Whether it is the owner's plan, or they are signing in to it now in some other sign-in than ``besides``."""
+def _end_leftover(state, program: Program, besides: SignIn | None = None) -> None:
+    """Sign ``program`` out, unless it is the owner's plan. A newer sign-in to it than ``besides`` takes this over."""
+    if _is_saved(state, program):
+        return
     now = current(state)
-    return _is_saved(state, program) or (now is not None and now is not besides and now.id == program.id)
+    if now is not None and now is not besides and now.id == program.id and now.under_way:
+        now.accepted = True
+        return
+    connection.remove(state, program)
 
 
 def clear_leftovers(state) -> None:
@@ -266,11 +275,18 @@ def clear_leftovers(state) -> None:
 
     def clear() -> None:
         for program in left:
-            if not _is_wanted(state, program):  # Each takes a while, and the owner may have signed in since.
-                connection.remove(state, program)
+            _end_leftover(state, program)  # Each takes a while, and the owner may have signed in since.
 
     if left:
         threading.Thread(target=clear, name="plan-leftovers", daemon=True).start()
+
+
+def _replace_account(state, program: Program, account: str) -> None:
+    """If ``program`` is the owner's plan, it runs on the new sign-in from now on. Unless that is known to be the same
+    account, the consent for scheduled rows goes: another account's owner allowed nothing yet."""
+    saved = connection.load(state)
+    if saved is not None and saved.id == program.id and (not account or saved.account != account):
+        connection.save(state, replace(saved, account=account, background=False, background_at=""))
 
 
 def _keep(state, program: Program, account: str) -> None:
@@ -280,10 +296,7 @@ def _keep(state, program: Program, account: str) -> None:
         before = connection.read(store)
         chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
     same = before is not None and before.id == program.id
-    kept = replace(before, ended=False) if same else Connection(program.id, account)
-    if not account or kept.account != account:  # It may be another account, whose owner allowed nothing yet.
-        kept = replace(kept, account=account, background=False, background_at="")
-    connection.save(state, kept)
+    connection.save(state, replace(before, ended=False) if same else Connection(program.id, account))
     if before is not None and not same:
         connection.remove(state, before.program)
     if chatgpt:

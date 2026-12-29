@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 import pytest
 
 from shortlist.engine.curator.base import PlanError, ToolResult, ToolSpec, UserText
-from shortlist.server.services.plans import conversation, curator
+from shortlist.server.services.plans import conversation, curator, process
 from shortlist.server.services.plans.conversation import SignedOut, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
@@ -272,6 +273,34 @@ def test_no_at_sign_reaches_it_bare_and_its_answer_comes_back_without_the_joiner
     assert said == "Ask a@example.com"
 
 
+def test_what_it_asks_a_tool_for_comes_without_the_joiner_too(client, fake):
+    fake.steer(genre="Movies @\u2060 Home")
+
+    turn = client.converse("You are a test.", [UserText("Make Movies @ Home")], TOOLS)
+
+    assert [call.arguments["genre"] for call in turn.calls] == ["Movies @ Home"]
+
+
+def test_a_program_signed_out_while_it_starts_is_stopped_all_the_same(client, program, monkeypatch):
+    start = process.start
+    started: list = []
+
+    def sign_out_as_it_starts(*args, **kwargs):
+        threading.Thread(target=conversation.stop_running, args=(program,), daemon=True).start()
+        time.sleep(0.1)
+        started.append(start(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(process, "start", sign_out_as_it_starts)
+
+    with pytest.raises(PlanError) as error:
+        client.complete("You are a test.", "SILENT")
+
+    assert str(error.value) == f"You signed out of {program.title}."
+    wait_until(lambda: started[0].poll() is not None, seconds=5)
+    _free(program)
+
+
 def test_a_program_that_never_reads_the_request_still_ends_at_the_silence_limit(client, program, fake, monkeypatch):
     monkeypatch.setattr(conversation, "_SILENT_S", 0.5)
     fake.steer(run="DEAF")
@@ -292,6 +321,18 @@ def test_network_trouble_is_not_taken_for_a_sign_in_that_ended(program, said):
 
     assert str(error) == f"{program.title} couldn't be reached. Try again in a moment."
     assert not isinstance(error, SignedOut)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Your session timed out. Please run /login",
+        "Not logged in. Please reconnect.",
+        "OAuth token has expired (request took 504 ms)",
+    ],
+)
+def test_a_sign_in_that_ended_is_not_taken_for_network_trouble(program, said):
+    assert isinstance(conversation.failure(program, said, 1), SignedOut)
 
 
 def test_a_401_from_a_host_with_proxy_in_its_name_is_still_signed_out():

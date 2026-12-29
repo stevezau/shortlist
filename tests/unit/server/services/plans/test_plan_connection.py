@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
+import time
 
 import pytest
 import respx
 
-from shortlist.engine.curator.base import UserText
+from shortlist.engine.curator.base import PlanError, UserText
 from shortlist.engine.curator.chatgpt import ChatGPTCurator
 from shortlist.server.services.chatgpt import oauth, tokens
-from shortlist.server.services.plans import connection, conversation, plan
+from shortlist.server.services.plans import connection, conversation, curator, plan
 from shortlist.server.services.plans.connection import Connection
 from shortlist.server.services.plans.conversation import SignedOut, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
@@ -19,7 +22,7 @@ from shortlist.server.services.plans.process import NotInstalled
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services import chatgpt_support
-from tests.unit.server.services.plans.plans_support import TOOLS, alive, app_state
+from tests.unit.server.services.plans.plans_support import TOOLS, alive, app_state, wait_until
 
 
 @pytest.fixture
@@ -202,6 +205,30 @@ def test_removing_a_program_stops_what_it_is_working_on_first(state, fake):
     assert not alive(run["pid"])
     assert turn.raw.waiting is False
     assert ["auth", "logout"] in fake.commands()
+    assert not place.root.exists()
+
+
+def test_a_request_stopped_by_signing_out_fetches_no_newer_program(state, fake, monkeypatch):
+    program = PROGRAMS["claude"]
+    place = connection.place_of(state, program)
+    old = time.time() - 30 * 86400
+    os.utime(fake.install(place), (old, old))
+    monkeypatch.setattr(curator, "install", lambda *_args: pytest.fail("fetched again"))
+    said: list[str] = []
+
+    def ask() -> None:
+        with pytest.raises(PlanError) as error:
+            ProgramCurator(program, place, "").complete("You are a test.", "SILENT")
+        said.append(str(error.value))
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    wait_until(lambda: fake.runs())
+
+    connection.remove(state, program)
+
+    asking.join(timeout=10)
+    assert said == ["You signed out of Claude."]
     assert not place.root.exists()
 
 

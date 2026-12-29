@@ -93,7 +93,8 @@ class ProgramCurator(ThreadLocalTokenCounts):
             return False
         lock = take_turn(self._program)
         try:
-            return install(self._program, self._place) != here
+            # Gone when the owner signed out while this waited its turn.
+            return installed(self._place) is not None and install(self._program, self._place) != here
         except InstallError:
             return False
         finally:

@@ -114,7 +114,8 @@ _DONE_TO = {
 #: Where a kind that can make something new keeps its name.
 _NAMED_IN = {"row": "values", "seasons": "definition", "setup": "theme", "theme": "draft"}
 
-#: Enough for a model that makes one look-up at a time. `MAX_QUESTION_TOKENS` is what limits the cost.
+#: Enough for a model that makes one look-up at a time. `MAX_QUESTION_TOKENS` is what limits an API key's cost. Some
+#: plans only say at the end what was used, so this is all that limits those.
 MAX_REPLIES = 16
 MAX_QUESTION_TOKENS = 150_000
 MAX_REPLY_TOKENS = 4_000

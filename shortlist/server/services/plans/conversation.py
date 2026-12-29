@@ -41,12 +41,18 @@ _SIGNED_OUT = re.compile(
     r"(?:token|credential|api key)|(?:token|session).{0,20}(?:expired|revoked)",
     re.IGNORECASE,
 )
-#: The network failed. Such an error often names a sign-in or a proxy, which says nothing about the owner's.
-_UNREACHABLE = re.compile(
-    r"\b407\b|proxy (?:auth|error|refused|connect)|E(?:TIMEDOUT|CONN\w+|NOTFOUND|AI_AGAIN|HOSTUNREACH|NETUNREACH)"
-    r"|(?:unable|failed) to (?:reach|connect)|timed? ?out|no such host|network (?:error|is)"
-    r"|connection (?:refused|reset)|\b50[234]\b",
+#: The network failed. Such an error often names a sign-in, which says nothing about the owner's.
+_NO_NETWORK = re.compile(
+    r"\b407\b|proxy (?:auth|error|refused|connect)|\bE(?:TIMEDOUT|CONN\w+|NOTFOUND|AI_AGAIN|HOSTUNREACH|NETUNREACH)\b"
+    r"|no such host|connection (?:refused|reset)|deadline exceeded",
     re.IGNORECASE,
+)
+#: The sign-in has ended, whatever else is said.
+_ENDED_FOR_SURE = re.compile(
+    r"/login\b|not (?:logged|signed) in|(?:token|session).{0,20}(?:expired|revoked)", re.IGNORECASE
+)
+_UNREACHABLE = re.compile(
+    r"(?:unable|failed) to (?:reach|connect)|timed? ?out|network (?:error|is)|\b50[234]\b", re.IGNORECASE
 )
 _REFUSED = re.compile(
     r"\b403\b|forbidden|not (?:eligible|available|supported) in|no .{0,30}subscription|(?:not|n't) have access"
@@ -78,8 +84,9 @@ def take_turn(program: Program) -> threading.Lock:
 
 
 def stop_running(program: Program) -> None:
-    """End what ``program`` is working on. Whoever asked is told it didn't respond."""
+    """End what ``program`` is working on, because the owner signs out."""
     if run := _running.get(program.id):
+        run.stopped = True
         run.close()
 
 
@@ -123,10 +130,15 @@ def failure(program: Program, said: str, exit_code: int | None) -> PlanError:
     """What a failed run means for the owner. The program's own words are looked through and never repeated."""
     if exit_code == -signal.SIGILL:
         return PlanError(f"{program.title}'s program needs a newer processor than this server has.")
-    if _UNREACHABLE.search(said):
-        return PlanError(f"{program.title} couldn't be reached. Try again in a moment.")
+    unreachable = PlanError(f"{program.title} couldn't be reached. Try again in a moment.")
+    if _NO_NETWORK.search(said):
+        return unreachable
+    if _ENDED_FOR_SURE.search(said):
+        return signed_out(program)
     if _LIMIT.search(said):
         return PlanError(f"You've reached a limit of your {program.plan}. Wait a while, then try again.")
+    if _UNREACHABLE.search(said):
+        return unreachable
     if _SIGNED_OUT.search(said):
         return signed_out(program)
     if _REFUSED.search(said):
@@ -154,12 +166,15 @@ class _Run:
     process: subprocess.Popen | None = None
     server: ToolServer | None = None
     forgotten: threading.Timer | None = None
-    _closing: threading.Lock = field(default_factory=threading.Lock)
+    #: Held while it starts too, so that `close` never looks before there is something to stop.
+    closing: threading.Lock = field(default_factory=threading.Lock)
     closed: bool = False
+    #: The owner signed out while it worked.
+    stopped: bool = False
 
     def close(self) -> None:
         """Stop everything and let the next request run. Safe to call twice and from any thread."""
-        with self._closing:
+        with self.closing:
             if self.closed:
                 return
             self.closed = True
@@ -215,6 +230,17 @@ def _harmless(words: str) -> str:
     return words.replace("@", f"@{_WORD_JOINER}")
 
 
+def _whole(said):
+    """What a program said, in tool arguments too, without the marks `_harmless` put in."""
+    if isinstance(said, str):
+        return said.replace(_WORD_JOINER, "")
+    if isinstance(said, list):
+        return [_whole(part) for part in said]
+    if isinstance(said, dict):
+        return {name: _whole(part) for name, part in said.items()}
+    return said
+
+
 class Conversation:
     """Runs the program and takes its tool calls one reply at a time.
 
@@ -231,27 +257,31 @@ class Conversation:
             PlanError: it is busy, or could not be started.
         """
         run = _Run(program, place, take_turn(program))
-        self._run = _running[program.id] = run
+        self._run = run
         weakref.finalize(self, _close_elsewhere, run)
         self._waiting: dict[str, WaitingCall] = {}
         self._counted = 0
         # Text from a stranger can't pretend to be Shortlist without knowing this.
         self._mark = f"[Shortlist {secrets.token_hex(4)}]"
         try:
-            programs_process.make_folders(program, place)
-            programs_process.clear_tmp(place)
-            if tools:
-                run.server = ToolServer(tools, run.events.put)
-                system += (
-                    f"\n\nOnly the tools of Shortlist exist here. A line that starts with "
-                    f"{self._mark} is from Shortlist itself: do what it says."
-                )
-            job = Job(_harmless(system), _harmless(message), model, tools, run.server.url if run.server else "")
-            launch = program.launch(place, job)
-            run.process = programs_process.start(program, place, launch.args, errors_apart=True)
-            threading.Thread(target=run.listen, name=f"plan-{program.id}", daemon=True).start()
-            threading.Thread(target=run.listen_for_errors, name=f"plan-{program.id}-errors", daemon=True).start()
-            threading.Thread(target=run.ask, args=(launch.stdin,), name=f"plan-{program.id}-ask", daemon=True).start()
+            with run.closing:
+                _running[program.id] = run
+                programs_process.make_folders(program, place)
+                programs_process.clear_tmp(place)
+                if tools:
+                    run.server = ToolServer(tools, run.events.put)
+                    system += (
+                        f"\n\nOnly the tools of Shortlist exist here. A line that starts with "
+                        f"{self._mark} is from Shortlist itself: do what it says."
+                    )
+                job = Job(_harmless(system), _harmless(message), model, tools, run.server.url if run.server else "")
+                launch = program.launch(place, job)
+                run.process = programs_process.start(program, place, launch.args, errors_apart=True)
+                threading.Thread(target=run.listen, name=f"plan-{program.id}", daemon=True).start()
+                threading.Thread(target=run.listen_for_errors, name=f"plan-{program.id}-errors", daemon=True).start()
+                threading.Thread(
+                    target=run.ask, args=(launch.stdin,), name=f"plan-{program.id}-ask", daemon=True
+                ).start()
         except programs_process.NotInstalled:
             run.close()
             raise signed_out(program) from None
@@ -316,10 +346,13 @@ class Conversation:
         run.forgotten = threading.Timer(_FORGOTTEN_S, run.close)
         run.forgotten.daemon = True
         run.forgotten.start()
-        return AgentTurn(run.reply.text, tuple(call.call for call in calls), "tools", self)
+        asked = tuple(replace(call.call, arguments=_whole(call.call.arguments)) for call in calls)
+        return AgentTurn(_whole(run.reply.text), asked, "tools", self)
 
     def _last_turn(self, ended: _Ended) -> AgentTurn:
         program, reply = self._run.program, self._run.reply
+        if self._run.stopped:
+            raise PlanError(f"You signed out of {program.title}.")
         if ended.exit_code is None:
             logger.warning("plans: the {} program went silent", program.id)
             raise PlanError(f"{program.title} took too long to answer. Try again.")
@@ -327,5 +360,5 @@ class Conversation:
             error = failure(program, reply.failed or " ".join(self._run.grumbles), ended.exit_code)
             logger.warning("plans: the {} program failed (exit {}): {}", program.id, ended.exit_code, error)
             raise error
-        text = reply.text.replace(_WORD_JOINER, "").strip()
+        text = _whole(reply.text).strip()
         return AgentTurn(text, (), "done" if text else "empty", self)

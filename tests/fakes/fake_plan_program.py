@@ -248,7 +248,12 @@ def rpc(url: str, method: str, params: dict | None = None, *, number: int | None
 
 
 def call(url: str, name: str, number: int) -> dict:
-    result = rpc(url, "tools/call", {"name": name, "arguments": {"genre": "drama", "n": number}}, number=number)
+    result = rpc(
+        url,
+        "tools/call",
+        {"name": name, "arguments": {"genre": steer().get("genre", "drama"), "n": number}},
+        number=number,
+    )
     return {"name": name, "text": result["content"][0]["text"], "is_error": bool(result.get("isError"))}
 
 
@@ -280,7 +285,9 @@ class Replies:
             content = [{"type": "text", "text": said}]
             content += [{"type": "tool_use", "name": f"mcp__shortlist__{name}"} for name in names]
             usage = {"input_tokens": ALL - WRITTEN, "output_tokens": WRITTEN}
-            emit({"type": "assistant", "message": {"content": content, "usage": usage}})
+            # Like the real one, it prints each part on its own and repeats what the whole message used.
+            for part in content:
+                emit({"type": "assistant", "message": {"id": f"m{self.count}", "content": [part], "usage": usage}})
         elif PROGRAM == "copilot":
             requests = [{"name": f"shortlist-{name}"} for name in names]
             data = {"content": said, "toolRequests": requests, "outputTokens": WRITTEN}
@@ -299,7 +306,8 @@ class Replies:
         usage = {"total_tokens": ALL * self.count, "output_tokens": WRITTEN * self.count}
         if PROGRAM == "claude":
             mine = {"input_tokens": ALL - WRITTEN, "output_tokens": WRITTEN}
-            emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "usage": mine}})
+            said = {"id": f"m{self.count}", "content": [{"type": "text", "text": text}], "usage": mine}
+            emit({"type": "assistant", "message": said})
             whole = {
                 "input_tokens": usage["total_tokens"] - usage["output_tokens"],
                 "output_tokens": usage["output_tokens"],
