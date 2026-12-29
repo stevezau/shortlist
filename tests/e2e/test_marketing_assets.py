@@ -1,4 +1,4 @@
-"""Capture the two docs images that are NOT screenshots of a Shortlist screen.
+"""Capture the docs images that are NOT screenshots of a Shortlist screen.
 
 Same gate and the same technique as `test_screenshots.py` (skipped unless `SHOTS_DIR` is set, so
 CI never runs it), but the subject is different: these compose an HTML page and photograph that,
@@ -13,6 +13,7 @@ because neither picture is a Shortlist screen.
 - `two-account.webp`   two accounts' Plex Home hubs, side by side, read through their OWN server
                       tokens. Every poster on it is the fake PMS's real answer to that account's
                       token, so the picture cannot claim a privacy result the harness doesn't have.
+- `two-homes.webp`     the same two Homes as a short clip, with `two-homes-still.webp` as its still.
 - `social-preview.jpg` the og:image card. No live data at all, so it needs no Plex fixture.
 """
 
@@ -26,10 +27,20 @@ from xml.etree import ElementTree
 import httpx
 import pytest
 from PIL import Image
-from playwright.sync_api import Browser
+from playwright.sync_api import Browser, Locator, Page, expect
 
-from tests.e2e.capture import shot_path, skip_unless_capturing
+from tests.e2e.agent_support import PROMPT, FakeAgent
+from tests.e2e.capture import shot_path, skip_unless_capturing, stack
 from tests.e2e.conftest import ShortlistApp, build_real_rows
+from tests.e2e.e2e_support import (
+    LOAD,
+    open_email_preview,
+    pick_new_list_cadence,
+    pick_row_kind,
+    set_up_email,
+    wait_for_images,
+)
+from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
 
@@ -99,7 +110,12 @@ def _poster_tile(pms_url: str, tile: dict[str, str]) -> str:
 
 
 def _column_html(
-    pms_url: str, display_name: str, rows: list[tuple[int, str, list[dict[str, str]]]], hidden: list[str]
+    pms_url: str,
+    display_name: str,
+    rows: list[tuple[int, str, list[dict[str, str]]]],
+    hidden: list[str],
+    per_row: int = TILES,
+    screen: str = "Plex Home",
 ) -> str:
     """One account's Home column."""
     shelves = "".join(
@@ -107,7 +123,7 @@ def _column_html(
         <div class="shelf">
           <h3>{html.escape(title)}</h3>
           <div class="tiles">
-            {"".join(_poster_tile(pms_url, tile) for tile in tiles[:TILES])}
+            {"".join(_poster_tile(pms_url, tile) for tile in tiles[:per_row])}
           </div>
         </div>"""
         for _key, title, tiles in rows
@@ -119,7 +135,7 @@ def _column_html(
         <span class="avatar">{html.escape(display_name[0].upper())}</span>
         <div>
           <strong>{html.escape(display_name)}</strong>
-          <span>Plex Home</span>
+          <span>{screen}</span>
         </div>
       </header>
       {shelves}
@@ -206,17 +222,8 @@ def _two_account_html(columns: str) -> str:
 </body></html>"""
 
 
-@skip_unless_capturing
-def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fake_plex) -> None:
-    """Two accounts' real Home hubs, side by side.
-
-    Sarah and mike, not jess: the harness gives them deliberately disjoint watch sets (sarah
-    movies plus some TV, mike a different set of shows), so their rows always hold different
-    titles, while jess has no history and falls back to the cold-start row.
-    """
-    state = reset_fake_plex
-    build_real_rows(app)
-
+def _homes(app: ShortlistApp, state: FakePlexState, per_row: int, screen: str = "Plex Home") -> dict[str, str]:
+    """Sarah's and Mike's Home columns, each read with that account's own server token."""
     owner_of = {}  # rating key -> slug, from the labels the fake PMS actually stored
     for collection in state.collections.values():
         for label in collection.labels:
@@ -229,11 +236,13 @@ def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fa
         assert all(tiles for _key, _title, tiles in rows), f"{slug} has an empty row"
         # A tile with no artwork path photographs as a blank box, and the picture would still be
         # committed. The image is the only place that failure would ever show.
-        assert all(tile["thumb"] for _key, _title, tiles in rows for tile in tiles[:TILES]), (
+        assert all(tile["thumb"] for _key, _title, tiles in rows for tile in tiles[:per_row]), (
             f"{slug} has a tile with no artwork"
         )
+        others = {key for key, owner in owner_of.items() if owner != slug.lower()}
+        assert not others & {key for key, _title, _tiles in rows}, f"{slug} can see someone else's row"
 
-    columns = ""
+    columns = {}
     for slug, rows in seen.items():
         visible = {key for key, _title, _items in rows}
         # Whose rows exist on this server and are NOT on this Home. Counted per owner rather than
@@ -246,7 +255,20 @@ def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fa
         hidden = [
             f"{name}'s row" if count == 1 else f"{name}'s {count} rows" for name, count in sorted(withheld.items())
         ]
-        columns += _column_html(app.pms_url, slug, rows, hidden)
+        columns[slug] = _column_html(app.pms_url, slug, rows, hidden, per_row, screen)
+    return columns
+
+
+@skip_unless_capturing
+def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fake_plex) -> None:
+    """Two accounts' real Home hubs, side by side.
+
+    Sarah and mike, not jess: the harness gives them deliberately disjoint watch sets (sarah
+    movies plus some TV, mike a different set of shows), so their rows always hold different
+    titles, while jess has no history and falls back to the cold-start row.
+    """
+    build_real_rows(app)
+    columns = "".join(_homes(app, reset_fake_plex, TILES).values())
 
     context = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
     page = context.new_page()
@@ -258,6 +280,221 @@ def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fa
     # home page.
     shot = page.locator("body").screenshot()
     Image.open(io.BytesIO(shot)).convert("RGB").save(shot_path("two-account.webp"), "WEBP", quality=88, method=6)
+    context.close()
+
+
+#: The clip is read on phones, so its posters are big and there are fewer of them.
+CLIP_TILES = 4
+CLIP_SIZE = (1200, 720)
+CLIP_CAPTION = "Same server. Each person sees only their own rows."
+HOLD_ONE_MS, HOLD_BOTH_MS = 3000, 4000
+FADE_STEPS, FADE_STEP_MS = 3, 100  # 300 ms; more steps cost file size
+
+
+def _clip_html(body: str, scene: str) -> str:
+    """One scene of the clip: `one` is a single Home filling the frame, `both` is the two side by side."""
+    width, height = CLIP_SIZE
+    return f"""<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  :root {{{PALETTE}
+    --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0; width: {width}px; height: {height}px; overflow: hidden;
+    background: var(--bg); color: var(--text); font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+  }}
+  h3 {{ margin: 0; font-weight: 700; color: var(--amber-bright); white-space: nowrap; }}
+  .home > header {{ display: flex; align-items: center; }}
+  .home > header strong {{ display: block; }}
+  .home > header span:last-child {{ color: var(--muted); }}
+  .avatar {{
+    display: grid; place-items: center; flex: none; border-radius: 50%;
+    background: var(--amber); color: #1a1200; font-weight: 800;
+  }}
+  .tiles {{ display: grid; grid-template-columns: repeat({CLIP_TILES}, 1fr); }}
+  .tile {{ margin: 0; }}
+  .tile img {{
+    display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover;
+    border-radius: 10px; border: 1px solid var(--border);
+  }}
+  .tile figcaption, .home > footer {{ display: none; }}
+
+  .one .home {{ display: grid; grid-template-columns: 280px 808px; column-gap: 32px; height: 100%;
+    padding: 0 32px 0 48px; align-content: center; row-gap: 18px; }}
+  .one .home > header {{ grid-column: 1; grid-row: 1 / span 2; flex-direction: column;
+    justify-content: center; text-align: center; gap: 18px; }}
+  .one .avatar {{ width: 140px; height: 140px; font-size: 68px; }}
+  .one .home > header strong {{ font-size: 56px; }}
+  .one .home > header span:last-child {{ font-size: 30px; }}
+  .one .shelf {{ grid-column: 2; }}
+  .one h3 {{ font-size: 30px; line-height: 36px; margin-bottom: 6px; }}
+  .one .tiles {{ gap: 16px; }}
+
+  .both {{ display: flex; flex-direction: column; justify-content: center; gap: 30px; padding: 0 24px; }}
+  .both .cols {{ display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }}
+  .both .home {{ background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+    padding: 20px; }}
+  .both .home > header {{ gap: 14px; margin-bottom: 16px; }}
+  .both .avatar {{ width: 56px; height: 56px; font-size: 28px; }}
+  .both .home > header strong {{ font-size: 30px; }}
+  .both .home > header span:last-child {{ font-size: 18px; }}
+  .both .shelf + .shelf {{ margin-top: 16px; }}
+  .both h3 {{ font-size: 24px; margin-bottom: 10px; }}
+  .both .tiles {{ gap: 8px; }}
+  .both p.caption {{ margin: 0; text-align: center; font-size: 42px; font-weight: 700;
+    letter-spacing: -0.02em; }}
+</style></head>
+<body class="{scene}">{body}</body></html>"""
+
+
+@skip_unless_capturing
+def test_capture_two_homes_clip(browser: Browser, app: ShortlistApp, reset_fake_plex) -> None:
+    """Sarah's Home, then Mike's on the same server, then the two side by side, as a looping clip."""
+    build_real_rows(app)
+    homes = _homes(app, reset_fake_plex, CLIP_TILES, "Home screen")
+    scenes = [
+        _clip_html(homes["Sarah"], "one"),
+        _clip_html(homes["Mike"], "one"),
+        _clip_html(f'<div class="cols">{"".join(homes.values())}</div><p class="caption">{CLIP_CAPTION}</p>', "both"),
+    ]
+
+    width, height = CLIP_SIZE
+    context = browser.new_context(viewport={"width": width, "height": height}, device_scale_factor=2)
+    page = context.new_page()
+    stills = []
+    for scene in scenes:
+        page.set_content(scene)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_function("() => [...document.images].every(i => i.complete && i.naturalWidth > 0)")
+        fits = "() => [...document.querySelectorAll('.home, p')].every(e => e.getBoundingClientRect().bottom <= "
+        assert page.evaluate(f"{fits}{height})"), "a scene runs off the bottom of the frame"
+        shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+        stills.append(shot.resize(CLIP_SIZE, Image.LANCZOS))
+    context.close()
+
+    frames, durations = [], []
+    for i, still in enumerate(stills):
+        frames.append(still)
+        durations.append(HOLD_BOTH_MS if still is stills[-1] else HOLD_ONE_MS)
+        if still is not stills[-1]:
+            for step in range(1, FADE_STEPS):
+                frames.append(Image.blend(still, stills[i + 1], step / FADE_STEPS))
+                durations.append(FADE_STEP_MS)
+    # No fade back to the start: the last frame of the file is then the still.
+    frames[0].save(
+        shot_path("two-homes.webp"),
+        "WEBP",
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+        quality=72,
+        method=6,
+        # Every frame whole: frames patched onto the one before leave blocks of the old posters behind.
+        kmin=0,
+        kmax=1,
+    )
+    stills[-1].save(shot_path("two-homes-still.webp"), "WEBP", quality=86, method=6)
+
+
+#: The home page shows these about 380px wide, so they are drawn from a phone-width window at 2x.
+CARD_SIZE = (800, 500)
+
+
+def _phone_page(browser: Browser, app: ShortlistApp, width: int) -> Page:
+    context = app.owner_context(browser, viewport={"width": width, "height": 2400}, device_scale_factor=2)
+    page = context.new_page()
+    page.set_default_timeout(60_000)
+    return page
+
+
+def _element(element: Locator) -> Image.Image:
+    wait_for_images(element)
+    return Image.open(io.BytesIO(element.screenshot(animations="disabled"))).convert("RGB")
+
+
+def _save_card(image: Image.Image, name: str) -> None:
+    assert image.size == CARD_SIZE, image.size
+    image.save(shot_path(name), "WEBP", quality=88, method=6)
+
+
+@skip_unless_capturing
+def test_capture_movie_night_card(browser: Browser, app: ShortlistApp) -> None:
+    build_real_rows(app)
+    page = _phone_page(browser, app, 400)
+    page.goto("/rows/movie-night")
+    people = page.get_by_role("list", name="Who is watching")
+    for name in ("sarah", "mike"):
+        people.get_by_role("button", name=name).click()
+    page.get_by_role("button", name="Preview", exact=True).click()
+    films = page.get_by_role("list", name="Films")
+    expect(films.get_by_role("listitem").first).to_be_visible(timeout=LOAD)
+    # One line of four, so who is watching and what they get are both in the card.
+    page.add_style_tag(
+        content="ul[aria-label=Films] { grid-template-columns: repeat(4, 1fr) !important; gap: 10px !important }"
+        " ul[aria-label=Films] li:nth-child(n+5) { display: none }"
+        # Small enough that no title breaks inside a word.
+        " ul[aria-label=Films] li * { font-size: 12px !important; line-height: 16px !important }"
+    )
+    page.wait_for_timeout(1200)
+    heading = page.get_by_role("heading", name="neither has seen")
+    pieces = [_element(people), _element(heading), _element(films)]
+    card = stack(pieces, CARD_SIZE, gap=28, background=pieces[0].getpixel((0, 0)))
+    _save_card(card, "card-movie-night.webp")
+    page.context.close()
+
+
+@skip_unless_capturing
+def test_capture_ai_row_card(browser: Browser, app: ShortlistApp, monkeypatch) -> None:
+    agent = FakeAgent()
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", lambda provider, **_: agent)
+    app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
+    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
+    assert app.wait_for_job(job["id"])["status"] == "done"
+
+    page = _phone_page(browser, app, 440)
+    page.goto("/rows")
+    pick_row_kind(page, "AI row")
+    pick_new_list_cadence(page)
+    page.get_by_role("button", name="Continue").click()
+    request = page.get_by_label("What should this row do?")
+    request.fill(PROMPT)
+    page.get_by_role("region", name="Try it").get_by_role("button", name="Try it", exact=True).click()
+    titles = page.get_by_role("list", name="Titles")
+    expect(titles.get_by_role("listitem")).to_have_count(8)
+    page.add_style_tag(
+        content="textarea { height: 64px !important; min-height: 0 !important; resize: none }"
+        " ul[aria-label=Titles] { grid-template-columns: repeat(4, 1fr) !important }"
+        " ul[aria-label=Titles] li:nth-child(n+5), ul[aria-label=Titles] li p { display: none }"
+    )
+    request.blur()
+    page.wait_for_timeout(1200)
+    label = page.locator("label", has_text="What should this row do?")
+    pieces = [_element(label), _element(request), _element(titles)]
+    _save_card(stack(pieces, CARD_SIZE, background=pieces[0].getpixel((0, 0))), "card-ai-row.webp")
+    page.context.close()
+
+
+@skip_unless_capturing
+def test_capture_email_card(browser: Browser, app: ShortlistApp) -> None:
+    """The top of the email: one title to watch. A title to request does not fit at a readable size."""
+    set_up_email(app)
+    width = 520  # CSS px of email in the card
+    context = app.owner_context(
+        browser, viewport={"width": 1440, "height": 2400}, device_scale_factor=CARD_SIZE[0] / width
+    )
+    page = context.new_page()
+    card = open_email_preview(page)
+    card.evaluate("(node, width) => { node.style.width = `${width}px`; node.style.borderRadius = '0' }", width)
+    wait_for_images(card)
+    heading = card.get_by_text("want any of these?")
+    heading.scroll_into_view_if_needed()
+    # A few px in from the card's edges, or the dark page shows as a line down one side.
+    left, top, shown = card.bounding_box()["x"] + 4, heading.bounding_box()["y"] - 20, width - 8
+    png = page.screenshot(clip={"x": left, "y": top, "width": shown, "height": shown * CARD_SIZE[1] / CARD_SIZE[0]})
+    _save_card(Image.open(io.BytesIO(png)).convert("RGB").resize(CARD_SIZE, Image.LANCZOS), "card-email.webp")
     context.close()
 
 

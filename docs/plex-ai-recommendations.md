@@ -68,6 +68,6 @@ Sending raw history instead of a summary, and rebuilding rows that haven't chang
 ## Related
 
 - [How to improve Plex recommendations](improve-plex-recommendations.md): the non-AI settings first
-- [Plex how-to](plex-how-to.md#build-rows-from-watch-history-yourself): where candidates come from
+- [Plex watch history](plex-recommendations-watch-history.md#recommendations-from-each-persons-history): where candidates come from
 - [Plex recommendation tools compared](plex-recommendation-tools.md): which tools require a key
 - [AI and cost](guides/ai.md): provider setup and keeping the bill down in Shortlist

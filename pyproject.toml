@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "shortlist"
-description = "Private recommendation rows for every user on your Plex server, with optional AI"
+description = "Help everyone on your Plex server find something to watch, with rows picked for each person"
 readme = "README.md"
 license = "MIT"
 # A genuine floor (3.12 syntax/stdlib is used), NOT a support claim: the shipped

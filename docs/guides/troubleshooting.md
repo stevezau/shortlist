@@ -114,8 +114,11 @@ Work down this list:
 
 ### Rows not appearing for anyone
 
-New rows can sit low on the screen, so people may need to scroll or pin the row with "Manage Home
-Screen" on their client. Press **Check and fix rows on Plex** (Activity → Jobs) to confirm the rows are
+Plex shows a library's rows on someone's Home screen only if they have made that library a
+[favorite](https://support.plex.tv/articles/manage-favorite-libraries/), the heart beside its name in their Plex app.
+Older apps call this pinning the library. Each person does it once for each library.
+
+New rows can also sit low on the screen, so people may need to scroll. Press **Check and fix rows on Plex** (Activity → Jobs) to confirm the rows are
 where they should be.
 
 ### A row is missing and you didn't switch it off

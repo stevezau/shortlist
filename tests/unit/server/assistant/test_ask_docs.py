@@ -27,9 +27,13 @@ def test_every_page_is_searchable_but_those_for_people_choosing_a_tool():
         "",
         "improve-plex-recommendations/",
         "plex-ai-recommendations/",
+        "plex-christmas-halloween-rows/",
         "plex-how-to/",
+        "plex-movie-night/",
         "plex-per-user-collections/",
         "plex-recommendation-tools/",
+        "plex-recommendations-watch-history/",
+        "plex-watchlist-requests/",
     }
 
 
