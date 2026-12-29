@@ -49,6 +49,7 @@ const plan = (id: string, over: Partial<Plan> = {}): Plan => ({
   account: "",
   model: "",
   background: false,
+  undecided: false,
   ...over,
 });
 const signIn = (id: string, phase: PlanSignIn["phase"], over: Partial<PlanSignIn> = {}): PlanSignIn => ({
@@ -532,6 +533,21 @@ describe("PlanPanel: signed in", () => {
 
     expect(await tickBox()).toBeChecked();
     expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
+  });
+
+  it.each([
+    ["Yes", true],
+    ["No", false],
+  ])("asks once more after a new sign-in, and %s answers it", async (answer, background) => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude", { background: true, undecided: true }) });
+    renderWithProviders(<PlanPanel />);
+
+    const question = await screen.findByRole("group", { name: /Can they use this Claude plan\?/ });
+    expect(screen.queryByRole("checkbox", { name: /scheduled rows/ })).toBeNull();
+    await user.click(within(question).getByRole("button", { name: answer }));
+
+    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background });
   });
 
   it("keeps the tick once it is saved, before the plans are read again", async () => {

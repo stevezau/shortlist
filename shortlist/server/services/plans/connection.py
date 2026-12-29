@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import shutil
+import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 
@@ -31,6 +33,9 @@ class Connection:
     background_at: str = ""
     #: The company no longer accepts the sign-in.
     ended: bool = False
+    #: They were allowed to, and then somebody signed in again, perhaps to another account. Scheduled rows wait until
+    #: the owner answers: going back to an API key would bill them without asking.
+    undecided: bool = False
 
     @property
     def program(self) -> Program:
@@ -50,9 +55,30 @@ def load(state) -> Connection | None:
         return read(SettingsStore(session, state.secrets))
 
 
-def save(state, connection: Connection) -> None:
-    with state.sessions() as session:
-        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, asdict(connection))
+#: Held from reading the record to saving it, or a sign-out in between would be undone.
+_changing = threading.Lock()
+
+
+def save(state, connection: Connection) -> Connection | None:
+    """Make ``connection`` the owner's plan, and answer what it takes the place of."""
+    with _changing, state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        before = read(store)
+        store.set(PLAN_CONNECTION_KEY, asdict(connection))
+    return before
+
+
+def change(state, program_id: str, how: Callable[[Connection], Connection]) -> Connection | None:
+    """Change the record of the owner's plan and answer the new one, or None when they moved on from this program."""
+    with _changing, state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        now = read(store)
+        if now is None or now.id != program_id:
+            return None
+        changed = how(now)
+        if changed != now:
+            store.set(PLAN_CONNECTION_KEY, asdict(changed))
+    return changed
 
 
 def place_of(state, program: Program) -> Place:
@@ -60,15 +86,14 @@ def place_of(state, program: Program) -> Place:
 
 
 def allow_background(connection: Connection, allowed: bool) -> Connection:
-    return replace(connection, background=allowed, background_at=datetime.now(UTC).isoformat())
+    at = datetime.now(UTC).isoformat()
+    return replace(connection, background=allowed, background_at=at, undecided=False)
 
 
 def mark_ended(state, program: Program) -> None:
     """Remember that the company ended ``program``'s sign-in, unless the owner has moved on since."""
-    now = load(state)
-    if now is not None and now.id == program.id and not now.ended:
+    if change(state, program.id, lambda now: replace(now, ended=True)):
         logger.warning("plans: {} ended the sign-in", program.id)
-        save(state, replace(now, ended=True))
 
 
 def sign_out(state) -> bool:
@@ -76,7 +101,7 @@ def sign_out(state) -> bool:
 
     False when its company wasn't told.
     """
-    with state.sessions() as session:
+    with _changing, state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         connection = read(store)
         store.unset_in_transaction(PLAN_CONNECTION_KEY)

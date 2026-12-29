@@ -136,6 +136,9 @@ def login() -> None:
         while not steer().get("approved", True):
             time.sleep(0.02)
     SIGNED_IN.write_text("yes")
+    log(kept=True)
+    if how == "lingers":  # Has kept the sign-in, and has not said so yet.
+        time.sleep(60)
     said = {"copilot": "Signed in successfully as octo-owner.", "grok": "Logged in as owner@example.com"}
     print(said.get(PROGRAM, "Login successful."), flush=True)
 

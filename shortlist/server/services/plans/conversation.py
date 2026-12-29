@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from loguru import logger
@@ -66,6 +66,8 @@ _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 #: Takes up no room and is no part of a name or a path.
 _WORD_JOINER = "\u2060"
+#: It again, or as an answer in JSON may spell it.
+_JOINED = re.compile(r"\u2060|\\u2060")
 
 
 def take_turn(program: Program) -> threading.Lock:
@@ -233,7 +235,7 @@ def _harmless(words: str) -> str:
 def _whole(said):
     """What a program said, in tool arguments too, without the marks `_harmless` put in."""
     if isinstance(said, str):
-        return said.replace(_WORD_JOINER, "")
+        return _JOINED.sub("", said)
     if isinstance(said, list):
         return [_whole(part) for part in said]
     if isinstance(said, dict):
@@ -249,14 +251,31 @@ class Conversation:
     """
 
     def __init__(
-        self, program: Program, place: Place, system: str, message: str, tools: Sequence[ToolSpec], model: str
+        self,
+        program: Program,
+        place: Place,
+        system: str,
+        message: str,
+        tools: Sequence[ToolSpec],
+        model: str,
+        *,
+        still_wanted: Callable[[], bool] = lambda: True,
     ):
-        """Start the program.
+        """Start the program. ``still_wanted`` is asked once it is free, which can take a while.
 
         Raises:
-            PlanError: it is busy, or could not be started.
+            PlanError: it is busy, is not wanted any more, or could not be started.
         """
-        run = _Run(program, place, take_turn(program))
+        lock = take_turn(program)
+        try:
+            wanted = still_wanted()
+        except BaseException:
+            lock.release()
+            raise
+        if not wanted:
+            lock.release()
+            raise PlanError(f"Your {program.plan} changed while this waited. Try again.")
+        run = _Run(program, place, lock)
         self._run = run
         weakref.finalize(self, _close_elsewhere, run)
         self._waiting: dict[str, WaitingCall] = {}

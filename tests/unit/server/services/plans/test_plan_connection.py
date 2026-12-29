@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 import respx
@@ -224,6 +225,64 @@ def test_removing_a_program_stops_what_it_is_working_on_first(state, fake):
     assert turn.raw.waiting is False
     assert ["auth", "logout"] in fake.commands()
     assert not place.root.exists()
+
+
+@pytest.mark.parametrize("meanwhile", ["signed-out", "another-account", "not-allowed", "nothing"])
+def test_a_request_that_waited_its_turn_looks_at_the_plan_again(threaded_sessions, tmp_path, fake, meanwhile):
+    state = app_state(threaded_sessions, tmp_path)
+    mine = Connection("claude", "a@example.com", "", True)
+    connection.save(state, mine)
+    fake.install(connection.place_of(state, mine.program))
+    client = plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
+    held = take_turn(mine.program)
+    said: list[str] = []
+
+    def ask() -> None:
+        try:
+            said.append(client.complete("You are a test.", "Hello"))
+        except PlanError as error:
+            said.append(str(error))
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    if meanwhile == "signed-out":
+        with state.sessions() as session:
+            SettingsStore(session, state.secrets).unset_in_transaction(PLAN_CONNECTION_KEY)
+            session.commit()
+    elif meanwhile == "another-account":
+        connection.save(state, replace(mine, account="b@example.com"))
+    elif meanwhile == "not-allowed":
+        plan.choose(state, plan.plan_of(state), model=None, background=False)
+    held.release()
+    asking.join(timeout=20)
+
+    if meanwhile == "nothing":
+        assert said == ["ready"]
+        return
+    assert said == ["Your Claude plan changed while this waited. Try again."]
+    assert fake.runs() == []
+    take_turn(mine.program).release()
+
+
+@pytest.mark.parametrize("kind", ["chatgpt", "claude"])
+def test_scheduled_rows_wait_until_the_owner_says_again(state, kind):
+    if kind == "chatgpt":
+        chatgpt_support.connect(state)
+        chatgpt_support.put(state, tokens.CONSENT_KEY, {"background": False, "undecided": True})
+    else:
+        connection.save(state, Connection("claude", undecided=True))
+
+    title = {"chatgpt": "ChatGPT", "claude": "Claude"}[kind]
+    with pytest.raises(PlanError, match=f"whether they may use your {title} plan"):
+        plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
+    assert _store_says(state, plan.makes_scheduled_lists) is True
+    assert plan.plan_curator(state, PlanUse.ASK) is not None
+
+    plan.choose(state, plan.plan_of(state), model=None, background=False)
+
+    # They said no, so an API key may make them again.
+    assert plan.plan_curator(state, PlanUse.SCHEDULED_LIST) is None
+    assert _store_says(state, plan.makes_scheduled_lists) is False
 
 
 def test_a_request_stopped_by_signing_out_fetches_no_newer_program(state, fake, monkeypatch):

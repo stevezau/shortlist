@@ -275,6 +275,12 @@ def test_no_at_sign_reaches_it_bare_and_its_answer_comes_back_without_the_joiner
     assert said == "Ask a@example.com"
 
 
+def test_an_answer_in_json_may_spell_the_joiner(client, fake):
+    fake.steer(answer='{"name": "Movies @\\u2060 Home"}')
+
+    assert client.complete("Name a row.", "For Movies @ Home") == '{"name": "Movies @ Home"}'
+
+
 def test_what_it_asks_a_tool_for_comes_without_the_joiner_too(client, fake):
     fake.steer(genre="Movies @\u2060 Home")
 

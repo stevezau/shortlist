@@ -8229,6 +8229,11 @@ export interface components {
             model: string;
             /** Title */
             title: string;
+            /**
+             * Undecided
+             * @description They were allowed to until somebody signed in again, and wait for the owner to say once more.
+             */
+            undecided: boolean;
         } & {
             [key: string]: unknown;
         };

@@ -37,6 +37,9 @@ class PlanOut(PassthroughModel):
     account: str = Field(description="Whose sign-in it is, or blank when the company's program doesn't say.")
     model: str = Field(description='"" means the usual one.')
     background: bool = Field(description="Scheduled rows for everyone may use the plan.")
+    undecided: bool = Field(
+        description="They were allowed to until somebody signed in again, and wait for the owner to say once more."
+    )
 
 
 class PlanSignInOut(PassthroughModel):

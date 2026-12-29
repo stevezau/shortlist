@@ -32,13 +32,22 @@ class ProgramCurator(ThreadLocalTokenCounts):
     supports_tools = True
     ping_is_status = False
 
-    def __init__(self, program: Program, place: Place, model: str, on_signed_out: Callable[[], None] = lambda: None):
-        """``on_signed_out`` is told when the company no longer accepts the sign-in."""
+    def __init__(
+        self,
+        program: Program,
+        place: Place,
+        model: str,
+        on_signed_out: Callable[[], None] = lambda: None,
+        still_wanted: Callable[[], bool] = lambda: True,
+    ):
+        """``on_signed_out`` is told when the company no longer accepts the sign-in. ``still_wanted`` says, once the
+        program is free, whether the owner's plan may still answer this."""
         self.name = program.id
         self._program = program
         self._place = place
         self._model = model
         self._on_signed_out = on_signed_out
+        self._still_wanted = still_wanted
 
     def converse(
         self, system: str, conversation: History, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
@@ -69,7 +78,9 @@ class ProgramCurator(ThreadLocalTokenCounts):
             raise
 
     def _start(self, system: str, message: str, tools: Sequence[ToolSpec]) -> Conversation:
-        return Conversation(self._program, self._place, system, message, tools, self._model)
+        return Conversation(
+            self._program, self._place, system, message, tools, self._model, still_wanted=self._still_wanted
+        )
 
     def _next_turn(self, running: Conversation, tools: Sequence[ToolSpec]) -> AgentTurn:
         """Its next turn. The program keeps every tool it was started with, so a call to one that is no longer in

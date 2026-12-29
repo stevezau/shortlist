@@ -9013,6 +9013,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "undecided": {
+            "description": "They were allowed to until somebody signed in again, and wait for the owner to say once more.",
+            "title": "Undecided",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9021,7 +9026,8 @@
           "connected",
           "account",
           "model",
-          "background"
+          "background",
+          "undecided"
         ],
         "title": "PlanOut",
         "type": "object"

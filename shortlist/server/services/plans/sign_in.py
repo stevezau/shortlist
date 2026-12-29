@@ -181,6 +181,7 @@ def _sign_in(state, sign_in: SignIn) -> str:
         sign_in.phase = "opening"
         process.make_folders(program, place)
         process.clear_tmp(place)
+        _hold_scheduled_rows(state, program)
         try:
             sign_in.process = running = process.start(program, place, list(program.sign_in))
         except OSError as error:
@@ -259,10 +260,11 @@ def _is_saved(state, program: Program) -> bool:
 
 def _end_leftover(state, program: Program, besides: SignIn | None = None) -> None:
     """Sign ``program`` out, unless it is the owner's plan. A newer sign-in to it than ``besides`` takes this over."""
-    if _is_saved(state, program):
-        return
     now = current(state)
-    if now is not None and now is not besides and now.id == program.id and now.under_way:
+    newer = now is not None and now is not besides and now.id == program.id and now.under_way
+    if _is_saved(state, program):  # Asked after the above: the newer sign-in may have just been kept.
+        return
+    if newer:
         now.accepted = True
         return
     connection.remove(state, program)
@@ -281,23 +283,31 @@ def clear_leftovers(state) -> None:
         threading.Thread(target=clear, name="plan-leftovers", daemon=True).start()
 
 
+def _hold_scheduled_rows(state, program: Program) -> None:
+    """If ``program`` is the owner's plan, its scheduled rows wait from here on: the company's program keeps the new
+    sign-in before it says whose it is, and may be stopped in between."""
+    connection.change(state, program.id, lambda saved: replace(saved, undecided=saved.undecided or saved.background))
+
+
 def _replace_account(state, program: Program, account: str) -> None:
     """If ``program`` is the owner's plan, it runs on the new sign-in from now on. Unless that is known to be the same
-    account, the consent for scheduled rows goes: another account's owner allowed nothing yet."""
-    saved = connection.load(state)
-    if saved is not None and saved.id == program.id and (not account or saved.account != account):
-        connection.save(state, replace(saved, account=account, background=False, background_at=""))
+    account, what they allowed for scheduled rows goes: another account's owner allowed nothing yet."""
+
+    def replaced(saved: Connection) -> Connection:
+        if account and saved.account == account:
+            return replace(saved, undecided=saved.undecided and not saved.background)
+        return replace(saved, account=account, background=False, background_at="")
+
+    connection.change(state, program.id, replaced)
 
 
 def _keep(state, program: Program, account: str) -> None:
     """Make this the plan Shortlist uses, in place of any other: two plans would leave it unclear which one is used."""
     with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        before = connection.read(store)
-        chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
-    same = before is not None and before.id == program.id
-    connection.save(state, replace(before, ended=False) if same else Connection(program.id, account))
-    if before is not None and not same:
-        connection.remove(state, before.program)
+        chatgpt = tokens.connection_status(SettingsStore(session, state.secrets)) != tokens.SIGNED_OUT
+    if connection.change(state, program.id, lambda saved: replace(saved, ended=False)) is None:
+        before = connection.save(state, Connection(program.id, account))
+        if before is not None and before.id != program.id:
+            connection.remove(state, before.program)
     if chatgpt:
         tokens.sign_out(state)

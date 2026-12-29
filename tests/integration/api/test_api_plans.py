@@ -152,6 +152,7 @@ def test_signing_in_from_start_to_end_answers_with_no_secret(client: TestClient,
         "account": "owner@example.com",
         "model": "",
         "background": False,
+        "undecided": False,
     }
     again = client.post("/api/plans/sign-in/code", json={"code": PASTED})
     assert again.status_code == 422

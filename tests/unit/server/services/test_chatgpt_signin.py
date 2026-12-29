@@ -208,4 +208,6 @@ def test_the_consent_is_kept_only_for_the_account_that_gave_it(state, subject, k
 
     tokens.finish_sign_in(state, _address(query))
 
-    assert bool(support.get(state, tokens.CONSENT_KEY)) is kept
+    consent = support.get(state, tokens.CONSENT_KEY)
+    # Another account's owner is asked, and until they answer no API key is used in its place.
+    assert (consent["background"], consent.get("undecided", False)) == ((True, False) if kept else (False, True))

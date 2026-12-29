@@ -1771,7 +1771,8 @@ You need:
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your Claude plan** (the box
 names your plan). A list you start yourself needs no tick, but one a script starts with the API token does. When
 the plan and an API key can both do a job, the plan is used. If the plan reaches its limit or the company signs you
-out, Shortlist says so. It never switches to a paid API key by itself.
+out, Shortlist says so. It never switches to a paid API key by itself. After a new sign-in that may be to another
+account, scheduled rows wait until you say in **Settings → Connections** whether they can use it.
 
 The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
 about them.

@@ -64,6 +64,8 @@ class Plan:
     model: str
     #: The owner lets scheduled rows for everyone use it.
     background: bool
+    #: They did, until somebody signed in again. Scheduled rows wait for their answer.
+    undecided: bool = False
 
 
 def chosen_id(store: SettingsStore) -> str:
@@ -78,19 +80,27 @@ def saved_plan(store: SettingsStore) -> Plan | None:
     """The plan the owner signed in to, or None. Reads no token."""
     if chosen_id(store) == CHATGPT:
         status = tokens.connection_status(store)
+        consent = store.get(tokens.CONSENT_KEY) or {}
         return Plan(
             CHATGPT,
             "ChatGPT",
             status == tokens.CONNECTED,
             (store.get(tokens.CLIENT_KEY) or {}).get("email", ""),
             str(store.get(tokens.MODEL_KEY) or ""),
-            bool((store.get(tokens.CONSENT_KEY) or {}).get("background")),
+            bool(consent.get("background")),
+            bool(consent.get("undecided")),
         )
     program = connection.read(store)
     if program is None:
         return None
     return Plan(
-        program.id, program.program.title, not program.ended, program.account, program.model, program.background
+        program.id,
+        program.program.title,
+        not program.ended,
+        program.account,
+        program.model,
+        program.background,
+        program.undecided,
     )
 
 
@@ -112,19 +122,20 @@ def signed_in(state) -> bool:
 def scheduled_allowed(state) -> bool:
     """Whether the owner lets scheduled rows for everyone use the plan."""
     plan = plan_of(state)
-    return plan is not None and plan.background
+    return plan is not None and plan.background and not plan.undecided
 
 
 def makes_scheduled_lists(store: SettingsStore) -> bool:
     """Whether the plan, and never the API key, makes an AI row's scheduled lists for everyone.
 
-    The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true once the company ends the sign-in: those
-    lists then stop until the owner signs in again.
+    The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true while it answers with an error: those
+    lists then stop until the owner signs in again, or says whether they may use the plan.
     """
     if chosen_id(store) == CHATGPT:  # Not `saved_plan`: an assistant's store can't read secrets.
-        return bool((store.get(tokens.CONSENT_KEY) or {}).get("background"))
+        consent = store.get(tokens.CONSENT_KEY) or {}
+        return bool(consent.get("background") or consent.get("undecided"))
     program = connection.read(store)
-    return program is not None and program.background
+    return program is not None and (program.background or program.undecided)
 
 
 def plan_curator(state, use: PlanUse) -> Curator | None:
@@ -133,14 +144,22 @@ def plan_curator(state, use: PlanUse) -> Curator | None:
     Touches no network.
 
     Raises:
-        PlanError: the company ended the sign-in. The caller says so, and must not use the API key instead: that would
-            send what the owner agreed to share with one company to another, and bill them for it.
+        PlanError: the company ended the sign-in, or the owner must say again whether scheduled rows may use it. The
+            caller says so, and must not use the API key instead: that would send what the owner agreed to share with
+            one company to another, and bill them for it.
     """
     if not isinstance(use, PlanUse):
         return None
     plan = plan_of(state)
-    if plan is None or (use is PlanUse.SCHEDULED_LIST and not plan.background):
+    if plan is None:
         return None
+    if use is PlanUse.SCHEDULED_LIST:
+        if plan.undecided:
+            raise PlanError(
+                f"Scheduled rows are waiting. Say in Settings, Connections whether they may use your {plan.title} plan."
+            )
+        if not plan.background:
+            return None
     if plan.id == CHATGPT:
         if not plan.connected:
             raise PlanError(SIGN_IN_AGAIN)
@@ -149,7 +168,14 @@ def plan_curator(state, use: PlanUse) -> Curator | None:
     if not plan.connected:
         raise signed_out(program)
     place = connection.place_of(state, program)
-    return ProgramCurator(program, place, plan.model, partial(connection.mark_ended, state, program))
+
+    def still_wanted() -> bool:
+        now = plan_of(state)
+        same = now is not None and (now.id, now.account) == (plan.id, plan.account)
+        return same and (use is not PlanUse.SCHEDULED_LIST or scheduled_allowed(state))
+
+    ended = partial(connection.mark_ended, state, program)
+    return ProgramCurator(program, place, plan.model, ended, still_wanted)
 
 
 def _asking(state) -> Curator:
@@ -196,14 +222,13 @@ def choose(state, plan: Plan, *, model: str | None, background: bool | None) -> 
                 store.set_in_transaction(tokens.CONSENT_KEY, consent)
             session.commit()
             return
-        saved = connection.read(store)
-    if saved is None or saved.id != plan.id:
-        return
-    if model is not None:
-        saved = replace(saved, model=model)
-    if background is not None:
-        saved = connection.allow_background(saved, background)
-    connection.save(state, saved)
+
+    def chosen(saved: connection.Connection) -> connection.Connection:
+        if model is not None:
+            saved = replace(saved, model=model)
+        return saved if background is None else connection.allow_background(saved, background)
+
+    connection.change(state, plan.id, chosen)
 
 
 def sign_out(state) -> bool:

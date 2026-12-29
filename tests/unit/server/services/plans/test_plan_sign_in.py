@@ -10,7 +10,7 @@ import respx
 
 from shortlist.engine.curator.base import PlanError
 from shortlist.server.services.chatgpt import oauth, tokens
-from shortlist.server.services.plans import connection, conversation, install, process, sign_in
+from shortlist.server.services.plans import connection, conversation, install, plan, process, sign_in
 from shortlist.server.services.plans.connection import Connection
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import SettingsStore
@@ -341,7 +341,7 @@ def test_signing_in_again_keeps_the_consent_only_for_the_same_account(state, bef
 
     _sign_in_to(state)
 
-    assert _saved(state) == Connection("claude", "owner@example.com", "opus", kept, at if kept else "", False)
+    assert _saved(state) == Connection("claude", "owner@example.com", "opus", kept, at if kept else "", False, not kept)
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -356,7 +356,29 @@ def test_another_accounts_sign_in_has_no_consent_even_while_it_is_tried(state, m
 
     assert under_way.phase == ("done" if known else "failed")
     assert allowed == ([False] if known else [])
-    assert _saved(state).background is False
+    assert (_saved(state).background, _saved(state).undecided) == (False, True)
+
+
+def test_a_sign_in_cancelled_once_the_program_kept_it_holds_scheduled_rows(state, fake):
+    connection.save(state, Connection("claude", "other@example.com", "opus", True, "2026-01-01T00:00:00+00:00"))
+    fake.steer(login="lingers")
+    under_way = sign_in.begin(state, CLAUDE)
+    _wait_for(under_way, "waiting")
+    sign_in.paste(state, "the-code#made-up")
+    wait_until(lambda: any("kept" in entry for entry in fake.seen()))
+
+    sign_in.cancel(state)
+    _finished()
+
+    # Whose sign-in the folder holds now is not known, so nothing is made by itself and no API key is used instead.
+    with pytest.raises(PlanError, match="Scheduled rows are waiting"):
+        plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST)
+    assert not plan.scheduled_allowed(state)
+
+    plan.choose(state, plan.plan_of(state), model=None, background=True)
+
+    assert plan.scheduled_allowed(state)
+    assert plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST) is not None
 
 
 def test_an_accepted_sign_in_left_to_a_newer_one_ends_with_it(state, fake, monkeypatch):
