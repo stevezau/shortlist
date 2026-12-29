@@ -77,6 +77,10 @@ _MACHINE_ID = re.compile(
 _BARE_IPV4 = re.compile(rf"(?<![\w.-])(?:\d{{1,3}}\.){{3}}\d{{1,3}}{_HOST_END}")
 
 
+#: A plex.direct name with no scheme. Its first label is the address: `203-0-113-7.<32hex>.plex.direct`.
+_PLEX_DIRECT = re.compile(r"(?<![\w-])[\w-]{1,63}\.[0-9a-f]{32}\.plex\.direct(?![\w-])", re.IGNORECASE)
+
+
 def shape_hosts(s: str) -> str:
     """Replace addresses with `<host>` and machine ids with `<machine-id>`, keeping scheme and port.
 
@@ -114,6 +118,7 @@ def shape_hosts(s: str) -> str:
     s = _HOST_KWARG.sub(rf"host=\g<1>{HOST}\g<1>", s)
     # After the URL pass, so `http://1.2.3.4:32400` has already kept its port.
     s = _BARE_IPV4.sub(HOST, s)
+    s = _PLEX_DIRECT.sub(HOST, s)
     return _MACHINE_ID.sub(MACHINE_ID, s)
 
 
@@ -143,13 +148,16 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
     Returns:
         The text with every known identifier replaced.
     """
+    lowered = s.lower()
     for literal, placeholder in literals.items():
-        if literal not in s:
+        if literal.lower() not in lowered:
             continue
         if placeholder == MACHINE_ID:
-            s = s.replace(literal, placeholder)
+            s = re.sub(re.escape(literal), placeholder, s, flags=re.IGNORECASE)
         else:
-            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}{_HOST_END}", placeholder, s)
+            # In any case, but for a one-word host: "Plex" is the product where `plex` is the container.
+            case = re.IGNORECASE if "." in literal or ":" in literal else 0
+            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}{_HOST_END}", placeholder, s, flags=case)
     return s
 
 

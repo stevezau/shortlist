@@ -6,6 +6,7 @@ import pytest
 
 from shortlist.server.assistant import ask_bug_report
 from shortlist.server.db.models import Server, User, utcnow
+from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services import chatgpt_support
 
 
@@ -52,6 +53,38 @@ def test_an_address_with_someones_name_in_it_goes_whole(state):
     report = _write(state, what_happened="No plex.oldguest.example.org, and nobody@oldguest.example.org neither.")
 
     assert report.what_happened == "No (host), and (email) neither."
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("label 'Shortlist_jo_smith' did not stay", "label 'Shortlist_(person)' did not stay"),
+        ("OLDGUEST_row failed", "(person)_row failed"),
+        ("rose's row is empty", "(person)'s row is empty"),
+        ("Could not reach Films.Example.net", "Could not reach (host)"),
+        (f"203-0-113-7.{'ab' * 16}.plex.direct: refused", "(host): refused"),
+        ("My token is abcdEFGH1234ijklMNOP", "My token is (key)"),
+        ("I typed correct-horse there", "I typed (key) there"),
+        ("Error in shortlist.engine.clients.plex_pms", "Error in shortlist.engine.clients.plex_pms"),
+    ],
+)
+def test_what_an_error_or_an_owner_would_give_away(state, said, shown):
+    with state.sessions() as session:
+        session.add(User(id=9, plex_account_id=9, slug="jo_smith", user_type="shared", username="jo.smith"))
+        SettingsStore(session, state.secrets).set("searxng.password", "correct-horse")
+        session.commit()
+
+    assert _write(state, error=said).error == shown
+
+
+def test_half_an_address_at_the_cut_goes_too(state):
+    # The long address is masked to a few letters, so what the first cut left at the end is well inside the second.
+    before = "http://" + "a" * 990 + ".example/ " + "word " * 116
+    cut = 2 * ask_bug_report.ERROR_MAX
+    error = before + "stranger@elsewhere.example"
+    assert len(before) < cut - len("stranger@") and cut < len(error)
+
+    assert "stranger" not in _write(state, error=error).error
 
 
 def test_ordinary_words_that_look_like_part_of_a_name_stay(state):

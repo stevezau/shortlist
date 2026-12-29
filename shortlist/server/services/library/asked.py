@@ -58,6 +58,8 @@ _FILLER = _THINGS | frozenset(
 )
 #: Fewest letters in a name that may be a title spelled wrong.
 _SPELLED_MIN = 5
+#: Most names in one search looked for by spelling, which compares every title in the library.
+_SPELLED_TRIES = 2
 #: What says how long, old or good, and never what a story is about: "no longer than 2 hours", "but not too long".
 _LIMITS = frozenset(
     {
@@ -170,6 +172,7 @@ class _Reader:
         self.table, self.text = table, text
         self.genres = _genre_names(table)
         self.asked = Asked(text)
+        self.spelled = 0
 
     def read(self) -> Asked:
         kept, at, opened = [], 0, True
@@ -230,8 +233,10 @@ class _Reader:
             if rows := _titles(self.table, name, series=False):
                 return self._liked(rows, name)
         # A title spelled wrong. Only the name up to the next joining word, or half a sentence would be one.
-        if names and len(names[-1]) >= _SPELLED_MIN and (rows := self.table.by_close_name(names[-1], limit=1)):
-            return self._liked(rows, names[-1])
+        if names and len(names[-1]) >= _SPELLED_MIN and self.spelled < _SPELLED_TRIES:
+            self.spelled += 1
+            if rows := self.table.by_close_name(names[-1], limit=1):
+                return self._liked(rows, names[-1])
         return None
 
     def _liked(self, rows: list[TitleRow], name: str) -> int:
