@@ -7,9 +7,8 @@ from contextlib import suppress
 from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.assistant_auth.destinations import provider_destination
+from shortlist.server.assistant_auth.destinations import plan_destination, provider_destination
 
 #: Said on every change that starts or keeps recurring paid work.
 NO_LIMIT_NOTICE = "It repeats on a schedule, with no overall limit on AI use or requests."
@@ -53,7 +52,7 @@ def paid_generation_access(
         web_search: The work includes AI web search, which sends watch history to a search backend too.
         reads_history: The work sends watch history to the provider without searching the web.
         provider: The saved AI provider does some of the work.
-        plan: The owner's ChatGPT plan does some of the work.
+        plan: The owner's AI plan does some of the work.
 
     Returns:
         The capabilities and the destinations the change needs.
@@ -61,7 +60,7 @@ def paid_generation_access(
     capabilities = {Capability.AI_GENERATE.value}
     destinations: set[str] = set()
     if plan:
-        destinations.add(OPENAI_API)
+        destinations.add(plan_destination(settings))
     if provider and provider_configured(settings.get("curator.provider")):
         destinations.add(provider_destination(settings))
     if web_search or reads_history:

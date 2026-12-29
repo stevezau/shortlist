@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import pytest
 
+from shortlist.server.assistant.generation import paid_generation_access
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.destinations import configured_destinations
 from shortlist.server.assistant_auth.policy import AuthorizationDenied, require_authorized
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository, require_current_grant_in_session
 from shortlist.server.assistant_auth.types import Capability, ResourceSelection
 from shortlist.server.db.models import Setting
+from shortlist.server.services.plans.programs import PROGRAMS
+from shortlist.server.settings_store import SettingsStore
+
+PLAN_AT = {
+    "chatgpt": "https://api.openai.com/v1",
+    "claude": "https://api.anthropic.com",
+    "copilot": "https://api.githubcopilot.com",
+    "grok": "https://api.x.ai",
+    "google": "https://antigravity.google",
+}
 
 
 def test_configured_catalog_uses_exact_runtime_destinations_without_secrets(app_sessions) -> None:
@@ -94,6 +105,20 @@ def test_openai_is_offered_while_the_owner_is_signed_in_to_chatgpt(app_sessions)
         session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
         session.commit()
         assert configured_destinations(session) == {"https://api.openai.com/v1"}
+
+
+@pytest.mark.parametrize("plan", ["chatgpt", *PROGRAMS])
+def test_a_plan_is_offered_and_approved_at_its_own_company(app_sessions, plan) -> None:
+    with app_sessions() as session:
+        if plan == "chatgpt":
+            session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
+        # While ChatGPT is being replaced both are saved, and ChatGPT is still the one in use.
+        session.add(Setting(key="plans.program", value={"v": {"id": "claude" if plan == "chatgpt" else plan}}))
+        session.commit()
+
+        assert configured_destinations(session) == {PLAN_AT[plan]}
+        _, approved = paid_generation_access(SettingsStore(session), web_search=False, provider=False, plan=True)
+        assert approved == {PLAN_AT[plan]}
 
 
 def test_keenable_is_offered_only_while_it_is_the_chosen_search_backend(app_sessions) -> None:

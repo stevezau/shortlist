@@ -1,13 +1,13 @@
-import { aiConnected } from "@/components/guide/ai-connected";
 import { AI_ITEM, REQUESTS_ITEM, ROWS_ITEM } from "@/components/guide/guide-items";
 import { Button } from "@/components/ui/button";
-import { useChatGpt, useSettings } from "@/lib/queries";
+import { aiConnected } from "@/lib/plans";
+import { usePlans, useSettings } from "@/lib/queries";
 
 /** What to do once the first run is over. Each button finishes setup and goes there. */
 export function NextSteps({ onGo, disabled }: { onGo: (to: string) => void; disabled: boolean }) {
   const settings = useSettings();
-  const chatgpt = useChatGpt();
-  const needsAi = settings.data && chatgpt.data && !aiConnected(settings.data, chatgpt.data);
+  const plans = usePlans();
+  const needsAi = settings.data && plans.data && !aiConnected(settings.data, plans.data.plan);
   const items = [ROWS_ITEM, REQUESTS_ITEM, ...(needsAi ? [AI_ITEM] : [])];
 
   return (

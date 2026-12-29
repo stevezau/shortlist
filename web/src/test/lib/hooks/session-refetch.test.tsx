@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AppRoutes } from "@/App";
 import { api, ApiError } from "@/lib/api";
@@ -21,6 +21,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: { ...actual.api, getSession: vi.fn(), getSetupState: vi.fn() },
   };
 });
+
+// The page is fetched when it is first shown, which on a busy machine takes longer than a query waits.
+beforeAll(() => import("@/pages/setup"));
 
 afterEach(() => vi.unstubAllGlobals());
 

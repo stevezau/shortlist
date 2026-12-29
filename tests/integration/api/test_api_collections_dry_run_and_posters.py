@@ -196,7 +196,8 @@ def test_a_title_the_poster_font_cannot_draw_is_said_in_plain_words(client: Test
 
     assert preview.status_code == 422
     assert preview.json()["detail"] == (
-        "The poster font can't draw some letters in this title, so the row keeps the picture it has."
+        "The poster font can't draw some letters in this title. Use Latin, Greek or Cyrillic letters, or pick another "
+        "poster."
     )
     assert row["poster"]["has_image"] is False
     assert client.get(f"/api/collections/{row['id']}/poster/image").status_code == 404

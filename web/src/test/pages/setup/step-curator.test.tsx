@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,12 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
-import type { Settings } from "@/lib/types";
+import type { Plans, Settings } from "@/lib/types";
 import { canLeaveStep, type CuratorProvider } from "@/lib/wizard";
 import { StepCurator } from "@/pages/setup/step-curator";
 import type { StepProps } from "@/pages/setup/step-props";
 
-const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt, startOpenRouter, finishOpenRouter } =
+const { getSettings, putSettings, testConnection, getCuratorModels, getPlans, startOpenRouter, finishOpenRouter } =
   vi.hoisted(() => ({
     getSettings: vi.fn(() => Promise.resolve({} as Settings)),
     putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
@@ -22,7 +22,7 @@ const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt, 
     getCuratorModels: vi.fn((_body: unknown) =>
       Promise.resolve({ provider: "openai_compatible", models: [], availability: "available" }),
     ),
-    getChatGpt: vi.fn(() => Promise.resolve({ status: "signed_out", email: "", model: "", background: false })),
+    getPlans: vi.fn((): Promise<Plans> => Promise.resolve({ choices: [], plan: null, sign_in: null })),
     startOpenRouter: vi.fn(() => Promise.resolve({ url: "https://openrouter.ai/auth?code_challenge=x" })),
     finishOpenRouter: vi.fn((_code: string) => Promise.resolve({ ok: true, message: "Connected to OpenRouter." })),
   }));
@@ -34,12 +34,26 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     putSettings: (v: Settings) => putSettings(v),
     testConnection: (service: string) => testConnection(service),
     getCuratorModels: (body: unknown) => getCuratorModels(body),
-    getChatGpt: () => getChatGpt(),
-    getChatGptModels: () => Promise.resolve([]),
+    getPlans: () => getPlans(),
+    getPlanModels: () => Promise.resolve([]),
     startOpenRouterSignIn: () => startOpenRouter(),
     finishOpenRouterSignIn: (code: string) => finishOpenRouter(code),
   },
 }));
+
+const CHOICES = ["ChatGPT", "Claude", "GitHub Copilot", "Grok", "Google AI"].map((title) => ({
+  id: title === "Claude" ? "claude" : title,
+  title,
+  available: true,
+  download_mb: 0,
+  pastes_code: true,
+}));
+const signedOut: Plans = { choices: CHOICES, plan: null, sign_in: null };
+const connected: Plans = {
+  ...signedOut,
+  plan: { id: "claude", title: "Claude", connected: true, account: "", model: "", background: false, undecided: false },
+};
+const planPicker = () => screen.findByRole("group", { name: "Which plan do you have?" });
 
 function renderStep(
   provider: CuratorProvider | undefined,
@@ -65,24 +79,26 @@ describe("StepCurator", () => {
     getSettings.mockClear();
     putSettings.mockClear();
     testConnection.mockClear();
+    getPlans.mockReset().mockResolvedValue(signedOut);
   });
 
   it("offers every way of connecting an AI as one radio choice", async () => {
     renderStep("none");
 
     expect(screen.getByRole("radio", { name: "No AI for now" })).toBeChecked();
-    for (const name of ["ChatGPT plan", "OpenRouter", "API key", "Your own AI server"]) {
+    for (const name of ["AI plan", "OpenRouter", "API key", "Your own AI server"]) {
       expect(screen.getByRole("radio", { name })).not.toBeChecked();
     }
-    expect(await screen.findByRole("button", { name: "Continue with ChatGPT" })).toBeInTheDocument();
+    expect(await planPicker()).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue with OpenRouter" })).toBeInTheDocument();
   });
 
   it("keeps the sign-in buttons off the cards once another way is chosen", async () => {
-    renderStep("anthropic");
+    const { client } = renderStep("anthropic");
 
     expect(await screen.findByRole("button", { name: "Save & test" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue with ChatGPT" })).not.toBeInTheDocument();
+    await waitFor(() => expect(client.getQueryState(queryKeys.plans)?.status).toBe("success"));
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue with OpenRouter" })).not.toBeInTheDocument();
   });
 
@@ -272,12 +288,14 @@ describe("StepCurator — what is saved and what stays open", () => {
 
   it("drops the saved key's mask when another provider is picked", async () => {
     stored({ "curator.provider": "anthropic", "curator.api_key": "•••••" } as Settings);
-    renderStep("anthropic");
+    const flow = renderFlow({ curator_provider: "anthropic" });
     await waitFor(() => expect(screen.getByLabelText("Claude API key")).toHaveValue("•••••"));
 
     await userEvent.click(screen.getByRole("button", { name: "OpenAI" }));
 
-    expect(screen.getByLabelText("Claude API key")).toHaveValue("");
+    expect(flow.data().curator_provider).toBe("openai");
+    expect(screen.queryByLabelText("Claude API key")).toBeNull();
+    expect(screen.getByLabelText("OpenAI API key")).toHaveValue("");
     expect(screen.getByRole("button", { name: /Save & test/i })).toBeDisabled();
   });
 
@@ -453,7 +471,7 @@ describe("StepCurator — connecting", () => {
     getSettings.mockReset().mockResolvedValue({} as Settings);
     putSettings.mockClear();
     testConnection.mockClear();
-    getChatGpt.mockReset().mockResolvedValue({ status: "signed_out", email: "", model: "", background: false });
+    getPlans.mockReset().mockResolvedValue(signedOut);
     startOpenRouter.mockClear();
     finishOpenRouter.mockReset().mockResolvedValue({ ok: true, message: "Connected to OpenRouter." });
   });
@@ -463,33 +481,43 @@ describe("StepCurator — connecting", () => {
     return screen.findByRole("textbox", { name: "Paste the code OpenRouter shows you" });
   }
 
-  it("holds Next until ChatGPT is signed in, and saves no provider for it", async () => {
+  const planCard = () => screen.getByRole("radio", { name: "AI plan" });
+
+  it("holds Next until a plan is signed in, and saves no provider for it", async () => {
     const flow = renderFlow();
     await waitFor(() => expect(flow.data().curator_provider).toBe("none"));
     putSettings.mockClear();
 
-    await userEvent.click(screen.getByRole("radio", { name: "ChatGPT plan" }));
+    await userEvent.click(planCard());
 
+    expect(await planPicker()).toBeInTheDocument();
     expect(flow.nextOpen()).toBe(false);
     expect(putSettings).not.toHaveBeenCalled();
   });
 
-  it("opens Next when the ChatGPT plan is already connected", async () => {
-    getChatGpt.mockResolvedValue({ status: "connected", email: "", model: "", background: false });
+  it("picks the AI plan card and closes Next when a plan is picked", async () => {
+    const flow = renderFlow();
+    await waitFor(() => expect(flow.nextOpen()).toBe(true));
+
+    await userEvent.click(within(await planPicker()).getByRole("button", { name: "Claude" }));
+
+    expect(planCard()).toBeChecked();
+    expect(flow.nextOpen()).toBe(false);
+  });
+
+  it("opens Next for a connected plan, and closes it again when another card is picked", async () => {
+    getPlans.mockResolvedValue(connected);
     const flow = renderFlow();
     await waitFor(() => expect(flow.data().curator_provider).toBe("none"));
 
-    await userEvent.click(screen.getByRole("radio", { name: "ChatGPT plan" }));
-
+    await userEvent.click(planCard());
     await waitFor(() => expect(flow.nextOpen()).toBe(true));
-  });
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
 
-  it("picks the ChatGPT card when its button is pressed", async () => {
-    renderFlow();
+    await userEvent.click(screen.getByRole("radio", { name: "API key" }));
+    await act(async () => {});
 
-    await userEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
-
-    expect(screen.getByRole("radio", { name: "ChatGPT plan" })).toBeChecked();
+    expect(flow.nextOpen()).toBe(false);
   });
 
   it("signs in with the pasted OpenRouter code and opens Next", async () => {

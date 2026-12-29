@@ -24,7 +24,14 @@ CREDENTIAL_TABLES = (
     "assistant_grants",
 )
 
-CREDENTIAL_KEYS = ("api.token", "api.token_created_at", "sso.connection", "chatgpt.connection", "chatgpt.consent")
+CREDENTIAL_KEYS = (
+    "api.token",
+    "api.token_created_at",
+    "sso.connection",
+    "chatgpt.connection",
+    "chatgpt.consent",
+    "plans.program",
+)
 
 
 def _database(path: Path) -> None:

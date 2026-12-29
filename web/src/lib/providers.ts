@@ -98,7 +98,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
   },
 ];
 
-/** How the AI beside the ChatGPT plan is connected, which is what setup and Settings offer. */
+/** How the AI beside a plan is connected, which is what setup and Settings offer. */
 export type AiKind = "none" | "key" | "openrouter" | "server";
 
 function isOpenRouter(url: string): boolean {
@@ -119,9 +119,10 @@ export function aiKind(settings: Settings): AiKind {
 
 /** The choices setup and Settings both offer: one name each, and each screen's line about it. */
 export const AI_CHOICES = {
-  chatgpt: {
-    title: "ChatGPT plan",
-    setup: "Sign in with ChatGPT. It covers Ask Shortlist and AI rows that are the same for everyone.",
+  plan: {
+    title: "AI plan",
+    setup:
+      "Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It covers Ask Shortlist and AI rows that are the same for everyone.",
     settings: "Used for Ask Shortlist and AI rows that are the same for everyone.",
   },
   openrouter: {

@@ -114,7 +114,9 @@ _DONE_TO = {
 #: Where a kind that can make something new keeps its name.
 _NAMED_IN = {"row": "values", "seasons": "definition", "setup": "theme", "theme": "draft"}
 
-MAX_REPLIES = 8
+#: Enough for a model that makes one look-up at a time. `MAX_QUESTION_TOKENS` is what limits an API key's cost. Some
+#: plans only say at the end what was used, so this is all that limits those.
+MAX_REPLIES = 16
 MAX_QUESTION_TOKENS = 150_000
 MAX_REPLY_TOKENS = 4_000
 MAX_HISTORY_MESSAGES = 12
@@ -154,6 +156,7 @@ Asked for a change, prepare it in the same answer, using Shortlist's own default
 a new row is for everyone, in every library that suits it, and switched on. The card lists what differs from the \
 defaults, so don't list that again: say in a sentence or two what the change is for, who a new row is for, and any \
 choice they may want different. Never contradict the card. Ask first only when you can't tell what they want.
+You run on the owner's own AI, so AI is set up here whatever a tool says.
 A length limit includes the number itself, so "under 90 minutes" is a limit of 89.
 Nothing here says whether anyone is a man or a woman. Use a person's name, or "they", never "he" or "she".
 Answer short, in plain words: no jargon, no IDs, no tables, no images. Link only with markdown links to these \
@@ -393,11 +396,12 @@ async def run_ask(
     result = AskResult()
     prepared: dict[str, _Card] = {}
     used: list[str] = []
+    offered = specs
 
     def ask_model() -> tuple[AgentTurn | None, int, CuratorError | None]:
         # `last_tokens` is per thread, so it is read on the thread that made the call.
         try:
-            turn = curator.converse(system, conversation, specs, max_tokens=MAX_REPLY_TOKENS)
+            turn = curator.converse(system, conversation, offered, max_tokens=MAX_REPLY_TOKENS)
         except CuratorError as error:
             return None, curator.last_tokens, error
         return turn, curator.last_tokens, None
@@ -442,6 +446,7 @@ async def run_ask(
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:
                 # Not added to a look-up's answer: the system prompt says never to take instructions from those.
                 conversation.append(UserText(_ANSWER_NOW))
+                offered = [spec for spec in specs if spec.name in _PLAN_TOOLS]  # Some models look things up regardless.
         result.error = TOO_MANY_STEPS
         return result
     finally:

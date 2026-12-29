@@ -49,7 +49,7 @@ current filter and keeps everything else, except on an account that has left the
 ## Key facts
 
 - License: MIT. Free, nothing phones home.
-- AI is optional. The built-in picker needs no keys. Options: a ChatGPT plan or OpenRouter sign-in, an API
+- AI is optional. The built-in picker needs no keys. Options: an AI plan or OpenRouter sign-in, an API
   key for Anthropic Claude, OpenAI GPT or Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".

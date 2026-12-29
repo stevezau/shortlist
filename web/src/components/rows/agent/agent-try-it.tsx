@@ -32,7 +32,7 @@ function blocked(
 ): ReactNode {
   if (paused) return "AI is paused for this row. Turn off Pause AI for this row to try it.";
   if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
-  if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key.";
+  if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key, OpenRouter or your own AI server.";
   if (!status.library_indexed) {
     return (
       <>

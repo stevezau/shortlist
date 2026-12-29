@@ -38,7 +38,7 @@ TIMED_OUT = "The sign-in timed out. Click Start again."
 OTHER_ATTEMPT = "That address is from an earlier sign-in. Click Start again."
 DENIED = "You didn't allow Shortlist to sign in, so nothing changed."
 FAILED = "ChatGPT didn't complete the sign-in. Click Start again."
-OTHER_ACCOUNT = "That is a different ChatGPT account. Click Forget this account first."
+OTHER_ACCOUNT = "That is a different ChatGPT account. Sign out of the first one, then try again."
 NOT_ALLOWED = "ChatGPT didn't allow Shortlist to use your plan. Allow plan use when you sign in."
 
 

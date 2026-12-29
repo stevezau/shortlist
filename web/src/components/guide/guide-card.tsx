@@ -1,16 +1,16 @@
 import { Check } from "lucide-react";
 import { Link } from "react-router";
 
-import { aiConnected } from "@/components/guide/ai-connected";
 import { AI_ITEM, REQUESTS_ITEM, ROWS_ITEM, type GuideItem } from "@/components/guide/guide-items";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { settingBool } from "@/lib/format";
-import { useChatGpt, useCollections, useSaveSettings, useSettings, useUsers, useWatchSnapshots } from "@/lib/queries";
+import { aiConnected } from "@/lib/plans";
+import { useCollections, usePlans, useSaveSettings, useSettings, useUsers, useWatchSnapshots } from "@/lib/queries";
 import { rowsOnTheSharedShelf } from "@/lib/rows/collections";
 import { onlyTheOwner } from "@/lib/rows/placement";
-import type { ChatGptStatus, Collection, Settings, User } from "@/lib/types";
+import type { Collection, Plan, Settings, User } from "@/lib/types";
 
 const HIDDEN_KEY = "dashboard.guide_hidden";
 
@@ -20,14 +20,14 @@ function guideItems(
   settings: Settings,
   users: User[],
   rows: Collection[],
-  chatgpt: ChatGptStatus,
+  plan: Plan | null,
   watchesElsewhere: boolean,
 ): ListedItem[] {
   const ownerHasRows = users.some((user) => user.user_type === "owner" && user.enabled && !user.departed);
   const items: ListedItem[] = [
     // The card only shows once there has been a first run.
     { id: "build", title: "Build your first rows", text: "", action: "", to: "", done: true },
-    { ...AI_ITEM, done: aiConnected(settings, chatgpt) },
+    { ...AI_ITEM, done: aiConnected(settings, plan) },
     // Nothing tells whether they have: pressing its button takes it off the list.
     { ...ROWS_ITEM, done: false },
     { ...REQUESTS_ITEM, done: settingBool(settings, "requests.enabled") },
@@ -69,10 +69,10 @@ export function GuideCard() {
   const settings = useSettings();
   const users = useUsers();
   const collections = useCollections();
-  const chatgpt = useChatGpt();
+  const plans = usePlans();
   const copies = useWatchSnapshots();
   const save = useSaveSettings();
-  if (!settings.data || !users.data || !collections.data || !chatgpt.data || !copies.data) return null;
+  if (!settings.data || !users.data || !collections.data || !plans.data || !copies.data) return null;
 
   const saved = settings.data[HIDDEN_KEY];
   const hidden = Array.isArray(saved) ? saved.map(String) : [];
@@ -80,7 +80,7 @@ export function GuideCard() {
     settings.data,
     users.data,
     collections.data,
-    chatgpt.data,
+    plans.data.plan,
     copies.data.length > 0,
   ).filter((item) => !hidden.includes(item.id));
   if (items.every((item) => item.done)) return null;

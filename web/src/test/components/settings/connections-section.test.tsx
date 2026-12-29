@@ -30,7 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getCuratorModels: (body: unknown) => getCuratorModels(body),
     startOpenRouterSignIn: () => Promise.resolve({ url: "https://openrouter.ai/auth" }),
     finishOpenRouterSignIn: (code: string) => finishOpenRouter(code),
-    getChatGpt: () => Promise.resolve({ status: "signed_out", email: "", model: "", background: false }),
+    getPlans: () => Promise.resolve({ choices: [], plan: null, sign_in: null }),
   },
 }));
 
@@ -62,12 +62,12 @@ describe("ConnectionsSection", () => {
     getRuns.mockResolvedValue([]);
   });
 
-  it("says the AI choices are setup's, and that the ChatGPT plan goes alongside", async () => {
+  it("says the AI choices are setup's, and that an AI plan goes alongside", async () => {
     renderSection({ "curator.provider": "none" });
     await act(async () => {});
 
     expect(
-      screen.getByText("The same choices as setup. You can use your ChatGPT plan together with one of the others."),
+      screen.getByText("The same choices as setup. You can use an AI plan together with one of the others."),
     ).toBeInTheDocument();
   });
 

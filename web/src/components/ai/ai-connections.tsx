@@ -1,11 +1,14 @@
-import { KeyRound, Server, Waypoints } from "lucide-react";
+import { KeyRound, Server, Ticket, Waypoints } from "lucide-react";
 
 import { ConnectionCard, type ConnectionField } from "@/components/connection-card";
 import { settingString } from "@/lib/format";
 import { AI_CHOICES, aiKind, CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
+import { usePlans } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
+import { AiRow } from "./ai-row";
 import { OpenRouterSignIn } from "./openrouter-sign-in";
+import { PlanPanel } from "./plan-panel";
 
 /** Everything one of these connections saves. Remove resets all of it, whichever card it is on. */
 const AI_KEYS = [
@@ -27,6 +30,22 @@ const MODEL: ConnectionField = {
 
 function agentModel(blankNote: string): ConnectionField {
   return { key: "curator.agent_model", label: "Model for AI rows", kind: "model", blankNote };
+}
+
+/** The plan the owner signed in to, which works beside any of the other connections. */
+export function PlanConnection() {
+  const plan = usePlans().data?.plan;
+  return (
+    <AiRow
+      id="connection-plan"
+      title={plan ? `${plan.title} plan` : AI_CHOICES.plan.title}
+      connected={plan?.connected}
+      purpose={plan ? AI_CHOICES.plan.settings : AI_CHOICES.plan.setup}
+      glyph={<Ticket aria-hidden />}
+    >
+      <PlanPanel />
+    </AiRow>
+  );
 }
 
 /**
@@ -60,26 +79,14 @@ export function AiConnections({ settings }: { settings: Settings }) {
           )}
         />
       ) : (
-        <section
+        <AiRow
           id="connection-openrouter"
-          data-testid="connection-openrouter"
-          aria-labelledby="connection-openrouter-title"
-          className="space-y-2 px-4 py-4 sm:px-5"
+          title={AI_CHOICES.openrouter.title}
+          purpose={AI_CHOICES.openrouter.settings}
+          glyph={<Waypoints aria-hidden />}
         >
-          <div className="flex items-center gap-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border bg-elevated">
-              <Waypoints aria-hidden className="h-4 w-4 text-primary" />
-            </span>
-            <h3 id="connection-openrouter-title" className="flex flex-wrap gap-x-2 text-sm font-semibold leading-6">
-              {AI_CHOICES.openrouter.title}
-              <span className="font-normal text-muted-foreground">Not connected</span>
-            </h3>
-          </div>
-          <div className="space-y-3 sm:pl-11">
-            <p className="max-w-prose text-sm text-muted-foreground">{AI_CHOICES.openrouter.settings}</p>
-            <OpenRouterSignIn beside={replaces("openrouter")} />
-          </div>
-        </section>
+          <OpenRouterSignIn beside={replaces("openrouter")} />
+        </AiRow>
       )}
       <ConnectionCard
         // Remounted when it takes over or is replaced, so no test result or half-typed form crosses.

@@ -187,7 +187,7 @@ function AiHalf({
 }: {
   initialBrief?: string;
   writeNow: boolean;
-  /** A ChatGPT plan writes the list, ahead of any API key. */
+  /** An AI plan writes the list, ahead of any API key. */
   plan: boolean;
   input: CollectionInput;
   collection: Collection | null;
@@ -280,7 +280,7 @@ function AiHalf({
           placeholder="e.g. Films with a twist ending that make you want to watch them again"
         />
         <p id={briefHintId} className="text-sm text-muted-foreground">
-          Used once, to write the list with your {plan ? "ChatGPT plan" : "AI provider"}. It isn’t shown on Plex.
+          Used once, to write the list with your {plan ? "AI plan" : "AI provider"}. It isn’t shown on Plex.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button

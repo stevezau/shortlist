@@ -100,9 +100,23 @@ describe("Ask Shortlist", () => {
     expect(screen.queryByRole("button", { name: "OK" })).not.toBeInTheDocument();
 
     const connect = screen.getByRole("link", { name: "Connect an AI" });
-    expect(connect).toHaveAttribute("href", "/settings/connections#connection-llm");
+    expect(connect).toHaveAttribute("href", "/settings/connections#connections-ai");
     await userEvent.click(connect);
     expect(screen.queryByText(/Ask Shortlist needs an AI/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["chatgpt", "OpenAI"],
+    ["claude", "Anthropic"],
+    ["copilot", "GitHub"],
+    ["grok", "xAI"],
+    ["google", "Google"],
+  ])("names who gets the questions on a %s plan", async (plan, company) => {
+    getAsk.mockResolvedValue({ available: true, provider: `plan:${plan}` });
+    renderShell();
+    await openPanel();
+
+    expect(await screen.findByText(new RegExp(`their names and what they watched to ${company}\\.`))).toBeInTheDocument();
   });
 
   it("nothing sends before the notice is accepted", async () => {

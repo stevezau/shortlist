@@ -14,9 +14,13 @@ import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./requests/request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./runs/run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
+import { signInUnderWay } from "./plans";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
+  Plan,
+  Plans,
+  PlanSignIn,
   LibraryFilters,
   LibraryStatus,
   ArrStatus,
@@ -129,8 +133,9 @@ export const queryKeys = {
   holdPreview: (draft: HoldPreviewInput) => ["hold-preview", draft] as const,
   seasonNextDate: (rule: DateRule) => ["season-next-date", rule] as const,
   themeCapabilities: ["theme-capabilities"] as const,
-  chatgpt: ["chatgpt"] as const,
-  chatgptModels: ["chatgpt", "models"] as const,
+  plans: ["plans"] as const,
+  // Not under `plans`, which is read every second or so during a sign-in.
+  planModels: (plan: Plan) => ["plan-models", plan.id, plan.account] as const,
   themePrompts: ["theme-prompts"] as const,
   theme: (id: number) => ["themes", id] as const,
   themeRotation: (collectionId: number) => ["theme-rotation", collectionId] as const,
@@ -236,23 +241,50 @@ export function useAskAvailability() {
   return useQuery({ queryKey: queryKeys.ask, queryFn: api.getAsk });
 }
 
-export function useChatGpt() {
-  return useQuery({ queryKey: queryKeys.chatgpt, queryFn: api.getChatGpt });
+/** The AI plans there are, the one signed in to, and a sign-in under way, which is followed until it ends. */
+export function usePlans() {
+  return useQuery({
+    queryKey: queryKeys.plans,
+    queryFn: api.getPlans,
+    refetchInterval: (query) => (signInUnderWay(query.state.data?.sign_in) ? 1_500 : false),
+  });
 }
 
-export function useChatGptModels(enabled: boolean) {
-  return useQuery({ queryKey: queryKeys.chatgptModels, queryFn: api.getChatGptModels, enabled });
+export function usePlanModels(plan: Plan) {
+  return useQuery({ queryKey: queryKeys.planModels(plan), queryFn: api.getPlanModels, staleTime: 5 * 60_000 });
+}
+
+/** The steps of a sign-in. Each answers with how it stands, shown at once rather than on the next read. */
+export function usePlanSignIn() {
+  const queryClient = useQueryClient();
+  const show = (signIn: PlanSignIn | null) =>
+    queryClient.setQueryData<Plans>(queryKeys.plans, (plans) => plans && { ...plans, sign_in: signIn });
+  return {
+    start: useMutation({ mutationFn: api.startPlanSignIn, onSuccess: show }),
+    paste: useMutation({ mutationFn: api.pastePlanCode, onSuccess: show }),
+    cancel: useMutation({ mutationFn: api.cancelPlanSignIn, onSuccess: () => show(null) }),
+  };
 }
 
 /** After signing in or out, or a consent change: everything that says what the AI can do is read again. */
-export function useChatGptChanged() {
+export function usePlansChanged() {
   const queryClient = useQueryClient();
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.chatgpt });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.themeCapabilities });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.ask });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.agentStatus });
-  };
+  return useCallback(() => {
+    for (const queryKey of [queryKeys.plans, queryKeys.themeCapabilities, queryKeys.ask, queryKeys.agentStatus]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  }, [queryClient]);
+}
+
+/** Saves the plan's model or its scheduled-rows tick. The answer is shown at once, or the old value would come back
+ *  until the next read. */
+export function useSavePlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.savePlan,
+    onSuccess: (plans) => queryClient.setQueryData<Plans>(queryKeys.plans, plans),
+    onSettled: usePlansChanged(),
+  });
 }
 
 export function useSession() {

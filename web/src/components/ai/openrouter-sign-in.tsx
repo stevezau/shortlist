@@ -1,14 +1,17 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TestResult } from "@/components/test-result";
+import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useFinishOpenRouterSignIn } from "@/lib/queries";
 
-import { PasteBackSignIn } from "./paste-back-sign-in";
+import { PasteBackForm } from "./paste-back-form";
 
 /** Open OpenRouter, then take back the code it shows. The server keeps the key that code buys. */
 export function OpenRouterSignIn({
-  begin,
+  begin: beginLabel = "Continue with OpenRouter",
   onBegin,
   onFinished,
   connected = false,
@@ -24,24 +27,39 @@ export function OpenRouterSignIn({
   beside?: ReactNode;
 }) {
   const [again, setAgain] = useState(false);
+  const start = useMutation({ mutationFn: api.startOpenRouterSignIn });
   const finish = useFinishOpenRouterSignIn((result) => {
     setAgain(false);
     onFinished?.(result);
   });
+
+  const begin = () => {
+    finish.reset();
+    setAgain(true);
+    onBegin?.();
+    start.mutate();
+  };
+
   return (
     <div className="space-y-3">
-      <PasteBackSignIn
-        name="OpenRouter"
-        begin={begin}
-        start={api.startOpenRouterSignIn}
-        finish={finish}
-        onBegin={() => {
-          setAgain(true);
-          onBegin?.();
-        }}
-        beside={beside}
-        label="Paste the code OpenRouter shows you"
-      />
+      {start.data ? (
+        <PasteBackForm
+          name="OpenRouter"
+          url={start.data.url}
+          finish={finish}
+          onFinished={start.reset}
+          onRestart={begin}
+          label="Paste the code OpenRouter shows you"
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          {beside && <span className="text-sm text-muted-foreground">{beside}</span>}
+          <Button type="button" variant="outline" loading={start.isPending} onClick={begin}>
+            {beginLabel}
+          </Button>
+        </div>
+      )}
+      {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start the sign-in. Try again." />}
       {finish.data ? (
         <TestResult result={finish.data} />
       ) : (

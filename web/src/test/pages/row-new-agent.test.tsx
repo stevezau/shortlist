@@ -82,7 +82,7 @@ describe("RowNewPage: the AI row tile", () => {
     expect(await screen.findByText("full editor ?template=describe-a-row")).toBeInTheDocument();
   });
 
-  it("with a ChatGPT plan only, offers both and says a list each needs an API key", async () => {
+  it("with an AI plan only, offers both and says a list each needs an API key", async () => {
     getAgentStatus.mockResolvedValue({ ...status(false), plan_ready: true });
     renderPage();
     await userEvent.click(tiles().getByRole("button", { name: /^AI row/ }));
@@ -95,7 +95,7 @@ describe("RowNewPage: the AI row tile", () => {
   it.each([
     [false, 1],
     [true, 0],
-  ])("with a ChatGPT plan allowed on a schedule: %s, warns that no new list will be made: %d", async (allowed, count) => {
+  ])("with an AI plan allowed on a schedule: %s, warns that no new list will be made: %d", async (allowed, count) => {
     getAgentStatus.mockResolvedValue({ ...status(false), plan_ready: true, plan_scheduled: allowed });
     renderPage();
     await userEvent.click(tiles().getByRole("button", { name: /^AI row/ }));

@@ -29,10 +29,10 @@ from shortlist.server.assistant.snapshots import settings_revision, snapshot, ta
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
 from shortlist.server.db.models import Collection, Theme, User
-from shortlist.server.services.chatgpt.plan import makes_scheduled_lists, plan_use
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
+from shortlist.server.services.plans.plan import makes_scheduled_lists, plan_use
 from shortlist.server.services.requests.actions import app_destination
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows import title_clashes
@@ -104,7 +104,7 @@ def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
 
 
 def _lists_on_plan(values: dict, store: SettingsStore) -> bool:
-    """Whether the owner's ChatGPT plan, and not the saved AI provider, makes this row's scheduled lists."""
+    """Whether the owner's AI plan, and not the saved AI provider, makes this row's scheduled lists."""
     if values.get("theme_mode") != "agent" or values.get("ai_paused", False):
         return False
     return plan_use(str(values.get("agent_scope")), "schedule") is not None and makes_scheduled_lists(store)
@@ -124,7 +124,7 @@ class _Spend:
 
     capabilities: frozenset[str] = frozenset()
     destinations: tuple[str, ...] = ()
-    #: Which AI does the paid work: the saved provider, the owner's ChatGPT plan, or both.
+    #: Which AI does the paid work: the saved provider, the owner's AI plan, or both.
     provider: bool = True
     plan: bool = False
 

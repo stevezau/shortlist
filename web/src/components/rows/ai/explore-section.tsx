@@ -37,7 +37,7 @@ const DEFAULT_MIN_TITLES = 5;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
-const NEEDS_KEY_REASON = "Each person’s own theme needs an API key.";
+const NEEDS_KEY_REASON = "Each person’s own theme needs an API key, OpenRouter or your own AI server.";
 const MUTED_REASON = "They muted this row, so it isn’t built for them.";
 
 /**
@@ -64,7 +64,7 @@ export function ExploreSection({
   const minId = useId();
   const exploring = input.theme_mode === "explore";
   const capabilities = useThemeCapabilities();
-  // A ChatGPT plan never writes one person's theme.
+  // An AI plan never writes one person's theme.
   const planOnly = capabilities.data?.ai === false && capabilities.data.plan;
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";

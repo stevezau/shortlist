@@ -490,12 +490,15 @@ def test_tokens_are_counted_from_the_provider_thread(env):
 
 def test_limits_stop_the_question(env):
     look = calls(("shortlist_list_rows", {"request": {}}))
-    steps = ScriptedCurator(*[look] * 9)
+    steps = ScriptedCurator(*[look] * (ask.MAX_REPLIES + 1))
 
     result = _ask(env, steps)
 
     assert result.error == ask.TOO_MANY_STEPS and len(steps.seen) == ask.MAX_REPLIES
     assert "Answer now" in steps.seen[-1][1][-1].text
+    # A model that looks things up regardless is no longer offered anything to look up with.
+    assert set(steps.offered[-2]) > ask._PLAN_TOOLS
+    assert set(steps.offered[-1]) == ask._PLAN_TOOLS
 
     spender = ScriptedCurator(*[look] * 9, tokens=100_000)
     assert _ask(env, spender).error == ask.TOO_MANY_STEPS

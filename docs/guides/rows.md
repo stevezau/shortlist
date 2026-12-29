@@ -84,8 +84,8 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
 - _AI row_: say what the row should be, then choose whether it [keeps the same list](ai.md#an-ai-row) or gets
-  [a new one every few days](ai.md#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider you choose
-  the genres and titles of a kept list yourself.
+  [a new one every few days](ai.md#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider or an AI
+  plan you choose the genres and titles of a kept list yourself.
 
 <figure class="shot">
   <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1400" loading="lazy"
