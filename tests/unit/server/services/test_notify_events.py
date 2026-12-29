@@ -524,7 +524,8 @@ class TestPersonJoined:
     def test_people_saved_before_the_upgrade_are_not_announced(self, seeded_sessions, secrets):
         configure(seeded_sessions, secrets, events=["person.joined"])
         with seeded_sessions() as session:
-            assert session.query(User).count() > 0
+            session.add(User(plex_account_id=700, username="sarah", slug="sarah"))
+            session.commit()
         notify.after_people_saved(seeded_sessions)
         assert queued(seeded_sessions) == []
 
