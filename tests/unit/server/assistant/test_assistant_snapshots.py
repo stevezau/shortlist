@@ -41,7 +41,7 @@ def test_a_run_plan_is_prepared_however_many_themes_are_saved(run_env):
         "watch.stream_connected_at",
         "watch.stream_down_since",
         "notify.webhook.requests_seen",
-        "notify.webhook.people_seen",
+        "notify.webhook.people_joined",
         "notify.webhook.privacy_sent_at",
         "report.watch_synced_at",
         "sync.history_cursor",

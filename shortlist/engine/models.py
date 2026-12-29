@@ -2392,6 +2392,7 @@ class FilterSnapshot:
     username: str
     taken_at: datetime
     filters: dict[str, str]  # filterAll/filterMovies/filterTelevision/filterMusic/filterPhotos
+    can_have_rows: bool = False  # `plextv.can_have_rows` when it was taken; not stored
 
 
 @dataclass(frozen=True)

@@ -41,6 +41,29 @@ describe("AutoEnableCard", () => {
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "users.auto_enable": true }));
   });
 
+  it("shows a saved on, and turns it off", async () => {
+    getSettings.mockResolvedValue({ "users.auto_enable": true });
+    putSettings.mockResolvedValue({ "users.auto_enable": false });
+    renderWithProviders(<AutoEnableCard />);
+    const toggle = await screen.findByRole("switch", { name: NAME });
+    expect(toggle).toBeChecked();
+
+    await userEvent.click(toggle);
+
+    await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "users.auto_enable": false }));
+  });
+
+  it("says the setting couldn’t be read, and reads it again on Try again", async () => {
+    getSettings.mockRejectedValueOnce(new Error("boom"));
+    renderWithProviders(<AutoEnableCard />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t read this setting");
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("switch", { name: NAME })).toBeInTheDocument();
+  });
+
   it("says a save failed and sends it again on Try again", async () => {
     putSettings.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ "users.auto_enable": true });
     renderWithProviders(<AutoEnableCard />);

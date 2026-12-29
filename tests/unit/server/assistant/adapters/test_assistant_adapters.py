@@ -84,6 +84,13 @@ def test_provider_configuration_requires_explicit_recurring_review(app_sessions)
         assert "no overall limit" in plan.summary["quota_policy"]
 
 
+def test_switching_new_people_on_needs_approval(app_sessions):
+    """Their Watchlists are requested too, when Watchlist requests are on."""
+    with app_sessions() as session:
+        plan = SettingsAdapter(None).prepare(session, {"values": {"users.auto_enable": True}})
+        assert plan.requirements.requires_approval
+
+
 @pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])
 def test_choosing_keenable_names_its_destination_for_approval(backend, destinations, app_sessions):
     """Keenable needs no key or address, so choosing it is the moment a new host starts getting queries."""

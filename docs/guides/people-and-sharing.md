@@ -55,8 +55,10 @@ shortlistgroup_0_1
 Someone new starts switched off. To give each new person rows without doing it by hand, turn on **Turn new people
 on automatically** on the **Users** page.
 
-- It covers people who join after you turn it on. Anyone who is off stays off, including someone who left and came
-  back.
+- It covers people who join after you turn it on. Anyone already listed on the **Users** page stays as they are,
+  including someone who left and came back.
+- A Plex friend you haven't shared this server with is listed too, and stays off when you share it.
+- [Accounts Plex restricts](#accounts-plex-restricts) stay off.
 - Their rows appear after the next run.
 - If the picks email goes to everyone, they get it too.
 - If Watchlist requests are on, titles they add to their Watchlist count as requests.

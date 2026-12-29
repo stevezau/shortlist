@@ -33,6 +33,15 @@ class TestPlexTvClient:
         assert users[1].home is True
 
     @respx.mock
+    def test_only_an_account_this_server_is_shared_with_is_on_it(self):
+        """`/api/users` is every friend of the account. The second is given another server, the third none."""
+        other = USERS_XML.replace("fixture-machine-1", "machine1", 1)
+        other = re.sub(r"(<User id=\"555000300\"[^>]*>).*?</User>", r"\1</User>", other, flags=re.S)
+        assert other.count("<Server ") == 2
+        respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=other))
+        assert [user.on_server for user in self._client().list_users()] == [True, False, False]
+
+    @respx.mock
     def test_the_roster_read_outlasts_a_container_whose_network_is_merely_late(self, monkeypatch):
         """The default three attempts (~3s of backoff) are not enough for the one read whose failure
         aborts the entire run. A user's first run died on `ConnectError: [Errno -3] Temporary failure

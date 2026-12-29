@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -487,6 +488,22 @@ class TestSyncUserRestrictions:
         assert wrote is not None, "a managed user with no parental profile must be given their excludes"
         assert "Shortlist_sarah" in wrote["filterMovies"][1]
         mock_plextv.update_user_filters.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ("on_server", "profile_known", "expected"), [(True, True, True), (True, False, False), (False, True, False)]
+    )
+    def test_the_snapshot_says_whether_the_account_can_have_rows(
+        self, mock_plextv, snapshot_store, on_server, profile_known, expected
+    ):
+        """The server switches a new person on from this. A profile nobody could read may be a child's."""
+        kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
+        remote = replace(managed_account(), on_server=on_server)
+        mock_plextv.users = [remote]
+        mock_plextv.home_profile_known.return_value = profile_known
+
+        sync_user_restrictions(mock_plextv, kid, remote, {"sarah": "Shortlist_sarah"}, snapshot_store)
+
+        assert snapshot_store.saved[500].can_have_rows is expected
 
     def test_a_profile_less_account_keeps_any_filters_it_already_had(self, mock_plextv, snapshot_store):
         """Rule 3 — merge, never rebuild. Writing excludes for a managed user must not disturb whatever

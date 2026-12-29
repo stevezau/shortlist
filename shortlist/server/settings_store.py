@@ -398,6 +398,9 @@ UNINSTALLED_AT_KEY = "uninstall.started_at"
 #: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
 FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 
+#: ``{"on": n, "off": n}``: the new people `db.adapters.add_new_person` saved and no `person.joined` check has read.
+PEOPLE_JOINED_KEY = "notify.webhook.people_joined"
+
 # Keys stored server-side but NEVER returned by all_public() and never writable via the generic
 # settings PUT — they are managed only through their own dedicated endpoints (here: the API token and
 # its metadata). `api.token` is ALSO in SECRET_KEYS so it's encrypted at rest; being private keeps it
@@ -446,7 +449,7 @@ PRIVATE_KEYS = {
     # write could re-arm or silence an alert, so nothing but the sender moves them.
     "notify.webhook.privacy_sent_at",
     "notify.webhook.requests_seen",
-    "notify.webhook.people_seen",
+    PEOPLE_JOINED_KEY,
     "notify.webhook.update_sent",
     # Single sign-on (`api/sso.py`). These decide who may sign in, so a generic write must never reach them.
     "sso.name",

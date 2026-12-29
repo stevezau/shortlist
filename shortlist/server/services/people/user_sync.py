@@ -20,7 +20,7 @@ from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
+from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser, can_have_rows
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.engine.rows import placeholders
@@ -257,6 +257,7 @@ def _save_roster(
                 session,
                 plex_account_id=r.id,
                 username=r.username,
+                can_have_rows=can_have_rows(r, profile_known=r.id in profiles_known),
                 avatar_url=r.avatar_url,
                 user_type=r.user_type.value,
                 restricted=r.restricted,

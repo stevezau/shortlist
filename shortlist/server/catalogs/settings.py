@@ -698,7 +698,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Turn new people on automatically",
         "Whether someone who joins the Plex server from now on is switched on. People already saved are not changed.",
         SettingGroup.ROW_DEFAULTS,
-        effects=(LOCAL, FUTURE_ROW),
+        # With Watchlist requests on, a newcomer's Watchlist is requested too.
+        effects=(LOCAL, FUTURE_ROW, FUTURE_REQUEST),
     ),
     _setting(
         "privacy.group_labels",

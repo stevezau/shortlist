@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.models import SHARED_SLUG_PREFIX, FilterSnapshot, UserType, dedupe_slug, slugify
 from shortlist.server.db.models import CacheRow, RestrictionSnapshotRow, User
 from shortlist.server.services.audit import add_audit
-from shortlist.server.settings_store import FILTER_FLUSH_OWED_KEY, SettingsStore
+from shortlist.server.settings_store import FILTER_FLUSH_OWED_KEY, PEOPLE_JOINED_KEY, SettingsStore
 
 
 def unique_slug(session: Session, username: str) -> str:
@@ -36,7 +36,7 @@ def unique_slug(session: Session, username: str) -> str:
     return dedupe_slug(base, lambda slug: session.query(User).filter_by(slug=slug).first() is not None)
 
 
-def add_new_person(session: Session, *, plex_account_id: int, username: str, **fields) -> User:
+def add_new_person(session: Session, *, plex_account_id: int, username: str, can_have_rows: bool, **fields) -> User:
     """Save someone Shortlist has not seen before, switched on if `users.auto_enable` says so.
 
     Every path that can be first to see a new account goes through here: the privacy pass records an account to
@@ -46,12 +46,14 @@ def add_new_person(session: Session, *, plex_account_id: int, username: str, **f
         session: An open session; the caller owns the commit.
         plex_account_id: The new account.
         username: Its Plex username.
+        can_have_rows: `plextv.can_have_rows` for it. False saves them off, and they do not count as having joined.
         **fields: Any other ``User`` columns, except ``slug`` and ``enabled``.
 
     Returns:
         The added and flushed user.
     """
-    enabled = bool(SettingsStore(session).get("users.auto_enable"))
+    store = SettingsStore(session)
+    enabled = can_have_rows and bool(store.get("users.auto_enable"))
     user = User(
         plex_account_id=plex_account_id,
         username=username,
@@ -61,6 +63,11 @@ def add_new_person(session: Session, *, plex_account_id: int, username: str, **f
     )
     session.add(user)
     session.flush()
+    if can_have_rows:
+        joined = dict(store.get(PEOPLE_JOINED_KEY) or {})
+        state = "on" if enabled else "off"
+        joined[state] = joined.get(state, 0) + 1
+        store.set_in_transaction(PEOPLE_JOINED_KEY, joined)
     if enabled:
         # The row a hand switch writes, so the audit log says why they are on.
         add_audit(
@@ -117,6 +124,7 @@ class DbSnapshotStore:
                     session,
                     plex_account_id=snapshot.plex_account_id,
                     username=snapshot.username,
+                    can_have_rows=snapshot.can_have_rows,
                     user_type=UserType.SHARED.value,
                 )
                 logger.info("{}: first seen during a run — recorded so their filters can be restored", user.username)

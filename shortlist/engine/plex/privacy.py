@@ -39,7 +39,7 @@ import httpx
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plextv import FilterWriteRefused
+from shortlist.engine.clients.plextv import FilterWriteRefused, can_have_rows
 from shortlist.engine.models import (
     GROUP_BITS,
     GROUP_LABEL_PREFIX,
@@ -1352,6 +1352,7 @@ def sync_user_restrictions(
             username=user.username,
             taken_at=datetime.now(UTC),
             filters=_filters_before_shortlist(remote, label_prefix),
+            can_have_rows=can_have_rows(remote, profile_known=plextv.home_profile_known(remote.id)),
         )
         if dry_run:
             logger.info("[dry-run] {}: would snapshot filters before the first write", user.username)

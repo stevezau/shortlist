@@ -167,6 +167,13 @@ function renderPage(client?: QueryClient) {
 }
 
 describe("UsersPage", () => {
+  it("has the switch for new people, with nobody on the list too", async () => {
+    getSettings.mockResolvedValue({ "users.auto_enable": false });
+    getUsers.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByRole("switch", { name: "Turn new people on automatically" })).not.toBeChecked();
+  });
+
   it("finds people by display or Plex name and filters their current status", async () => {
     getUsers.mockResolvedValue([SARAH, { ...MIKE, display_name: "Michael", prefs: { paused: true } }]);
     renderPage();

@@ -41,12 +41,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import UserType
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
-from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services import job_catalog, jobs
-from shortlist.server.settings_store import DetachedSettings, SettingsStore
+from shortlist.server.settings_store import PEOPLE_JOINED_KEY, DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
 
 #: Every event the owner can switch on, in the order the settings card lists them.
@@ -453,30 +451,22 @@ def after_people_saved(sessions) -> None:
 
 
 def _check_joined(sessions, _current_version: str) -> None:
-    """`person.joined`, for the people saved since the last time this looked.
+    """`person.joined`, for the people `add_new_person` counted since the last time this looked.
 
-    The first look only records where to start, so an upgrade does not announce everyone. The mark moves on every
-    look, so ticking the event later does not announce earlier joiners.
+    The count is cleared on every look, so ticking the event later does not announce earlier joiners.
     """
     with sessions() as session:
         store = SettingsStore(session)
-        newest = session.query(func.max(User.id)).scalar()
-        if newest is None:
+        joined = store.get(PEOPLE_JOINED_KEY)
+        if not joined:
             return
-        seen = store.get("notify.webhook.people_seen")
-        if seen == newest:
-            return
-        store.set("notify.webhook.people_seen", newest)
-        if seen is None or not _wanted(session, "person.joined"):
-            return
-        joined = session.query(User.enabled).filter(
-            User.id > seen, User.id <= newest, User.user_type != UserType.OWNER.value, *ON_SERVER
+        item = notifications.people_joined_alert(
+            joined.get("on", 0), joined.get("off", 0), session.query(func.max(User.id)).scalar()
         )
-        states = [enabled for (enabled,) in joined]
-        if not states:
-            return
-        item = notifications.people_joined_alert(sum(states), len(states) - sum(states), newest)
-    _queue(sessions, "person.joined", item)
+        wanted = _wanted(session, "person.joined")
+        store.set(PEOPLE_JOINED_KEY, {})
+    if wanted:
+        _queue(sessions, "person.joined", item)
 
 
 def _check_privacy(sessions, _current_version: str) -> None:

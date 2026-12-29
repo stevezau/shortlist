@@ -19,6 +19,7 @@ import pytest
 import respx
 
 from shortlist.engine.models import RunReport, UserRunReport
+from shortlist.server.db.adapters import add_new_person
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
@@ -502,7 +503,7 @@ class TestAuthHeader:
         assert {
             "notify.webhook.privacy_sent_at",
             "notify.webhook.requests_seen",
-            "notify.webhook.people_seen",
+            "notify.webhook.people_joined",
             "notify.webhook.update_sent",
         } <= PRIVATE_KEYS
 
@@ -511,17 +512,19 @@ def _raise(*_args, **_kwargs):
     raise RuntimeError("unavailable")
 
 
-def seed_person(sessions, name: str, *, enabled: bool = False, **fields) -> None:
+def person_joins(sessions, name: str, *, enabled: bool = False) -> None:
     with sessions() as session:
+        SettingsStore(session).set("users.auto_enable", enabled)
         account_id = 700 + session.query(User).count()
-        session.add(User(plex_account_id=account_id, username=name, slug=name, enabled=enabled, **fields))
+        add_new_person(session, plex_account_id=account_id, username=name, can_have_rows=True)
         session.commit()
 
 
 class TestPersonJoined:
-    def test_the_first_look_announces_nobody(self, seeded_sessions, secrets):
+    def test_people_saved_before_the_upgrade_are_not_announced(self, seeded_sessions, secrets):
         configure(seeded_sessions, secrets, events=["person.joined"])
-        seed_person(seeded_sessions, "sarah")
+        with seeded_sessions() as session:
+            assert session.query(User).count() > 0
         notify.after_people_saved(seeded_sessions)
         assert queued(seeded_sessions) == []
 
@@ -536,10 +539,8 @@ class TestPersonJoined:
     )
     def test_two_joiners_are_one_message_that_names_nobody(self, seeded_sessions, secrets, enabled, body):
         configure(seeded_sessions, secrets, events=["person.joined"])
-        seed_person(seeded_sessions, "jess")
-        notify.after_people_saved(seeded_sessions)
-        seed_person(seeded_sessions, "sarah", enabled=enabled[0])
-        seed_person(seeded_sessions, "mike", enabled=enabled[1])
+        person_joins(seeded_sessions, "sarah-new", enabled=enabled[0])
+        person_joins(seeded_sessions, "mike-new", enabled=enabled[1])
         notify.after_run(seeded_sessions, make_run(seeded_sessions), "1.9.0")
         notify.after_run(seeded_sessions, make_run(seeded_sessions), "1.9.0")
         [item] = queued(seeded_sessions)
@@ -551,32 +552,26 @@ class TestPersonJoined:
         assert item["action_url"] == "/users"
         assert_names_nobody(item)
 
+    def test_each_message_has_its_own_id(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        for name in ("sarah-new", "mike-new"):
+            person_joins(seeded_sessions, name)
+            notify.after_people_saved(seeded_sessions)
+        first, second = queued(seeded_sessions)
+        assert first["title"] == second["title"] == "1 person joined your Plex server"
+        assert first["id"] != second["id"]
+
     def test_ticking_the_event_later_does_not_announce_earlier_joiners(self, seeded_sessions, secrets):
         configure(seeded_sessions, secrets, events=["run.failed"])
-        seed_person(seeded_sessions, "jess")
-        notify.after_people_saved(seeded_sessions)
-        seed_person(seeded_sessions, "sarah")
+        person_joins(seeded_sessions, "sarah-new")
         notify.after_people_saved(seeded_sessions)
         configure(seeded_sessions, secrets, events=["person.joined"])
         notify.after_people_saved(seeded_sessions)
         assert queued(seeded_sessions) == []
 
-    def test_the_owner_and_people_no_longer_on_the_server_are_not_counted(self, seeded_sessions, secrets):
-        configure(seeded_sessions, secrets, events=["person.joined"])
-        seed_person(seeded_sessions, "jess")
-        notify.after_people_saved(seeded_sessions)
-        seed_person(seeded_sessions, "admin", user_type="owner")
-        seed_person(seeded_sessions, "kim", departed_at=datetime.now(UTC))
-        seed_person(seeded_sessions, "sarah")
-        notify.after_people_saved(seeded_sessions)
-        [item] = queued(seeded_sessions)
-        assert item["title"] == "1 person joined your Plex server"
-
     @pytest.mark.parametrize("kind", ["privacy.sync", "sync.users"])
     def test_a_finished_job_that_can_save_an_account_announces_it(self, seeded_sessions, secrets, kind):
         configure(seeded_sessions, secrets, events=["person.joined"])
-        seed_person(seeded_sessions, "jess")
-        notify.after_people_saved(seeded_sessions)
-        seed_person(seeded_sessions, "sarah")
+        person_joins(seeded_sessions, "sarah-new")
         jobs._finish(seeded_sessions, make_job(seeded_sessions, kind), result={})
         assert events_queued(seeded_sessions) == ["person.joined"]
