@@ -269,6 +269,9 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     (result) => (result.diff?.added?.length ?? 0) + (result.diff?.kept?.length ?? 0) > 0,
   );
 
+  // Nobody's own results mention a row that is the same for everyone.
+  const notBuilt = (savedRun.data?.shared_rows ?? []).filter((row) => row.status === "error" || row.status === "skipped");
+
   const privacy = savedRun.data?.privacy;
   const flaggedNames = new Set(privacyWarnings(privacy).map((name) => name.toLowerCase()));
   const writeFailed = privacy?.write_failed ?? [];
@@ -412,6 +415,15 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 </p>
               )}
             </div>
+          )}
+          {notBuilt.length > 0 && (
+            <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
+              {notBuilt.map((row) => (
+                <li key={row.collection_slug} className="[overflow-wrap:anywhere]">
+                  “{row.row_title || row.collection_slug}” wasn’t built. {row.reason ?? (row.error && errorBucket(row.error))}
+                </li>
+              ))}
+            </ul>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             {/* The saved run id keeps the start block away, so this is the only way to try again here. */}

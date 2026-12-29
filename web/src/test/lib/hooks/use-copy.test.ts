@@ -56,4 +56,52 @@ describe("useCopy", () => {
     expect(writeText.mock.calls).toEqual([["later"]]);
     expect(result.current.state).toBe("copied");
   });
+
+  describe("over plain HTTP, where browsers offer no clipboard", () => {
+    const copied: string[] = [];
+    let allowed = true;
+
+    beforeEach(() => {
+      copied.length = 0;
+      allowed = true;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: () => {
+          const box = document.activeElement as HTMLTextAreaElement;
+          copied.push(box.value.slice(box.selectionStart, box.selectionEnd));
+          return allowed;
+        },
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, "execCommand");
+      document.body.replaceChildren();
+    });
+
+    it("copies all of the text, leaves nothing behind and gives the focus back", async () => {
+      const button = document.body.appendChild(document.createElement("button"));
+      button.focus();
+      const { result } = renderHook(() => useCopy());
+
+      act(() => result.current.copy("WXYZ-1234"));
+      await settle();
+
+      expect(copied).toEqual(["WXYZ-1234"]);
+      expect(result.current.state).toBe("copied");
+      expect(document.querySelector("textarea")).toBeNull();
+      expect(button).toHaveFocus();
+    });
+
+    it("says so when the browser refuses", async () => {
+      allowed = false;
+      const { result } = renderHook(() => useCopy());
+
+      act(() => result.current.copy("WXYZ-1234"));
+      await settle();
+
+      expect(result.current.state).toBe("error");
+      expect(document.querySelector("textarea")).toBeNull();
+    });
+  });
 });

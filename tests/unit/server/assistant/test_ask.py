@@ -507,6 +507,18 @@ def test_limits_stop_the_question(env):
     assert len(spender.seen) == 2
 
 
+def test_the_docs_can_only_be_searched_so_often_for_one_question(env):
+    look = calls(("shortlist_search_docs", {"words": "schedule"}))
+    curator = ScriptedCurator(*[look] * (ask.MAX_DOC_SEARCHES + 1), DONE)
+
+    result = _ask(env, curator)
+
+    *found, last = [message[0] for message in curator.seen[-1][1] if isinstance(message, list)]
+    assert [answer.is_error for answer in found] == [False] * ask.MAX_DOC_SEARCHES
+    assert (last.is_error, last.text) == (True, ask._ENOUGH_SEARCHES)
+    assert result.text == DONE.text
+
+
 def test_cancel_makes_no_further_call(env):
     cancelled = asyncio.Event()
 

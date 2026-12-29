@@ -121,6 +121,9 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **Copy** buttons now work when you open Shortlist over plain http, as most home servers do. ([#PRNUM](https://github.com/stevezau/shortlist/pull/PRNUM))
+- Going between pages with full page loads could leave Shortlist hanging for up to 30 seconds. ([#PRNUM](https://github.com/stevezau/shortlist/pull/PRNUM))
+- The end of setup now names a row for everyone that wasn't built, and says why. ([#PRNUM](https://github.com/stevezau/shortlist/pull/PRNUM))
 - In setup, pressing **Next** on **Users** before everyone had loaded left nobody switched on, so no rows were built. **Next** now waits for the list.
 - The results at the end of setup no longer show one person the same poster twice.
 - When Plex doesn't put someone's rows on Home, or plex.tv doesn't confirm their share filter, the run page and setup name the failure beside that person. ([#373](https://github.com/stevezau/shortlist/pull/373))

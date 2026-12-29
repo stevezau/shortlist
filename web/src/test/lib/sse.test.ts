@@ -204,4 +204,25 @@ describe("useSSE", () => {
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
   });
+
+  it("lets go of the connection while the browser holds the page for Back, and catches up when it is shown", () => {
+    const onReconnect = vi.fn();
+    const { unmount } = renderHook(() => useSSE({ onReconnect }));
+    const first = latestSource();
+    act(() => first.emit("hello", {}));
+
+    act(() => void window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(first.closed).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => latestSource().emit("hello", {}));
+    expect(onReconnect).toHaveBeenCalledOnce();
+
+    unmount();
+    act(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
 });

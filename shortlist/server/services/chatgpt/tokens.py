@@ -127,9 +127,11 @@ def start_sign_in(state) -> str:
     """The address the owner opens. It replaces any sign-in already waiting."""
     host = host_id(state)
     saved, client = _read(state)
+    with _lock:  # For one try only: if that fails too, the next one registers again.
+        issued, state.chatgpt_issued = getattr(state, "chatgpt_issued", ""), ""
     url, pending = oauth.start(
         host_id=host,
-        client_id=client.get("client_id", ""),
+        client_id=client.get("client_id", "") or issued,
         id_token=(saved or {}).get("id_token", ""),
         email=client.get("email", ""),
     )
@@ -152,7 +154,9 @@ def finish_sign_in(state, address: str) -> None:
     query = oauth.read_callback(address)
     with _lock:
         pending = getattr(state, "chatgpt_pending", None)
-        if pending is None or time.monotonic() > pending.expires_at:
+        if pending is None:
+            raise oauth.SignInError(oauth.SPENT)
+        if time.monotonic() > pending.expires_at:
             state.chatgpt_pending = None
             raise oauth.SignInError(oauth.TIMED_OUT)
         if not oauth.same_state(query, pending):
@@ -160,7 +164,12 @@ def finish_sign_in(state, address: str) -> None:
         state.chatgpt_pending = None
 
         client_id, code = oauth.issued_client_id(query, pending)
-        response, claims = oauth.exchange(client_id, code, pending.verifier, pending.nonce)
+        try:
+            response, claims = oauth.exchange(client_id, code, pending.verifier, pending.nonce)
+        except oauth.CodeRefusedError:
+            if not pending.client_id:
+                state.chatgpt_issued = client_id
+            raise
         saved, previous = _read(state)
         if saved and previous and (previous.get("client_id"), previous.get("subject")) != (client_id, claims["sub"]):
             _drop(client_id, response)
