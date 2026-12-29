@@ -1424,14 +1424,17 @@ export function useNotifications() {
   });
 }
 
-export function useDismissNotification() {
+/** `quiet` shows no message on failure, for a click whose main effect already happened. */
+export function useDismissNotification({ quiet = false }: { quiet?: boolean } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
     // A toast, because the panel has no room for a message and may be closed by the time it fails.
-    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
+    onError: (error) => {
+      if (!quiet) toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again."));
+    },
   });
 }
 
