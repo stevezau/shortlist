@@ -187,3 +187,13 @@ def test_ask_grant_is_hidden_and_gets_no_credential(client):
     repository.revoke_grant(grant.grant_id)
     again = ensure_ask_grant(sessions, OWNER_ID)
     assert again.access_role == "manage" and again.revision > grant.revision
+
+
+def test_a_bug_report_reaches_the_panel_and_only_when_there_is_one(client, monkeypatch):
+    report = {"title": "A row fails", "what_happened": "It fails.", "expected": "It works.", "error": ""}
+    _provide(client, monkeypatch, ScriptedCurator(calls(("shortlist_report_bug", report)), DONE, DONE))
+
+    with_one = _events(client.post("/api/assistant/ask", json=QUESTION))[-1]
+    without = _events(client.post("/api/assistant/ask", json=QUESTION))[-1]
+
+    assert (with_one["bug_report"], without["bug_report"]) == (report, None)

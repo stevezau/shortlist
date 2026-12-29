@@ -287,6 +287,11 @@ function onServer({ found, held }: AgentStep): string {
   return held != null && held !== found ? `${held} on your server, ${found} can go in the row` : `${found} on your server`;
 }
 
+/** The look-ups, without the step that hands the list over. */
+export function lookUps(steps: AgentStep[]): AgentStep[] {
+  return steps.filter((step) => step.tool !== "build_row");
+}
+
 /** One look-up in words: what was asked, and what came back. */
 export function stepWords(step: AgentStep): { title: string; detail: string } {
   const { tool, asked, found, order } = step;

@@ -306,4 +306,22 @@ describe("Ask Shortlist", () => {
 
     expect(await screen.findByText(words, { exact: false })).toBeInTheDocument();
   });
+
+  it("a bug report can be read, changed, looked for and opened on GitHub, and sends nothing itself", async () => {
+    const report = { title: "Seasonal row fails", what_happened: "It fails.", expected: "It works.", error: "KeyError" };
+    answer({ ...done("This looks like a bug."), bug_report: report } as AskEvent);
+    await askQuestion("Why does it fail?");
+
+    expect(await screen.findByText("Bug report, ready to send")).toBeInTheDocument();
+    expect(screen.getByText("Nothing is sent until you press Submit on GitHub.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Read and edit" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "What happened" }), " Every night.");
+
+    const onGitHub = new URL(screen.getByRole<HTMLAnchorElement>("link", { name: "Open on GitHub" }).href);
+    expect(onGitHub.pathname).toBe("/stevezau/shortlist/issues/new");
+    expect(onGitHub.searchParams.get("title")).toBe("Seasonal row fails");
+    expect(onGitHub.searchParams.get("body")).toContain("It fails. Every night.");
+    const looked = new URL(screen.getByRole<HTMLAnchorElement>("link", { name: "See if it’s already reported" }).href);
+    expect(looked.searchParams.get("q")).toBe("is:issue (Seasonal OR fails)");
+  });
 });

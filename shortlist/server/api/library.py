@@ -43,6 +43,17 @@ class LibraryMatchOut(PassthroughModel):
     minutes: int | None = Field(description="A film's length, or a show's usual episode length.")
 
 
+class LibraryAskedPartOut(PassthroughModel):
+    kind: Literal["like", "without", "media"]
+    name: str = Field(description="The title, genre, person or words it names, or Films or Shows.")
+    rest: str = Field(description="The search that is left when this part is taken off. Empty when nothing is.")
+
+
+class LibraryUnderstoodOut(PassthroughModel):
+    words: str = Field(description="The words left to search for once the parts are read. May be empty.")
+    parts: list[LibraryAskedPartOut]
+
+
 class LibraryFoundOut(PassthroughModel):
     named: list[LibraryMatchOut] = Field(description="Titles with every searched word in their name.")
     close: list[LibraryMatchOut] = Field(description="When no name has them: titles spelled almost like the words.")
@@ -55,6 +66,9 @@ class LibraryFoundOut(PassthroughModel):
     )
     total: int | None = Field(
         default=None, description="With filters alone, how many titles fit them. `found` lists the first."
+    )
+    understood: LibraryUnderstoodOut | None = Field(
+        default=None, description="What was read out of words such as “films like Heat, without Ronin”."
     )
 
 

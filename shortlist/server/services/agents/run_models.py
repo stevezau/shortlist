@@ -23,3 +23,12 @@ class AgentStepOut(PassthroughModel):
         default_factory=list,
         description="The first 40 titles or web pages found. Empty for the finished list and for older runs.",
     )
+    terms: list[str] = Field(
+        default_factory=list,
+        description="What was asked in its separate parts, such as a genre and a length. Empty for older runs.",
+    )
+    keys: list[int] = Field(
+        default_factory=list,
+        description="Plex keys of the first 12 titles in `names`, in the same order. Empty for web pages.",
+    )
+    seen: int | None = Field(default=None, description="How many titles it could choose from after this look-up.")

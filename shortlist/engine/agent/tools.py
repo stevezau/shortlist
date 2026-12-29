@@ -38,6 +38,8 @@ WEB_RESULTS = 5
 _PLOT_MAX = 160
 _SNIPPET_MAX = 600
 _ASKED_MAX = 240
+#: Longest one part of what was asked for, as the owner reads it.
+_TERM_MAX = 80
 _GENRES_MAX = 10
 #: Most titles a list may ask the owner for.
 MISSING_MAX = 10
@@ -63,6 +65,10 @@ class Answer:
     found: int = 0
     #: What was found: titles with their year, or the web pages' own titles.
     names: tuple[str, ...] = ()
+    #: ``asked`` in its separate parts, such as a genre and a length.
+    terms: tuple[str, ...] = ()
+    #: The library's own keys of the titles in ``names``, in the same order. Empty for anything but library titles.
+    keys: tuple[int, ...] = ()
     is_error: bool = False
     #: For `check_titles` and `trending`: how many the libraries hold, whether or not they may go in the row.
     held: int | None = None
@@ -96,6 +102,10 @@ def _of_ten(percents: _Range) -> _Range:
 
 def _names(rows: Sequence[TitleRow]) -> tuple[str, ...]:
     return tuple(title_with_year(row.title, row.year) for row in rows)
+
+
+def _keys(rows: Sequence[TitleRow]) -> tuple[int, ...]:
+    return tuple(row.rating_key for row in rows)
 
 
 def _filter_words(numbers: dict[str, int], rating: object, percents: dict[str, _Range]) -> list[str]:
@@ -509,6 +519,8 @@ class Toolbox:
             _cut_at_word(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
             _names(rows),
+            tuple(one_line(a, _TERM_MAX) for a in asked if a),
+            _keys(rows),
             order=order,
         )
 
@@ -595,7 +607,7 @@ class Toolbox:
         allowed = [row for row in held if self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
         text = self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending."
-        return Answer(text, asked, len(allowed), _names(allowed), held=len(held))
+        return Answer(text, asked, len(allowed), _names(allowed), (asked,), _keys(allowed), held=len(held))
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:
@@ -611,7 +623,7 @@ class Toolbox:
         blocks = [f"{one_line(r.title, 120)}: {one_line(r.text, _SNIPPET_MAX)}" for r in results]
         body = "\n".join(blocks).replace("<", "(").replace(">", ")")[:TEXT_MAX]
         pages = tuple(one_line(r.title, 120) for r in results)
-        return Answer(f"<web_results>\n{body}\n</web_results>", asked, len(results), pages)
+        return Answer(f"<web_results>\n{body}\n</web_results>", asked, len(results), pages, (asked,))
 
     def _check_titles(self, arguments: dict) -> Answer:
         given = arguments.get("names")
@@ -632,7 +644,8 @@ class Toolbox:
             else:
                 rows.append(row)
         listed = self._rows(rows, absent, _REFUSED_COLUMNS)
-        return Answer(listed, f"{len(names)} titles", len(rows), _names(rows), held=held)
+        asked = tuple(one_line(name, _TERM_MAX) for name in names)
+        return Answer(listed, f"{len(names)} titles", len(rows), _names(rows), asked, _keys(rows), held=held)
 
     def _named(self, title: str, year: int | None, media: Sequence[MediaType] = ()) -> TitleRow | None:
         """The library's title of that name: exact first, then ignoring case and punctuation.
@@ -671,11 +684,13 @@ class Toolbox:
 
     def _popular_here(self, arguments: dict) -> Answer:
         rows = self._held([(p.media, p.tmdb_id) for p in self._popular or ()])[:LINES_MAX]
-        return Answer(self._rows(rows) or "Nothing popular here fits this row.", "", len(rows), _names(rows))
+        said = self._rows(rows) or "Nothing popular here fits this row."
+        return Answer(said, "", len(rows), _names(rows), keys=_keys(rows))
 
     def _their_watchlist(self, arguments: dict) -> Answer:
         rows = self._held(self._watchlist or ())[:LINES_MAX]
-        return Answer(self._rows(rows) or "Nothing on their Watchlist fits this row.", "", len(rows), _names(rows))
+        said = self._rows(rows) or "Nothing on their Watchlist fits this row."
+        return Answer(said, "", len(rows), _names(rows), keys=_keys(rows))
 
     def _similar_titles(self, arguments: dict) -> Answer:
         like = one_line(arguments.get("like"), 150)
@@ -696,7 +711,10 @@ class Toolbox:
         listed = [
             row for row in _turns(suggested, matched) if (row.media, row.tmdb_id) != (anchor.media, anchor.tmdb_id)
         ][:LINES_MAX]
-        return Answer(self._rows(listed) or "Nothing like it fits this row.", asked, len(listed), _names(listed))
+        said = self._rows(listed) or "Nothing like it fits this row."
+        # Asked for by an ID of ours, it is shown by its name.
+        term = f"like {title_with_year(anchor.title, anchor.year)}"
+        return Answer(said, asked, len(listed), _names(listed), (term,), _keys(listed))
 
     def _alike(self, anchor: TitleRow) -> list[TitleRow]:
         """Library titles like ``anchor``: by meaning, else by the words they share."""

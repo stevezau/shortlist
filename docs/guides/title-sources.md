@@ -124,6 +124,9 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+- Say "like" and a title to find ones close to it, and "not" or "without" to leave something out: a title, a genre, a
+  person, or a thing in the story. "Films like The Matrix but not Inception" and "small towns without zombies" both
+  work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
@@ -140,9 +143,14 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
+### Similar titles
+
+On the **Similar titles** tab, type a film or show you own and press **Find similar**. You get the titles you own that
+are closest to it. If several have that name, it asks which one you mean.
+
 ### Let AI pick
 
-Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+Use the **Let AI pick** tab on the **Library** page when a search isn't enough, or to try out your AI, such as "new films from 2024 to 2026
 they would like". It needs an AI provider. An [AI plan](ai.md#use-an-ai-plan) works too when you pick
 for anyone.
 
@@ -152,10 +160,11 @@ titles and you want older ones too, say "any year" in your request.
 1. Say what you are looking for, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
-3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens.
+3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
+   what the AI asked for and what came back.
 
-You get titles from your library with a reason for each. Under **What it looked up**, click a count such as
-**31 titles** to see what that look-up found. **Make an AI row from this** opens a new
+You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
+click a count such as **31 titles** for everything that look-up found. **Make an AI row from this** opens a new
 [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 

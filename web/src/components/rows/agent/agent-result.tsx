@@ -44,14 +44,26 @@ function MissingTitles({ missing }: { missing: AgentRun["missing"] }) {
 }
 
 /** Why there is no list, what was looked up before it stopped and what that cost. */
-export function AgentFailure({ run, message, level = 4 }: { run: AgentRun; message: string; level?: 2 | 4 }) {
+export function AgentFailure({
+  run,
+  message,
+  level = 4,
+  lookedUp,
+}: {
+  run: AgentRun;
+  message: string;
+  level?: 2 | 4;
+  /** Shown in place of the plain list of look-ups. */
+  lookedUp?: ReactNode;
+}) {
   const Heading = `h${level}` as const;
   return (
     <div className="space-y-4">
       <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
         {message}
       </p>
-      {run.steps.length > 0 && (
+      {lookedUp}
+      {!lookedUp && run.steps.length > 0 && (
         <div className="space-y-1">
           <Heading className="text-sm font-semibold">What it looked up</Heading>
           <AgentSteps steps={run.steps} />
@@ -63,7 +75,7 @@ export function AgentFailure({ run, message, level = 4 }: { run: AgentRun; messa
 }
 
 /** What a look-up found, behind its count. */
-function Found({ names, detail, total }: { names: string[]; detail: string; total: number }) {
+export function Found({ names, detail, total }: { names: string[]; detail: string; total: number }) {
   if (names.length === 0) return <span className="block text-muted-foreground">{detail}</span>;
   return (
     <details>
@@ -104,8 +116,19 @@ export function AgentSteps({ steps }: { steps: AgentStep[] }) {
   );
 }
 
-/** A finished list: its name and idea, the titles, and what was looked up. `level` is its heading's. */
-export function AgentList({ run, level = 4, action }: { run: AgentRun; level?: 2 | 4; action?: ReactNode }) {
+/** A finished list: its name and idea, the titles, and what was looked up. `level` is its heading's, and `lookedUp`
+ *  takes the place of the plain list of look-ups. */
+export function AgentList({
+  run,
+  level = 4,
+  action,
+  lookedUp,
+}: {
+  run: AgentRun;
+  level?: 2 | 4;
+  action?: ReactNode;
+  lookedUp?: ReactNode;
+}) {
   const Heading = `h${level}` as const;
   const Subheading = level === 2 ? "h3" : "h4";
   return (
@@ -119,7 +142,8 @@ export function AgentList({ run, level = 4, action }: { run: AgentRun; level?: 2
       </div>
       <AgentPicks picks={run.picks} />
       {run.missing.length > 0 && <MissingTitles missing={run.missing} />}
-      {run.steps.length > 0 && (
+      {lookedUp}
+      {!lookedUp && run.steps.length > 0 && (
         <div className="space-y-1">
           <Subheading className="text-sm font-semibold">What it looked up</Subheading>
           <AgentSteps steps={run.steps} />

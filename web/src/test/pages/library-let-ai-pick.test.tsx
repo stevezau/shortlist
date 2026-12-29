@@ -122,6 +122,7 @@ describe("Let AI pick on the Library page", () => {
 
   it("opens a look-up to the titles it found, and says how many are not named", async () => {
     renderAt("/library?tab=ai&run=5");
+    await userEvent.click(await screen.findByText("How it got here"));
     await userEvent.click(await screen.findByText("42 titles"));
 
     expect(screen.getByText("Ronin (1998)")).toBeVisible();
@@ -321,5 +322,49 @@ describe("Let AI pick on the Library page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Ask for something narrower.");
     expect(screen.getByText("42 titles")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
+  });
+
+  it("shows each look-up as it happens: what was asked for, what came back and what it does now", async () => {
+    const step = {
+      tool: "search_library",
+      asked: "Comedy, up to 100 minutes",
+      terms: ["Comedy", "up to 100 minutes"],
+      found: 25,
+      held: null,
+      order: null,
+      names: ["Heat (1995)"],
+      keys: [1, 2, 3, 4, 5, 6, 7, 8],
+      seen: 41,
+    };
+    api.getAgentRun.mockResolvedValue(run({ status: "running", steps: [step], picks: [], finished_at: null }));
+    renderAt("/library?tab=ai&ask=Clever+thrillers&run=5");
+
+    const doing = await screen.findByRole("region", { name: "Looking for titles" });
+    expect(await within(doing).findByText("Searched your library")).toBeInTheDocument();
+    expect(within(doing).getByText("Clever thrillers")).toBeInTheDocument();
+    expect(within(doing).getByText("Comedy")).toBeInTheDocument();
+    expect(within(doing).getByText("up to 100 minutes")).toBeInTheDocument();
+    expect(within(doing).getByText("25 titles")).toBeInTheDocument();
+    expect(doing.querySelectorAll("img")).toHaveLength(6);
+    expect(within(doing).getByText("+19")).toBeInTheDocument();
+    expect(within(doing).getByText("Choosing from 41 titles")).toBeInTheDocument();
+    expect(within(doing).getByText(/, 1 look-up$/)).toBeInTheDocument();
+  });
+
+  it("puts the list first and folds the look-ups away, without the step that hands the list over", async () => {
+    renderAt("/library?tab=ai&run=5");
+
+    const summary = await screen.findByText("How it got here");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("1 look-up")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Titles" });
+    expect(list.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows a run from before the parts of a request were kept", async () => {
+    renderAt("/library?tab=ai&run=5");
+    await userEvent.click(await screen.findByText("How it got here"));
+
+    expect(screen.getByText("from 2024 to 2026")).toBeVisible();
   });
 });

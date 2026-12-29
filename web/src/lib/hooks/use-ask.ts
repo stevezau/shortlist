@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { apiErrorMessage, streamAsk, type AskEvent } from "@/lib/api";
+import { apiErrorMessage, streamAsk, type AskBugReport, type AskEvent } from "@/lib/api";
 
 /** One line of the conversation. It lives in this tab only; a later question sends the recent ones back. */
 export interface AskTurn {
@@ -10,6 +10,7 @@ export interface AskTurn {
   changeIds: string[];
   error: string | null;
   stopped?: boolean;
+  bugReport?: AskBugReport | null;
 }
 
 /** The server's own limits on what one question may carry. */
@@ -51,7 +52,15 @@ export function useAsk() {
         (event: AskEvent) => {
           if (controller.signal.aborted) return;
           if (event.type === "status") setStatus(event.text);
-          else add({ role: "assistant", text: event.text, changeIds: event.change_ids, error: event.error });
+          else {
+            add({
+              role: "assistant",
+              text: event.text,
+              changeIds: event.change_ids,
+              error: event.error,
+              bugReport: event.bug_report,
+            });
+          }
         },
         controller.signal,
       );

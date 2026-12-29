@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useLocation } from "react-router";
 
 import { AskAnswer } from "@/components/ask/ask-answer";
+import { AskBugReportCard } from "@/components/ask/ask-bug-report-card";
 import { AskChangeCard } from "@/components/ask/ask-change-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +20,7 @@ const SUGGESTIONS = [
   "Why was a title picked for someone?",
   "How do I change when rows update?",
   "Set up a Christmas row",
+  "Something isn’t working. Is it a bug?",
 ];
 
 /** ``provider`` is a saved provider's id, or "plan:" and a plan's id: both have a "google". */
@@ -186,6 +188,7 @@ export function AskPanel({
                       {turn.error}
                     </p>
                   )}
+                  {turn.bugReport && <AskBugReportCard report={turn.bugReport} />}
                   {turn.changeIds.map((changeId) => (
                     <AskChangeCard
                       key={changeId}

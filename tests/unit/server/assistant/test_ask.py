@@ -112,6 +112,7 @@ def test_the_panels_own_look_ups_are_not_mcp_tools(env):
             "find_picks",
             "server_status",
             "search_library",
+            "report_bug",
         )
     }
 
@@ -124,6 +125,7 @@ def test_the_panels_own_look_ups_are_not_mcp_tools(env):
         ("find_picks", {"title": "x"}),
         ("server_status", {}),
         ("search_library", {"words": "x"}),
+        ("report_bug", {"title": "x", "what_happened": "x", "expected": "x"}),
     ],
 )
 def test_a_look_up_needs_the_permission_for_what_it_reads(env, monkeypatch, tool, arguments):
@@ -498,7 +500,7 @@ def test_limits_stop_the_question(env):
     assert "Answer now" in steps.seen[-1][1][-1].text
     # A model that looks things up regardless is no longer offered anything to look up with.
     assert set(steps.offered[-2]) > ask._PLAN_TOOLS
-    assert set(steps.offered[-1]) == ask._PLAN_TOOLS
+    assert set(steps.offered[-1]) == ask._PLAN_TOOLS | {ask._REPORT_TOOL}
 
     spender = ScriptedCurator(*[look] * 9, tokens=100_000)
     assert _ask(env, spender).error == ask.TOO_MANY_STEPS
@@ -568,3 +570,26 @@ def test_ask_run_dispatches_without_mcp_url(run_env, client):
         else:
             with pytest.raises(ChangeError, match="access is disabled"):
                 validate_execution_in_session(session, run_env, run)
+
+
+REPORT = {"title": "A row fails", "what_happened": "Run fails.", "expected": "Run finishes.", "error": "KeyError: 7"}
+
+
+def test_a_bug_report_is_shown_to_the_owner_and_the_model_is_told_nothing_was_sent(env):
+    curator = ScriptedCurator(calls(("shortlist_report_bug", REPORT)), DONE)
+
+    result = _ask(env, curator)
+
+    assert result.bug_report is not None
+    assert result.bug_report.view() == REPORT
+    (told,) = curator.seen[1][1][-1]
+    assert "Nothing was sent" in told.text and not told.is_error
+
+
+def test_a_bug_report_with_nothing_in_it_goes_back_to_the_model(env):
+    curator = ScriptedCurator(calls(("shortlist_report_bug", {**REPORT, "what_happened": " "})), DONE)
+
+    result = _ask(env, curator)
+
+    assert result.bug_report is None
+    assert curator.seen[1][1][-1][0].is_error

@@ -34,7 +34,8 @@ from shortlist.engine.curator.base import (
     UserText,
 )
 from shortlist.engine.models import MAX_RUNTIME_MINUTES
-from shortlist.server.assistant import ask_lookups, docs
+from shortlist.server.assistant import ask_bug_report, ask_lookups, docs
+from shortlist.server.assistant.ask_bug_report import BugReport
 from shortlist.server.assistant.policy import AuthGrantPolicy
 from shortlist.server.assistant.review_wording import review_lines
 from shortlist.server.assistant.tools import register_tools
@@ -95,8 +96,10 @@ ASK_TOOLS = _PLAN_TOOLS | frozenset(
         "find_picks",
         "server_status",
         "search_library",
+        "report_bug",
     )
 )
+_REPORT_TOOL = f"{_PREFIX}report_bug"
 
 #: For each kind of change, the parts of its request that say what it is done to. Two plans with the same ones are
 #: one card, the newest.
@@ -133,6 +136,10 @@ REPLACED = (
     "{lines}\n"
     "If the owner wants any of that too, prepare one change that holds everything."
 )
+REPORTED = (
+    "The owner now sees the bug report on a card, with a button that opens it on GitHub. Nothing was sent, and you "
+    "cannot send it. Say in a sentence or two what is wrong and why it looks like a bug in Shortlist."
+)
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
@@ -151,6 +158,11 @@ Asked whether anything is wrong or failing, use shortlist_server_status. Never s
 Asked why a title was picked, use shortlist_find_picks and give the reason it recorded. Asked with no title or person \
 named, ask which one they mean.
 A list that shows only its newest entries leaves the rest out: someone missing from it is not proof of anything.
+When something doesn't work, look for the cause first: shortlist_server_status, the settings it uses, and the docs. If \
+one of them explains it, say how to fix it. If none does and Shortlist does something its docs say it shouldn't, or \
+fails with an error of its own, say it looks like a bug in Shortlist and call shortlist_report_bug. That is not for \
+Plex, an AI, Radarr or another app being down or refusing a key, and not for a feature Shortlist doesn't have. Asked \
+to report a bug, do the same, and ask what happened first if you can't tell. Never say a report was sent.
 Read shortlist_get_guide before you plan a change.
 Asked for a change, prepare it in the same answer, using Shortlist's own defaults for what the owner didn't say: \
 a new row is for everyone, in every library that suits it, and switched on. The card lists what differs from the \
@@ -170,6 +182,8 @@ class AskResult:
     change_ids: list[str] = field(default_factory=list)
     tokens: int = 0
     error: str | None = None
+    #: A bug report for the owner to read and send, the newest one written.
+    bug_report: BugReport | None = None
 
 
 def build_ask_server(state, grant: GrantContext) -> MCPServer:
@@ -278,6 +292,28 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         )
         return ask_lookups.search_library(state, words, media, filters, sort)
 
+    @look_up(
+        "report_bug",
+        "Write a bug report about Shortlist for the owner to read, edit and post on GitHub themselves. It sends "
+        "nothing. Use it only once server_status, the settings and the docs don't explain the problem. The report is "
+        "public: no names of people, no addresses, no titles anyone watched. title is one plain line that says what "
+        "goes wrong. what_happened says what was done and what went wrong, with the steps if you know them. expected "
+        "says what should have happened. error is the exact error text a tool gave you, or empty.",
+    )
+    def report_bug(title: str, what_happened: str, expected: str, error: str = "") -> dict[str, str]:
+        require_authorized(principal(), [Capability.ACTIVITY_READ, Capability.CONFIG_READ, Capability.PEOPLE_READ])
+        if not title.strip() or not what_happened.strip():
+            raise ToolError("Give a title and what happened.")
+        with state.sessions() as session:
+            return ask_bug_report.write(
+                session,
+                state.secrets,
+                title=title,
+                what_happened=what_happened,
+                expected=expected,
+                error=error,
+            ).view()
+
     return server
 
 
@@ -342,7 +378,16 @@ def _with_ask_defaults(call: ToolCall) -> dict:
     return {**call.arguments, "request": {**request, "values": {"enabled": True, **values}}}
 
 
-async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card]) -> ToolResult:
+def _status(tool: str) -> str:
+    """What the panel says while ``tool`` runs."""
+    if tool == _REPORT_TOOL:
+        return "Writing a bug report"
+    return "Preparing a change" if tool in _PLAN_TOOLS else "Looking things up"
+
+
+async def _call_tool(
+    state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card], result: AskResult
+) -> ToolResult:
     def answer(body: str, is_error: bool = False) -> ToolResult:
         return ToolResult(call.id, call.name, _for_the_model(body), is_error)
 
@@ -367,6 +412,9 @@ async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[st
         earlier = prepared.pop(card.about, None)
         prepared[card.about] = card
         return answer(PREPARED.format(lines=card.lines) + (REPLACED.format(lines=earlier.lines) if earlier else ""))
+    if call.name == _REPORT_TOOL:
+        result.bug_report = BugReport(**data)
+        return answer(REPORTED)
     kept = {key: value for key, value in data.items() if key not in ("next_action", "review_url")}
     return answer(json.dumps(kept))
 
@@ -438,15 +486,16 @@ async def run_ask(
                     return result
                 if call.name in ASK_TOOLS:
                     used.append(call.name)
-                on_status("Preparing a change" if call.name in _PLAN_TOOLS else "Looking things up")
-                answers.append(await _call_tool(state, server, call, prepared))
+                on_status(_status(call.name))
+                answers.append(await _call_tool(state, server, call, prepared, result))
                 result.change_ids = [card.change_id for card in prepared.values()]
             conversation.append(answers)
             # Each call carries the whole conversation, so the next one costs at least what this one did.
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:
                 # Not added to a look-up's answer: the system prompt says never to take instructions from those.
                 conversation.append(UserText(_ANSWER_NOW))
-                offered = [spec for spec in specs if spec.name in _PLAN_TOOLS]  # Some models look things up regardless.
+                cards = {*_PLAN_TOOLS, _REPORT_TOOL}
+                offered = [spec for spec in specs if spec.name in cards]  # Some models look things up regardless.
         result.error = TOO_MANY_STEPS
         return result
     finally:
