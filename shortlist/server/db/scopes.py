@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from shortlist.server.db.models import Run, User
 
 #: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
@@ -20,6 +23,11 @@ def gets_rows(user: User) -> bool:
     `privacy.py` skips it: plex.tv sets ``restricted`` alone for every Plex Home account.
     """
     return not (user.prefs or {}).get("paused") and not (user.restricted and user.restriction_profile)
+
+
+def people_with_rows(session: Session) -> list[User]:
+    """Everyone a run builds rows for."""
+    return [user for user in session.scalars(select(User).where(*BUILT_FOR)) if gets_rows(user)]
 
 
 #: A run of whole rows. A "watch" run refreshes the few rows a finished title touches and says nothing about the

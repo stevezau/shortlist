@@ -114,8 +114,21 @@ describe("Choose your rows, with an AI connected", () => {
   it("goes on showing a search that was already running, and can't start a second one", async () => {
     api.getRowIdeas.mockResolvedValue(RUNNING);
     open();
-    expect(await screen.findByText("Looking for ideas. This takes about a minute.")).toBeInTheDocument();
+    expect(await screen.findByText("Looking for ideas. This takes a minute or two.")).toBeInTheDocument();
     expect(within(await ideas()).getByRole("button", { name: /Find ideas/ })).toBeDisabled();
+  });
+
+  it("keeps asking about a running search until it has ended", async () => {
+    api.getRowIdeas.mockResolvedValueOnce(RUNNING).mockResolvedValue(foundIdeas());
+    open();
+    expect(await screen.findByText("Looking for ideas. This takes a minute or two.")).toBeInTheDocument();
+    expect(await screen.findByRole("listitem", { name: "Crooks and Capers" }, { timeout: 8000 })).toBeInTheDocument();
+  });
+
+  it("leaves tokens out for a plan that doesn't report them", async () => {
+    api.getRowIdeas.mockResolvedValue(foundIdeas({ run: { ...foundIdeas().run!, tokens: 0 } }));
+    open();
+    expect(await screen.findByText(/It took 35 seconds\./)).toBeInTheDocument();
   });
 
   it("says why a search failed and keeps the ideas found before it", async () => {

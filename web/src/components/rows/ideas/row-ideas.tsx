@@ -17,7 +17,7 @@ import type { AgentStatus, RowIdea } from "@/lib/types";
 /** Rows the owner's AI suggests from what Shortlist counted about this server. For an owner with an AI connected. */
 export function RowIdeas({ status }: { status: AgentStatus }) {
   const heading = useId();
-  const found = useRowIdeas(true);
+  const found = useRowIdeas();
   const find = useFindRowIdeas();
   const run = found.data?.run ?? null;
   const ideas = found.data?.ideas ?? [];
@@ -68,7 +68,7 @@ export function RowIdeas({ status }: { status: AgentStatus }) {
         <div className="space-y-2">
           <p className="flex items-center gap-3 text-sm font-medium">
             <Loader2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" />
-            Looking for ideas. This takes about a minute.
+            Looking for ideas. This takes a minute or two.
           </p>
           {run?.status === "running" && <AgentSteps steps={run.steps} />}
         </div>

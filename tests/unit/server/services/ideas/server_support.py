@@ -24,13 +24,11 @@ def server(
     people: int | None = None,
     sittings: tuple[Sitting, ...] = (),
     saved: dict[int, set[Key]] | None = None,
-    opened: set[Key] = frozenset(),
 ) -> Server:
     watched = watched or {}
-    seen = {key for theirs in watched.values() for key in theirs}
     everyone = range(1, (people or len(watched)) + 1)
     held = {(row.media, row.tmdb_id): row for row in titles}
-    return Server(NOW, held, frozenset(everyone), watched, frozenset(seen | opened), sittings, saved or {})
+    return Server(NOW, held, frozenset(everyone), watched, sittings, saved or {})
 
 
 def days_ago(days: float, **values) -> Watch:

@@ -107,6 +107,18 @@ def test_too_few_are_asked_for_once_more_and_then_what_there_is_is_used(tmp_path
     assert "Two: name at least one fact by its id." in answer.text
 
 
+def test_good_ideas_from_the_first_answer_are_kept(tmp_path):
+    first = give(idea(), idea("Two"), idea("Three", facts=[]))
+
+    same, ideas, _ = ask(tmp_path, search(), first, give(idea("Three", facts=["f99"])))
+    assert same.status == "ok" and [i.name for i in ideas] == ["🎭 Quiet Dramas", "Two"]
+
+    # Sent again under its own name it is the same idea, not one that is taken.
+    _, ideas, _ = ask(tmp_path, search(), first, give(idea(why="Said better."), idea("Three")))
+    assert [i.name for i in ideas] == ["🎭 Quiet Dramas", "Two", "Three"]
+    assert ideas[0].why == "Said better."
+
+
 def test_ideas_that_are_never_usable_end_in_a_sentence(tmp_path):
     result, ideas, _ = ask(tmp_path, search(), give(), give(idea(facts=[])))
 

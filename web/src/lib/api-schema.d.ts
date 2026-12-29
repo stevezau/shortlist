@@ -4661,7 +4661,7 @@ export interface components {
             plan_scheduled: boolean;
             /**
              * Popular Available
-             * @description Two or more people here watched the same title lately.
+             * @description Two or more people here have watched the same title.
              */
             popular_available: boolean;
             /**

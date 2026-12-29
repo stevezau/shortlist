@@ -463,7 +463,7 @@ POST /api/row-ideas
 
 Owner browser session only: an API token is refused, because a search can use the owner's AI plan.
 
-- `POST` -> 202 `{run_id}`. It starts a search with the connected AI, writes nothing to Plex and saves no row. 409 with no AI, before the libraries have been read, or while a search is running.
+- `POST` -> 202 `{run_id}`. It starts a search with the connected AI, writes nothing to Plex and saves no row. 409 with no AI that can be used (none connected, or an AI plan that signed you out), before the libraries have been read, or while a search is running.
 - `GET` -> `{run, ideas, found_at}`. `run` is the newest search, `{id, status, steps, tokens, error, started_at, finished_at}`, or null. Poll while its `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why.
 - `ideas` are from the newest search that found some, best first, up to 6: `{name, scope, why, facts, prompt, titles: [{tmdb_id, media, title, year, rating_key}], media, max_runtime, min_year, max_year, show_days}`. `scope` is `everyone` (an AI row with `prompt` as its request) or `person` (a row picked for each person). `facts` are the counts the idea rests on.
 

@@ -183,6 +183,35 @@ def test_one_search_at_a_time(client: TestClient, monkeypatch, table):
     assert (cut_off["status"], cut_off["error"]) == ("failed", records.INTERRUPTED)
 
 
+def test_a_name_cut_short_in_a_long_request_does_not_get_through(client: TestClient, monkeypatch, table):
+    with client.app.state.sessions() as session:
+        session.add(User(plex_account_id=900, username="Bartholomew", slug="bartholomew", enabled=True))
+        # The request is cut at 200 characters, in the middle of the name.
+        prompt = "Slow films. ".ljust(196, "x") + " Bartholomew likes them."
+        session.add(Collection(slug="slow", name="Slow", build="shared", theme_mode="agent", agent_prompt=prompt))
+        session.commit()
+    curator = provide(monkeypatch, search(), IDEAS)
+
+    client.post("/api/row-ideas")
+
+    sent = str(curator.seen)
+    assert "Slow films." in sent and "Bar" not in sent
+
+
+def test_removing_a_person_takes_the_ideas_with_them(client: TestClient, monkeypatch, table):
+    provide(monkeypatch, search(), IDEAS)
+    client.post("/api/row-ideas")
+    with client.app.state.sessions() as session:
+        gone = User(plex_account_id=900, username="gone", slug="gone", enabled=True, departed_at=datetime.now(UTC))
+        session.add(gone)
+        session.commit()
+        user_id = gone.id
+
+    assert client.delete(f"/api/users/{user_id}").status_code == 200
+
+    assert client.get("/api/row-ideas").json() == {"run": None, "ideas": [], "found_at": None}
+
+
 def test_without_an_ai_or_a_library_there_is_a_sentence(client: TestClient, monkeypatch, tmp_path):
     unread = client.post("/api/row-ideas")
     monkeypatch.setattr(

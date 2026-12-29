@@ -175,29 +175,32 @@ def ideas_finish(facts: Sequence[Fact], taken: Collection[str]) -> tuple[Finish,
     """
     ideas: list[RowIdea] = []
     known = {fact.id: fact.text for fact in facts}
+    taken_keys = {_name_key(name) for name in taken}
+    #: Usable ideas by name, from this answer and the one before.
+    good: dict[str, RowIdea] = {}
     asked_again = False
 
     def take(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
         nonlocal asked_again
         listed = arguments.get("ideas")
-        names = {_name_key(name) for name in taken}
-        usable: list[RowIdea] = []
+        given: set[str] = set()
         problems: list[str] = []
         for entry in listed if isinstance(listed, list) else []:
             idea, problem = _usable(entry if isinstance(entry, dict) else {}, tools, known)
-            if idea is not None and _name_key(idea.name) in names:
+            key = _name_key(idea.name) if idea is not None else ""
+            if idea is not None and key in taken_keys | given:
                 idea, problem = None, f"{idea.name}: that name is taken."
             if idea is None:
                 problems.append(problem)
                 continue
-            names.add(_name_key(idea.name))
-            usable.append(idea)
+            given.add(key)
+            good[key] = idea
         if problems:
-            logger.info("row ideas: left out {} of {}", len(problems), len(problems) + len(usable))
-        if len(usable) < (1 if asked_again else _IDEAS_ENOUGH):
+            logger.info("row ideas: left out {} of {}", len(problems), len(problems) + len(given))
+        if len(good) < (1 if asked_again else _IDEAS_ENOUGH):
             asked_again = True
             return "\n".join([*problems[:IDEAS_WANTED], "Too few of those can be used. Call suggest_rows once more."])
-        ideas.extend(usable[:IDEAS_WANTED])
+        ideas.extend(list(good.values())[:IDEAS_WANTED])
         return None
 
     finish = Finish(

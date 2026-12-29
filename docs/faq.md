@@ -116,12 +116,13 @@ it for goes to that plan's company.
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
 - [AI rows with a new list on a schedule](guides/ai.md#what-the-ai-can-look-at): what you asked for and your changes, and titles from
-  your libraries. With **What people here watch** on, how many people watched a title, when two or more did. For a list
+  your libraries. With **What people here watch** on, also titles two or more people watched in the last 30 days and,
+  for a list that is the same for everyone, how many people have watched a title, when two or more have. For a list
   for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- [Let AI pick](guides/title-sources.md#let-ai-pick): your request and titles from your libraries. When you pick for one
-  person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
+- [Let AI pick](guides/title-sources.md#let-ai-pick): your request, titles from your libraries and, when you pick for anyone, how
+  many people have watched a title, when two or more have. When you pick for one person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
   A web search can name a title they watched.
 - [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
@@ -133,8 +134,9 @@ it for goes to that plan's company.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
-- [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries and what people here
-  watch, titles from your libraries, and your rows' names and AI requests. Nobody is named, and nothing is said about
+- [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries, what people here
+  watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your
+  rows' names and AI requests. Nobody is named, and nothing is said about
   what only one person watched. If only one person gets rows, it is all about them, with the last titles they watched.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
@@ -142,8 +144,8 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, Let AI pick for one person, and AI rows with a new list on
-a schedule send when something was watched.
+only as the part before the @. Only Ask Shortlist, Let AI pick for one person, AI rows with a new list on a
+schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

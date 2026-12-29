@@ -52,6 +52,17 @@ def test_one_persons_taste_among_several_is_never_told():
     assert not any(row.title in text for row in library[:20])
 
 
+def test_what_only_one_of_several_watched_lately_is_not_summed_up():
+    """Four people, and every recent watch is one person's: leaving horror alone is their habit, not the server's."""
+    library = films(range(1, 21), genres="Horror") + films(range(21, 201), genres="Drama")
+    watched = {1: {(MOVIE, n): days_ago(5) for n in range(30, 60)}, 2: {}, 3: {}, 4: {(MOVIE, 31): days_ago(400)}}
+
+    text = said(server(library, watched))
+
+    assert "of the films watched" not in text
+    assert "Rows are built for 4 people. Few or none watched anything in the last 30 days." in text
+
+
 def test_with_one_person_what_they_do_is_told():
     library = films(range(1, 21), genres="Heist", directors="Ann Heist") + films(range(21, 201), genres="Drama")
     watched = {1: {(MOVIE, n): days_ago(n, plays=2) for n in range(1, 21)}}
@@ -75,26 +86,38 @@ def test_before_anyone_has_watched_it_says_so_and_describes_the_library():
     assert "The people with the most films here: Bo Star (40)." in text
 
 
-def test_a_makers_unwatched_titles_are_counted_from_everyone_shortlist_has_read():
+def test_nothing_is_called_unwatched_before_shortlist_knows_what_anyone_watched():
+    added = int((NOW - timedelta(days=10)).timestamp())
+    library = films(range(1, 13), imdb=8.5, added_at=added) + films(range(13, 41), added_at=0)
+
+    text = said(server(library, people=4))
+
+    assert "never been watched" not in text
+    assert "The libraries hold 12 films rated 8 or more on IMDb, such as Film 1" in text
+    assert "12 films were added in the last 60 days, such as Film 1" in text
+
+
+def test_a_makers_unwatched_titles_are_counted_from_everyone_who_gets_rows():
     library = films(range(1, 9), cast="Bo Star")
     watched = {person: {(MOVIE, n): days_ago(400) for n in (1, 2, 3)} for person in (1, 2)}
+    watched[3] = {(MOVIE, n): days_ago(400) for n in (4, 5, 6, 7)}
 
-    text = said(server(library, watched, opened={(MOVIE, 4), (MOVIE, 5), (MOVIE, 6), (MOVIE, 7)}))
+    text = said(server(library, watched))
 
-    assert (
-        "2 people have each watched 3 or more films with Bo Star. 8 are here, and 1 of them has never been watched "
-        "by anyone here." in text
-    )
+    assert "3 people have each watched 3 or more films with Bo Star. 8 are here, and 1 of them has never been" in text
+    assert "never been watched by anyone who gets rows." in text
 
 
 def test_the_best_unwatched_titles_are_the_ones_every_score_agrees_on():
     library = [title(n, imdb=8.1, tmdb_rating=8.0, rt_audience=9.0) for n in range(1, 7)]
     library.append(title(7, imdb=9.9, title="Rated By Four People"))
 
-    text = said(server(library, {1: {}, 2: {}}))
+    text = said(server([*library, title(50)], {1: {(MOVIE, 50): days_ago(400)}, 2: {}}))
 
     [line] = [line for line in text.splitlines() if "rated 8 or more" in line]
-    assert line.startswith("7 films rated 8 or more on IMDb have never been watched by anyone here, such as Film 1")
+    assert line.startswith(
+        "7 films rated 8 or more on IMDb have never been watched by anyone who gets rows, such as Film"
+    )
     assert line.endswith("Rated By Four People.")
 
 
@@ -103,7 +126,7 @@ def test_new_titles_are_news_only_in_a_library_that_is_not_all_new(new, told):
     lately, long_ago = ((NOW - timedelta(days=days)).timestamp() for days in (10, 900))
     library = films(range(1, new + 1), added_at=int(lately)) + films(range(new + 1, 101), added_at=int(long_ago))
 
-    text = said(server(library, {1: {}, 2: {}}))
+    text = said(server([*library, title(900)], {1: {(MOVIE, 900): days_ago(400)}, 2: {}}))
 
     assert (f"{new} films were added in the last 60 days, and {new} of them have never been" in text) is told
 
@@ -119,7 +142,7 @@ def test_shows_finished_and_shows_left():
 
     text = said(server(library, {1: theirs, 2: theirs}))
 
-    assert "Shows most people here finished: Show 1 by 2 people." in text
+    assert "The shows finished by the most people: Show 1 by 2 people." in text
     assert (
         "In the last year 2 people watched two or more episodes of a show and stopped, with no return for 60 days. "
         "Most often Show 2 by 2 people." in text
@@ -136,11 +159,14 @@ def test_a_list_with_nothing_to_name_is_not_begun():
     assert text.endswith("with no return for 60 days.") and "Most often" not in text
 
 
-def sittings(people: int, long_share: float) -> tuple[Sitting, ...]:
+def sittings(people: int, long_share: float, long_by: int | None = None) -> tuple[Sitting, ...]:
     # Saturday evenings, then Tuesday late.
     days = (NOW.replace(day=26, hour=19), NOW.replace(day=22, hour=22))
     return tuple(
-        Sitting(1 + n % people, days[n % 2], *((140.0, long_share) if n % 4 < 2 else (95.0, 0.99))) for n in range(80)
+        Sitting(long_by or 1 + n % people, days[n % 2], 140.0, long_share)
+        if n % 4 < 2
+        else Sitting(1 + n % people, days[n % 2], 95.0, 0.99)
+        for n in range(80)
     )
 
 
@@ -155,6 +181,10 @@ def test_sittings_say_nothing_about_length_when_long_films_are_finished_too_or_o
     finished = said(server(films(range(1, 4)), {1: {}, 2: {}}, sittings=sittings(2, 0.99)))
     alone = said(server(films(range(1, 4)), {1: {}, 2: {}}, sittings=sittings(1, 0.5)))
 
+    # Two people, and every long film is one person's.
+    hers = said(server(films(range(1, 4)), {1: {}, 2: {}}, sittings=sittings(2, 0.5, long_by=1)))
+
+    assert "after 9 pm" in hers and "sittings with a film" not in hers
     assert "after 9 pm" in finished and "sittings with a film" not in finished
     assert "after 9 pm" not in alone
 
@@ -168,15 +198,6 @@ def test_family_viewing_and_watchlists_are_counted():
 
     assert "2 people mostly watch titles rated for children or families." in text
     assert "2 people have 5 or more titles on their Plex Watchlist that are already here" in text
-
-
-def test_watchers_leaves_out_counts_of_one_unless_there_is_one_person():
-    library = films(range(1, 4))
-    two = server(library, {1: {(MOVIE, 1): days_ago(1), (MOVIE, 2): days_ago(1)}, 2: {(MOVIE, 1): days_ago(1)}})
-    alone = server(library, {1: {(MOVIE, 1): days_ago(1)}})
-
-    assert two.watchers() == {(MOVIE, 1): 2}
-    assert alone.watchers() == {(MOVIE, 1): 1}
 
 
 def _person(session: Session, account: int, **values) -> int:
@@ -211,13 +232,16 @@ def test_what_the_database_holds_is_read(session, tmp_path):
         _person(session, 2, enabled=False),
         _person(session, 3, enabled=True, removed_at=NOW),
     )
+    paused = _person(session, 4, enabled=True, prefs={"paused": True})
+    child = _person(session, 5, enabled=True, restricted=True, restriction_profile="little_kid")
     _saw(session, on, 1, days=9)
     _saw(session, on, 1, section="2", days=2, watch_count=3)
     # Copied from another account: the real date counts.
     _saw(session, on, 2, days=1, source_viewed_at=NOW - timedelta(days=300))
     _saw(session, on, 99)
     _saw(session, off, 3)
-    _saw(session, gone, 4)
+    for nobody in (gone, paused, child):
+        _saw(session, nobody, 4)
     session.add_all(
         [
             WatchlistTitle(user_id=on, tmdb_id=3, media="movie"),
@@ -226,7 +250,7 @@ def test_what_the_database_holds_is_read(session, tmp_path):
             WatchlistTitle(user_id=off, tmdb_id=4, media="movie"),
         ]
     )
-    for account, minutes_in in ((1, 60), (1, 2), (2, 60)):
+    for account, minutes_in in ((1, 60), (1, 2), (2, 60), (4, 60), (5, 60)):
         session.add(
             WatchSession(
                 plex_account_id=account,
@@ -250,6 +274,6 @@ def test_what_the_database_holds_is_read(session, tmp_path):
         (MOVIE, 1): (NOW - timedelta(days=2), 3),
         (MOVIE, 2): (NOW - timedelta(days=300), 1),
     }
-    assert read.opened == {(MOVIE, 1), (MOVIE, 2), (MOVIE, 3), (MOVIE, 4)}
+    assert read.opened == {(MOVIE, 1), (MOVIE, 2)}
     assert read.saved == {on: {(MOVIE, 3)}}
     assert [(s.person, s.minutes, s.share) for s in read.sittings] == [(on, 120.0, 0.5)]

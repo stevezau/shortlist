@@ -7,7 +7,7 @@ looks up. Nothing here writes to Plex or saves a row.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import date
 from functools import partial
 
@@ -32,6 +32,7 @@ from shortlist.server.services.agents import records
 from shortlist.server.services.agents.lists import NOT_INDEXED
 from shortlist.server.services.ideas.server_facts import Server, count_facts, read_server
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.similar_titles import watcher_counts
 from shortlist.server.services.suggestions.facts import display_name, row_facts
 from shortlist.server.services.suggestions.proposal import scrub
 from shortlist.server.services.themes.season_catalogue import ai_name_language
@@ -47,17 +48,6 @@ _FAILED = "Something went wrong while looking for ideas. The log has the details
 #: Templates that ask an AI for a list, as every idea for everyone does.
 _AI_TEMPLATES = {"describe-a-row", "ai-agent"}
 _MEDIA = {"movie": "films", "show": "shows"}
-
-
-@dataclass(frozen=True)
-class _Asked:
-    """What one run is asked with."""
-
-    server: Server
-    message: str
-    #: Names no idea may have.
-    taken: tuple[str, ...]
-    name_language: str
 
 
 def find_ideas(state, run_id: int, curator: Curator) -> None:
@@ -88,19 +78,25 @@ def _find(state, run_id: int, curator: Curator) -> AgentResult:
         before = [idea["name"] for run in _ended_ok(session, _BEFORE) for idea in _ideas(run)]
         language = ai_name_language(session)
     facts = count_facts(server)
+    watched_by = watcher_counts(state.sessions, server.fewest)
     finish, ideas = ideas_finish(facts, [*(name for name, _about in rows), *before])
     tools = Toolbox(
         table,
         media=[media for media, held in server.by_media.items() if held],
         trending=False,
         similar_titles=state.run_service.similar_titles(),
-        watched_by=server.watchers(),
+        watched_by=watched_by,
         finish=ideas_tool(),
     )
     result = run_agent(
         curator,
         tools,
-        system=ideas_prompt(today=date.today(), counts_shown=len(server.people) > 1, name_language=language),
+        system=ideas_prompt(
+            today=date.today(),
+            # An AI row hears the counts of two or more only.
+            counts_shown=len(server.people) > 1 and bool(watched_by),
+            name_language=language,
+        ),
         message=ideas_message(facts, [f"{name} ({about})" for name, about in rows], list(_ready_made()), before),
         max_steps=_MAX_STEPS,
         max_tokens=_MAX_TOKENS,
@@ -128,8 +124,8 @@ def _rows(session: Session, secrets, server: Server) -> list[tuple[str, str]]:
         elif (facts := use.get(row.id)) is not None and facts.people:
             about.append(f"{_players(facts.played, server.fewest)} of {facts.people} people played from it this month")
         if row.theme_mode == "agent" and row.agent_prompt:
-            about.append(f"an AI fills it from this request: {row.agent_prompt[:_PROMPT_SHOWN]}")
-        found.append((scrub(session, display_name(session, row, template)), scrub(session, ", ".join(about))))
+            about.append(f"an AI fills it from this request: {scrub(session, row.agent_prompt)[:_PROMPT_SHOWN]}")
+        found.append((scrub(session, display_name(session, row, template)), ", ".join(about)))
     return found
 
 

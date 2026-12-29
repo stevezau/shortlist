@@ -31,7 +31,7 @@ from shortlist.server.services.plans.plan import connected, scheduled_allowed
 from shortlist.server.services.rows.models import AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
-from shortlist.server.services.similar_titles import popular_recent
+from shortlist.server.services.similar_titles import popular_recent, watcher_counts
 from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_rotation import call_once, rotating_users, target_lock
 from shortlist.server.services.themes.year_range import refuse_reversed_years
@@ -144,7 +144,7 @@ class AgentStatusOut(PassthroughModel):
     web_search_available: bool = Field(description="A web search provider is set up, so a row can search the web.")
     trending_available: bool = Field(description="A TMDB key is set, so a row can read the trending lists.")
     library_indexed: bool = Field(description="The libraries are indexed, so there is something to search.")
-    popular_available: bool = Field(description="Two or more people here watched the same title lately.")
+    popular_available: bool = Field(description="Two or more people here have watched the same title.")
     requests_on: bool = Field(description="Find missing titles is on, so the AI can name titles to ask for.")
 
 
@@ -266,7 +266,7 @@ def agent_status(request: Request) -> dict:
         "web_search_available": search,
         "trending_available": tmdb,
         "library_indexed": bool(table and table.section_keys()),
-        "popular_available": bool(popular_recent(state.sessions)),
+        "popular_available": bool(popular_recent(state.sessions) or watcher_counts(state.sessions)),
         "requests_on": requests_on,
     }
 

@@ -12,11 +12,10 @@ const POLL_MS = 2000;
 const TOOLS: AgentTool[] = ["similar", "popular"];
 
 /** The newest search for ideas and what the last good one found. Asked again while one is running. */
-export function useRowIdeas(enabled: boolean) {
+export function useRowIdeas() {
   return useQuery({
     queryKey: queryKeys.rowIdeas,
     queryFn: () => api.getRowIdeas(),
-    enabled,
     refetchInterval: (query) => (query.state.data?.run?.status === "running" ? POLL_MS : false),
   });
 }

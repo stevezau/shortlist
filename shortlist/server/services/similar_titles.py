@@ -15,7 +15,7 @@ from shortlist.engine.models import MediaType
 from shortlist.engine.picking.ai_similar import LIST_MAX_AGE_DAYS
 from shortlist.engine.picking.just_finished import Popular
 from shortlist.server.db.models import AiSimilarList, User, WatchedTitle
-from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.db.scopes import BUILT_FOR, people_with_rows
 
 POPULAR_DAYS = 30
 #: A title is popular only when this many people watched it, so no one person's viewing can name it.
@@ -68,16 +68,18 @@ def watched_recently(min_watchers: int, *columns: Any) -> Select:
     )
 
 
-def watcher_counts(sessions: sessionmaker[Session]) -> dict[tuple[MediaType, int], int]:
-    """How many enabled people have ever watched each title, for the titles two or more have."""
-    query = (
-        select(WatchedTitle.media_type, WatchedTitle.tmdb_id, _watcher_count)
-        .join(User, User.id == WatchedTitle.user_id)
-        .where(*BUILT_FOR, WatchedTitle.tmdb_id.is_not(None))
-        .group_by(WatchedTitle.media_type, WatchedTitle.tmdb_id)
-        .having(_watcher_count >= _MIN_WATCHERS)
-    )
+def watcher_counts(sessions: sessionmaker[Session], fewest: int = _MIN_WATCHERS) -> dict[tuple[MediaType, int], int]:
+    """How many of the people who get rows have ever watched each title, for the titles ``fewest`` or more have."""
     with sessions() as session:
+        query = (
+            select(WatchedTitle.media_type, WatchedTitle.tmdb_id, _watcher_count)
+            .where(
+                WatchedTitle.user_id.in_([user.id for user in people_with_rows(session)]),
+                WatchedTitle.tmdb_id.is_not(None),
+            )
+            .group_by(WatchedTitle.media_type, WatchedTitle.tmdb_id)
+            .having(_watcher_count >= fewest)
+        )
         return {(MediaType(media), tmdb_id): people for media, tmdb_id, people in session.execute(query)}
 
 

@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 from shortlist.engine.agent.ideas import Fact
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, title_with_year
-from shortlist.server.db.models import User, WatchedTitle, WatchlistTitle, WatchSession
-from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.db.models import WatchedTitle, WatchlistTitle, WatchSession
+from shortlist.server.db.scopes import people_with_rows
 from shortlist.server.text import count_of
 
 Key = tuple[MediaType, int]
@@ -65,8 +65,6 @@ class Server:
     people: frozenset[int]
     #: Person -> what they have watched that the libraries hold.
     watched: dict[int, dict[Key, Watch]]
-    #: Watched by anyone Shortlist has read, whether or not they get rows.
-    opened: frozenset[Key] = frozenset()
     sittings: tuple[Sitting, ...] = ()
     #: Person -> titles on their Watchlist that are here and that they have not watched.
     saved: dict[int, set[Key]] = field(default_factory=dict)
@@ -90,22 +88,23 @@ class Server:
             (p, key) for p, seen in self.watched.items() for key, w in seen.items() if key[0] is media and w.at >= since
         ]
 
-    def watchers(self) -> dict[Key, int]:
-        """How many people have watched each title, without the counts no sentence may name."""
-        counts = Counter(key for seen in self.watched.values() for key in seen)
-        return {key: n for key, n in counts.items() if n >= self.fewest}
+    @cached_property
+    def opened(self) -> frozenset[Key]:
+        """What anybody who gets rows has watched. Empty means nothing is known yet, not that nobody watched."""
+        return frozenset(key for seen in self.watched.values() for key in seen)
+
+    @property
+    def never(self) -> str:
+        return "never been watched" + (" by anyone who gets rows" if len(self.people) > 1 else "")
 
 
 def read_server(session: Session, table: LibraryTable, now: datetime | None = None) -> Server:
     """Read what the facts are counted from. Touches no network."""
     now = now or datetime.now(UTC)
     titles = {(row.media, row.tmdb_id): row for row in table.titles()}
-    accounts = {
-        account: person for person, account in session.execute(select(User.id, User.plex_account_id).where(*BUILT_FOR))
-    }
+    accounts = {user.plex_account_id: user.id for user in people_with_rows(session)}
     people = frozenset(accounts.values())
     watched: dict[int, dict[Key, Watch]] = defaultdict(dict)
-    opened: set[Key] = set()
     seen = select(
         WatchedTitle.user_id,
         WatchedTitle.media_type,
@@ -114,15 +113,14 @@ def read_server(session: Session, table: LibraryTable, now: datetime | None = No
         WatchedTitle.watch_count,
         WatchedTitle.viewed_leaf_count,
         WatchedTitle.leaf_count,
-    ).where(WatchedTitle.tmdb_id.is_not(None))
+    ).where(WatchedTitle.user_id.in_(people), WatchedTitle.tmdb_id.is_not(None))
     for person, media, tmdb_id, at, plays, done, episodes in session.execute(seen):
         key = (MediaType(media), tmdb_id)
         if key not in titles:
             continue
-        opened.add(key)
-        before = watched[person].get(key) if person in people else None
+        before = watched[person].get(key)
         # A title in two libraries has a row for each.
-        if person in people and (before is None or at > before.at):
+        if before is None or at > before.at:
             watched[person][key] = Watch(at, plays or 1, done, episodes)
     saved: dict[int, set[Key]] = defaultdict(set)
     listed = select(WatchlistTitle.user_id, WatchlistTitle.media, WatchlistTitle.tmdb_id).where(
@@ -132,7 +130,7 @@ def read_server(session: Session, table: LibraryTable, now: datetime | None = No
         key = (MediaType(media), tmdb_id)
         if person in people and key in titles and key not in watched.get(person, {}):
             saved[person].add(key)
-    return Server(now, titles, people, dict(watched), frozenset(opened), _sittings(session, accounts, now), dict(saved))
+    return Server(now, titles, people, dict(watched), _sittings(session, accounts, now), dict(saved))
 
 
 def _sittings(session: Session, accounts: dict[int, int], now: datetime) -> tuple[Sitting, ...]:
@@ -184,8 +182,8 @@ def _size(server: Server) -> Iterator[str]:
         yield f"Rows are built for {everyone}. Shortlist does not know yet what they watch."
         return
     active = sum(any(w.at >= server.since(30) for w in seen.values()) for seen in server.watched.values())
-    lately = _people(active) if active else "Nobody"
-    yield f"Rows are built for {everyone}. {lately} watched something in the last 30 days."
+    lately = f"{_people(active)} watched something" if active >= server.fewest else "Few or none watched anything"
+    yield f"Rows are built for {everyone}. {lately} in the last 30 days."
 
 
 def _leanings(
@@ -194,7 +192,7 @@ def _leanings(
     """What is watched far more, or far less, than its share of the libraries."""
     for media, (_one, plural) in _WORDS.items():
         held, watched = server.by_media[media], server.lately(media)
-        if len(watched) < _WATCHES_MIN:
+        if len(watched) < _WATCHES_MIN or len({person for person, _key in watched}) < server.fewest:
             continue
         have: Counter[str] = Counter(value for key in held for value in set(values(server.titles[key])))
         got: Counter[str] = Counter()
@@ -305,15 +303,15 @@ def _makers(server: Server) -> Iterator[str]:
         ]
         for n, unseen, (media, name) in sorted(found, key=lambda f: (-f[0], -f[1], f[2][1]))[:5]:
             each = "1 person has" if n == 1 else f"{n} people have each"
-            left = f", and {_unseen(unseen)}" if unseen else ""
+            left = f", and {_unseen(unseen, server)}" if unseen else ""
             yield (
                 f"{each} watched 3 or more {_WORDS[media][1]} {words} {name}. "
                 f"{len(held[(media, name)])} are here{left}."
             )
 
 
-def _unseen(number: int) -> str:
-    return f"{number:,} of them {'has' if number == 1 else 'have'} never been watched by anyone here"
+def _unseen(number: int, server: Server) -> str:
+    return f"{number:,} of them {'has' if number == 1 else 'have'} {server.never}"
 
 
 def _praise(row: TitleRow) -> float:
@@ -328,21 +326,19 @@ def _unwatched(server: Server) -> Iterator[str]:
         good = [key for key in held if key not in server.opened and (server.titles[key].imdb or 0) >= 8]
         if len(good) >= 6:
             best = sorted(good, key=lambda key: -_praise(server.titles[key]))[:_NAMED]
-            yield (
-                f"{count_of(len(good), one, plural)} rated 8 or more on IMDb have never been watched by anyone here, "
-                f"such as {_titles(best, server)}."
-            )
+            what = f"{count_of(len(good), one, plural)} rated 8 or more on IMDb"
+            said = f"{what} have {server.never}" if server.opened else f"The libraries hold {what}"
+            yield f"{said}, such as {_titles(best, server)}."
         since = server.since(_NEW).timestamp()
         new = [key for key in held if (server.titles[key].added_at or 0) >= since]
         # On a new server everything was added lately, which says nothing.
         if 10 <= len(new) <= len(held) / 2:
             left = [key for key in new if key not in server.opened]
             best = sorted(left, key=lambda key: -_praise(server.titles[key]))[:_NAMED]
-            tail = f", such as {_titles(best, server)}" if best else ""
-            yield (
-                f"{count_of(len(new), one, plural)} were added in the last {_NEW} days, and "
-                f"{_unseen(len(left)) if left else 'all of them have been watched'}{tail}."
-            )
+            said = f"{count_of(len(new), one, plural)} were added in the last {_NEW} days"
+            if server.opened:
+                said += f", and {_unseen(len(left), server) if left else 'all of them have been watched'}"
+            yield f"{said}{f', such as {_titles(best, server)}' if best else ''}."
 
 
 def _finished_and_left(server: Server) -> Iterator[str]:
@@ -369,7 +365,7 @@ def _finished_and_left(server: Server) -> Iterator[str]:
         )
 
     if len(server.people) > 1 and (most := named(done)):
-        yield f"Shows most people here finished: {most}."
+        yield f"The shows finished by the most people: {most}."
     if leavers >= server.fewest:
         most = f" Most often {named(left)}." if named(left) else ""
         yield (
@@ -395,15 +391,19 @@ def _again(server: Server) -> Iterator[str]:
 def _when(server: Server) -> Iterator[str]:
     """Which days films are watched, and whether long ones are finished."""
     sittings = server.sittings
-    if len({s.person for s in sittings}) < server.fewest or len(sittings) < 50:
+
+    def too_few(some: Sequence[Sitting], least: int) -> bool:
+        return len(some) < least or len({s.person for s in some}) < server.fewest
+
+    if too_few(sittings, 50):
         return
     weekend = sum(s.at.weekday() >= 4 for s in sittings) / len(sittings)
     late = sum(s.at.hour >= 21 or s.at.hour < 4 for s in sittings) / len(sittings)
     yield f"{_share(weekend)} of films are started from Friday to Sunday, and {_share(late)} after 9 pm."
-    long, short = ([s.share for s in sittings if low <= s.minutes <= high] for low, high in ((130, 1000), (40, 100)))
-    if len(long) < 20 or len(short) < 20:
+    long, short = ([s for s in sittings if low <= s.minutes <= high] for low, high in ((130, 1000), (40, 100)))
+    if too_few(long, 20) or too_few(short, 20):
         return
-    stopped_long, stopped_short = (sum(share < 0.85 for share in each) / len(each) for each in (long, short))
+    stopped_long, stopped_short = (sum(s.share < 0.85 for s in each) / len(each) for each in (long, short))
     if stopped_long >= stopped_short + 0.08:
         yield (
             f"{_share(stopped_long)} of sittings with a film of 130 minutes or more end before the film does, against "

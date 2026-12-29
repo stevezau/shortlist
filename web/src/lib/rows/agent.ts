@@ -317,12 +317,15 @@ export function stepWords(step: AgentStep): { title: string; detail: string } {
   }
 }
 
-/** "24 seconds, 78,000 tokens" for a finished run. */
+/** "24 seconds, 78,000 tokens" for a finished run. Google's program doesn't say how many tokens it used. */
 export function runCost(run: Pick<AgentRun, "tokens" | "started_at" | "finished_at">): string {
-  const tokens = `${run.tokens.toLocaleString()} tokens`;
-  if (!run.finished_at) return tokens;
-  const ms = Date.parse(run.finished_at) - Date.parse(run.started_at);
-  return Number.isFinite(ms) ? `${formatDuration(ms, "words")}, ${tokens}` : tokens;
+  const ms = run.finished_at ? Date.parse(run.finished_at) - Date.parse(run.started_at) : NaN;
+  return [
+    Number.isFinite(ms) ? formatDuration(ms, "words") : "",
+    run.tokens > 0 ? `${run.tokens.toLocaleString()} tokens` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** The fields that change with who the list is for. */
