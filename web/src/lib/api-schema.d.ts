@@ -1892,6 +1892,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/row-ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Row Ideas
+         * @description The newest search and the ideas found last. Ask again while its status is "running".
+         */
+        get: operations["get_row_ideas_api_row_ideas_get"];
+        put?: never;
+        /**
+         * Find Row Ideas
+         * @description Look for ideas now. It costs AI tokens, writes nothing to Plex and saves no row. One at a time.
+         */
+        post: operations["find_row_ideas_api_row_ideas_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -4637,7 +4661,7 @@ export interface components {
             plan_scheduled: boolean;
             /**
              * Popular Available
-             * @description Two or more people here watched the same title lately.
+             * @description Two or more people here have watched the same title.
              */
             popular_available: boolean;
             /**
@@ -5376,7 +5400,7 @@ export interface components {
             agent_scope: "everyone" | "person";
             /**
              * Agent Tools
-             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watch), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
              */
             agent_tools?: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             /** @description What AI web search should look for on this row. */
@@ -5894,7 +5918,7 @@ export interface components {
             agent_scope: "everyone" | "person";
             /**
              * Agent Tools
-             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watch), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
              */
             agent_tools: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             ai_instructions: components["schemas"]["AiInstructionsOut"];
@@ -7124,6 +7148,49 @@ export interface components {
              * @default false
              */
             top: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** IdeaTitleOut */
+        IdeaTitleOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /**
+             * Rating Key
+             * @description Its Plex key, for its poster.
+             */
+            rating_key: number;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** IdeasRunOut */
+        IdeasRunOut: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Started At */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "failed" | "capped";
+            /** Steps */
+            steps: components["schemas"]["AgentStepOut"][];
+            /** Tokens */
+            tokens: number;
         } & {
             [key: string]: unknown;
         };
@@ -9015,6 +9082,75 @@ export interface components {
             runs: number;
             /** Watched */
             watched: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RowIdeaOut */
+        RowIdeaOut: {
+            /**
+             * Facts
+             * @description What Shortlist counted that the idea rests on.
+             */
+            facts: string[];
+            /**
+             * Max Runtime
+             * @description Longest title in minutes; null is no limit.
+             */
+            max_runtime: number | null;
+            /** Max Year */
+            max_year: number | null;
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show" | "both";
+            /** Min Year */
+            min_year: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Prompt
+             * @description Which titles belong: the request of an AI row.
+             */
+            prompt: string;
+            /**
+             * Scope
+             * @description everyone is an AI row with one list for all; person is a row picked for each person.
+             * @enum {string}
+             */
+            scope: "everyone" | "person";
+            /**
+             * Show Days
+             * @description ISO weekdays it would be shown on, 1 is Monday; empty is every day.
+             */
+            show_days: number[];
+            /**
+             * Titles
+             * @description Up to 8 titles from the libraries that show what it would hold.
+             */
+            titles: components["schemas"]["IdeaTitleOut"][];
+            /**
+             * Why
+             * @description The AI's reason, in one sentence.
+             */
+            why: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RowIdeasOut */
+        RowIdeasOut: {
+            /**
+             * Found At
+             * @description When those ideas were found.
+             */
+            found_at: string | null;
+            /**
+             * Ideas
+             * @description From the newest search that found some, best first.
+             */
+            ideas: components["schemas"]["RowIdeaOut"][];
+            /** @description The newest search; null when there was none. */
+            run: components["schemas"]["IdeasRunOut"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -14914,6 +15050,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_row_ideas_api_row_ideas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowIdeasOut"];
+                };
+            };
+        };
+    };
+    find_row_ideas_api_row_ideas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStartedOut"];
                 };
             };
         };

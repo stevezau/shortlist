@@ -36,6 +36,11 @@ def table(tmp_path: Path) -> LibraryTable:
     return built
 
 
+def test_titles_lists_each_once_however_many_libraries_hold_it(table: LibraryTable):
+    table.replace_section("2", "b", [row(11, "Quiet Harbour", section_key="2", tmdb_id=1001), row(12, "Second")])
+    assert sorted(titles(table.titles())) == ["Quiet Harbour", "Second", "The Heist", "Untimed"]
+
+
 class TestSearch:
     def test_a_title_hit_ranks_above_a_plot_hit(self, table: LibraryTable):
         assert titles(table.search("heist")) == ["The Heist", "Quiet Harbour"]

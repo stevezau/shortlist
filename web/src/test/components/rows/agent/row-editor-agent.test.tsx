@@ -566,9 +566,15 @@ describe("an agent row's words", () => {
   it("says why What people here watch can't be switched on", async () => {
     api.getAgentStatus.mockResolvedValue({ ...STATUS, popular_available: false });
     open(SAVED({ agent_tools: [] }));
-    expect(
-      await screen.findByText("Nobody has watched the same title as someone else in the last 30 days."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No two people here have watched the same title yet.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["everyone", "What two or more people here have watched, and how many of them. Nobody is named."],
+    ["person", "What two or more people here watched in the last 30 days. Nobody is named."],
+  ])("says what a list for %s hears about what people here watch", async (scope, words) => {
+    open(scope === "person" ? PERSON() : SAVED());
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it("offers no try while AI is paused for the row", async () => {

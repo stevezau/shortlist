@@ -27,7 +27,15 @@ export const REQUESTS_ITEM: GuideItem = {
 export const AI_ITEM: GuideItem = {
   id: "ai",
   title: "Connect an AI",
-  text: "Ask Shortlist questions in plain words, and describe a row instead of setting it up.",
+  text: "Ask questions in plain words, get ideas for rows, and describe a row instead of setting it up.",
   action: "Connect an AI",
   to: "/settings/connections#connections-ai",
+};
+
+export const IDEAS_ITEM: GuideItem = {
+  id: "ideas",
+  title: "Get ideas for rows from your AI",
+  text: "It looks at what people here watch and suggests rows you may not have thought of.",
+  action: "Get ideas",
+  to: "/rows/suggested",
 };

@@ -47,7 +47,27 @@ To stop the weekly check, turn off **Weekly suggestions** under **Settings → S
 
 ## Choose your rows
 
-**Rows → Suggest rows** suggests rows for your server. Setup shows the same screen.
+**Rows → Suggest rows** suggests rows for your server in two ways: [ideas from your AI](#ideas-from-your-ai), if
+one is connected, and two questions. Setup shows the two questions.
+
+### Ideas from your AI
+
+Press **Find ideas**. Shortlist counts what is in your libraries and what people here watch, and your
+[AI](ai.md#connect-an-ai) suggests up to 6 rows from that. It takes a minute or two.
+
+- Each idea shows why it suits your server, titles from your libraries it could hold, and **What Shortlist counted**.
+- **Set up this row** opens a new row with the idea filled in. Nothing is saved until you press **Add row**.
+- An idea is either an [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) that is the same for everyone, or a row
+  picked for each person, which needs no AI.
+- **Find new ideas** looks again and leaves out the ideas you were shown lately.
+
+It works on a new server too: with little watched yet, the ideas come from what is in your libraries. Shortlist
+must have read your libraries first: press **Check now** on the **Library** page.
+
+One search uses about 100,000 tokens. With an [AI plan](ai.md#use-an-ai-plan) that counts towards your plan. See
+[what is sent](../faq.md#what-information-is-sent-to-the-ai).
+
+### Answer two questions
 
 1. Say who uses your server and what they would like to find. Both are already answered for you.
 2. Under **Posters**, keep **Shortlist’s** text posters or pick **Plex’s own**.

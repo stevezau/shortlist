@@ -129,7 +129,9 @@ const DOES: Record<Exclude<RowId, "picked">, (row: Collection, globalMaxSeeds: n
   "more-tv": (row) => Boolean(row.unstarted_only) && row.media !== "movie" && !row.trailer_row,
   "from-your-watchlist": (row) => Boolean(row.watchlist_row),
   "seen-it-already": (row, globalMaxSeeds) => kindOf(row, globalMaxSeeds) === "again",
-  "ai-agent": (row) => row.theme_mode === "agent",
+  // Only one that looks outside the server is about what people are talking about.
+  "ai-agent": (row) =>
+    row.theme_mode === "agent" && (row.agent_tools ?? []).some((tool) => tool === "trending" || tool === "web"),
 };
 
 /** The default row is never asked about by name, so the name Settings gives it isn't needed. */

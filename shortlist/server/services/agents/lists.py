@@ -34,7 +34,7 @@ from shortlist.server.services.plans.plan import PlanUse, plan_curator, plan_use
 from shortlist.server.services.requests.filing import file_waiting
 from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
-from shortlist.server.services.similar_titles import popular_recent
+from shortlist.server.services.similar_titles import popular_recent, watcher_counts
 from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_models import BRIEF_MAX, ThemeIn, ThemePickIO, ThemeSaveIn
 from shortlist.server.services.themes.theme_rotation import DEFAULT_THEME_DAYS, set_current
@@ -275,6 +275,7 @@ def ask_agent(
             similar="similar" in brief.tools,
             similar_titles=deps.similar_titles,
             popular=popular_recent(deps.sessions) if "popular" in brief.tools else None,
+            watched_by=watcher_counts(deps.sessions) if "popular" in brief.tools and not person else None,
             watchlist=watchlist,
             viewer=viewer,
             limits=brief.limits,

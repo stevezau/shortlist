@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { Link } from "react-router";
 
-import { AI_ITEM, REQUESTS_ITEM, ROWS_ITEM, type GuideItem } from "@/components/guide/guide-items";
+import { AI_ITEM, IDEAS_ITEM, REQUESTS_ITEM, ROWS_ITEM, type GuideItem } from "@/components/guide/guide-items";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,6 +16,8 @@ const HIDDEN_KEY = "dashboard.guide_hidden";
 
 type ListedItem = GuideItem & { done: boolean };
 
+const DONE_WHEN_OPENED = [ROWS_ITEM.id, IDEAS_ITEM.id];
+
 function guideItems(
   settings: Settings,
   users: User[],
@@ -24,11 +26,13 @@ function guideItems(
   watchesElsewhere: boolean,
 ): ListedItem[] {
   const ownerHasRows = users.some((user) => user.user_type === "owner" && user.enabled && !user.departed);
+  const withAi = aiConnected(settings, plan);
   const items: ListedItem[] = [
     // The card only shows once there has been a first run.
     { id: "build", title: "Build your first rows", text: "", action: "", to: "", done: true },
-    { ...AI_ITEM, done: aiConnected(settings, plan) },
-    // Nothing tells whether they have: pressing its button takes it off the list.
+    { ...AI_ITEM, done: withAi },
+    // Nothing tells whether these two are done: pressing their buttons takes them off the list.
+    ...(withAi ? [{ ...IDEAS_ITEM, done: false }] : []),
     { ...ROWS_ITEM, done: false },
     { ...REQUESTS_ITEM, done: settingBool(settings, "requests.enabled") },
     {
@@ -124,7 +128,7 @@ export function GuideCard() {
               ) : (
                 <div className="flex shrink-0 items-center gap-2 pl-7 sm:pl-0">
                   <Button variant="outline" size="sm" asChild>
-                    <Link to={item.to} onClick={item.id === ROWS_ITEM.id ? () => hide([item.id]) : undefined}>
+                    <Link to={item.to} onClick={DONE_WHEN_OPENED.includes(item.id) ? () => hide([item.id]) : undefined}>
                       {item.action}
                     </Link>
                   </Button>

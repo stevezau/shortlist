@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import zip_longest
@@ -195,24 +195,24 @@ def _turns(first: Sequence[TitleRow], second: Sequence[TitleRow]) -> list[TitleR
     return list(rows.values())
 
 
-def _schema(properties: dict, required: Sequence[str] = ()) -> dict:
+def schema(properties: dict, required: Sequence[str] = ()) -> dict:
     return {"type": "object", "properties": properties, "required": list(required)}
 
 
-_TEXT = {"type": "string"}
+TEXT = {"type": "string"}
 #: Small models type "excellent 2026 drama" here, which finds titles with those words in their names.
 _SEARCH_WORDS = {
     "type": "string",
     "description": "Words from a title, plot or cast. Leave out genres, years, ratings and praise: the other fields "
     "cover those.",
 }
-_NUMBER = {"type": "integer"}
+NUMBER = {"type": "integer"}
 _PERCENT = {
     "type": "integer",
     "description": "Rotten Tomatoes percentage, 0 to 100, as are the three after it. Set these only when the request "
     "is about critics, audiences or Rotten Tomatoes.",
 }
-_NAMES = {"type": "array", "items": _TEXT}
+NAMES = {"type": "array", "items": TEXT}
 
 
 class Toolbox:
@@ -235,6 +235,9 @@ class Toolbox:
         max_searches: Most web searches.
         ask_missing: Whether ``build_row`` takes titles the library lacks. Needs ``tmdb``.
         similar_titles: Finds titles by meaning; None leaves both searches to words and TMDB.
+        watched_by: How many people here have watched each title, shown beside it; None leaves that out. A title
+            it lacks reads as watched by few or none, so leave out any count that is not to be told.
+        finish: The tool that ends the run in place of ``build_row``.
     """
 
     def __init__(
@@ -255,6 +258,8 @@ class Toolbox:
         max_searches: int = SEARCHES_MAX,
         ask_missing: bool = False,
         similar_titles: SimilarTitles | None = None,
+        watched_by: Mapping[tuple[MediaType, int], int] | None = None,
+        finish: ToolSpec | None = None,
     ):
         self._table = table
         self.media = tuple(media)
@@ -266,6 +271,8 @@ class Toolbox:
         self._similar_on = similar
         self._popular = popular
         self._meaning = similar_titles
+        self._watched_by = watched_by
+        self._finish = finish
         self._watchlist = watchlist
         self._max_searches = max_searches
         self.ask_missing = ask_missing and tmdb is not None
@@ -279,7 +286,7 @@ class Toolbox:
         self.handed: dict[str, TitleRow] = {}
 
     def specs(self) -> list[ToolSpec]:
-        """The tools this run offers, ``build_row`` last."""
+        """The tools this run offers, the one that ends it last."""
         kind = {"type": "string", "enum": [name for name, media in _KINDS.items() if media in self.media]}
         described = (
             ' Words may also describe the story, such as "a slow, sad film about grief".' if self._meaning else ""
@@ -297,21 +304,21 @@ class Toolbox:
                 "search_library",
                 "Find titles the library holds by words in the title, plot, genres or cast, and by filters. "
                 f"genres matches any of them.{described}",
-                _schema(
+                schema(
                     {
                         "words": _SEARCH_WORDS,
                         "kind": kind,
-                        "genres": _NAMES,
-                        "without_genres": _NAMES,
-                        "year_from": _NUMBER,
-                        "year_to": _NUMBER,
-                        "max_minutes": _NUMBER,
+                        "genres": NAMES,
+                        "without_genres": NAMES,
+                        "year_from": NUMBER,
+                        "year_to": NUMBER,
+                        "max_minutes": NUMBER,
                         "min_rating": {"type": "number", "description": "Lowest IMDb score, 0 to 10."},
                         "min_critics": _PERCENT,
-                        "max_critics": _NUMBER,
-                        "min_audience": _NUMBER,
-                        "max_audience": _NUMBER,
-                        "added_within_days": _NUMBER,
+                        "max_critics": NUMBER,
+                        "min_audience": NUMBER,
+                        "max_audience": NUMBER,
+                        "added_within_days": NUMBER,
                         "sort": sort,
                     }
                 ),
@@ -322,48 +329,50 @@ class Toolbox:
                 ToolSpec(
                     "trending",
                     "What is trending right now, marking what the library holds.",
-                    _schema({"kind": kind, "when": {"type": "string", "enum": ["day", "week"]}}, ["kind"]),
+                    schema({"kind": kind, "when": {"type": "string", "enum": ["day", "week"]}}, ["kind"]),
                 )
             )
         if self._search is not None:
             limit = f"Search the web. At most {self._max_searches} searches."
-            specs.append(ToolSpec("web_search", limit, _schema({"query": _TEXT}, ["query"])))
+            specs.append(ToolSpec("web_search", limit, schema({"query": TEXT}, ["query"])))
         if self._popular is not None:
-            specs.append(ToolSpec("popular_here", "What several people on this server watched lately.", _schema({})))
+            specs.append(ToolSpec("popular_here", "What several people on this server watched lately.", schema({})))
         if self._similar_on:
             specs.append(
                 ToolSpec(
                     "similar_titles",
                     'Titles in the library like one you name, by ID or as "Heat (1995)".',
-                    _schema({"like": _TEXT}, ["like"]),
+                    schema({"like": TEXT}, ["like"]),
                 )
             )
         if self._watchlist is not None:
             specs.append(
-                ToolSpec("their_watchlist", "What this person saved to watch that the library holds.", _schema({}))
+                ToolSpec("their_watchlist", "What this person saved to watch that the library holds.", schema({}))
             )
         specs.append(
             ToolSpec(
                 "check_titles",
                 'Find which of up to 40 named titles the library holds, as "Heat (1995)".',
-                _schema({"names": {"type": "array", "items": _TEXT}}, ["names"]),
+                schema({"names": {"type": "array", "items": TEXT}}, ["names"]),
             )
         )
         if self._viewer is not None:
-            specs.append(ToolSpec("person_taste", "What this person watched recently.", _schema({})))
+            specs.append(ToolSpec("person_taste", "What this person watched recently.", schema({})))
+        if self._finish is not None:
+            return [*specs, self._finish]
         build = {
-            "name": _TEXT,
-            "idea": _TEXT,
-            "titles": {"type": "array", "items": _schema({"id": _TEXT, "reason": _TEXT}, ["id", "reason"])},
+            "name": TEXT,
+            "idea": TEXT,
+            "titles": {"type": "array", "items": schema({"id": TEXT, "reason": TEXT}, ["id", "reason"])},
         }
         if self.ask_missing:
-            wanted = {"title": _TEXT, "year": _NUMBER, "kind": kind, "reason": _TEXT}
-            build["missing"] = {"type": "array", "items": _schema(wanted, ["title", "year", "kind"])}
+            wanted = {"title": TEXT, "year": NUMBER, "kind": kind, "reason": TEXT}
+            build["missing"] = {"type": "array", "items": schema(wanted, ["title", "year", "kind"])}
         specs.append(
             ToolSpec(
                 "build_row",
                 "Finish: name the row and list its titles by ID, best first.",
-                _schema(build, ["name", "idea", "titles"]),
+                schema(build, ["name", "idea", "titles"]),
             )
         )
         return specs
@@ -374,7 +383,7 @@ class Toolbox:
         Raises:
             ProviderCallRefused: the caller's guard did not admit a web search.
         """
-        offered = {spec.name for spec in self.specs()} - {"build_row"}
+        offered = {spec.name for spec in self.specs()[:-1]}
         if name not in offered:
             return Answer(f"There is no tool called {one_line(name, 40)}.", is_error=True)
         return getattr(self, f"_{name}")(arguments)
@@ -399,6 +408,12 @@ class Toolbox:
             return "outside this row's limits"
         return ""
 
+    def _seen(self, row: TitleRow) -> str:
+        if self._watched_by is not None:
+            count = self._watched_by.get((row.media, row.tmdb_id), 0)
+            return f"watched by {count} here" if count else "few or none here have watched it"
+        return "watched" if self._viewer and (row.tmdb_id, row.media) in self._viewer.watched else ""
+
     def _allowed(self, row: TitleRow) -> bool:
         return not self._refusal(row)
 
@@ -413,7 +428,7 @@ class Toolbox:
             f"{row.minutes} min" if row.minutes else "",
             _scores(row),
             _added(row.added_at),
-            "watched" if self._viewer and (row.tmdb_id, row.media) in self._viewer.watched else "",
+            self._seen(row),
             _cut_at_word(row.summary, _PLOT_MAX),
         ]
         return " | ".join(field.replace("|", "/") for field in fields if field)

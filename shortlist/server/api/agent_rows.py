@@ -25,12 +25,13 @@ from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
+from shortlist.server.services.agents.run_models import AgentStartedOut, AgentStepOut
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.plans.plan import connected, scheduled_allowed
 from shortlist.server.services.rows.models import AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
-from shortlist.server.services.similar_titles import popular_recent
+from shortlist.server.services.similar_titles import popular_recent, watcher_counts
 from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_rotation import call_once, rotating_users, target_lock
 from shortlist.server.services.themes.year_range import refuse_reversed_years
@@ -89,26 +90,8 @@ class AgentChangeRequest(StrictRequestModel):
     text: str = Field(min_length=1, max_length=CHANGE_MAX)
 
 
-class AgentStartedOut(PassthroughModel):
-    run_id: int
-
-
 class AgentStartedManyOut(PassthroughModel):
     run_ids: list[int]
-
-
-class AgentStepOut(PassthroughModel):
-    tool: str
-    asked: str = Field(description="What was asked, shortened. For build_row, the row's name.")
-    found: int = Field(description="How many titles or results came back.")
-    held: int | None = Field(
-        default=None, description="For check_titles: how many names the libraries hold, usable in the row or not."
-    )
-    order: str | None = Field(default=None, description="For a search given only a sort order: that order.")
-    names: list[str] = Field(
-        default_factory=list,
-        description="The first 40 titles or web pages found. Empty for the finished list and for older runs.",
-    )
 
 
 class AgentPickOut(PassthroughModel):
@@ -161,7 +144,7 @@ class AgentStatusOut(PassthroughModel):
     web_search_available: bool = Field(description="A web search provider is set up, so a row can search the web.")
     trending_available: bool = Field(description="A TMDB key is set, so a row can read the trending lists.")
     library_indexed: bool = Field(description="The libraries are indexed, so there is something to search.")
-    popular_available: bool = Field(description="Two or more people here watched the same title lately.")
+    popular_available: bool = Field(description="Two or more people here have watched the same title.")
     requests_on: bool = Field(description="Find missing titles is on, so the AI can name titles to ask for.")
 
 
@@ -283,7 +266,7 @@ def agent_status(request: Request) -> dict:
         "web_search_available": search,
         "trending_available": tmdb,
         "library_indexed": bool(table and table.section_keys()),
-        "popular_available": bool(popular_recent(state.sessions)),
+        "popular_available": bool(popular_recent(state.sessions) or watcher_counts(state.sessions)),
         "requests_on": requests_on,
     }
 
@@ -354,7 +337,7 @@ def get_agent_run(run_id: int, request: Request) -> dict:
     """One run, to poll while its status is "running"."""
     with request.app.state.sessions() as session:
         run = session.get(AgentRun, run_id)
-        if run is None:
+        if run is None or run.cause == records.IDEAS:
             raise HTTPException(status_code=404, detail="No such run.")
         return records.view(session, run)
 

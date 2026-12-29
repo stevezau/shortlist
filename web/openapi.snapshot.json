@@ -708,7 +708,7 @@
             "type": "boolean"
           },
           "popular_available": {
-            "description": "Two or more people here watched the same title lately.",
+            "description": "Two or more people here have watched the same title.",
             "title": "Popular Available",
             "type": "boolean"
           },
@@ -2331,7 +2331,7 @@
             "type": "string"
           },
           "agent_tools": {
-            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watch), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
             "items": {
               "enum": [
                 "trending",
@@ -3326,7 +3326,7 @@
             "type": "string"
           },
           "agent_tools": {
-            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watch), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
             "items": {
               "enum": [
                 "trending",
@@ -6449,6 +6449,119 @@
           }
         },
         "title": "HubAnchorOut",
+        "type": "object"
+      },
+      "IdeaTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "rating_key": {
+            "description": "Its Plex key, for its poster.",
+            "title": "Rating Key",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "rating_key"
+        ],
+        "title": "IdeaTitleOut",
+        "type": "object"
+      },
+      "IdeasRunOut": {
+        "additionalProperties": true,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "ok",
+              "failed",
+              "capped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "steps",
+          "tokens",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "IdeasRunOut",
         "type": "object"
       },
       "ImageProviderOut": {
@@ -10855,6 +10968,159 @@
           "per_library"
         ],
         "title": "RowEffectivenessOut",
+        "type": "object"
+      },
+      "RowIdeaOut": {
+        "additionalProperties": true,
+        "properties": {
+          "facts": {
+            "description": "What Shortlist counted that the idea rests on.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "max_runtime": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Longest title in minutes; null is no limit.",
+            "title": "Max Runtime"
+          },
+          "max_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Year"
+          },
+          "media": {
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "min_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Year"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Which titles belong: the request of an AI row.",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "scope": {
+            "description": "everyone is an AI row with one list for all; person is a row picked for each person.",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "show_days": {
+            "description": "ISO weekdays it would be shown on, 1 is Monday; empty is every day.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Show Days",
+            "type": "array"
+          },
+          "titles": {
+            "description": "Up to 8 titles from the libraries that show what it would hold.",
+            "items": {
+              "$ref": "#/components/schemas/IdeaTitleOut"
+            },
+            "title": "Titles",
+            "type": "array"
+          },
+          "why": {
+            "description": "The AI's reason, in one sentence.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "scope",
+          "why",
+          "facts",
+          "prompt",
+          "titles",
+          "media",
+          "max_runtime",
+          "min_year",
+          "max_year",
+          "show_days"
+        ],
+        "title": "RowIdeaOut",
+        "type": "object"
+      },
+      "RowIdeasOut": {
+        "additionalProperties": true,
+        "properties": {
+          "found_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When those ideas were found.",
+            "title": "Found At"
+          },
+          "ideas": {
+            "description": "From the newest search that found some, best first.",
+            "items": {
+              "$ref": "#/components/schemas/RowIdeaOut"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeasRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest search; null when there was none."
+          }
+        },
+        "required": [
+          "run",
+          "ideas",
+          "found_at"
+        ],
+        "title": "RowIdeasOut",
         "type": "object"
       },
       "RowLibraryEffectiveness": {
@@ -22792,6 +23058,48 @@
         "summary": "Request Again",
         "tags": [
           "requests"
+        ]
+      }
+    },
+    "/api/row-ideas": {
+      "get": {
+        "description": "The newest search and the ideas found last. Ask again while its status is \"running\".",
+        "operationId": "get_row_ideas_api_row_ideas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowIdeasOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Row Ideas",
+        "tags": [
+          "row ideas"
+        ]
+      },
+      "post": {
+        "description": "Look for ideas now. It costs AI tokens, writes nothing to Plex and saves no row. One at a time.",
+        "operationId": "find_row_ideas_api_row_ideas_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Find Row Ideas",
+        "tags": [
+          "row ideas"
         ]
       }
     },

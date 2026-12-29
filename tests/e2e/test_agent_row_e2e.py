@@ -13,7 +13,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.agent_support import NAME, PROMPT, REASON, FakeAgent
+from tests.e2e.agent_support import IDEA_NAME, NAME, PROMPT, REASON, FakeAgent
 from tests.e2e.conftest import ShortlistApp
 from tests.e2e.e2e_support import pick_new_list_cadence, pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
@@ -97,6 +97,31 @@ def test_an_agent_row_is_tried_added_given_a_list_and_built(
     page.goto(f"/runs/{run['run_id']}/trace/row/{row['slug']}")
     lookups = page.get_by_role("region", name="What the AI looked up")
     expect(lookups).to_contain_text("Your library", timeout=LOAD)
+
+
+def test_an_idea_from_the_ai_becomes_a_row(
+    page: Page, app: ShortlistApp, agent: FakeAgent, reset_fake_plex: FakePlexState
+):
+    before = copy.deepcopy(reset_fake_plex.collections)
+    page.goto("/rows/suggested")
+    page.get_by_role("button", name="Find ideas").click(timeout=LOAD)
+
+    idea = page.get_by_role("listitem", name=IDEA_NAME)
+    expect(idea).to_be_visible(timeout=RUN)
+    expect(idea.get_by_role("list", name=f"Titles for {IDEA_NAME}").get_by_role("listitem")).to_have_count(8)
+    idea.get_by_text("What Shortlist counted").click()
+    expect(idea.get_by_text("The libraries hold", exact=False)).to_be_visible()
+
+    idea.get_by_role("link", name="Set up this row").click()
+    expect(page.get_by_label("What should this row do?")).to_have_value(PROMPT, timeout=LOAD)
+    page.get_by_role("button", name="Add row", exact=True).click()
+    expect(page).to_have_url(re.compile(r"/rows$"), timeout=LOAD)
+
+    row = next(c for c in app.api("GET", "/api/collections").json() if c["theme_mode"] == "agent")
+    assert (row["name"], row["agent_prompt"], row["build"], row["media"]) == (IDEA_NAME, PROMPT, "shared", "movie")
+    assert reset_fake_plex.collections == before
+    page.goto("/rows/suggested")
+    expect(page.get_by_role("link", name="You have this row")).to_be_visible(timeout=LOAD)
 
 
 def test_an_ai_row_chosen_with_suggest_rows_gets_its_list_and_is_built_by_one_run(
