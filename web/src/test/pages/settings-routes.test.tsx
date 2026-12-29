@@ -23,7 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => getSettings(),
       putSettings: (values: Settings) => putSettings(values),
       getRuns: () => Promise.resolve([]),
-      getChatGpt: () => Promise.resolve({ status: "signed_out", email: "", model: "", background: false }),
+      getPlans: () => Promise.resolve({ choices: [], plan: null, sign_in: null }),
       getApiToken: () => Promise.resolve({ active: false, created_at: null, last_used_at: null }),
       getSsoSettings: () =>
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),

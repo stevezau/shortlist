@@ -40,7 +40,7 @@ describe("canLeaveStep", () => {
   });
 
   it("holds Next for a sign-in that hasn't finished, even with None saved before it", () => {
-    for (const ai_choice of ["chatgpt", "openrouter"] as const) {
+    for (const ai_choice of ["plan", "openrouter"] as const) {
       expect(canLeaveStep(3, { curator_provider: "none", ai_choice })).toBe(false);
       expect(canLeaveStep(3, { curator_provider: "none", ai_choice, curator_ready: true })).toBe(true);
     }

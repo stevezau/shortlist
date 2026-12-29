@@ -95,5 +95,6 @@ COPILOT = CopilotProgram(
     sign_in_hosts=("github.com",),
     sign_in=("--no-auto-update", "login", "--device-code"),
     packed_as="copilot",
+    when_refused="Check at github.com/settings/copilot that you have a Copilot plan and that Copilot CLI is turned on.",
     extra_environment={"COPILOT_AUTO_UPDATE": "false"},
 )

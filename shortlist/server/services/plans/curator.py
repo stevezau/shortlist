@@ -12,6 +12,7 @@ from shortlist.engine.curator.base import (
     AgentTurn,
     PlanError,
     ThreadLocalTokenCounts,
+    ToolResult,
     ToolSpec,
     UserText,
 )
@@ -19,6 +20,9 @@ from shortlist.engine.curator.base import Conversation as History
 from shortlist.server.services.plans.conversation import Conversation, SignedOut, Unexplained, run_alone, take_turn
 from shortlist.server.services.plans.install import InstallError, install, installed, is_fresh
 from shortlist.server.services.plans.programs.base import Place, Program
+
+#: How many times in a row a program may call a tool it can't use any more.
+_REFUSALS = 3
 
 
 class ProgramCurator(ThreadLocalTokenCounts):
@@ -51,14 +55,14 @@ class ProgramCurator(ThreadLocalTokenCounts):
                 new = conversation[turns[-1] + 1 :]
                 results = [result for entry in new if isinstance(entry, list) for result in entry]
                 running.answer(results, " ".join(entry.text for entry in new if isinstance(entry, UserText)))
-                return self._next_turn(running)
+                return self._next_turn(running, tools)
             message = _as_text(conversation)
             try:
-                return self._next_turn(self._start(system, message, tools))
+                return self._next_turn(self._start(system, message, tools), tools)
             except Unexplained:
                 if not self._updated():
                     raise
-                return self._next_turn(self._start(system, message, tools))
+                return self._next_turn(self._start(system, message, tools), tools)
         except SignedOut:
             self._on_signed_out()
             raise
@@ -66,9 +70,19 @@ class ProgramCurator(ThreadLocalTokenCounts):
     def _start(self, system: str, message: str, tools: Sequence[ToolSpec]) -> Conversation:
         return Conversation(self._program, self._place, system, message, tools, self._model)
 
-    def _next_turn(self, running: Conversation) -> AgentTurn:
+    def _next_turn(self, running: Conversation, tools: Sequence[ToolSpec]) -> AgentTurn:
+        """Its next turn. The program keeps every tool it was started with, so a call to one that is no longer in
+        ``tools`` is refused here, and it is asked again."""
+        offered = {tool.name for tool in tools}
+        refused = f"That can't be used any more. Use {', '.join(sorted(offered))} now."
         try:
-            return running.next_turn()
+            turn = running.next_turn()
+            for _ in range(_REFUSALS):
+                if not turn.calls or any(call.name in offered for call in turn.calls):
+                    break
+                running.answer([ToolResult(call.id, call.name, refused, is_error=True) for call in turn.calls])
+                turn = running.next_turn()
+            return turn
         finally:
             self._record_tokens(*running.new_tokens())
 
@@ -105,7 +119,7 @@ class ProgramCurator(ThreadLocalTokenCounts):
 def _as_text(history: History) -> str:
     """The conversation so far as one message, for a program that is started afresh.
 
-    The first line is ours, so that no message starts with "/" or "@", which some programs act on.
+    The first line is ours, so that no message starts with "/", which some programs take as a command.
     """
     parts = []
     for entry in history:

@@ -1317,7 +1317,7 @@ export interface paths {
         };
         /**
          * Plan Models
-         * @description The plan's own list, the usual model first.
+         * @description The plan's own list. A blank model means its usual one.
          */
         get: operations["plan_models_api_plans_current_models_get"];
         put?: never;

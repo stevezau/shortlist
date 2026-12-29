@@ -1,0 +1,645 @@
+import { useQuery } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { PlanPanel } from "@/components/ai/plan-panel";
+import { api as realApi, ApiError } from "@/lib/api";
+import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
+import type { Plan, PlanChoice, Plans, PlanSignIn } from "@/lib/types";
+import { renderWithProviders } from "@/test/support/render-app";
+
+const api = vi.hoisted(() => ({
+  getPlans: vi.fn(),
+  startPlanSignIn: vi.fn(),
+  pastePlanCode: vi.fn(),
+  cancelPlanSignIn: vi.fn(),
+  savePlan: vi.fn(),
+  getPlanModels: vi.fn(),
+  testPlan: vi.fn(),
+  signOutOfPlan: vi.fn(),
+  getAsk: vi.fn(),
+  getThemeCapabilities: vi.fn(),
+  getAgentStatus: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof ApiModule>()), api }));
+
+const choice = (id: string, title: string, download_mb: number, pastes_code: boolean): PlanChoice => ({
+  id,
+  title,
+  download_mb,
+  pastes_code,
+  available: true,
+});
+const CHOICES = [
+  choice("chatgpt", "ChatGPT", 0, true),
+  choice("claude", "Claude", 210, true),
+  choice("copilot", "GitHub Copilot", 120, false),
+  choice("grok", "Grok", 90, false),
+  choice("google", "Google AI", 60, true),
+];
+const titleOf = (id: string) => CHOICES.find((one) => one.id === id)!.title;
+
+const plan = (id: string, over: Partial<Plan> = {}): Plan => ({
+  id,
+  title: titleOf(id),
+  connected: true,
+  account: "",
+  model: "",
+  background: false,
+  ...over,
+});
+const signIn = (id: string, phase: PlanSignIn["phase"], over: Partial<PlanSignIn> = {}): PlanSignIn => ({
+  id,
+  phase,
+  percent: 0,
+  url: "",
+  code: "",
+  message: "",
+  ...over,
+});
+const plans = (over: Partial<Plans> = {}): Plans => ({ choices: CHOICES, plan: null, sign_in: null, ...over });
+
+const CALLBACK = "http://127.0.0.1:47899/auth/callback";
+const CHATGPT_URL = `https://auth.openai.com/authorize?redirect_uri=${encodeURIComponent(CALLBACK)}&state=abc`;
+const ADDRESS = `${CALLBACK}?code=xyz&state=abc`;
+const PAGE = "https://example.test/sign-in";
+
+/** What the server says from now on. */
+const serve = (over: Partial<Plans> = {}) => api.getPlans.mockResolvedValue(plans(over));
+
+const waiting = (id: string, over: Partial<PlanSignIn> = {}) =>
+  signIn(id, "waiting", { url: id === "chatgpt" ? CHATGPT_URL : PAGE, ...over });
+
+const picker = () => screen.findByRole("group", { name: "Which plan do you have?" });
+const pick = async (user: ReturnType<typeof userEvent.setup>, title: string) =>
+  user.click(within(await picker()).getByRole("button", { name: title }));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  serve();
+  api.getPlanModels.mockResolvedValue([{ id: "model-a", name: "Model A" }]);
+  api.cancelPlanSignIn.mockResolvedValue(undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("PlanPanel: choosing a plan", () => {
+  it("offers five plans, starting none and naming no company until one is picked", async () => {
+    renderWithProviders(<PlanPanel />);
+
+    const buttons = within(await picker()).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(CHOICES.map(({ title }) => title));
+    for (const button of buttons) expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: /^Continue with/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/gets titles/)).not.toBeInTheDocument();
+    expect(api.startPlanSignIn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ChatGPT", "OpenAI", null, null],
+    ["Claude", "Anthropic", /Anthropic hasn’t approved using a Claude plan/, "Downloads Claude Code first (210 MB)."],
+    ["GitHub Copilot", "GitHub", /Copilot plans include Claude, GPT and Gemini/, "Downloads Copilot CLI first (120 MB)."],
+    ["Grok", "xAI", /For SuperGrok and X Premium/, "Downloads Grok CLI first (90 MB)."],
+    ["Google AI", "Google", /Google has suspended accounts/, "Downloads Antigravity CLI first (60 MB)."],
+  ])("says what picking %s means before anything starts", async (title, company, note, download) => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+
+    await pick(user, title);
+
+    expect(screen.getByRole("button", { name: `Continue with ${title}` })).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests`))).toBeInTheDocument();
+    if (note) expect(screen.getByText(note)).toBeInTheDocument();
+    if (download) expect(screen.getByText(download)).toBeInTheDocument();
+    else expect(screen.queryByText(/^Downloads /)).not.toBeInTheDocument();
+    expect(api.startPlanSignIn).not.toHaveBeenCalled();
+  });
+
+  it("warns about a Google account, and only there", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+
+    await pick(user, "Google AI");
+    expect(screen.getByText(/Use a spare Google account/)).toHaveClass("text-warning");
+    await pick(user, "Claude");
+    expect(screen.getByText(/Anthropic hasn’t approved/)).not.toHaveClass("text-warning");
+  });
+
+  it("disables a plan with no program for this server, and says why", async () => {
+    const user = userEvent.setup();
+    serve({ choices: CHOICES.map((one) => (one.id === "grok" ? { ...one, available: false } : one)) });
+    renderWithProviders(<PlanPanel />);
+
+    const grok = within(await picker()).getByRole("button", { name: "Grok" });
+    expect(grok).toHaveAttribute("aria-disabled", "true");
+    expect(grok).toHaveAccessibleDescription("Grok has no program for this kind of server.");
+    await user.click(grok);
+    expect(screen.queryByRole("button", { name: "Continue with Grok" })).not.toBeInTheDocument();
+  });
+
+  it("starts the picked plan's sign-in and tells the caller", async () => {
+    const user = userEvent.setup();
+    const onBegin = vi.fn();
+    api.startPlanSignIn.mockImplementation(async () => {
+      serve({ sign_in: signIn("claude", "opening") });
+      return signIn("claude", "opening");
+    });
+    renderWithProviders(<PlanPanel onBegin={onBegin} />);
+
+    await pick(user, "Claude");
+    await user.click(screen.getByRole("button", { name: "Continue with Claude" }));
+
+    expect(await screen.findByText("Opening the sign-in")).toBeInTheDocument();
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("claude");
+    expect(onBegin).toHaveBeenCalled();
+  });
+});
+
+describe("PlanPanel: a sign-in under way", () => {
+  it("shows the download with its percent", async () => {
+    serve({ sign_in: signIn("claude", "downloading", { percent: 40 }) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText("Downloading Claude Code, 40%")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Downloading Claude Code" })).toHaveAttribute("aria-valuenow", "40");
+  });
+
+  it("shows the download without a percent before there is one", async () => {
+    serve({ sign_in: signIn("grok", "downloading") });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText(/^Downloading Grok CLI$/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Downloading Grok CLI" })).not.toHaveAttribute("aria-valuenow");
+  });
+
+  it.each([
+    ["claude", "Claude"],
+    ["google", "Google"],
+  ])("asks for the code %s shows to be pasted", async (id, site) => {
+    serve({ sign_in: waiting(id) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByRole("textbox", { name: "Paste the code here." })).toBeInTheDocument();
+    expect(screen.getByText(`Sign in to ${site} and allow access.`)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: `Open ${site}` });
+    expect(link).toHaveAttribute("href", PAGE);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+  });
+
+  it.each([
+    ["copilot", "GitHub"],
+    ["grok", "Grok"],
+  ])("gives the code to enter for %s, with nothing to paste back", async (id, site) => {
+    const user = userEvent.setup();
+    serve({ sign_in: waiting(id, { code: "WXYZ-1234" }) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText("WXYZ-1234")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: `Open ${site}` });
+    expect(link).toHaveAttribute("href", PAGE);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(screen.getByRole("status")).toHaveTextContent(`Waiting for you to finish on ${site}`);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await navigator.clipboard.readText()).toBe("WXYZ-1234");
+  });
+
+  it.each(["checking", "done"] as const)("says it is checking while the sign-in is %s and no plan is read", async (phase) => {
+    serve({ sign_in: signIn("claude", phase) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText("Checking it works")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
+  it("shows why it failed and starts again", async () => {
+    const user = userEvent.setup();
+    serve({ sign_in: signIn("claude", "failed", { message: "Claude refused that code." }) });
+    api.startPlanSignIn.mockResolvedValue(signIn("claude", "opening"));
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude refused that code.");
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("claude");
+  });
+
+  it.each([
+    ["downloading", signIn("claude", "downloading", { percent: 5 })],
+    ["opening", signIn("claude", "opening")],
+    ["waiting for a pasted code", waiting("claude")],
+    ["waiting for an entered code", waiting("copilot", { code: "AB-12" })],
+    ["waiting on ChatGPT", waiting("chatgpt")],
+  ])("cancels while %s", async (_, underWay) => {
+    const user = userEvent.setup();
+    serve({ sign_in: underWay });
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument());
+    for (const button of within(await picker()).getAllByRole("button")) {
+      expect(button).toHaveAttribute("aria-pressed", "false");
+    }
+  });
+
+  it.each([
+    ["claude", "a1b2#c3"],
+    ["google", "4/0AbCd"],
+  ])("sends a whole %s code as soon as it is pasted", async (id, code) => {
+    const user = userEvent.setup();
+    serve({ sign_in: waiting(id) });
+    api.pastePlanCode.mockImplementation(async () => {
+      serve({ sign_in: signIn(id, "checking") });
+      return signIn(id, "checking");
+    });
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("textbox"));
+    await user.paste(`${code}\n`);
+
+    expect(await screen.findByText("Checking it works")).toBeInTheDocument();
+    expect(api.pastePlanCode.mock.calls[0]?.[0]).toBe(code);
+  });
+
+  it("leaves pasted text with a space in it for the owner to look at", async () => {
+    const user = userEvent.setup();
+    serve({ sign_in: waiting("claude") });
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("textbox"));
+    await user.paste("copy this code");
+
+    expect(screen.getByRole("textbox")).toHaveValue("copy this code");
+    expect(api.pastePlanCode).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's sentence for a refused paste and keeps the box", async () => {
+    const user = userEvent.setup();
+    serve({ sign_in: waiting("claude") });
+    api.pastePlanCode.mockRejectedValue(new ApiError(422, "That code is for another sign-in."));
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("textbox"));
+    await user.paste("abc123");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("That code is for another sign-in.");
+    expect(screen.getByRole("textbox")).toHaveValue("abc123");
+  });
+});
+
+describe("PlanPanel: ChatGPT's sign-in", () => {
+  beforeEach(() => {
+    serve({ sign_in: waiting("chatgpt") });
+    api.pastePlanCode.mockResolvedValue(signIn("chatgpt", "checking"));
+  });
+
+  const box = () => screen.findByRole("textbox", { name: "Paste the address here within 10 minutes." });
+
+  it("says its three steps, and what the sign-in ends on, before ChatGPT is opened", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    renderWithProviders(<PlanPanel />);
+
+    expect(await box()).toHaveAttribute("placeholder", `${CALLBACK}?code=…`);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("Sign in to ChatGPT and allow Shortlist.")).toBeInTheDocument();
+    expect(screen.getByText(/You land on a page that can’t load/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open ChatGPT" })).toHaveAttribute("href", CHATGPT_URL);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("sends the address as soon as it is pasted", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await box());
+    await user.paste(`${ADDRESS}\n`);
+
+    await waitFor(() => expect(api.pastePlanCode.mock.calls[0]?.[0]).toBe(ADDRESS));
+  });
+
+  it("sends an address that was typed only when Finish sign-in is pressed", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+
+    await user.type(await box(), ADDRESS);
+    expect(api.pastePlanCode).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+    await waitFor(() => expect(api.pastePlanCode.mock.calls[0]?.[0]).toBe(ADDRESS));
+  });
+
+  it("leaves anything that isn't the callback address unsent", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await box());
+    await user.paste("https://chatgpt.com/");
+
+    expect(screen.getByRole("textbox")).toHaveValue("https://chatgpt.com/");
+    expect(api.pastePlanCode).not.toHaveBeenCalled();
+  });
+
+  it("sends the address once, however often it is pasted", async () => {
+    const user = userEvent.setup();
+    api.pastePlanCode.mockReturnValue(new Promise(() => undefined));
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await box());
+    await user.paste(ADDRESS);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish sign-in" })).toBeDisabled());
+    await user.paste(ADDRESS);
+
+    expect(api.pastePlanCode).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the cursor in the box when the owner comes back from ChatGPT, and only then", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+    const field = await box();
+
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(field).not.toHaveFocus();
+
+    await user.click(screen.getByRole("link", { name: "Open ChatGPT" }));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(field).toHaveFocus();
+
+    act(() => field.blur());
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(field).not.toHaveFocus();
+  });
+
+  it("leaves the cursor alone when the owner is typing somewhere else", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel />);
+    const other = document.body.appendChild(document.createElement("input"));
+
+    await user.click(await screen.findByRole("link", { name: "Open ChatGPT" }));
+    act(() => other.focus());
+    act(() => void window.dispatchEvent(new Event("focus")));
+
+    expect(other).toHaveFocus();
+    other.remove();
+  });
+
+  it("forgets the trip to ChatGPT when the owner starts again", async () => {
+    const user = userEvent.setup();
+    api.startPlanSignIn.mockResolvedValue(waiting("chatgpt"));
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("link", { name: "Open ChatGPT" }));
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+    const field = await box();
+    act(() => void window.dispatchEvent(new Event("focus")));
+
+    expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("chatgpt");
+    expect(field).not.toHaveFocus();
+  });
+});
+
+describe("PlanPanel: following a sign-in", () => {
+  // The extra millisecond lets the query tell the page what it read.
+  const tick = async (ms: number) => {
+    await act(() => vi.advanceTimersByTimeAsync(ms));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+  };
+
+  it("reads the plans again and again while one is under way, and stops when it ends", async () => {
+    vi.useFakeTimers();
+    serve({ sign_in: signIn("claude", "opening") });
+    renderWithProviders(<PlanPanel />);
+    await tick(0);
+    expect(api.getPlans).toHaveBeenCalledTimes(1);
+
+    await tick(1_500);
+    expect(api.getPlans).toHaveBeenCalledTimes(2);
+    serve({ sign_in: signIn("claude", "failed", { message: "No." }) });
+    await tick(1_500);
+    expect(screen.getByRole("alert")).toHaveTextContent("No.");
+
+    const reads = api.getPlans.mock.calls.length;
+    await tick(15_000);
+    expect(api.getPlans).toHaveBeenCalledTimes(reads);
+  });
+
+  it("doesn't poll when nothing is under way", async () => {
+    vi.useFakeTimers();
+    renderWithProviders(<PlanPanel />);
+    await tick(0);
+    await tick(15_000);
+
+    expect(api.getPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again what the AI can do, once, when a sign-in finishes", async () => {
+    function Watchers() {
+      useQuery({ queryKey: queryKeys.themeCapabilities, queryFn: realApi.getThemeCapabilities });
+      useQuery({ queryKey: queryKeys.ask, queryFn: realApi.getAsk });
+      useQuery({ queryKey: queryKeys.agentStatus, queryFn: realApi.getAgentStatus });
+      return null;
+    }
+    const reads = [api.getThemeCapabilities, api.getAsk, api.getAgentStatus];
+    for (const read of reads) read.mockResolvedValue({});
+    serve({ sign_in: waiting("claude") });
+    const { client } = renderWithProviders(
+      <>
+        <Watchers />
+        <PlanPanel />
+      </>,
+    );
+    await screen.findByRole("textbox");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    for (const read of reads) expect(read).toHaveBeenCalledTimes(1);
+
+    const done = { plan: plan("claude"), sign_in: signIn("claude", "done") };
+    serve(done);
+    act(() => void client.setQueryData(queryKeys.plans, plans(done)));
+
+    await waitFor(() => {
+      for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("PlanPanel: signed in", () => {
+  const modelBox = () => screen.findByRole("combobox", { name: "Model" });
+  const tickBox = () => screen.findByRole("checkbox", { name: "Let scheduled rows for everyone use your Claude plan" });
+
+  it("shows whose it is and offers no sign-in", async () => {
+    serve({ plan: plan("claude", { account: "sarah@example.com" }) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText("sarah@example.com")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+  });
+
+  it("reads a blank model as the sensible default, and saves a picked one", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    api.savePlan.mockResolvedValue(plans({ plan: plan("claude", { model: "model-a" }) }));
+    renderWithProviders(<PlanPanel />);
+
+    expect(await modelBox()).toHaveDisplayValue("Sensible default");
+    await screen.findByRole("option", { name: "Model A" });
+    await user.selectOptions(screen.getByRole("combobox"), "model-a");
+
+    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ model: "model-a" });
+  });
+
+  it("still shows a saved model the list doesn't have", async () => {
+    serve({ plan: plan("claude", { model: "retired-model" }) });
+    renderWithProviders(<PlanPanel />);
+
+    await screen.findByRole("option", { name: "Model A" });
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveDisplayValue("retired-model");
+  });
+
+  it.each([
+    [{ ok: true, message: "Claude answered." }],
+    [{ ok: false, message: "Claude is out of credit." }],
+  ])("shows how the test went: %o", async (result) => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    api.testPlan.mockResolvedValue(result);
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Test" }));
+
+    expect(await screen.findByText(result.message)).toBeInTheDocument();
+    expect(screen.queryByRole("alert") !== null).toBe(!result.ok);
+  });
+
+  it("shows the scheduled-rows tick at once and saves it", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    api.savePlan.mockReturnValue(new Promise(() => undefined));
+    renderWithProviders(<PlanPanel />);
+
+    expect(await tickBox()).not.toBeChecked();
+    await user.click(await tickBox());
+
+    expect(await tickBox()).toBeChecked();
+    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
+  });
+
+  it.each([
+    ["chatgpt", "https://chatgpt.com/settings/usage"],
+    ["claude", "https://claude.ai/settings/usage"],
+    ["copilot", "https://github.com/settings/copilot"],
+    ["grok", null],
+    ["google", null],
+  ])("links to %s's usage only where there is a page for it", async (id, href) => {
+    serve({ plan: plan(id) });
+    renderWithProviders(<PlanPanel />);
+
+    await screen.findByRole("button", { name: "Sign out" });
+    const link = screen.queryByRole("link", { name: "Manage usage" });
+    expect(link?.getAttribute("href") ?? null).toBe(href);
+  });
+
+  it("says the plan is in use after a sign-in, until Got it is pressed", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude"), sign_in: signIn("claude", "done", { message: "Claude is busy just now." }) });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByText("You’re using your Claude plan.")).toBeInTheDocument();
+    expect(screen.getByText("Claude is busy just now.")).toBeInTheDocument();
+    expect(screen.queryByText("Checking it works")).not.toBeInTheDocument();
+    serve({ plan: plan("claude") });
+    await user.click(screen.getByRole("button", { name: "Got it" }));
+
+    await waitFor(() => expect(screen.queryByText("You’re using your Claude plan.")).not.toBeInTheDocument());
+    expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
+  });
+
+  it("opens and closes Change plan with the other four, and says what one replaces", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude"), sign_in: signIn("claude", "done") });
+    renderWithProviders(<PlanPanel />);
+    const change = await screen.findByRole("button", { name: "Change plan" });
+    expect(change).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(change);
+
+    expect(change).toHaveAttribute("aria-expanded", "true");
+    const offered = within(await picker()).getAllByRole("button");
+    expect(offered.map((button) => button.textContent)).toEqual(["ChatGPT", "GitHub Copilot", "Grok", "Google AI"]);
+    expect(screen.queryByText("Checking it works")).not.toBeInTheDocument();
+    await pick(user, "Grok");
+    expect(screen.getByText("This replaces Claude.")).toBeInTheDocument();
+
+    await user.click(change);
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+  });
+
+  it("closes Change plan by itself once another plan is connected", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    const { client } = renderWithProviders(<PlanPanel />);
+    await user.click(await screen.findByRole("button", { name: "Change plan" }));
+    await picker();
+
+    const next = { plan: plan("grok"), sign_in: signIn("grok", "done") };
+    serve(next);
+    act(() => void client.setQueryData(queryKeys.plans, plans(next)));
+
+    expect(await screen.findByText("You’re using your Grok plan.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no sign-in left over", null],
+    ["the old finished sign-in still there", signIn("claude", "done")],
+  ])("asks to sign in again when the company ended it, with %s", async (_, old) => {
+    serve({ plan: plan("claude", { connected: false }), sign_in: old });
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude signed you out. Sign in again.");
+    expect(screen.getByRole("button", { name: "Sign out of Claude" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with Claude" })).toBeInTheDocument();
+    expect(screen.queryByText("Checking it works")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("signs out, and says so when the company didn't confirm it (revoked: %s)", async (revoked) => {
+    const user = userEvent.setup();
+    serve({ plan: plan("copilot") });
+    api.signOutOfPlan.mockImplementation(async () => {
+      serve();
+      return { revoked };
+    });
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await picker()).toBeInTheDocument();
+    expect(api.signOutOfPlan).toHaveBeenCalledOnce();
+    const warning = "You’re signed out here, but GitHub may still list the sign-in. You can remove it in your GitHub account settings.";
+    if (revoked) expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    else expect(screen.getByRole("alert")).toHaveTextContent(warning);
+  });
+
+  it("says why the plans couldn't be read, and tries again", async () => {
+    const user = userEvent.setup();
+    api.getPlans.mockRejectedValueOnce(new ApiError(500, "The database is busy."));
+    renderWithProviders(<PlanPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The database is busy.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await picker()).toBeInTheDocument();
+  });
+});

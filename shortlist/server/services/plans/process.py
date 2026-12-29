@@ -47,7 +47,7 @@ def make_folders(program: Program, place: Place) -> None:
 
 def clear_tmp(place: Place) -> None:
     shutil.rmtree(place.tmp, ignore_errors=True)
-    place.tmp.mkdir(parents=True, exist_ok=True)
+    place.tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 def start(program: Program, place: Place, args: list[str], *, errors_apart: bool = False) -> subprocess.Popen[str]:

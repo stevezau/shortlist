@@ -68,6 +68,7 @@ from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email.stop import STOP_PATH
 from shortlist.server.services.people.new_accounts import NewAccountWatch
+from shortlist.server.services.plans import sign_in
 from shortlist.server.services.runs.service import RunService, missed_by_restart, unpromoted_by_restart
 from shortlist.server.services.settings.secrets import SecretBox, write_secret_file
 from shortlist.server.services.setup.linked_server import linked_server
@@ -525,6 +526,7 @@ async def _shutdown_services(
     app.state.shutting_down = True  # a timer refused new work from here on is not a fault to report
     # First: what follows can wait on a long job, and a run not yet told to stop would keep delivering meanwhile.
     app.state.run_service.request_stop()
+    sign_in.cancel(app.state)
     bus.close()
     if resume_task is not None:
         # A pass already running is the job queue's, which `shutdown_background` waits for below.
@@ -633,6 +635,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             app.state.new_accounts = new_accounts = NewAccountWatch(app.state)
             new_accounts.start()
         _warn_if_safe_mode_is_set_or_misspelt()
+        sign_in.clear_leftovers(app.state)
         # A stop signal ends the open event streams, which uvicorn otherwise waits on before shutting down.
         close_on_stop_signals(bus, asyncio.get_running_loop())
         logger.info("shortlist server up (config: {})", config_dir)

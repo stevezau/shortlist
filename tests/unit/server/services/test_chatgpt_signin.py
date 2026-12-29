@@ -47,7 +47,7 @@ def test_first_sign_in_registers_and_a_later_one_reuses_the_client(state):
 
     with respx.mock:
         _openai(support.token_response(first["nonce"]))
-        assert tokens.finish_sign_in(state, _address(first)) is True
+        tokens.finish_sign_in(state, _address(first))
     second = _start(state)
 
     assert second["client_id"] == support.CLIENT_ID
@@ -172,13 +172,40 @@ def test_the_token_set_is_encrypted_at_rest(state):
 
 
 @respx.mock
-def test_sign_out_revokes_and_keeps_the_registration(state):
+def test_sign_out_revokes_and_forgets_the_registration(state):
     support.connect(state, background=True)
+    support.put(state, tokens.MODEL_KEY, "gpt-made-up")
     revoke = respx.post(oauth.REVOKE_URL).respond(200)
 
     assert tokens.sign_out(state) is True
 
     assert parse_qs(revoke.calls[0].request.content.decode())["token"] == [support.REFRESH]
-    assert not support.get(state, tokens.CONNECTION_KEY)
-    assert not support.get(state, tokens.CONSENT_KEY)
-    assert support.get(state, tokens.CLIENT_KEY)["client_id"] == support.CLIENT_ID
+    for key in (tokens.CONNECTION_KEY, tokens.CONSENT_KEY, tokens.CLIENT_KEY, tokens.MODEL_KEY):
+        assert not support.get(state, key)
+    assert _start(state)["client_id"] == "dynamic_agent_client"
+
+
+@respx.mock
+def test_any_account_may_sign_in_once_the_first_is_signed_out(state):
+    support.connect(state)
+    respx.post(oauth.REVOKE_URL).respond(200)
+    tokens.sign_out(state)
+    query = _start(state)
+    _openai(support.token_response(query["nonce"], sub="subject-two"))
+
+    tokens.finish_sign_in(state, _address(query))
+
+    assert support.get(state, tokens.CLIENT_KEY)["subject"] == "subject-two"
+
+
+@pytest.mark.parametrize(("subject", "kept"), [(support.SUBJECT, True), ("subject-two", False)])
+@respx.mock
+def test_the_consent_is_kept_only_for_the_account_that_gave_it(state, subject, kept):
+    support.connect(state, background=True)
+    support.put(state, tokens.CONNECTION_KEY, "")  # No sign-in saved, so another account may sign in.
+    query = _start(state)
+    _openai(support.token_response(query["nonce"], sub=subject))
+
+    tokens.finish_sign_in(state, _address(query))
+
+    assert bool(support.get(state, tokens.CONSENT_KEY)) is kept

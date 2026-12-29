@@ -112,8 +112,10 @@ def makes_scheduled_lists(store: SettingsStore) -> bool:
     The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true once the company ends the sign-in: those
     lists then stop until the owner signs in again.
     """
-    plan = saved_plan(store)
-    return plan is not None and plan.background
+    if store.has_secret(tokens.CONNECTION_KEY):  # Not `saved_plan`: an assistant's store can't read secrets.
+        return bool((store.get(tokens.CONSENT_KEY) or {}).get("background"))
+    program = connection.read(store)
+    return program is not None and program.background
 
 
 def plan_curator(state, use: PlanUse) -> Curator | None:

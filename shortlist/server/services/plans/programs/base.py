@@ -85,6 +85,8 @@ class Reply:
     tokens: int = 0
     output_tokens: int = 0
     failed: str = ""
+    #: The company's id of the last message counted, for a program that prints one message in parts.
+    counted: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,8 @@ class Program:
     sign_in_hosts: tuple[str, ...]
     sign_in: tuple[str, ...]
     sign_out: tuple[str, ...] = ()
+    #: What the owner can do when the company refuses a request.
+    when_refused: str = "Your plan or your server's region may not allow it."
     #: What a whole code looks like. A program given half of one asks again, where nobody would see it.
     code_shape: str = r"\S+"
     #: The model used when the owner picked none; "" leaves it to the program.

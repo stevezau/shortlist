@@ -82,7 +82,7 @@ describe("RowRenamePage — what each person's rename came to", () => {
 
   it.each([
     ["one list", { ai: true, plan: false }, "fixed", /when it writes the list/],
-    ["a ChatGPT plan only", { ai: false, plan: true }, "fixed", /when it writes the list/],
+    ["an AI plan only", { ai: false, plan: true }, "fixed", /when it writes the list/],
     ["a theme each", { ai: true, plan: false }, "explore", /for each new theme/],
     ["no AI to name it", { ai: false, plan: false }, "fixed", null],
   ])("says when the AI names a row, and offers it only with an AI: %s", async (_case, ai, theme_mode, hint) => {

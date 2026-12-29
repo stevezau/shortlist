@@ -171,6 +171,8 @@ def finish_sign_in(state, address: str) -> None:
             store = SettingsStore(session, state.secrets)
             # The client is kept either way, so the next try signs in to it and registers no second one.
             store.set_in_transaction(CLIENT_KEY, client)
+            if previous.get("subject") != claims["sub"]:  # What one account's owner allowed.
+                store.unset_in_transaction(CONSENT_KEY)
             if allowed and complete:
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
             session.commit()

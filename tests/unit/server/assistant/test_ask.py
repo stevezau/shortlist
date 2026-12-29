@@ -490,7 +490,7 @@ def test_tokens_are_counted_from_the_provider_thread(env):
 
 def test_limits_stop_the_question(env):
     look = calls(("shortlist_list_rows", {"request": {}}))
-    steps = ScriptedCurator(*[look] * 9)
+    steps = ScriptedCurator(*[look] * (ask.MAX_REPLIES + 1))
 
     result = _ask(env, steps)
 

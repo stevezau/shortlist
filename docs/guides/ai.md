@@ -24,8 +24,8 @@ AI is used in these places, each optional:
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
 
-With no AI connected, these are off, except AI web search through Exa and what a
-[ChatGPT plan](#use-your-chatgpt-plan) covers.
+With no AI connected, these are off, except AI web search through Exa and what an
+[AI plan](#use-an-ai-plan) covers.
 
 Each row is built in four steps:
 
@@ -41,12 +41,12 @@ Each row is built in four steps:
 
 Setup and **Settings → Connections**, under **AI**, offer the same choices:
 
-- [**ChatGPT plan**](#use-your-chatgpt-plan): sign in, no key.
+- [**AI plan**](#use-an-ai-plan): sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
 - [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models.
 - **API key**: Claude, OpenAI or Gemini.
 - **Your own AI server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
 
-OpenRouter, an API key and your own server replace each other. A ChatGPT plan can be connected beside any of
+OpenRouter, an API key and your own server replace each other. An AI plan can be connected beside any of
 them.
 
 ### OpenRouter
@@ -124,34 +124,90 @@ can ask:
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 A new row is for everyone, in every library that suits it, and switched on, unless you ask for something else.
 
-Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
-ChatGPT plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
+Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
+you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
 people. The conversation stays in your browser tab and is not saved on the server.
 
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
-### Use your ChatGPT plan
+### Use an AI plan
 
-Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
-[Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI row's list, and
-[AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
+It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI
+row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
 topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
 OpenAI or Gemini key.
 
-1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
-2. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
-3. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10 minutes.
-   Pasting finishes the sign-in. If you typed the address or dropped it in, click **Finish sign-in**.
-4. Choose a model, then click **Test**.
+Shortlist uses one plan at a time. Signing in to another replaces it.
 
-Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
-you start yourself needs no tick, but one a script starts with the API token does. When the plan and an API key
-can both do a job, the plan is used. If the plan refuses, runs out or needs you to sign in again, Shortlist says so
-and does not switch to the API key.
+Before you sign in with one of these:
 
-OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
-**Manage usage** opens your usage in ChatGPT. **Sign out** ends the connection.
+- Anthropic hasn't approved using a Claude plan in other apps. An API key is the safer choice.
+- Google has suspended accounts that used their plan outside Google's own apps. Use a spare Google account, or a
+  Gemini API key.
+
+Grok sign-in is for SuperGrok and X Premium.
+
+#### Sign in to your plan
+
+Open **Settings → Connections → AI plan**, or choose **AI plan** under **Connect an AI** during setup. Pick your
+plan and click **Continue with** its name. Then follow the steps for it.
+
+For ChatGPT:
+
+1. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
+2. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10
+   minutes. If you typed the address or dropped it in, click **Finish sign-in**.
+
+For Claude and Google AI:
+
+1. Click **Open Claude** or **Open Google**, sign in and allow access.
+2. Copy the whole code the page shows and paste it into Shortlist. If you typed it in, click **Finish sign-in**.
+
+For GitHub Copilot and Grok:
+
+1. Copy the code Shortlist shows.
+2. Click **Open GitHub** or **Open Grok**, sign in, enter the code and allow access. There is nothing to bring
+   back to Shortlist.
+
+Then choose a model and click **Test**.
+
+#### The program Shortlist downloads
+
+For every plan except ChatGPT, Shortlist downloads the company's own program at the first sign-in:
+
+| Plan           | Program         | Download |
+| -------------- | --------------- | -------- |
+| Claude         | Claude Code     | 330 MB   |
+| GitHub Copilot | Copilot CLI     | 190 MB   |
+| Grok           | Grok CLI        | 240 MB   |
+| Google AI      | Antigravity CLI | 380 MB   |
+
+It checks the download against the company's checksum and keeps it under `plans/` in the config folder. Where your
+system supports it, the program can open its own folder and the system's files, and nothing of Shortlist's. The
+program keeps your sign-in, and Shortlist never reads it.
+
+You need:
+
+- about 1 GB free in the config folder
+- 64-bit Intel, AMD or ARM Linux (the Docker image works)
+- a config folder that allows programs to run, so not one mounted `noexec`
+
+#### What the plan is used for
+
+Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your Claude plan** (the box
+names your plan). A list you start yourself needs no tick, but one a script starts with the API token does. When
+the plan and an API key can both do a job, the plan is used. If the plan reaches its limit or the company signs you
+out, Shortlist says so. It never switches to a paid API key by itself.
+
+The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
+about them.
+
+**Sign out** disconnects the plan from Shortlist and deletes the downloaded program and its sign-in. If Shortlist
+says the company may still list it, which is always the case for GitHub Copilot, remove it in your account settings
+there. It is listed under the program's name.
+**Manage usage**, shown for ChatGPT, Claude and GitHub Copilot, opens your usage on the company's site.
 
 ### Ollama: raise the context window
 
@@ -260,7 +316,7 @@ row can be on different themes.
 - **Days each theme lasts** is 7 unless you change it (1 to 90).
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
-- Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
+- Each change costs one call to your AI provider per person. An AI plan can't write one person's theme.
 - **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
   your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
   before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
@@ -280,8 +336,8 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 
 This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use a
-[ChatGPT plan](#use-your-chatgpt-plan) instead.
+libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use an
+[AI plan](#use-an-ai-plan) instead.
 
 To make one:
 

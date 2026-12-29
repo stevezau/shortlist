@@ -61,8 +61,12 @@ class ClaudeProgram(Program):
 
     def read(self, event: dict, reply: Reply) -> None:
         if event.get("type") == "assistant":
-            # Counted as it goes, so a row's token limit works while the program is still running.
-            reply.tokens += _used(event["message"].get("usage") or {})
+            # Counted as it goes, so a row's token limit works while the program is still running. Each part of a
+            # message, such as one of its tool calls, comes on its own and repeats what the whole message used.
+            message = event["message"]
+            if message["id"] != reply.counted:
+                reply.counted = message["id"]
+                reply.tokens += _used(message.get("usage") or {})
         elif event.get("type") == "result":
             usage = event.get("usage") or {}
             reply.tokens, reply.output_tokens = _used(usage), int(usage.get("output_tokens") or 0)

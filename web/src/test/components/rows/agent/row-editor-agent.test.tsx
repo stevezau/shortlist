@@ -244,9 +244,9 @@ describe("RowEditor: an AI agent row", () => {
 
 describe("RowEditor: trying an agent row", () => {
   it.each([
-    ["everyone", "It uses your ChatGPT plan."],
+    ["everyone", "It uses your AI plan."],
     ["person", "It uses your AI provider, which may cost money."],
-  ] as const)("with both an API key and a ChatGPT plan, a list for %s says which a try uses", async (scope, words) => {
+  ] as const)("with both an API key and a AI plan, a list for %s says which a try uses", async (scope, words) => {
     api.getAgentStatus.mockResolvedValue({ ...STATUS, ai_ready: true, plan_ready: true });
     open(SAVED({ agent_scope: scope }));
 

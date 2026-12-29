@@ -21425,7 +21425,7 @@
     },
     "/api/plans/current/models": {
       "get": {
-        "description": "The plan's own list, the usual model first.",
+        "description": "The plan's own list. A blank model means its usual one.",
         "operationId": "plan_models_api_plans_current_models_get",
         "responses": {
           "200": {

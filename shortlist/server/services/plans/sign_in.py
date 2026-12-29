@@ -24,6 +24,7 @@ from shortlist.server.services.plans.connection import Connection, place_of
 from shortlist.server.services.plans.conversation import SignedOut, could_not_run, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.plan import CHATGPT
+from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.plans.programs.base import Program
 from shortlist.server.settings_store import SettingsStore
 
@@ -51,6 +52,8 @@ class SignIn:
     pasted: bool = False
     deadline: threading.Timer | None = None
     cancelled: bool = False
+    #: The company's program finished signing in, so there is a sign-in to end if Shortlist doesn't keep it.
+    accepted: bool = False
     #: ChatGPT only: when its page stops accepting an answer.
     ends_at: float = 0
 
@@ -146,17 +149,16 @@ def _work(state, sign_in: SignIn) -> None:
         account = _sign_in(state, sign_in)
         sign_in.phase = "checking"
         sign_in.message = _try_it(state, program)
-        if sign_in.cancelled:
-            _drop(state, program)
-            return
+        if sign_in.cancelled and not _is_saved(state, program):  # A saved plan already uses this new sign-in.
+            raise PlanError("Cancelled.")
         _keep(state, program, account)
         sign_in.phase = "done"
         logger.info("plans: signed in to {}", program.id)
     except (PlanError, install.InstallError) as error:
-        sign_in.message, sign_in.phase = str(error), "failed"
+        _give_up(state, sign_in, str(error))
     except Exception as error:
         logger.warning("plans: signing in to {} failed ({})", program.id, type(error).__name__)
-        sign_in.message, sign_in.phase = f"Shortlist couldn't sign in to {program.title}. Start again.", "failed"
+        _give_up(state, sign_in, f"Shortlist couldn't sign in to {program.title}. Start again.")
 
 
 def _sign_in(state, sign_in: SignIn) -> str:
@@ -191,10 +193,9 @@ def _sign_in(state, sign_in: SignIn) -> str:
         finally:
             sign_in.deadline.cancel()
             process.stop(running, place)
-        if sign_in.cancelled:
-            raise PlanError("Cancelled.")
         if running.returncode != 0:
-            raise PlanError(_why_not(sign_in))
+            raise PlanError("Cancelled." if sign_in.cancelled else _why_not(sign_in))
+        sign_in.accepted = True
         account = program.account(lambda args: process.run_once(program, place, args), said)
         if account is None:
             raise PlanError(_why_not(sign_in))
@@ -238,13 +239,34 @@ def _try_it(state, program: Program) -> str:
     return ""
 
 
-def _drop(state, program: Program) -> None:
-    """Forget a sign-in the company accepted and the owner cancelled, unless the program is wanted again already."""
+def _give_up(state, sign_in: SignIn, why: str) -> None:
+    """End the sign-in with the reason, and at the company too if it went through there."""
+    try:
+        newer = current(state)
+        wanted_again = newer is not None and newer is not sign_in and newer.id == sign_in.id
+        if sign_in.accepted and not wanted_again and not _is_saved(state, sign_in.program):
+            connection.remove(state, sign_in.program)
+    finally:
+        sign_in.message, sign_in.phase = why, "failed"
+
+
+def _is_saved(state, program: Program) -> bool:
     with state.sessions() as session:
         saved = connection.read(SettingsStore(session, state.secrets))
-    newer = current(state)
-    if (saved is None or saved.id != program.id) and (newer is None or newer.id != program.id):
-        connection.remove(state, program)
+    return saved is not None and saved.id == program.id
+
+
+def clear_leftovers(state) -> None:
+    """Sign out of every program that isn't the owner's plan, on a thread of its own: a restart or a restored backup
+    can leave one signed in. Called as the app starts, before anyone can sign in."""
+    left = [p for p in PROGRAMS.values() if place_of(state, p).root.exists() and not _is_saved(state, p)]
+
+    def clear() -> None:
+        for program in left:
+            connection.remove(state, program)
+
+    if left:
+        threading.Thread(target=clear, name="plan-leftovers", daemon=True).start()
 
 
 def _keep(state, program: Program, account: str) -> None:
@@ -254,7 +276,10 @@ def _keep(state, program: Program, account: str) -> None:
         before = connection.read(store)
         chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
     same = before is not None and before.id == program.id
-    connection.save(state, replace(before, account=account, ended=False) if same else Connection(program.id, account))
+    kept = replace(before, ended=False) if same else Connection(program.id, account)
+    if kept.account != account:  # What one account's owner allowed is not allowed for another.
+        kept = replace(kept, account=account, background=False, background_at="")
+    connection.save(state, kept)
     if before is not None and not same:
         connection.remove(state, before.program)
     if chatgpt:

@@ -29,12 +29,12 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 | Service                                              | What you need                                   |
 | ---------------------------------------------------- | ----------------------------------------------- |
-| **ChatGPT plan**                                     | A sign-in. It [covers only some features](guides/ai.md#use-your-chatgpt-plan) |
+| **AI plan**                                          | A sign-in to ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It [covers only some features](guides/ai.md#use-an-ai-plan) |
 | **OpenRouter**                                       | A sign-in, billed by use                         |
 | **Claude, GPT, Gemini**                               | An API key from that company                     |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 
-OpenRouter, an API key and your own server replace each other. A ChatGPT plan works beside any of them.
+OpenRouter, an API key and your own server replace each other.
 
 For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
 Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)

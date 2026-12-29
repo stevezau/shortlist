@@ -82,7 +82,7 @@ nobody sees anyone else's.
 - Finds titles in your library that are like what someone watched, worked out on your own server.
 - AI rows: say what you want, and the AI writes a list from your library, once or every few days.
 - Ask Shortlist: ask what people watched, why a title was picked or whether anything is failing, or ask for a change.
-  It needs an AI provider, or a ChatGPT plan with no API key.
+  It needs an AI provider, or a ChatGPT, Claude, GitHub Copilot, Grok or Google AI plan with no API key.
 - Works without AI. Sign in with OpenRouter or add an API key for themed rows you describe in a sentence, and
   for [web search](https://shortlistapp.dev/guides/ai/) that finds new releases (OpenRouter needs Exa, SearXNG
   or Keenable for it).

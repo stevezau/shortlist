@@ -1335,7 +1335,8 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
     if not image and poster_service.preview_engine(mode) == "text" and poster_service.title_unreadable(body.title):
         raise HTTPException(
             status_code=422,
-            detail="The poster font can't draw some letters in this title, so the row keeps the picture it has.",
+            detail="The poster font can't draw some letters in this title. Use Latin, Greek or Cyrillic letters, or "
+            "pick another poster.",
         )
     if not image:
         raise HTTPException(status_code=502, detail="couldn't produce a poster image")

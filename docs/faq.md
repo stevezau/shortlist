@@ -75,8 +75,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
 and [your own libraries](guides/title-sources.md#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
-web for titles, write AI rows from your description and draw row posters. A
-[ChatGPT plan](guides/ai.md#use-your-chatgpt-plan) covers some of this with no API key. See
+web for titles, write AI rows from your description and draw row posters. An
+[AI plan](guides/ai.md#use-an-ai-plan) covers some of this with no API key. See
 [AI and cost](guides/ai.md) for how to control the cost.
 
 ## Which web-search backend should I use?
@@ -103,8 +103,8 @@ See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
 
 ## What information is sent to the AI?
 
-It depends on the AI features you use. With a [ChatGPT plan](guides/ai.md#use-your-chatgpt-plan), what you use
-it for goes to OpenAI.
+It depends on the AI features you use. With an [AI plan](guides/ai.md#use-an-ai-plan), what you use
+it for goes to that plan's company.
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
   watched), plus your [AI instructions](guides/rows/how-a-row-is-filled.md#ai-instructions). Exa, SearXNG or

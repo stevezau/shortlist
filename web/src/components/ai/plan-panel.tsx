@@ -60,8 +60,8 @@ export function PlanPanel({ onBegin }: { onBegin?: () => void }) {
       )}
       {unconfirmed && (
         <p role="alert" className="max-w-prose text-sm text-warning">
-          Shortlist forgot the sign-in, but {unconfirmed} didn’t confirm it. Remove Shortlist in your {unconfirmed}{" "}
-          account settings too.
+          You’re signed out here, but {unconfirmed} may still list the sign-in. You can remove it in your {unconfirmed}{" "}
+          account settings.
         </p>
       )}
       {plan?.connected && (

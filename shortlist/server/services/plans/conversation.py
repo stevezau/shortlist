@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import re
@@ -40,14 +41,25 @@ _SIGNED_OUT = re.compile(
     r"(?:token|credential|api key)|(?:token|session).{0,20}(?:expired|revoked)",
     re.IGNORECASE,
 )
+#: The network failed. Such an error often names a sign-in or a proxy, which says nothing about the owner's.
+_UNREACHABLE = re.compile(
+    r"\b407\b|proxy (?:auth|error|refused|connect)|E(?:TIMEDOUT|CONN\w+|NOTFOUND|AI_AGAIN|HOSTUNREACH|NETUNREACH)"
+    r"|(?:unable|failed) to (?:reach|connect)|timed? ?out|no such host|network (?:error|is)"
+    r"|connection (?:refused|reset)|\b50[234]\b",
+    re.IGNORECASE,
+)
 _REFUSED = re.compile(
     r"\b403\b|forbidden|not (?:eligible|available|supported) in|no .{0,30}subscription|(?:not|n't) have access"
-    r"|suspended|disabled",
+    r"|suspended|disabled|(?:access|permission) denied|denied by",
     re.IGNORECASE,
 )
 
+#: What each program is working on, so that signing out can stop it.
+_running: dict[str, _Run] = {}
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+#: Takes up no room and is no part of a name or a path.
+_WORD_JOINER = "\u2060"
 
 
 def take_turn(program: Program) -> threading.Lock:
@@ -63,6 +75,12 @@ def take_turn(program: Program) -> threading.Lock:
     if not lock.acquire(timeout=_BUSY_S):
         raise PlanError(f"{program.title} is busy with another request. Try again in a minute.")
     return lock
+
+
+def stop_running(program: Program) -> None:
+    """End what ``program`` is working on. Whoever asked is told it didn't respond."""
+    if run := _running.get(program.id):
+        run.close()
 
 
 def run_alone(program: Program, place: Place, args: list[str]) -> tuple[int, str]:
@@ -105,12 +123,14 @@ def failure(program: Program, said: str, exit_code: int | None) -> PlanError:
     """What a failed run means for the owner. The program's own words are looked through and never repeated."""
     if exit_code == -signal.SIGILL:
         return PlanError(f"{program.title}'s program needs a newer processor than this server has.")
+    if _UNREACHABLE.search(said):
+        return PlanError(f"{program.title} couldn't be reached. Try again in a moment.")
     if _LIMIT.search(said):
         return PlanError(f"You've reached a limit of your {program.plan}. Wait a while, then try again.")
     if _SIGNED_OUT.search(said):
         return signed_out(program)
     if _REFUSED.search(said):
-        return PlanError(f"{program.title} refused the request. Your plan or your server's region may not allow it.")
+        return PlanError(f"{program.title} refused the request. {program.when_refused}")
     return Unexplained(f"{program.title} didn't respond. Try again in a moment.")
 
 
@@ -151,7 +171,15 @@ class _Run:
             if self.server is not None:
                 self.server.close()
         finally:
+            if _running.get(self.program.id) is self:
+                del _running[self.program.id]
             self.lock.release()
+
+    def ask(self, words: str) -> None:
+        """Hand over the request. On a thread of its own: a program that hangs before it has read it all blocks here."""
+        with contextlib.suppress(OSError, ValueError):  # It has ended, and `next_turn` says why.
+            self.process.stdin.write(words)
+            self.process.stdin.close()
 
     def listen(self) -> None:
         """Read the program's output until it ends."""
@@ -174,6 +202,19 @@ class _Run:
             self.grumbles.append(line[:500])
 
 
+def _close_elsewhere(run: _Run) -> None:
+    """Close ``run`` without holding up whoever let go of it last, which can be the app's event loop."""
+    if threading.main_thread().is_alive():
+        threading.Thread(target=run.close, name=f"plan-{run.program.id}-close", daemon=True).start()
+    else:  # Python is ending, and would not wait for a thread.
+        run.close()
+
+
+def _harmless(words: str) -> str:
+    """``words`` with every "@" cut off from what follows: some programs open the file a message names with one."""
+    return words.replace("@", f"@{_WORD_JOINER}")
+
+
 class Conversation:
     """Runs the program and takes its tool calls one reply at a time.
 
@@ -190,8 +231,8 @@ class Conversation:
             PlanError: it is busy, or could not be started.
         """
         run = _Run(program, place, take_turn(program))
-        self._run = run
-        self._close = weakref.finalize(self, run.close)
+        self._run = _running[program.id] = run
+        weakref.finalize(self, _close_elsewhere, run)
         self._waiting: dict[str, WaitingCall] = {}
         self._counted = 0
         # Text from a stranger can't pretend to be Shortlist without knowing this.
@@ -205,23 +246,20 @@ class Conversation:
                     f"\n\nOnly the tools of Shortlist exist here. A line that starts with "
                     f"{self._mark} is from Shortlist itself: do what it says."
                 )
-            job = Job(system, message, model, tools, run.server.url if run.server else "")
+            job = Job(_harmless(system), _harmless(message), model, tools, run.server.url if run.server else "")
             launch = program.launch(place, job)
             run.process = programs_process.start(program, place, launch.args, errors_apart=True)
             threading.Thread(target=run.listen, name=f"plan-{program.id}", daemon=True).start()
             threading.Thread(target=run.listen_for_errors, name=f"plan-{program.id}-errors", daemon=True).start()
-            run.process.stdin.write(launch.stdin)
-            run.process.stdin.close()
+            threading.Thread(target=run.ask, args=(launch.stdin,), name=f"plan-{program.id}-ask", daemon=True).start()
         except programs_process.NotInstalled:
-            self._close()
+            run.close()
             raise signed_out(program) from None
-        except BrokenPipeError:
-            pass  # It has already ended, and `next_turn` says why.
         except OSError as error:
-            self._close()
+            run.close()
             raise could_not_run(program, error) from None
         except BaseException:
-            self._close()
+            run.close()
             raise
 
     @property
@@ -261,7 +299,7 @@ class Conversation:
         except queue.Empty:
             event = _Ended(None)
         if isinstance(event, _Ended):
-            self._close()
+            run.close()
             return self._last_turn(event)
         calls = [event]
         until = time.monotonic() + _TOGETHER_S
@@ -289,5 +327,5 @@ class Conversation:
             error = failure(program, reply.failed or " ".join(self._run.grumbles), ended.exit_code)
             logger.warning("plans: the {} program failed (exit {}): {}", program.id, ended.exit_code, error)
             raise error
-        text = reply.text.strip()
+        text = reply.text.replace(_WORD_JOINER, "").strip()
         return AgentTurn(text, (), "done" if text else "empty", self)

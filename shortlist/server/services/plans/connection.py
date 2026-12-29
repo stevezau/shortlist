@@ -5,6 +5,7 @@ Only the choice is kept here. The sign-in itself stays with the program, in its 
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -12,7 +13,8 @@ from datetime import UTC, datetime
 from loguru import logger
 
 from shortlist.engine.curator.base import PlanError
-from shortlist.server.services.plans.conversation import run_alone
+from shortlist.server.services.plans.conversation import stop_running, take_turn
+from shortlist.server.services.plans.process import NotInstalled, run_once
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.plans.programs.base import Place, Program
 from shortlist.server.settings_store import SettingsStore
@@ -80,13 +82,18 @@ def sign_out(state) -> bool:
 def remove(state, program: Program) -> bool:
     """Sign ``program`` out at its company, as far as it can, and delete its folder. False when it couldn't."""
     place = place_of(state, program)
-    told = bool(program.sign_out)
-    if program.sign_out:
-        try:
-            run_alone(program, place, list(program.sign_out))
-        except PlanError as error:
-            told = False
-            logger.warning("plans: {} could not be signed out by its own program ({})", program.id, error)
-    shutil.rmtree(place.root, ignore_errors=True)
+    stop_running(program)
+    lock, told = None, False
+    with contextlib.suppress(PlanError):  # Still busy after a long wait: its folder goes all the same.
+        lock = take_turn(program)
+    try:
+        if lock is not None and program.sign_out:
+            told = run_once(program, place, list(program.sign_out))[0] == 0
+    except (NotInstalled, OSError) as error:
+        logger.warning("plans: {} could not be signed out by its own program ({})", program.id, type(error).__name__)
+    finally:
+        shutil.rmtree(place.root, ignore_errors=True)
+        if lock is not None:
+            lock.release()
     logger.info("plans: signed out of {}", program.id)
     return told
