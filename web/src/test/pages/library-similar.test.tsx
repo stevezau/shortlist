@@ -65,7 +65,7 @@ describe("Similar titles on the Library page", () => {
     expect(await screen.findByRole("heading", { name: "Closest to The Matrix (1999)" })).toBeInTheDocument();
     expect(await screen.findByText("Ronin (1998)")).toBeInTheDocument();
     expect(api.getAlikeTitles).toHaveBeenCalledWith("movie", 603, null, {});
-    expect(screen.getByRole("status")).toHaveTextContent("1 title closest to The Matrix (1999)");
+    expect(screen.getByText("1 title closest to The Matrix (1999)")).toHaveAttribute("role", "status");
   });
 
   it("takes the name as typed before one that only adds a The", async () => {

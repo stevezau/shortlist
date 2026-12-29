@@ -14,6 +14,7 @@ describe("a look-up in words", () => {
 
   it("counts trending titles outside the row's limits as held", () => {
     expect(stepWords({ tool: "trending", asked: "films this day", found: 0, held: 11, order: null })).toEqual({
+      did: "Looked at what’s trending",
       title: "Trending films this day",
       detail: "11 on your server, 0 can go in the row",
     });
