@@ -24,7 +24,7 @@ _ABOUT_WORDS = 3
 
 _MARK = re.compile(
     r"(?P<break>,\s*|(?<!\S)but\s+|(?<!\S)and\s+)?(?<![\w'\u2019-])(?:"
-    r"(?P<without>not\s+(?:(?:any\s?thing|much)\s+)?like|not|no|without(?:\s+any)?|except(?:\s+for)?|excluding)"
+    r"(?P<without>(?:not\s+(?:(?:any\s?thing|much)\s+)?|nothing\s+)like|not|no|without(?:\s+any)?|except(?:\s+for)?|excluding)"
     r"|(?P<like>(?:more\s+|just\s+|a\s+bit\s+|a\s+lot\s+)?like|similar\s+to))\s+(?=\S)",
     re.IGNORECASE,
 )
@@ -37,7 +37,7 @@ _AFTER = re.compile(
 )
 _YEAR = re.compile(r"\s+\(?((?:18|19|20)\d\d)\)?$")
 _SHOW_ME = re.compile(r"\b(?:show|give|find|get)\s+(?:me|us)\b\s*", re.IGNORECASE)
-_UNREAD = re.compile(r"(?:\b(?:but|and)\s+)?\b(?:not|no|without)\b[^,]*", re.IGNORECASE)
+_UNREAD = re.compile(r"(?:^|,|\bbut\b)\s*(?:(?:but|and)\s+)?(?:not|no|without)\b.*?(?=,|\band\b|$)", re.IGNORECASE)
 _FILM_WORDS = re.compile(r"\b(?:films?|movies?)\b", re.IGNORECASE)
 #: "show" alone is mostly a verb, or part of "talk show".
 _SHOW_WORDS = re.compile(r"\b(?:tv\s+shows?|shows|(?:a|an|any|another)\s+show|(?:tv\s+)?series|tv)\b", re.IGNORECASE)
@@ -61,7 +61,21 @@ _SPELLED_MIN = 5
 #: What says how long, old or good, and never what a story is about: "no longer than 2 hours", "but not too long".
 _LIMITS = frozenset(
     {
-        *("longer", "more", "less", "later", "older", "earlier", "newer", "over", "under", "before", "after", "too"),
+        *(
+            "as",
+            "longer",
+            "more",
+            "less",
+            "later",
+            "older",
+            "earlier",
+            "newer",
+            "over",
+            "under",
+            "before",
+            "after",
+            "too",
+        ),
         *("long", "short", "old", "new", "good", "bad", "boring", "very", "so", "that", "really", "in", "on", "from"),
     }
 )
@@ -248,9 +262,12 @@ class _Reader:
             if genres := sorted(self.genres.get(_plain(name), ())):
                 every, rest = self.table.passing(), self.table.passing(without_genres=genres)
                 self.asked.rating_keys |= every - rest
-                self._add("without", genres[0], name)
+                # "kids" can be two genres. Named as typed then, or the tag tells half of what is left out.
+                self._add("without", genres[0] if len(genres) == 1 else name, name)
                 return len(name)
             rows = _titles(self.table, name, series=True)
+            if _plain(name).split(" ")[0] in _LIMITS:  # "not as good" is no word on As Good as It Gets.
+                rows = [row for row in rows if _plain(row.title) == _plain(name)]
             # "no wizards" is about wizards, though one title starts "Wizards:".
             if rows and (" " in name or not about or any(_plain(row.title) == _plain(name) for row in rows)):
                 self.asked.titles |= {(row.media, row.tmdb_id) for row in rows}
@@ -285,11 +302,11 @@ class _Reader:
     def _leave(self, pieces: list[str]) -> None:
         """Keep the words that say something, and "films" or "shows" as a part of their own."""
         ends = re.compile(r"^(?:(?:but|and|or)\b|[\s,.;!?])+|(?:\b(?:but|and|or)|[\s,.;!?])+$", re.IGNORECASE)
-        words = " ".join(filter(None, (ends.sub("", " ".join(piece.split())) for piece in pieces)))
-        words = _SHOW_ME.sub("", words)
         if self.asked.like:
             # "but not as scary", unread: searching for it would find what is scary.
-            words = _UNREAD.sub("", words).strip(" ,")
+            pieces = [_UNREAD.sub("", piece) for piece in pieces]
+        words = " ".join(filter(None, (ends.sub("", " ".join(piece.split())) for piece in pieces)))
+        words = _SHOW_ME.sub("", words)
         films, shows = _FILM_WORDS.search(words), _SHOW_WORDS.search(words)
         if bool(films) is not bool(shows):
             self.asked.media = MediaType.MOVIE if films else MediaType.SHOW

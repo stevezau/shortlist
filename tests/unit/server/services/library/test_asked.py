@@ -52,6 +52,10 @@ def table(tmp_path) -> LibraryTable:
             _row(14, "Step Up", genres="Drama"),
             _row(15, "Wizards: Tales of Arcadia", genres="Animation"),
             _row(16, "The Old Tower", summary="Two wizards fall out."),
+            _row(18, "As Good as It Gets"),
+            _row(19, "So Long, Marianne", media=SHOW),
+            _row(20, "The Fall", genres="Family"),
+            _row(21, "Pond", genres="Children"),
             _row(17, "The Orchard", summary="The last humans plant a tree."),
         ],
     )
@@ -88,6 +92,12 @@ def _read(table: LibraryTable, words: str) -> tuple[str, list[tuple[str, str]]]:
         ("films, no cartoons", "", [("without", "Animation"), ("media", "Films")]),
         ("films like up without the horror", "", [("like", "Up"), ("without", "Horror"), ("media", "Films")]),
         ("like the matrix but not as scary", "", [("like", "The Matrix")]),
+        ("like the matrix but not as good", "", [("like", "The Matrix")]),
+        ("like the matrix but not as scary and set in space", "set in space", [("like", "The Matrix")]),
+        ("like the matrix, set in a city with no law", "set in a city with no law", [("like", "The Matrix")]),
+        ("like inception but nothing like the matrix", "", [("like", "Inception"), ("without", "The Matrix")]),
+        # Two genres go, so it is called what was typed.
+        ("films without kids", "", [("without", "kids"), ("media", "Films")]),
         ("like the matrix but not as scary, set in space", "set in space", [("like", "The Matrix")]),
         ("show me something like the matrix", "", [("like", "The Matrix")]),
         ("show me horror without zombies", "horror", [("without", "zombies")]),
@@ -113,6 +123,7 @@ def test_what_is_read_out_of_a_search(table, words, left, parts):
         "small towns not overrun",
         "films, no longer than 2 hours",
         "without a trace",
+        "films, not so long",
         "no zombies",  # As "no escape" is: a title they don't have, more likely than a whole library but for one.
         "heist",
         "like",

@@ -1446,8 +1446,8 @@ last checked them. **Check now** reads your libraries again.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
-  a comma or "but", then "without" or "not". "Films like The Matrix but not Inception" and "small towns, without
-  zombies" both work. What it understood shows as tags above the results. Click a tag to take that part off.
+  a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
+  not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
@@ -4515,7 +4515,7 @@ Owner browser session only: an API token is refused, because a search can use th
 - `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
 - `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, how, total, understood}`. Owner only. No AI and no Plex call.
   - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words`, `alike` or `filters`.
-  - "like" and a title, and "not" or "without" and a title, genre, person or thing, are read out of `words`. `understood` is then `{words, parts: [{kind, name, rest}]}`, else null: `words` are the ones left, `kind` is `like`, `without` or `media`, and `rest` is the search without that part. With no words left and no `like`, it answers as it does for filters alone.
+  - "like" and a title, and "not", "no", "without" or "except" and a title, genre, person or thing, are read out of `words` when the meaning is clear. A thing is read only after other words, so `no zombies` on its own is searched as typed. `understood` is then `{words, parts: [{kind, name, rest}]}`, else null: `words` are the ones left, `kind` is `like`, `without` or `media`, and `rest` is the search without that part. With no words left and no `like`, it answers as it does for filters alone.
   - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty, `found` holds up to 48 titles and `total` is how many fit. With words, `total` is null.
   - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200. `max_minutes` (1 to 600) is the longest film or usual episode of a show, and leaves out titles with no length.
   - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.

@@ -125,8 +125,8 @@ last checked them. **Check now** reads your libraries again.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
-  a comma or "but", then "without" or "not". "Films like The Matrix but not Inception" and "small towns, without
-  zombies" both work. What it understood shows as tags above the results. Click a tag to take that part off.
+  a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
+  not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
