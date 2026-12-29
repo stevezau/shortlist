@@ -14,7 +14,8 @@ feeds one pool. Shortlist ranks the titles that are in your library.
 - **Similar titles (TMDB)**: titles TMDB says are similar to what each person watched.
 - **Popular in their favourite genres (TMDB)**: popular, well-rated titles in the genres each person watches.
 - **Similar titles in your library**: titles you already have that are most like what each person watched. It never
-  asks for new ones. See [Similar titles in your library](#from-your-library).
+  asks for new ones. In the `:dev` image until the next release. See
+  [Similar titles in your library](#from-your-library).
 - **Related titles (Trakt)**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
@@ -33,6 +34,8 @@ Each row also chooses its **Libraries**: one Plex collection per library you tic
 [A row in more than one library](rows/how-a-row-is-filled.md#a-row-in-more-than-one-library).
 
 ### Similar titles in your library {#from-your-library}
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 Shortlist reads what each film and show in your libraries is about: title, year, genres, director, cast,
 tagline and plot. It works out which titles are alike on your own server, with no key, no cost and nothing
@@ -117,6 +120,8 @@ These changes apply to Plex without waiting for a run. Titles stay in your libra
 - **Disabling a person**, or dropping them from a row's audience, removes their collections.
 
 ## Search your library
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
 last checked them. **Check now** reads your libraries again.

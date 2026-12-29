@@ -70,6 +70,7 @@ Multi-arch: `linux/amd64` and `linux/arm64`.
   gets it. (`dev` until the next release)
 - Emails each person a few titles they might like. (`dev` until the next release)
 - Answers questions about your server, such as why someone got a title. (`dev` until the next release)
+- Searches your library by title, person or description. (`dev` until the next release)
 - Shows you what people watched from their rows.
 - Only collections Shortlist created are modified. Uninstall takes Shortlist's changes back out of your
   share filters.
