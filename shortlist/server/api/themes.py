@@ -21,7 +21,7 @@ from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import ViaApiToken, require_owner
 from shortlist.server.db.models import Collection, Theme, ThemeHistory
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.chatgpt.plan import connected, plan_use
+from shortlist.server.services.plans.plan import connected, plan_use
 from shortlist.server.services.themes import theme_store
 from shortlist.server.services.themes.library_index import library_index
 from shortlist.server.services.themes.theme_author import (
@@ -128,7 +128,7 @@ class PreviewOut(PassthroughModel):
 
 class CapabilitiesOut(PassthroughModel):
     ai: bool
-    #: A ChatGPT plan is signed in. It writes lists for everyone only.
+    #: An AI plan is signed in. It writes lists for everyone only.
     plan: bool
 
 
@@ -266,7 +266,7 @@ def _unsaved_row(session: Session, draft: ThemeIn) -> Theme:
 
 
 def _for_one_person(session: Session, body: PreviewIn) -> bool:
-    """Whether a preview works on one person's list, which may never use the owner's ChatGPT plan."""
+    """Whether a preview works on one person's list, which may never use the owner's AI plan."""
     row = None if body.collection_id is None else session.get(Collection, body.collection_id)
     if row is not None and (row.theme_mode == "explore" or row.has_person_themes):
         return True

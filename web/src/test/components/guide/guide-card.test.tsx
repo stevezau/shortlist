@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   putSettings: vi.fn(),
   getUsers: vi.fn(),
   listCollections: vi.fn(),
-  getChatGpt: vi.fn(),
+  getPlans: vi.fn(),
   listWatchSnapshots: vi.fn(),
 }));
 
@@ -29,6 +29,8 @@ const shelfRow = {
   candidate_sources: [],
 } as unknown as Collection;
 
+const noPlan = { choices: [], plan: null, sign_in: null };
+
 let settings: Record<string, unknown>;
 
 beforeEach(() => {
@@ -41,7 +43,7 @@ beforeEach(() => {
   });
   api.getUsers.mockResolvedValue([owner, friend]);
   api.listCollections.mockResolvedValue([shelfRow]);
-  api.getChatGpt.mockResolvedValue({ status: "signed_out" });
+  api.getPlans.mockResolvedValue(noPlan);
   api.listWatchSnapshots.mockResolvedValue([]);
 });
 
@@ -74,7 +76,7 @@ describe("Get more from Shortlist", () => {
 
   it("ticks off what the server says is done", async () => {
     settings = { "requests.enabled": true, "email.enabled": true };
-    api.getChatGpt.mockResolvedValue({ status: "connected" });
+    api.getPlans.mockResolvedValue({ ...noPlan, plan: { id: "claude", title: "Claude", connected: true } });
     api.listCollections.mockResolvedValue([
       { ...shelfRow, placement_friends: "home", candidate_sources: ["just_finished"] },
     ]);
@@ -122,9 +124,9 @@ describe("Get more from Shortlist", () => {
   });
 
   it("shows nothing when a read fails", async () => {
-    api.getChatGpt.mockRejectedValue(new Error("offline"));
+    api.getPlans.mockRejectedValue(new Error("offline"));
     const { container, client } = renderWithProviders(<GuideCard />);
-    await waitFor(() => expect(client.getQueryState(queryKeys.chatgpt)?.status).toBe("error"));
+    await waitFor(() => expect(client.getQueryState(queryKeys.plans)?.status).toBe("error"));
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(container).toBeEmptyDOMElement();
   });

@@ -36,6 +36,22 @@ def provider_destination(store: SettingsStore) -> str:
     return destination.rstrip("/")
 
 
+def plan_destination(store: SettingsStore) -> str:
+    """Where the owner's AI plan sends what it is asked.
+
+    Raises:
+        ValueError: they are not signed in to one.
+    """
+    from shortlist.server.services.plans.plan import CHATGPT, chosen_id
+    from shortlist.server.services.plans.programs import PROGRAMS
+
+    chosen = chosen_id(store)
+    if not chosen:
+        raise ValueError("Sign in to an AI plan first.")
+    # ChatGPT's plan answers at the same address as an OpenAI API key.
+    return OPENAI_API if chosen == CHATGPT else PROGRAMS[chosen].destination
+
+
 def configured_destinations(session: Session) -> frozenset[str]:
     """The exact endpoints of the supported services that are configured now."""
     from shortlist.server.services.requests.actions import service_destination
@@ -52,8 +68,9 @@ def configured_destinations(session: Session) -> frozenset[str]:
     if provider_configured(provider) and (provider == "openai_compatible" or store.has_secret("curator.api_key")):
         with suppress(ValueError):
             add(provider_destination(store))
+    with suppress(ValueError):
+        add(plan_destination(store))
     for secret, destination in (
-        ("chatgpt.connection", OPENAI_API),  # the owner's ChatGPT plan answers at the same address as an API key
         ("exa.apikey", EXA_DESTINATION),
         ("tmdb.apikey", TMDB_API),
         ("trakt.client_id", TRAKT_API),

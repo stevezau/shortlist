@@ -8,14 +8,14 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 import { testClient } from "@/test/support/render-app";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[], person: {} as object, settings: {} as object, chatgpt: "signed_out" }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[], person: {} as object, settings: {} as object, plan: null as object | null }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: (body: unknown) => state.start(body), listCollections: async () => state.rows },
 }));
 vi.mock("@/lib/queries", () => ({
   useSettings: () => ({ data: state.settings }),
-  useChatGpt: () => ({ data: { status: state.chatgpt } }),
+  usePlans: () => ({ data: { plan: state.plan } }),
   useUsers: () => ({ data: state.usersUnread ? undefined : [
     { id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true, ...state.person },
     ...(state.kid ? [{ id: 2, slug: "kid", username: "kid", display_name: "Kid", enabled: true, restricted: true, restriction_profile: "older_kid" }] : []),
@@ -34,7 +34,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.person = {}; state.settings = {}; state.chatgpt = "signed_out"; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.person = {}; state.settings = {}; state.plan = null; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -62,7 +62,7 @@ it("counts only the people who will get a row, and says when rows update after t
   state.kid = true;
   mount();
   expect(screen.getByText("1 person gets a row")).toBeInTheDocument();
-  expect(screen.getByText(/Titles refresh every night at 3:30 AM/)).toBeInTheDocument();
+  expect(screen.getByText(/Shortlist looks for new titles every night at 3:30 AM/)).toBeInTheDocument();
 });
 it("shows a person who hasn't been built yet as waiting, not as built with no titles", () => {
   state.run = { id: 42, status: "running", users: [{ slug: "sam", status: "pending", picks: [] }] };
@@ -330,12 +330,12 @@ it("offers what to do next, and each button finishes setup and goes there", asyn
 });
 
 it.each([
-  ["a provider", { "curator.provider": "openai" }, "signed_out"],
-  ["a ChatGPT plan", {}, "connected"],
-])("does not suggest connecting an AI with %s already", (_, settings, chatgpt) => {
+  ["a provider", { "curator.provider": "openai" }, null],
+  ["an AI plan", {}, { connected: true }],
+])("does not suggest connecting an AI with %s already", (_, settings, plan) => {
   state.run = { id: 42, status: "ok", users: [] };
   state.settings = settings;
-  state.chatgpt = chatgpt;
+  state.plan = plan;
   mount(42);
   expect(screen.getByRole("button", { name: "Open Rows" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Connect an AI" })).not.toBeInTheDocument();

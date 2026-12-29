@@ -19,7 +19,7 @@ from shortlist.server.catalogs.templates import get_template_definition
 from shortlist.server.db.models import User, WatchedTitle, WatchlistTitle
 from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.services.agents.lists import unusable
-from shortlist.server.services.chatgpt.plan import signed_in
+from shortlist.server.services.plans.plan import signed_in
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.runs import context_builder
 from shortlist.server.services.similar_titles import POPULAR_DAYS, watched_recently
@@ -134,5 +134,5 @@ def _library_counts(state: State) -> tuple[int | None, int | None]:
 
 
 def _ai_on_schedule(state: State, provider: object) -> bool:
-    # The run's own rule. It only speaks for an install signed in to ChatGPT, so the provider is asked about too.
+    # The run's own rule. It only speaks for an install signed in to an AI plan, so the provider is asked about too.
     return not unusable(state, "everyone", "schedule") and (provider_configured(provider) or signed_in(state))

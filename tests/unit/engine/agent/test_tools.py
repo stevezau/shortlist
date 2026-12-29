@@ -286,6 +286,8 @@ def test_the_prompt_and_first_message_say_what_the_run_has():
     today = date(2026, 12, 27)
 
     assert "missing" not in system_prompt(today=today, size=10, person=True)
+    assert "Aim for 15 titles" in system_prompt(today=today, size=15, person=False)
+    assert "Aim for 6 titles" in system_prompt(today=today, size=5, person=False)
     assert "missing" in system_prompt(today=today, size=10, person=False, ask_missing=True)
     facts = run_facts(
         ["search_library", "web_search", "popular_here"], max_steps=8, max_searches=3, size=10, watched_share=0.25

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
+from shortlist.engine.agent.loop import MIN_PICKS
 from shortlist.engine.models import RowLimits, title_with_year
 
 _SYSTEM = (
@@ -53,7 +54,11 @@ def system_prompt(*, today: date, size: int, person: bool, ask_missing: bool = F
     """The system prompt; ``person`` adds the rules for a row made for one person, ``ask_missing`` those for naming
     titles no library holds, and ``name_language`` is what to write the row's name in (blank for the model's choice)."""
     text = _SYSTEM.format(
-        weekday=today.strftime("%A"), day=today.day, month=today.strftime("%B"), year=today.year, size=size
+        weekday=today.strftime("%A"),
+        day=today.day,
+        month=today.strftime("%B"),
+        year=today.year,
+        size=max(size, MIN_PICKS),  # A list with fewer is turned down, and a row can be smaller than that.
     )
     if person:
         text += _PERSON

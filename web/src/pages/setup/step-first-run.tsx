@@ -54,7 +54,7 @@ function countsLine(counts: Record<string, number | string>): string {
 }
 
 /** When a new install's row updates by itself: finishing setup gives it the schedule every new row starts with. */
-const REFRESHES = `Titles refresh every night at ${describeCron(blankInput().schedule).split(" at ")[1]}`;
+const REFRESHES = `Shortlist looks for new titles every night at ${describeCron(blankInput().schedule).split(" at ")[1]}`;
 
 /** Whether the first run builds a row for this person. */
 const getsRow = (user: User) => user.enabled && !profileBlocksRows(user);

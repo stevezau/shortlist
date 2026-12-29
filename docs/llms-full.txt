@@ -34,7 +34,7 @@ In the `:dev` image until the next release:
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
 - Similar titles found by comparing descriptions in your own library, on your server.
-- Sign-in with OpenRouter or a ChatGPT plan, and single sign-on for the owner.
+- Sign-in with OpenRouter or an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI), and single sign-on for the owner.
 
 ## Install
 
@@ -74,7 +74,7 @@ current filter and keeps everything else, except on an account that has left the
 - License: MIT. Free, nothing phones home.
 - AI is optional. The built-in picker needs no keys. Options: an API key for Anthropic Claude, OpenAI GPT or Google
   Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). In `:dev` until the next
-  release: signing in with a ChatGPT plan or OpenRouter.
+  release: signing in with an AI plan or OpenRouter.
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".
 - Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
@@ -112,9 +112,11 @@ Requirements, Docker install, first login and the setup wizard that connects you
 ### Optional extras
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
-- An AI: an OpenRouter sign-in, a Claude, OpenAI or Gemini API key, or a server you run yourself (Ollama,
-  llama.cpp, LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
-  and can write [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row) and draw [row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters).
+- An AI: a sign-in to your [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
+  or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
+  [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
+  also search the web for what to watch next. An OpenAI or Gemini key also draws
+  [row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
   local ones. See [the search backends compared](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai).
@@ -211,7 +213,7 @@ The Connect Plex step after running checks: the discovered server with its reach
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
 4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
-   - **ChatGPT plan**: [sign in](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan), no key.
+   - **AI plan**: [sign in](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
    - **OpenRouter**: [sign in](https://shortlistapp.dev/guides/ai/#openrouter), billed by use.
    - **API key**: Claude, OpenAI or Gemini.
    - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
@@ -758,8 +760,8 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
 - _AI row_: say what the row should be, then choose whether it [keeps the same list](https://shortlistapp.dev/guides/ai/#an-ai-row) or gets
-  [a new one every few days](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider you choose
-  the genres and titles of a kept list yourself.
+  [a new one every few days](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider or an AI
+  plan you choose the genres and titles of a kept list yourself.
 
 The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.
 Rows → Add a row: the kinds, the templates and the preview.
@@ -1487,7 +1489,7 @@ Filtering by IMDb score leaves out titles that have none.
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
 Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
-they would like". It needs an AI provider. Your [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) works too when you pick
+they would like". It needs an AI provider. An [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) works too when you pick
 for anyone.
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
@@ -1638,8 +1640,8 @@ AI is used in these places, each optional:
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) on the Library page finds titles you own for a request.
 
-With no AI connected, these are off, except AI web search through Exa and what a
-[ChatGPT plan](#use-your-chatgpt-plan) covers.
+With no AI connected, these are off, except AI web search through Exa and what an
+[AI plan](#use-an-ai-plan) covers.
 
 Each row is built in four steps:
 
@@ -1655,12 +1657,12 @@ Each row is built in four steps:
 
 Setup and **Settings → Connections**, under **AI**, offer the same choices:
 
-- [**ChatGPT plan**](#use-your-chatgpt-plan): sign in, no key.
+- [**AI plan**](#use-an-ai-plan): sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
 - [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models.
 - **API key**: Claude, OpenAI or Gemini.
 - **Your own AI server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
 
-OpenRouter, an API key and your own server replace each other. A ChatGPT plan can be connected beside any of
+OpenRouter, an API key and your own server replace each other. An AI plan can be connected beside any of
 them.
 
 ### OpenRouter
@@ -1742,36 +1744,98 @@ can ask:
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 A new row is for everyone, in every library that suits it, and switched on, unless you ask for something else.
 
-Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
-ChatGPT plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
+Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
+you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
 people. The conversation stays in your browser tab and is not saved on the server.
 
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
-### Use your ChatGPT plan
+### Use an AI plan
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
-[Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI row's list, and
-[AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
+It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI
+row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
 topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
 OpenAI or Gemini key.
 
-1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
-2. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
-3. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10 minutes.
-   Pasting finishes the sign-in. If you typed the address or dropped it in, click **Finish sign-in**.
-4. Choose a model, then click **Test**.
+Shortlist uses one plan at a time. Signing in to another replaces it.
 
-Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
-you start yourself needs no tick, but one a script starts with the API token does. When the plan and an API key
-can both do a job, the plan is used. If the plan refuses, runs out or needs you to sign in again, Shortlist says so
-and does not switch to the API key.
+Before you sign in with one of these:
 
-OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
-**Manage usage** opens your usage in ChatGPT. **Sign out** ends the connection.
+- Anthropic hasn't approved using a Claude plan in other apps. An API key is the safer choice.
+- Google has suspended accounts that used their plan outside Google's own apps. Use a spare Google account, or a
+  Gemini API key.
+
+Grok sign-in is for SuperGrok and X Premium.
+
+#### Sign in to your plan
+
+Open **Settings → Connections → AI plan**, or choose **AI plan** under **Connect an AI** during setup. Pick your
+plan and click **Continue with** its name. If you already use a plan, click **Change plan** on its card first. Then
+follow the steps for it.
+
+For ChatGPT:
+
+1. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
+2. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10
+   minutes. If you typed the address or dropped it in, click **Finish sign-in**.
+
+For Claude and Google AI:
+
+1. Click **Open Claude** or **Open Google**, sign in and allow access.
+2. Copy the whole code the page shows and paste it into Shortlist. If you typed it in, click **Finish sign-in**.
+
+For GitHub Copilot and Grok:
+
+1. Copy the code Shortlist shows.
+2. Click **Open GitHub** or **Open Grok**, sign in, enter the code and allow access. There is nothing to bring
+   back to Shortlist.
+
+Then choose a model and click **Test**.
+
+#### The program Shortlist downloads
+
+For every plan except ChatGPT, Shortlist downloads the company's own program at the first sign-in:
+
+| Plan           | Program         | Download |
+| -------------- | --------------- | -------- |
+| Claude         | Claude Code     | 330 MB   |
+| GitHub Copilot | Copilot CLI     | 190 MB   |
+| Grok           | Grok CLI        | 240 MB   |
+| Google AI      | Antigravity CLI | 380 MB   |
+
+It checks the download against the checksum the company gives and keeps it under `plans/` in the config folder. For
+Grok, that checksum comes from the server the download is on. The program keeps your sign-in, and Shortlist never reads
+it.
+
+On Linux 5.13 or later with Landlock switched on, the program can open its own folder and the system's files, and
+nothing of Shortlist's. On other systems it can open any file Shortlist can.
+
+You need:
+
+- about 1 GB free in the config folder
+- 64-bit Intel, AMD or ARM Linux with glibc, so not Alpine (the Docker image works)
+- a config folder that allows programs to run, so not one mounted `noexec`
+
+#### What the plan is used for
+
+Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your Claude plan** (the box
+names your plan). A list you start yourself needs no tick, but one a script starts with the API token does. When
+the plan and an API key can both do a job, the plan is used. If the plan reaches its limit or the company signs you
+out, Shortlist says so. It never switches to a paid API key by itself. After a new sign-in that may be to another
+account, scheduled rows wait until you say in **Settings → Connections** whether they can use it.
+
+The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
+about them.
+
+**Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
+Shortlist says the company may still list it, which is always the case for GitHub Copilot, remove it in your account
+settings there. Look for the program's name, or for Shortlist if the plan is ChatGPT.
+
+**Manage usage**, shown for ChatGPT, Claude and GitHub Copilot, opens your usage on the company's site.
 
 ### Ollama: raise the context window
 
@@ -1880,7 +1944,7 @@ row can be on different themes.
 - **Days each theme lasts** is 7 unless you change it (1 to 90).
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
-- Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
+- Each change costs one call to your AI provider per person. An AI plan can't write one person's theme.
 - **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
   your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
   before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
@@ -1902,8 +1966,8 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 
 This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use a
-[ChatGPT plan](#use-your-chatgpt-plan) instead.
+libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use an
+[AI plan](#use-an-ai-plan) instead.
 
 To make one:
 
@@ -2748,6 +2812,34 @@ longer than the 10 seconds Docker waits before it kills a container. Give it mor
 `stop_grace_period: 2m` under the service in your compose file, or `--stop-timeout 120` on `docker run`.
 A scheduled run that was cut short is finished after the next start.
 
+### Shortlist can't download a plan's program
+
+Signing in to an [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) stops with "Shortlist couldn't download … program" or "couldn't
+save … program". Check that the server can reach the internet and that the config folder has 1 GB free, then click
+**Start again**.
+
+### A plan's program won't run
+
+You see "Shortlist couldn't run … program". The config folder may not allow programs to run. Remount it without
+`noexec`, or move it to a disk that allows them, then sign in again.
+
+### The processor is too old for a plan's program
+
+You see "… program needs a newer processor than this server has". That plan can't run on this server. Use
+ChatGPT, which needs no program, or an [API key](https://shortlistapp.dev/guides/ai/#connect-an-ai).
+
+### GitHub Copilot refuses the request
+
+You signed in, but Shortlist says "GitHub Copilot refused the request". Open
+[your Copilot settings](https://github.com/settings/copilot) and check that you have a Copilot plan and that Copilot
+CLI is turned on. If your Copilot comes from an organisation, its owner decides whether Copilot CLI is allowed. Then
+open **Settings → Connections** and click **Test** on the plan's card.
+
+### An AI plan signed you out
+
+Open **Settings → Connections** and sign in again on the plan's card. Rows that use the plan don't switch to an API
+key in the meantime.
+
 ### Everything broke, get me out
 
 Settings → System → Danger zone → **Uninstall** removes Shortlist's entries from every user's
@@ -2778,7 +2870,7 @@ reads. Those copies are the only record of your sharing before Shortlist.
 - If an upgrade keeps failing, Shortlist keeps only the first and newest copies taken before it, and
   removes older backups once it succeeds.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist first.
-- Restoring disconnects [single sign-on](https://shortlistapp.dev/guides/single-sign-on/) and your [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan),
+- Restoring disconnects [single sign-on](https://shortlistapp.dev/guides/single-sign-on/) and your [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan),
   removes the API token and disconnects every AI assistant. Sign in with Plex, then set up again whichever you use.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and other saved passwords
   and keys, so without the same file you have to re-enter them. Keep a copy with your backups.
@@ -3333,12 +3425,12 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 | Service                                              | What you need                                   |
 | ---------------------------------------------------- | ----------------------------------------------- |
-| **ChatGPT plan**                                     | A sign-in. It [covers only some features](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) |
+| **AI plan**                                          | A sign-in to ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It [covers only some features](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) |
 | **OpenRouter**                                       | A sign-in, billed by use                         |
 | **Claude, GPT, Gemini**                               | An API key from that company                     |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 
-OpenRouter, an API key and your own server replace each other. A ChatGPT plan works beside any of them.
+OpenRouter, an API key and your own server replace each other.
 
 For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
 Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
@@ -3473,7 +3565,7 @@ Every Shortlist settings key with its default, grouped by area, per-row request 
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, AI (ChatGPT plan, OpenRouter, API key, your own server), AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, AI (AI plan, OpenRouter, API key, your own server), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
@@ -3516,7 +3608,7 @@ The optional AI model and the web search behind the `llm_web` source. See [AI we
 for what AI does and what it costs.
 The `curator.*` keys are set by the **OpenRouter**, **API key** and **Your own AI server** cards under **AI**, and
 the search keys on the **AI web search** card.
-The [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) card is set up by signing in, with the model and the
+The [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) card is set up by signing in, with the model and the
 scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
 
 | Key | Default | Notes |
@@ -3996,7 +4088,7 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 - A few routes [answer without a login](https://shortlistapp.dev/guides/security/#login-and-api-access).
 - Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
 - Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
-  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/chatgpt`, `/api/catalogs/*`, and the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/plans`, `/api/catalogs/*`, and the
   request routes that say so under [Requests](#requests).
 - Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
   signed in with Plex.
@@ -4320,7 +4412,7 @@ PUT  /api/collections/{id}/up-next {user_id, theme_id}
 POST /api/collections/{id}/up-next/regenerate {user_id}
 ```
 
-- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether a [ChatGPT plan](#chatgpt-plan) is connected.
+- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether an [AI plan](#ai-plans) is connected.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
 - `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or to refine one by `change` (required): a saved theme (`current_theme_id`) or an unsaved draft (`current_draft`). `media` is `movie`, `show` or `both` (default). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
@@ -4352,7 +4444,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
 - A row is one of these when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means a [ChatGPT plan](#chatgpt-plan) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
+- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means an [AI plan](#ai-plans) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
@@ -4360,26 +4452,33 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
-## ChatGPT plan
+## AI plans
 
 ```http
-GET    /api/chatgpt
-POST   /api/chatgpt/sign-in
-POST   /api/chatgpt/sign-in/finish {address}
-POST   /api/chatgpt/sign-out
-DELETE /api/chatgpt
-PUT    /api/chatgpt {model?, background?}
-GET    /api/chatgpt/models
-POST   /api/chatgpt/test
+GET    /api/plans
+POST   /api/plans/{plan_id}/sign-in
+GET    /api/plans/sign-in
+POST   /api/plans/sign-in/code {code}
+DELETE /api/plans/sign-in
+PUT    /api/plans/current {model?, background?}
+GET    /api/plans/current/models
+POST   /api/plans/current/test
+POST   /api/plans/current/sign-out
 ```
 
-These need the owner's browser session.
+These need the owner's browser session. `plan_id` is `chatgpt`, `claude`, `copilot`, `grok` or `google`.
 
-- `GET` -> `{status, email, model, background}`. `status` is `signed_out`, `connected` or `sign_in_again`. `background` lets scheduled rows for everyone use the plan.
-- `sign-in` -> `{url}`, the OpenAI page to open. It lasts 10 minutes.
-- `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
-- `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
-- `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
+- `GET /api/plans` -> `{choices: [{id, title, available, download_mb, pastes_code}], plan, sign_in}`. `available` is false when the company has no program for this kind of server. `download_mb` is what the first sign-in downloads. `pastes_code` means you copy something back: a code, or for ChatGPT the whole address.
+- `plan` is `{id, title, connected, account, model, background}` or null. `connected` is false once the company ends the sign-in. `account` can be blank, an empty `model` means the usual one, and `background` lets scheduled rows for everyone use the plan.
+- `sign_in` is `{id, phase, percent, url, code, message}` or null. `phase` is `downloading`, `opening`, `waiting`, `checking`, `done` or `failed`. `percent` is the download. `url` is the company's page and `code` what to type there, if anything. `message` says why it failed or, once `done`, why the plan can't be used just now.
+- `{plan_id}/sign-in` -> 202 with the `sign_in` object, replacing any sign-in under way. 404 for an unknown plan, 409 when it has no program for this server. ChatGPT waits 10 minutes, the others 15.
+- `GET /api/plans/sign-in` -> the `sign_in` object or null. Poll it while a sign-in is under way.
+- `sign-in/code` takes the code the company shows, or for ChatGPT the whole address the browser landed on (1 to 4000 characters), and returns the `sign_in` object. 422 when the code isn't whole or no sign-in is waiting for one.
+- `DELETE /api/plans/sign-in` -> 204. It cancels the sign-in.
+- `PUT current` -> the same answer as `GET /api/plans`. A field you leave out stays as it is. 409 with no plan, or when `background` is set to true on a plan that needs signing in again.
+- `current/models` -> `[{id, name}]`, the plan's own list. 409 with no plan or when the company gives no list.
+- `current/test` -> `{ok, message}`. 409 with no plan.
+- `current/sign-out` -> `{revoked}`. It cancels any sign-in under way, forgets the plan and deletes its program. `false` means the company didn't confirm it.
 
 ## OpenRouter
 
@@ -5405,8 +5504,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
 and [your own libraries](https://shortlistapp.dev/guides/title-sources/#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
-web for titles, write AI rows from your description and draw row posters. A
-[ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) covers some of this with no API key. See
+web for titles, write AI rows from your description and draw row posters. An
+[AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) covers some of this with no API key. See
 [AI and cost](https://shortlistapp.dev/guides/ai/) for how to control the cost.
 
 ## Which web-search backend should I use?
@@ -5433,8 +5532,8 @@ See [Kometa in the tools comparison](https://shortlistapp.dev/plex-recommendatio
 
 ## What information is sent to the AI?
 
-It depends on the AI features you use. With a [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan), what you use
-it for goes to OpenAI.
+It depends on the AI features you use. With an [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan), what you use
+it for goes to that plan's company.
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
   watched), plus your [AI instructions](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#ai-instructions). Exa, SearXNG or

@@ -23,6 +23,9 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 #: The one provider account that may sign in (`sso_store`). Private: only connect and disconnect write it.
 SSO_CONNECTION_KEY = "sso.connection"
 
+#: The company whose AI plan the owner signed in to (`plans/connection.py`), except ChatGPT. Holds no secret.
+PLAN_CONNECTION_KEY = "plans.program"
+
 #: The newest error id the owner cleared from the Errors tab. Errors at or below it are hidden, never deleted.
 ERRORS_CLEARED_KEY = "errors.cleared_through_id"
 
@@ -409,6 +412,8 @@ PRIVATE_KEYS = {
     "chatgpt.host_id",
     "chatgpt.consent",
     "chatgpt.model",
+    # Every other company's plan (`services/plans`), for the same reason.
+    PLAN_CONNECTION_KEY,
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     TRAILERS_STATE_KEY,

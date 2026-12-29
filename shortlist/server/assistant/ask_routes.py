@@ -24,7 +24,7 @@ from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.agents.lists import NO_PROVIDER
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator, signed_in
+from shortlist.server.services.plans.plan import PlanUse, plan_curator, plan_of
 from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.settings_store import SettingsStore
 
@@ -81,8 +81,9 @@ class _AskStream(StreamingResponse):
 def ask_status(request: Request) -> dict:
     state = request.app.state
     # An ended sign-in still answers here: the question then says to sign in again, and nothing uses the API key.
-    if signed_in(state):
-        return {"available": True, "provider": "chatgpt"}
+    if (plan := plan_of(state)) is not None:
+        # Marked, because Google's plan and its API key would both be "google".
+        return {"available": True, "provider": f"plan:{plan.id}"}
     with state.sessions() as session:
         provider = str(SettingsStore(session, state.secrets).get("curator.provider") or "")
     return {"available": provider_configured(provider), "provider": provider}

@@ -1,14 +1,13 @@
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AiConnections } from "@/components/ai/ai-connections";
+import { AiConnections, PlanConnection } from "@/components/ai/ai-connections";
 import {
   MdblistGlyph,
   TautulliGlyph,
   TmdbGlyph,
 } from "@/components/brand-glyphs";
 import { ConnectionCard } from "@/components/connection-card";
-import { ChatGptCard } from "@/components/settings/chatgpt-card";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import { plural, settingBool, settingString } from "@/lib/format";
@@ -261,9 +260,9 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
       <ConnectionGroup
         id="connections-ai"
         title="AI"
-        description="The same choices as setup. You can use your ChatGPT plan together with one of the others."
+        description="The same choices as setup. You can use an AI plan together with one of the others."
       >
-        <ChatGptCard />
+        <PlanConnection />
         <AiConnections settings={settings} />
       </ConnectionGroup>
       <ConnectionGroup

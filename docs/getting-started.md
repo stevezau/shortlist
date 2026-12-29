@@ -17,9 +17,11 @@ updated: 2026-12-29
 ### Optional extras
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
-- An AI: an OpenRouter sign-in, a Claude, OpenAI or Gemini API key, or a server you run yourself (Ollama,
-  llama.cpp, LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
-  and can write [AI rows](guides/ai.md#an-ai-row) and draw [row posters](guides/rows/placement.md#row-posters).
+- An AI: a sign-in to your [AI plan](guides/ai.md#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
+  or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
+  [AI rows](guides/ai.md#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
+  also search the web for what to watch next. An OpenAI or Gemini key also draws
+  [row posters](guides/rows/placement.md#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
   local ones. See [the search backends compared](guides/ai.md#the-source-that-uses-ai).
@@ -100,7 +102,7 @@ The wizard has 7 steps:
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
 4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
-   - **ChatGPT plan**: [sign in](guides/ai.md#use-your-chatgpt-plan), no key.
+   - **AI plan**: [sign in](guides/ai.md#use-an-ai-plan) with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
    - **OpenRouter**: [sign in](guides/ai.md#openrouter), billed by use.
    - **API key**: Claude, OpenAI or Gemini.
    - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.

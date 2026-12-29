@@ -427,7 +427,7 @@ def _future_effect_lines(effects: dict) -> list[str]:
     said = {
         "plex_delivery": "Writes the row to Plex when it runs.",
         "provider_generation": "Uses your AI provider when it runs.",
-        "chatgpt_plan": "Uses your ChatGPT plan when it runs.",
+        "chatgpt_plan": "Uses your AI plan when it runs.",
         "request_sends": "Can send requests to your download apps when it runs.",
     }
     lines = [sentence for key, sentence in said.items() if effects.get(key)]

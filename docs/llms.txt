@@ -34,7 +34,7 @@ In the `:dev` image until the next release:
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
 - Similar titles found by comparing descriptions in your own library, on your server.
-- Sign-in with OpenRouter or a ChatGPT plan, and single sign-on for the owner.
+- Sign-in with OpenRouter or an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI), and single sign-on for the owner.
 
 ## Install
 
@@ -74,7 +74,7 @@ current filter and keeps everything else, except on an account that has left the
 - License: MIT. Free, nothing phones home.
 - AI is optional. The built-in picker needs no keys. Options: an API key for Anthropic Claude, OpenAI GPT or Google
   Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). In `:dev` until the next
-  release: signing in with a ChatGPT plan or OpenRouter.
+  release: signing in with an AI plan or OpenRouter.
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".
 - Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's

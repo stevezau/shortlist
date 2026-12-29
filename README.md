@@ -58,7 +58,7 @@
   sensitive changes approved by you.
 
 Movie night, AI rows that make new lists, Watchlist requests, the email, questions about your server, and signing in with
-OpenRouter or a ChatGPT plan come with the next release. Until then they are in the
+OpenRouter or an AI plan come with the next release. Until then they are in the
 [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
 
 <img src="docs/images/movie-night.webp" alt="The Movie night page: two people picked, a box for the mood, and twelve films neither of them has seen" width="100%">
@@ -86,7 +86,8 @@ OpenRouter or a ChatGPT plan come with the next release. Until then they are in 
 - Plex can't hide anything from the server owner. You see everyone's rows in each library's Collections tab and
   Recommended shelf, but not on your own Home screen.
 - It works with Plex only, not Jellyfin or Emby.
-- Claude, GPT, Gemini, a ChatGPT plan, OpenRouter or a model on your own server (Ollama, LM Studio) can be connected.
+- You can connect Claude, GPT or Gemini with an API key, a plan you already have such as ChatGPT or Claude, OpenRouter,
+  or a model on your own server (Ollama, LM Studio).
   [What works without one, and what each costs](https://shortlistapp.dev/guides/ai/).
 - It runs next to Kometa and Agregarr. [Everything it works with](https://shortlistapp.dev/integrations/).
 

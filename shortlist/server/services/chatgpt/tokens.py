@@ -138,8 +138,13 @@ def start_sign_in(state) -> str:
     return url
 
 
-def finish_sign_in(state, address: str) -> bool:
-    """Save the sign-in the pasted address completes; True when it is this account's first.
+def cancel_sign_in(state) -> None:
+    """Stop waiting for the address."""
+    state.chatgpt_pending = None
+
+
+def finish_sign_in(state, address: str) -> None:
+    """Save the sign-in the pasted address completes.
 
     Raises:
         oauth.SignInError: with the reason.
@@ -156,22 +161,26 @@ def finish_sign_in(state, address: str) -> bool:
 
         client_id, code = oauth.issued_client_id(query, pending)
         response, claims = oauth.exchange(client_id, code, pending.verifier, pending.nonce)
-        _, previous = _read(state)
-        if previous and (previous.get("client_id"), previous.get("subject")) != (client_id, claims["sub"]):
+        saved, previous = _read(state)
+        if saved and previous and (previous.get("client_id"), previous.get("subject")) != (client_id, claims["sub"]):
             _drop(client_id, response)
             raise oauth.SignInError(oauth.OTHER_ACCOUNT)
         client = {
             "client_id": client_id,
             "subject": claims["sub"],
             "email": str(claims.get("email") or ""),
-            "used": bool(previous.get("used")),
         }
         allowed = oauth.PLAN_SCOPE in str(response.get("scope") or "").split()
         complete = bool(response.get("access_token") and response.get("refresh_token"))
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
             # The client is kept either way, so the next try signs in to it and registers no second one.
-            store.set_in_transaction(CLIENT_KEY, {**client, "used": client["used"] or (allowed and complete)})
+            store.set_in_transaction(CLIENT_KEY, client)
+            if previous.get("subject") != claims["sub"]:  # What one account's owner allowed.
+                consent = store.get(CONSENT_KEY) or {}
+                store.unset_in_transaction(CONSENT_KEY)
+                if consent.get("background") or consent.get("undecided"):  # Not a paid API key, without asking.
+                    store.set_in_transaction(CONSENT_KEY, {"background": False, "undecided": True})
             if allowed and complete:
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
             session.commit()
@@ -183,7 +192,6 @@ def finish_sign_in(state, address: str) -> bool:
     if not complete:
         raise oauth.SignInError(oauth.FAILED)
     logger.info("chatgpt: signed in")
-    return not client["used"]
 
 
 def _drop(client_id: str, response: dict) -> None:
@@ -272,10 +280,10 @@ def keep_signed_in(state) -> None:
         logger.warning("chatgpt: could not keep the sign-in fresh ({})", type(e).__name__)
 
 
-def sign_out(state, *, forget: bool = False) -> bool:
+def sign_out(state) -> bool:
     """End the sign-in here and at ChatGPT; False when ChatGPT did not confirm it.
 
-    ``forget`` also drops the registration, so the next sign-in starts afresh with any account.
+    The registration goes too, so the next sign-in starts afresh with any account.
     """
     with _lock:
         saved, client = _read(state)
@@ -287,8 +295,7 @@ def sign_out(state, *, forget: bool = False) -> bool:
             revoked = oauth.revoke(client.get("client_id", ""), saved["refresh_token"])
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            keys = (CONNECTION_KEY, CONSENT_KEY, *((CLIENT_KEY, MODEL_KEY) if forget else ()))
-            for key in keys:
+            for key in (CONNECTION_KEY, CONSENT_KEY, CLIENT_KEY, MODEL_KEY):
                 store.unset_in_transaction(key)
             session.commit()
         state.chatgpt_unsaved = None

@@ -16,7 +16,7 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 - A few routes [answer without a login](../guides/security.md#login-and-api-access).
 - Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
 - Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
-  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/chatgpt`, `/api/catalogs/*`, and the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/plans`, `/api/catalogs/*`, and the
   request routes that say so under [Requests](#requests).
 - Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
   signed in with Plex.
@@ -342,7 +342,7 @@ PUT  /api/collections/{id}/up-next {user_id, theme_id}
 POST /api/collections/{id}/up-next/regenerate {user_id}
 ```
 
-- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether a [ChatGPT plan](#chatgpt-plan) is connected.
+- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether an [AI plan](#ai-plans) is connected.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
 - `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or to refine one by `change` (required): a saved theme (`current_theme_id`) or an unsaved draft (`current_draft`). `media` is `movie`, `show` or `both` (default). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
@@ -374,7 +374,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
 - A row is one of these when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means a [ChatGPT plan](#chatgpt-plan) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
+- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means an [AI plan](#ai-plans) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
@@ -382,26 +382,33 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
-## ChatGPT plan
+## AI plans
 
 ```http
-GET    /api/chatgpt
-POST   /api/chatgpt/sign-in
-POST   /api/chatgpt/sign-in/finish {address}
-POST   /api/chatgpt/sign-out
-DELETE /api/chatgpt
-PUT    /api/chatgpt {model?, background?}
-GET    /api/chatgpt/models
-POST   /api/chatgpt/test
+GET    /api/plans
+POST   /api/plans/{plan_id}/sign-in
+GET    /api/plans/sign-in
+POST   /api/plans/sign-in/code {code}
+DELETE /api/plans/sign-in
+PUT    /api/plans/current {model?, background?}
+GET    /api/plans/current/models
+POST   /api/plans/current/test
+POST   /api/plans/current/sign-out
 ```
 
-These need the owner's browser session.
+These need the owner's browser session. `plan_id` is `chatgpt`, `claude`, `copilot`, `grok` or `google`.
 
-- `GET` -> `{status, email, model, background}`. `status` is `signed_out`, `connected` or `sign_in_again`. `background` lets scheduled rows for everyone use the plan.
-- `sign-in` -> `{url}`, the OpenAI page to open. It lasts 10 minutes.
-- `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
-- `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
-- `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
+- `GET /api/plans` -> `{choices: [{id, title, available, download_mb, pastes_code}], plan, sign_in}`. `available` is false when the company has no program for this kind of server. `download_mb` is what the first sign-in downloads. `pastes_code` means you copy something back: a code, or for ChatGPT the whole address.
+- `plan` is `{id, title, connected, account, model, background}` or null. `connected` is false once the company ends the sign-in. `account` can be blank, an empty `model` means the usual one, and `background` lets scheduled rows for everyone use the plan.
+- `sign_in` is `{id, phase, percent, url, code, message}` or null. `phase` is `downloading`, `opening`, `waiting`, `checking`, `done` or `failed`. `percent` is the download. `url` is the company's page and `code` what to type there, if anything. `message` says why it failed or, once `done`, why the plan can't be used just now.
+- `{plan_id}/sign-in` -> 202 with the `sign_in` object, replacing any sign-in under way. 404 for an unknown plan, 409 when it has no program for this server. ChatGPT waits 10 minutes, the others 15.
+- `GET /api/plans/sign-in` -> the `sign_in` object or null. Poll it while a sign-in is under way.
+- `sign-in/code` takes the code the company shows, or for ChatGPT the whole address the browser landed on (1 to 4000 characters), and returns the `sign_in` object. 422 when the code isn't whole or no sign-in is waiting for one.
+- `DELETE /api/plans/sign-in` -> 204. It cancels the sign-in.
+- `PUT current` -> the same answer as `GET /api/plans`. A field you leave out stays as it is. 409 with no plan, or when `background` is set to true on a plan that needs signing in again.
+- `current/models` -> `[{id, name}]`, the plan's own list. 409 with no plan or when the company gives no list.
+- `current/test` -> `{ok, message}`. 409 with no plan.
+- `current/sign-out` -> `{revoked}`. It cancels any sign-in under way, forgets the plan and deletes its program. `false` means the company didn't confirm it.
 
 ## OpenRouter
 

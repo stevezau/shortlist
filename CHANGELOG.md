@@ -25,10 +25,10 @@ All notable changes to this project are documented here. This project follows
 
 - **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account. OpenRouter charges by use. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - After setup, **Good things to do next** and a **Get more from Shortlist** list on the Dashboard show what is left to set up. Hide any item, or the whole list. ([#375](https://github.com/stevezau/shortlist/pull/375))
-- **ChatGPT plan**: under Settings → Connections, sign in with ChatGPT, no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person needs OpenRouter, an API key or your own AI server.
-- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
+- **AI plan**: sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI in setup or under Settings → Connections, no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person needs OpenRouter, an API key or your own AI server. ([#376](https://github.com/stevezau/shortlist/pull/376))
+- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. It needs an AI provider or an AI plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country, year and length, sorts the results, and shows each title’s length and its IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7” or “films under 90 minutes”.
-- **Let AI pick**, a tab on the **Library** page. Say what you are looking for, for anyone or for one person, and an AI picks titles you own with a reason for each. You can open each look-up it made to see what it found, and turn the answer into an AI row. It needs an AI provider, or a ChatGPT plan when it isn't for one person.
+- **Let AI pick**, a tab on the **Library** page. Say what you are looking for, for anyone or for one person, and an AI picks titles you own with a reason for each. You can open each look-up it made to see what it found, and turn the answer into an AI row. It needs an AI provider, or an AI plan when it isn't for one person.
 - An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
@@ -66,7 +66,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- Opening GitHub from the star in the menu counts as your answer, so the bell never asks for a star afterwards. A middle click counts too, there and in the bell.
+- Opening GitHub from the star icon in the sidebar counts as your answer, so the bell never asks for a star afterwards. A middle click on the icon or on a link in the bell counts too.
 - An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
 - Setup says at the start that you need Plex Pass and shows what a row looks like. At the end, **Go to dashboard** is above everyone's results instead of under them.
 - **Ask Shortlist** keeps **Do it** in view, gives a row's schedule as a time, and says when a new row goes on Plex.
@@ -79,7 +79,7 @@ All notable changes to this project are documented here. This project follows
 - The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.
 - Under Settings → Defaults, **Title sources** is now **Where picks come from** and the sources have plainer names, such as **Similar titles (TMDB)** and **AI names similar titles**.
 - **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
-- AI has its own group under **Settings → Connections**, with the same choices as setup: ChatGPT plan, OpenRouter, API key, your own AI server or none. ([#375](https://github.com/stevezau/shortlist/pull/375))
+- AI has its own group under **Settings → Connections**, with the same choices as setup: AI plan, OpenRouter, API key, your own AI server or none. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Choosing rows in setup takes one press with **Use the suggested rows**. Choose Shortlist's posters or Plex's own, and see how many titles each row holds and how often they change. Rows made there change some titles every night unless the row says otherwise. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Switching on **Find missing titles** asks whether to **Ask me first** or **Send them for me**. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.

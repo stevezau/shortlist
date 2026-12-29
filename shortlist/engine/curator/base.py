@@ -119,7 +119,7 @@ class ToolsUnsupported(CuratorError):
 
 
 class PlanError(CuratorError):
-    """A call on the owner's ChatGPT plan failed. Its message is ours, so a page can show it."""
+    """A call on the owner's AI plan failed. Its message is ours, so a page can show it."""
 
     def __init__(self, message: str):
         super().__init__(message, message)

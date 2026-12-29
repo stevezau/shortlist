@@ -137,7 +137,7 @@ export function AgentSettings({
         />
         {planOnly ? (
           <p className={`text-sm ${needsApiKey(status, input.agent_scope) ? "text-warning" : "text-muted-foreground"}`}>
-            A list for each person needs an API key.{" "}
+            A list for each person needs an API key, OpenRouter or your own AI server.{" "}
             <Link to={CONNECTIONS_SETTINGS} className={LINK}>
               Add one in Settings
             </Link>

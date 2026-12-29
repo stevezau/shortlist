@@ -194,6 +194,34 @@ longer than the 10 seconds Docker waits before it kills a container. Give it mor
 `stop_grace_period: 2m` under the service in your compose file, or `--stop-timeout 120` on `docker run`.
 A scheduled run that was cut short is finished after the next start.
 
+### Shortlist can't download a plan's program
+
+Signing in to an [AI plan](ai.md#use-an-ai-plan) stops with "Shortlist couldn't download … program" or "couldn't
+save … program". Check that the server can reach the internet and that the config folder has 1 GB free, then click
+**Start again**.
+
+### A plan's program won't run
+
+You see "Shortlist couldn't run … program". The config folder may not allow programs to run. Remount it without
+`noexec`, or move it to a disk that allows them, then sign in again.
+
+### The processor is too old for a plan's program
+
+You see "… program needs a newer processor than this server has". That plan can't run on this server. Use
+ChatGPT, which needs no program, or an [API key](ai.md#connect-an-ai).
+
+### GitHub Copilot refuses the request
+
+You signed in, but Shortlist says "GitHub Copilot refused the request". Open
+[your Copilot settings](https://github.com/settings/copilot) and check that you have a Copilot plan and that Copilot
+CLI is turned on. If your Copilot comes from an organisation, its owner decides whether Copilot CLI is allowed. Then
+open **Settings → Connections** and click **Test** on the plan's card.
+
+### An AI plan signed you out
+
+Open **Settings → Connections** and sign in again on the plan's card. Rows that use the plan don't switch to an API
+key in the meantime.
+
 ### Everything broke, get me out
 
 Settings → System → Danger zone → **Uninstall** removes Shortlist's entries from every user's
@@ -224,7 +252,7 @@ reads. Those copies are the only record of your sharing before Shortlist.
 - If an upgrade keeps failing, Shortlist keeps only the first and newest copies taken before it, and
   removes older backups once it succeeds.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist first.
-- Restoring disconnects [single sign-on](single-sign-on.md) and your [ChatGPT plan](ai.md#use-your-chatgpt-plan),
+- Restoring disconnects [single sign-on](single-sign-on.md) and your [AI plan](ai.md#use-an-ai-plan),
   removes the API token and disconnects every AI assistant. Sign in with Plex, then set up again whichever you use.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and other saved passwords
   and keys, so without the same file you have to re-enter them. Keep a copy with your backups.

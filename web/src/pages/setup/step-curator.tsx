@@ -4,9 +4,9 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent } from "react";
 
 import { ChoiceCard } from "@/components/ai/choice-card";
 import { OpenRouterSignIn } from "@/components/ai/openrouter-sign-in";
+import { PlanPanel } from "@/components/ai/plan-panel";
 import { ModelField } from "@/components/fields/model-field";
 import { Segmented } from "@/components/fields/segmented";
-import { ChatGptCard } from "@/components/settings/chatgpt-card";
 import { TestResult } from "@/components/test-result";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,13 +19,16 @@ import { settingString } from "@/lib/format";
 import {
   AI_CHOICES,
   aiKind,
+  type AiKind,
   CURATOR_PROVIDERS,
   type CuratorProviderInfo,
   KEY_LEFT_BEHIND,
   savedKeyLeftBehind,
 } from "@/lib/providers";
-import { useChatGpt, useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
+import { useCuratorModels, usePlans, useSaveSettings, useSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
+
+import type { Settings } from "@/lib/types";
 
 import type { StepProps } from "./step-props";
 
@@ -33,6 +36,13 @@ const DEFAULT_SERVER_URL = "http://localhost:11434";
 const CREDITS_URL = "https://claude.ai/settings/billing";
 const KEY_PROVIDERS = CURATOR_PROVIDERS.filter((p) => p.needsKey);
 const GROUP_HEADING = "text-sm font-medium text-muted-foreground";
+
+/** The card that offers `provider`. OpenRouter shares its id with a server of one's own; the saved address says which. */
+function cardOf(provider: string | undefined, saved: Settings): AiKind | undefined {
+  if (provider === undefined || provider === "none") return provider;
+  if (provider !== "openai_compatible") return "key";
+  return aiKind(saved) === "openrouter" ? "openrouter" : "server";
+}
 
 /**
  * Step 3: connect an AI, or none. Keys are BYO, stored encrypted at rest server-side, and redacted in the UI
@@ -56,7 +66,7 @@ export function StepCurator({ data, update }: StepProps) {
   // defaults above when a value is actually on file; a re-sent "•••••" is a no-op on the backend.
   // A field the owner has already typed in is left alone, however late the settings arrive.
   const settings = useSettings();
-  const chatgpt = useChatGpt();
+  const plans = usePlans();
   const seeded = useRef(false);
   const edited = useRef({ apiKey: false, url: false, model: false });
   useEffect(() => {
@@ -155,17 +165,7 @@ export function StepCurator({ data, update }: StepProps) {
   };
 
   // Which card is checked. None is, until the owner or the preselection below picks one.
-  const choice =
-    data.ai_choice ??
-    (data.curator_provider === undefined
-      ? undefined
-      : data.curator_provider === "none"
-        ? "none"
-        : data.curator_provider !== "openai_compatible"
-          ? "key"
-          : aiKind(settings.data ?? {}) === "openrouter"
-            ? "openrouter"
-            : "server");
+  const choice = data.ai_choice ?? cardOf(data.curator_provider, settings.data ?? {});
   // A sign-in that answers after another card was picked must not open Next for that one.
   const choiceRef = useRef(choice);
   useEffect(() => {
@@ -209,18 +209,18 @@ export function StepCurator({ data, update }: StepProps) {
   };
 
   // A sign-in saves nothing until it finishes, so choosing one only closes Next.
-  const chooseSignIn = (signIn: "chatgpt" | "openrouter") => {
+  const chooseSignIn = (signIn: "plan" | "openrouter") => {
     if (choice === signIn) return;
     revision.current += 1;
     saveAndTest.reset();
     update({ ai_choice: signIn, curator_ready: false });
   };
 
-  const chatgptConnected = chatgpt.data?.status === "connected";
+  const planConnected = plans.data?.plan?.connected === true;
   useEffect(() => {
-    if (choice !== "chatgpt" || chatgpt.data === undefined) return;
-    if (chatgptConnected !== Boolean(data.curator_ready)) update({ curator_ready: chatgptConnected });
-  }, [choice, chatgpt.data, chatgptConnected, data.curator_ready, update]);
+    if (choice !== "plan" || plans.data === undefined) return;
+    if (planConnected !== Boolean(data.curator_ready)) update({ curator_ready: planConnected });
+  }, [choice, plans.data, planConnected, data.curator_ready, update]);
 
   // Nothing chosen yet, and nothing but the default saved: start on "No AI", so Next is open and the
   // honest answer to "do I need this?" is already selected. An owner with a provider already on
@@ -304,14 +304,14 @@ export function StepCurator({ data, update }: StepProps) {
       <legend className="sr-only">Which AI to connect</legend>
       <p className={GROUP_HEADING}>Sign in with your account</p>
       <ChoiceCard
-        title={AI_CHOICES.chatgpt.title}
-        description={AI_CHOICES.chatgpt.setup}
+        title={AI_CHOICES.plan.title}
+        description={AI_CHOICES.plan.setup}
         tag={<Badge variant="accent">No API key</Badge>}
-        checked={choice === "chatgpt"}
-        onChoose={() => chooseSignIn("chatgpt")}
+        checked={choice === "plan"}
+        onChoose={() => chooseSignIn("plan")}
       >
-        {(choice === "chatgpt" || (unchosen && !chatgptConnected)) && (
-          <ChatGptCard bare={{ selected: choice === "chatgpt", onBegin: () => chooseSignIn("chatgpt") }} />
+        {(choice === "plan" || (unchosen && !planConnected)) && (
+          <PlanPanel onBegin={() => chooseSignIn("plan")} />
         )}
       </ChoiceCard>
       <ChoiceCard

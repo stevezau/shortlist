@@ -274,6 +274,17 @@ def test_the_lifespan_shutdown_closes_the_event_bus_when_no_signal_was_sent(tmp_
     asyncio.run(scenario())
 
 
+def test_an_ai_sign_in_is_cleaned_up_as_the_app_starts_and_ended_as_it_stops(tmp_path: Path, monkeypatch):
+    done = []
+    monkeypatch.setattr("shortlist.server.main.sign_in.clear_leftovers", lambda state: done.append("cleared"))
+    monkeypatch.setattr("shortlist.server.main.sign_in.cancel", lambda state: done.append("cancelled"))
+
+    with TestClient(app_for(tmp_path)):
+        assert done == ["cleared"]
+
+    assert done == ["cleared", "cancelled"]
+
+
 class TestSecurityHeaders:
     """Baseline headers on every response. Deliberately NOT a locked-down CSP — this app renders Plex
     avatars and TMDB artwork from hosts that vary per install, and a policy that blanks the UI on

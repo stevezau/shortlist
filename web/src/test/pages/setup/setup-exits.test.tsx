@@ -8,7 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { AppRoutes } from "@/App";
 import type * as ApiModule from "@/lib/api";
@@ -51,6 +51,9 @@ function openFinishedWizard() {
 
 const unfinished = { step: 6, state: { first_run_id: 42 }, completed: false };
 const where = () => screen.getByTestId("where").textContent;
+
+// The page is fetched when it is first shown, which on a busy machine takes longer than a query waits.
+beforeAll(() => import("@/pages/setup"));
 
 beforeEach(() => {
   vi.mocked(api.getSession).mockResolvedValue({ authenticated: true, login_required: true, sso_name: null } as never);
