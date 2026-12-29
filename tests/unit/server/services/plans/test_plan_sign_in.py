@@ -276,7 +276,7 @@ def test_cancelling_after_it_was_accepted_drops_the_login_unless_it_is_the_plan(
     assert (["auth", "logout"] in fake.commands()) is not connected_already
     # The saved plan already runs on the new sign-in, so it takes the new account.
     saved = _saved(state)
-    assert (saved and (saved.id, saved.account)) == (("claude", "owner@example.com") if connected_already else None)
+    assert saved == (Connection("claude", "owner@example.com") if connected_already else None)
 
 
 def test_another_sign_in_takes_the_place_of_the_first(state, fake):
@@ -419,6 +419,28 @@ def test_scheduled_rows_use_a_program_plan_from_the_sign_in_on(state, fake, prog
     assert plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST) is not None
     with state.sessions() as session:
         assert plan.makes_scheduled_lists(SettingsStore(session, state.secrets))
+
+
+@respx.mock
+def test_cancelling_while_chatgpt_answers_keeps_nothing(state):
+    connection.save(state, Connection("claude"))
+    under_way = sign_in.begin(state, None)
+    nonce = httpx.URL(under_way.url).params["nonce"]
+
+    def answer(_request):
+        sign_in.cancel(state)
+        return httpx.Response(200, json=chatgpt_support.token_response(nonce))
+
+    respx.post(oauth.TOKEN_URL).mock(side_effect=answer)
+    respx.get(oauth.JWKS_URL).respond(200, json=chatgpt_support.JWKS)
+    revoke = respx.post(oauth.REVOKE_URL).respond(200)
+
+    with pytest.raises(PlanError):
+        sign_in.paste(state, _chatgpt_address(under_way.url))
+
+    assert _saved(state) == Connection("claude")
+    assert plan.plan_of(state).id == "claude"
+    assert revoke.call_count == 1
 
 
 def _chatgpt_address(url: str) -> str:

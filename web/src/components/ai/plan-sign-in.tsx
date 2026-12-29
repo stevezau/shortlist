@@ -110,8 +110,8 @@ function Offer({
         <p className={words.note.risk ? "text-warning" : "text-muted-foreground"}>{words.note.text}</p>
       )}
       <p className="text-muted-foreground">
-        {words.company} gets titles, plots and your requests, plus people’s names and what they watched when you ask
-        about them.
+        {words.company} gets titles, plots, your requests and how many people watched a title, plus people’s names and
+        what they watched when you ask about them.
       </p>
       <p>
         Shortlist will use your plan when you ask for something, and for scheduled rows for everyone. Both count towards

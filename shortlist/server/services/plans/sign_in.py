@@ -128,7 +128,7 @@ def paste(state, code: str) -> None:
 
 def _finish_chatgpt(state, sign_in: SignIn, address: str) -> None:
     try:
-        tokens.finish_sign_in(state, address)
+        tokens.finish_sign_in(state, address, lambda: sign_in.cancelled)
     except oauth.SignInError as error:
         raise PlanError(str(error)) from None
     connection.sign_out(state)  # The owner has one plan at a time.
@@ -152,7 +152,7 @@ def _work(state, sign_in: SignIn) -> None:
         sign_in.message = _try_it(state, program)
         if sign_in.cancelled and not _is_saved(state, program):  # A saved plan already uses this new sign-in.
             raise PlanError("Cancelled.")
-        _keep(state, program, account)
+        _keep(state, sign_in, account)
         sign_in.phase = "done"
         logger.info("plans: signed in to {}", program.id)
     except (PlanError, install.InstallError) as error:
@@ -284,17 +284,22 @@ def clear_leftovers(state) -> None:
 
 
 def _replace_account(state, program: Program, account: str) -> None:
-    """If ``program`` is the owner's plan, it runs on the new sign-in from now on, which they agreed to by signing
-    in."""
-    connection.change(state, program.id, lambda saved: replace(connection.allow_background(saved), account=account))
+    """If ``program`` is the owner's plan, it runs on the new sign-in from now on."""
+    connection.change(state, program.id, lambda saved: replace(saved, account=account))
 
 
-def _keep(state, program: Program, account: str) -> None:
+def _keep(state, sign_in: SignIn, account: str) -> None:
     """Make this the plan Shortlist uses, in place of any other: two plans would leave it unclear which one is used."""
+    program = sign_in.program
+
+    def kept(saved: Connection) -> Connection:
+        saved = replace(saved, ended=False)
+        return saved if sign_in.cancelled else connection.allow_background(saved)
+
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
-    if connection.change(state, program.id, lambda saved: replace(saved, ended=False)) is None:
+    if connection.change(state, program.id, kept) is None:
         before = connection.save(state, connection.allow_background(Connection(program.id, account)))
         if before is not None and before.id != program.id:
             connection.remove(state, before.program)

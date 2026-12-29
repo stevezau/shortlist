@@ -10,6 +10,7 @@ import json
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx
@@ -150,8 +151,8 @@ def consent_now() -> dict:
     return {"background": True, "at": datetime.now(UTC).isoformat()}
 
 
-def finish_sign_in(state, address: str) -> None:
-    """Save the sign-in the pasted address completes.
+def finish_sign_in(state, address: str, cancelled: Callable[[], bool] = lambda: False) -> None:
+    """Save the sign-in the pasted address completes, unless it was ``cancelled`` while ChatGPT answered.
 
     Raises:
         oauth.SignInError: with the reason.
@@ -175,6 +176,9 @@ def finish_sign_in(state, address: str) -> None:
             if not pending.client_id:
                 state.chatgpt_issued = client_id
             raise
+        if cancelled():
+            _drop(client_id, response)
+            raise oauth.SignInError(oauth.SPENT)
         saved, previous = _read(state)
         if saved and previous and (previous.get("client_id"), previous.get("subject")) != (client_id, claims["sub"]):
             _drop(client_id, response)

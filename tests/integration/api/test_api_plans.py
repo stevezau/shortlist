@@ -188,6 +188,7 @@ def test_cancelling_forgets_the_sign_in(client: TestClient, fake):
 @pytest.mark.parametrize("program_id", PROGRAM_IDS)
 def test_the_model_consent_models_and_test_of_a_program_plan(client: TestClient, fake, program_id):
     _connect(client, fake, program_id)
+    assert client.get("/api/plans").json()["plan"]["background"] is False  # As on a sign-in from an older version.
 
     changed = client.put("/api/plans/current", json={"model": "made-up-model", "background": True}).json()
     assert (changed["plan"]["model"], changed["plan"]["background"]) == ("made-up-model", True)
