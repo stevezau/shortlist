@@ -14,7 +14,7 @@ feeds one pool. Shortlist ranks the titles that are in your library.
 - **Similar titles (TMDB)**: titles TMDB says are similar to what each person watched.
 - **Popular in their favourite genres (TMDB)**: popular, well-rated titles in the genres each person watches.
 - **Similar titles in your library**: titles you already have that are most like what each person watched. It never
-  asks for new ones. In the `:dev` image until the next release. See
+  asks for new ones. Until the next release it's only in the `:dev` image. See
   [Similar titles in your library](#from-your-library).
 - **Related titles (Trakt)**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
   key (Connections), which Trakt charges for (VIP).
