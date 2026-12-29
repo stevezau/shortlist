@@ -23,6 +23,8 @@ from shortlist.server.services.plans.programs.base import Place, Program, Releas
 #: A program that stops working is replaced by a newer one only when it is older than this.
 FRESH_FOR_S = 7 * 24 * 3600
 _MOST_BYTES = 800_000_000
+#: Where a download is put until it is whole. One cut short by a restart is not a program.
+_COMING = "coming"
 _ARCHES = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}
 
 
@@ -39,8 +41,8 @@ def arch() -> str | None:
 
 def installed(place: Place) -> Path | None:
     """The program as it was last fetched, or None."""
-    found = sorted((place.root / "program").glob("*/run"), key=lambda path: path.stat().st_mtime)
-    return found[-1] if found else None
+    found = [path for path in (place.root / "program").glob("*/run") if path.parent.name != _COMING]
+    return max(found, key=lambda path: path.stat().st_mtime, default=None)
 
 
 def is_fresh(program: Path) -> bool:
@@ -78,7 +80,7 @@ def _fetch(
     http: httpx.Client, program: Program, place: Place, release: Release, on_percent: Callable[[int], None]
 ) -> Path:
     shelf = place.root / "program"
-    coming = shelf / "coming"
+    coming = shelf / _COMING
     shutil.rmtree(coming, ignore_errors=True)
     coming.mkdir(parents=True)
     download = coming / "download"
