@@ -53,12 +53,14 @@
   on the day you choose.
 - [Answers questions about your server](https://shortlistapp.dev/guides/ai/#ask-shortlist), such as "why did Sarah get
   Whiplash?"
+- [Searches your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) by title, person or
+  description, such as "films like The Matrix but not Inception".
 - Shows you what people watched from their rows.
 - Lets an assistant such as Claude [manage it over MCP](https://shortlistapp.dev/guides/assistant-access/), with
   sensitive changes approved by you.
 
-Movie night, AI rows that make new lists, Watchlist requests, the email, questions about your server, and signing in with
-OpenRouter or an AI plan come with the next release. Until then they are in the
+Movie night, AI rows that make new lists, Watchlist requests, the email, questions about your server, the library search,
+and signing in with OpenRouter or an AI plan come with the next release. Until then they are in the
 [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
 
 <img src="docs/images/movie-night.webp" alt="The Movie night page: two people picked, a box for the mood, and twelve films neither of them has seen" width="100%">
