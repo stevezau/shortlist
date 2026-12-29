@@ -121,17 +121,17 @@ export function aiKind(settings: Settings): AiKind {
 export const AI_CHOICES = {
   chatgpt: {
     title: "ChatGPT plan",
-    setup: "Use the plan you already pay for. It covers Ask Shortlist and AI rows that are the same for everyone.",
+    setup: "Sign in with ChatGPT. It covers Ask Shortlist and AI rows that are the same for everyone.",
     settings: "Used for Ask Shortlist and AI rows that are the same for everyone.",
   },
   openrouter: {
     title: "OpenRouter",
-    setup: "One sign-in for Claude, GPT, Gemini and Grok models. You pay OpenRouter for what you use.",
-    settings: "One sign-in for Claude, GPT, Gemini and Grok models. Adds a list for each person. You pay for what you use.",
+    setup: "One sign-in for Claude, GPT, Gemini and Grok models. OpenRouter charges by use.",
+    settings: "One sign-in for Claude, GPT, Gemini and Grok models. Adds a list for each person. OpenRouter charges by use.",
   },
   key: {
     title: "API key",
-    setup: "From Claude, OpenAI or Gemini. It covers the most, and you pay them for what you use.",
+    setup: "From Claude, OpenAI or Gemini, billed by use. Adds a list for each person and AI web search.",
     settings: "From Claude, OpenAI or Gemini. Adds a list for each person and AI web search. OpenAI and Gemini also draw AI posters.",
   },
   server: {
@@ -141,7 +141,7 @@ export const AI_CHOICES = {
   },
   none: {
     title: "No AI for now",
-    setup: "Everyone still gets their own rows. You can connect one later in Settings.",
+    setup: "Everyone still gets their own rows. Ask Shortlist and rows you describe need an AI. Connect one later in Settings.",
   },
 } as const;
 

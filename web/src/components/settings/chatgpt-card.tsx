@@ -67,8 +67,8 @@ export function ChatGptCard({ bare }: { bare?: { selected: boolean; onBegin: () 
           ) : (
             <div className="max-w-prose space-y-1 text-sm text-muted-foreground">
               <p>
-                Use the ChatGPT plan you already pay for, with no API key. It covers Ask Shortlist and AI rows that are
-                the same for everyone. A list for each person needs one of the others.
+                Sign in with ChatGPT, no API key. It covers Ask Shortlist and AI rows that are the same for everyone. A
+                list for each person needs one of the others.
               </p>
               {disclosure}
             </div>

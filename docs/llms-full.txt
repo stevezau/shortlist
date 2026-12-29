@@ -171,7 +171,7 @@ The Connect Plex step after running checks: the discovered server with its reach
    closed optional section.
 4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
    - **ChatGPT plan**: [sign in](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan), no key.
-   - **OpenRouter**: [sign in](https://shortlistapp.dev/guides/ai/#openrouter) and pay for what you use.
+   - **OpenRouter**: [sign in](https://shortlistapp.dev/guides/ai/#openrouter), billed by use.
    - **API key**: Claude, OpenAI or Gemini.
    - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
 
@@ -1617,7 +1617,7 @@ them.
 
 ### OpenRouter
 
-You pay OpenRouter for what you use.
+OpenRouter charges by use.
 
 1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
 2. Approve Shortlist and copy the code OpenRouter shows you.
@@ -1698,7 +1698,7 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 
 ### Use your ChatGPT plan
 
-If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
+Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
 [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
@@ -3267,7 +3267,7 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 | Service                                              | What you need                                   |
 | ---------------------------------------------------- | ----------------------------------------------- |
 | **ChatGPT plan**                                     | A sign-in. It [covers only some features](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) |
-| **OpenRouter**                                       | A sign-in, and you pay for what you use          |
+| **OpenRouter**                                       | A sign-in, billed by use                         |
 | **Claude, GPT, Gemini**                               | An API key from that company                     |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 

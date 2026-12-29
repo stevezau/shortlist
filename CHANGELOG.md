@@ -23,9 +23,9 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account, paying for what you use. ([#375](https://github.com/stevezau/shortlist/pull/375))
+- **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account. OpenRouter charges by use. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - After setup, **Good things to do next** and a **Get more from Shortlist** list on the Dashboard show what is left to set up. Hide any item, or the whole list. ([#375](https://github.com/stevezau/shortlist/pull/375))
-- **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person needs OpenRouter, an API key or your own AI server.
+- **ChatGPT plan**: under Settings → Connections, sign in with ChatGPT, no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person needs OpenRouter, an API key or your own AI server.
 - **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country, year and length, sorts the results, and shows each title’s length and its IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7” or “films under 90 minutes”.
 - **Let AI pick**, a tab on the **Library** page. Say what you are looking for, for anyone or for one person, and an AI picks titles you own with a reason for each. You can open each look-up it made to see what it found, and turn the answer into an AI row. It needs an AI provider, or a ChatGPT plan when it isn't for one person.

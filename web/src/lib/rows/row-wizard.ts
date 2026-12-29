@@ -87,9 +87,12 @@ export const SETUP_DEFAULTS: { refreshDays: number; posters: Posters } = { refre
 
 export const NO_POSTER = { mode: "" as const, title: "", subtitle: "", style: "" };
 
-/** Whether nobody has chosen a poster or a refresh cycle for the row, so setup may give it both. */
-export function takesSetupDefaults(row: Collection): boolean {
-  return !row.poster?.mode && row.refresh_days == null;
+/**
+ * Whether setup gives a row that is already there its own poster and refresh cycle: one it gave them to before
+ * (`given`), or Picked for You while nobody has chosen either.
+ */
+export function takesSetupDefaults(row: Collection, picked: boolean, given: readonly number[]): boolean {
+  return given.includes(row.id) || (picked && !row.poster?.mode && row.refresh_days == null);
 }
 
 export function defaultWho(facts: WizardFacts): Who {
@@ -325,8 +328,7 @@ export function planRows(input: PlanInput): RowPlan {
 
   const add = (id: RowId, existing: Collection | null) => {
     const body = existing ? null : rowBody(id, who, facts, pickedName, language, schedule, posters);
-    const adopted =
-      setup && existing !== null && (given.includes(existing.id) || (id === "picked" && takesSetupDefaults(existing)));
+    const adopted = setup && existing !== null && takesSetupDefaults(existing, id === "picked", given);
     const size = (existing?.slug === DEFAULT_ROW_SLUG ? rowSize : undefined) ?? existing?.size ?? body?.size ?? ROW_SIZE_DEFAULT;
     const input = existing ? toInput(existing) : body;
     // Only its own name or its turns are read here: the default row is never a "Because you watched" one.

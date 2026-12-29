@@ -1395,20 +1395,20 @@ def test_ai_instructions_setting_accepts_text_up_to_2000_characters(client: Test
 
 
 @pytest.mark.parametrize(
-    ("provider", "expected"),
+    ("provider", "hosted_name", "expected"),
     [
-        ("openai_compatible", "Nothing found at that address. Check the server URL."),
-        ("openai", "Error code: 404"),
-        ("openrouter", "Error code: 404"),
+        ("openai_compatible", "", "Nothing found at that address. Check the server URL."),
+        ("openai_compatible", "OpenRouter", "Error code: 404"),
+        ("openai", "", "Error code: 404"),
     ],
 )
-def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, expected: str):
+def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, hosted_name: str, expected: str):
     from shortlist.server.services.settings.connection_results import failure_sentence
 
     error = RuntimeError("Error code: 404")
     error.status_code = 404
 
-    assert failure_sentence("llm", "", error, provider) == expected
+    assert failure_sentence("llm", "", error, provider, hosted_name) == expected
 
 
 def test_the_dashboard_items_the_owner_hid_are_saved_and_bounded(client):

@@ -306,7 +306,7 @@ export function StepCurator({ data, update }: StepProps) {
       <ChoiceCard
         title={AI_CHOICES.chatgpt.title}
         description={AI_CHOICES.chatgpt.setup}
-        tag={<Badge variant="accent">Uses your plan</Badge>}
+        tag={<Badge variant="accent">No API key</Badge>}
         checked={choice === "chatgpt"}
         onChoose={() => chooseSignIn("chatgpt")}
       >
@@ -370,7 +370,7 @@ export function StepCurator({ data, update }: StepProps) {
               </a>
             </Button>
             <p id={pasteHintId} className="text-sm">
-              2. Paste it here. It is tested straight away.
+              2. Paste it here. It is tested straight away and stored encrypted.
             </p>
             <Input
               id={keyId}

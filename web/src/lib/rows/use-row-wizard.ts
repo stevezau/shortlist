@@ -57,7 +57,7 @@ export interface SetupDefaults {
  * rows setup made before the owner came back and changed an answer. A row the owner has set up is left alone.
  */
 async function withSetupDefaults(now: Collection, picked: boolean, defaults: SetupDefaults): Promise<Collection> {
-  if (!defaults.given.includes(now.id) && !(picked && takesSetupDefaults(now))) return now;
+  if (!takesSetupDefaults(now, picked, defaults.given)) return now;
   const poster = defaults.posters
     ? shortlistPoster(picked ? defaults.pickedName : now.name, now.build === "shared")
     : now.poster?.mode && NO_POSTER;

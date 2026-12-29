@@ -51,7 +51,7 @@ them.
 
 ### OpenRouter
 
-You pay OpenRouter for what you use.
+OpenRouter charges by use.
 
 1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
 2. Approve Shortlist and copy the code OpenRouter shows you.
@@ -132,7 +132,7 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 
 ### Use your ChatGPT plan
 
-If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
+Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
 [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do

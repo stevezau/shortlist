@@ -30,7 +30,7 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 | Service                                              | What you need                                   |
 | ---------------------------------------------------- | ----------------------------------------------- |
 | **ChatGPT plan**                                     | A sign-in. It [covers only some features](guides/ai.md#use-your-chatgpt-plan) |
-| **OpenRouter**                                       | A sign-in, and you pay for what you use          |
+| **OpenRouter**                                       | A sign-in, billed by use                         |
 | **Claude, GPT, Gemini**                               | An API key from that company                     |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 
