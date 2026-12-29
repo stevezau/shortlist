@@ -142,10 +142,10 @@ def test_an_ended_sign_in_is_logged_once(state):
 def test_choosing_a_model_and_the_consent(state, kind):
     _given(state, kind, False)
 
-    plan.choose(state, plan.plan_of(state), model="made-up-model", background=None)
+    plan.choose(state, plan.plan_of(state), model="made-up-model")
     assert (plan.plan_of(state).model, plan.plan_of(state).background) == ("made-up-model", False)
 
-    plan.choose(state, plan.plan_of(state), model=None, background=True)
+    plan.choose(state, plan.plan_of(state), model=None, allow_background=True)
     assert (plan.plan_of(state).model, plan.plan_of(state).background) == ("made-up-model", True)
     if kind == "chatgpt":
         assert chatgpt_support.get(state, tokens.CONSENT_KEY)["at"]
@@ -158,7 +158,7 @@ def test_a_choice_for_a_plan_replaced_meanwhile_is_dropped(state):
     before = plan.plan_of(state)
     connection.save(state, Connection("google"))
 
-    plan.choose(state, before, model="opus", background=True)
+    plan.choose(state, before, model="opus", allow_background=True)
 
     assert _store_says(state, connection.read) == Connection("google")
 
@@ -274,7 +274,7 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
     elif meanwhile == "another-account":
         connection.save(state, replace(mine, account="b@example.com"))
     elif meanwhile == "not-allowed":
-        plan.choose(state, plan.plan_of(state), model=None, background=False)
+        connection.save(state, replace(mine, background=False))
     held.release()
     asking.join(timeout=20)
 
@@ -284,27 +284,6 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
     assert said == ["Your Claude plan changed while this waited. Try again."]
     assert fake.runs() == []
     take_turn(mine.program).release()
-
-
-@pytest.mark.parametrize("kind", ["chatgpt", "claude"])
-def test_scheduled_rows_wait_until_the_owner_says_again(state, kind):
-    if kind == "chatgpt":
-        chatgpt_support.connect(state)
-        chatgpt_support.put(state, tokens.CONSENT_KEY, {"background": False, "undecided": True})
-    else:
-        connection.save(state, Connection("claude", undecided=True))
-
-    title = {"chatgpt": "ChatGPT", "claude": "Claude"}[kind]
-    with pytest.raises(PlanError, match=f"whether they may use your {title} plan"):
-        plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
-    assert _store_says(state, plan.makes_scheduled_lists) is True
-    assert plan.plan_curator(state, PlanUse.ASK) is not None
-
-    plan.choose(state, plan.plan_of(state), model=None, background=False)
-
-    # They said no, so an API key may make them again.
-    assert plan.plan_curator(state, PlanUse.SCHEDULED_LIST) is None
-    assert _store_says(state, plan.makes_scheduled_lists) is False
 
 
 def test_a_request_stopped_by_signing_out_fetches_no_newer_program(state, fake, monkeypatch):

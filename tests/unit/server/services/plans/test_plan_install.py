@@ -171,7 +171,7 @@ def test_a_packed_program_is_taken_out_of_its_download(place):
     assert _left(place) == ["1.0.0", "1.0.0/run"]
 
 
-@pytest.mark.parametrize("body", [_packed("something-else"), b"not a tar file"])
+@pytest.mark.parametrize("body", [_packed("something-else"), b"not a tar file"], ids=["another-program", "not-a-tar"])
 @respx.mock
 def test_a_download_without_the_program_in_it_is_refused(place, body):
     respx.get(f"{GOOGLE}/linux_amd64.json").respond(

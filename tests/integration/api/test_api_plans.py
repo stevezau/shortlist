@@ -161,8 +161,7 @@ def test_signing_in_from_start_to_end_answers_with_no_secret(client: TestClient,
         "connected": True,
         "account": "owner@example.com",
         "model": "",
-        "background": False,
-        "undecided": False,
+        "background": True,
     }
     again = client.post("/api/plans/sign-in/code", json={"code": PASTED})
     assert again.status_code == 422
@@ -210,14 +209,13 @@ def test_an_ended_sign_in_takes_no_new_consent_and_says_why_it_fails(client: Tes
 
     refused = client.put("/api/plans/current", json={"background": True})
     assert (refused.status_code, refused.json()["detail"]) == (409, "Sign in to Claude again first.")
-    assert client.put("/api/plans/current", json={"background": False}).status_code == 200
     assert client.post("/api/plans/current/test").json()["ok"] is False
     models = client.get("/api/plans/current/models")
     assert models.status_code == 409
     assert "Sign in again" in models.json()["detail"]
 
 
-@pytest.mark.parametrize("body", [{"model": "x" * 201}, {"background": "maybe"}, {"account": "someone"}])
+@pytest.mark.parametrize("body", [{"model": "x" * 201}, {"background": False}, {"account": "someone"}])
 def test_a_change_that_is_not_one_is_refused(client: TestClient, fake, body):
     _connect(client, fake)
 

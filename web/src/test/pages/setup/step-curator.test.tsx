@@ -52,7 +52,7 @@ const CHOICES = ["ChatGPT", "Claude", "GitHub Copilot", "Grok", "Google AI"].map
 const signedOut: Plans = { choices: CHOICES, plan: null, sign_in: null };
 const connected: Plans = {
   ...signedOut,
-  plan: { id: "claude", title: "Claude", connected: true, account: "", model: "", background: false, undecided: false },
+  plan: { id: "claude", title: "Claude", connected: true, account: "", model: "", background: true },
 };
 const planPicker = () => screen.findByRole("group", { name: "Which plan do you have?" });
 

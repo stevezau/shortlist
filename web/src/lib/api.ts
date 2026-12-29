@@ -477,7 +477,7 @@ export const api = {
     request("/api/plans/sign-in/code", { method: "POST", body: JSON.stringify({ code }) }),
   /** Stops a sign-in under way, or puts away how the last one went. */
   cancelPlanSignIn: (): Promise<void> => request("/api/plans/sign-in", { method: "DELETE" }),
-  savePlan: (body: { model?: string; background?: boolean }): Promise<Plans> =>
+  savePlan: (body: { model?: string; background?: true }): Promise<Plans> =>
     request("/api/plans/current", { method: "PUT", body: JSON.stringify(body) }),
   getPlanModels: (): Promise<PlanModel[]> => request("/api/plans/current/models"),
   testPlan: (): Promise<ConnectionTestResult> => request("/api/plans/current/test", { method: "POST" }),

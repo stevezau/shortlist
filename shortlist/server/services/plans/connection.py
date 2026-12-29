@@ -28,14 +28,12 @@ class Connection:
     id: str
     account: str = ""
     model: str = ""
-    #: Scheduled rows for everyone may use the plan, and when the owner said so.
+    #: Scheduled rows for everyone may use the plan, and when the owner agreed. Signing in is agreeing: the page says
+    #: so above the button. False only on a sign-in from before that.
     background: bool = False
     background_at: str = ""
     #: The company no longer accepts the sign-in.
     ended: bool = False
-    #: They were allowed to, and then somebody signed in again, perhaps to another account. Scheduled rows wait until
-    #: the owner answers: going back to an API key would bill them without asking.
-    undecided: bool = False
 
     @property
     def program(self) -> Program:
@@ -85,9 +83,8 @@ def place_of(state, program: Program) -> Place:
     return Place(state.config_dir / "plans" / program.id)
 
 
-def allow_background(connection: Connection, allowed: bool) -> Connection:
-    at = datetime.now(UTC).isoformat()
-    return replace(connection, background=allowed, background_at=at, undecided=False)
+def allow_background(connection: Connection) -> Connection:
+    return replace(connection, background=True, background_at=datetime.now(UTC).isoformat())
 
 
 def mark_ended(state, program: Program) -> None:

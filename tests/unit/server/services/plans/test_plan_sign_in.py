@@ -94,7 +94,8 @@ def test_a_whole_sign_in_keeps_the_plan(state, fake, program_id):
     _finished()
 
     assert (under_way.phase, under_way.message) == ("done", "")
-    assert _saved(state) == Connection(program_id, ACCOUNTS[program_id])
+    saved = _saved(state)
+    assert saved == Connection(program_id, ACCOUNTS[program_id], background=True, background_at=saved.background_at)
     assert not any(alive(pid) for pid in _pids(fake))
 
 
@@ -274,7 +275,8 @@ def test_cancelling_after_it_was_accepted_drops_the_login_unless_it_is_the_plan(
     assert _folder(state, "claude").exists() is connected_already
     assert (["auth", "logout"] in fake.commands()) is not connected_already
     # The saved plan already runs on the new sign-in, so it takes the new account.
-    assert _saved(state) == (Connection("claude", "owner@example.com") if connected_already else None)
+    saved = _saved(state)
+    assert (saved and (saved.id, saved.account)) == (("claude", "owner@example.com") if connected_already else None)
 
 
 def test_another_sign_in_takes_the_place_of_the_first(state, fake):
@@ -335,51 +337,27 @@ def test_signing_in_takes_the_place_of_the_other_plan_and_of_chatgpt(state, fake
     assert not chatgpt_support.get(state, tokens.CONNECTION_KEY)
 
 
-@pytest.mark.parametrize(("before", "kept"), [("owner@example.com", True), ("other@example.com", False)])
-def test_signing_in_again_keeps_the_consent_only_for_the_same_account(state, before, kept):
-    at = "2026-01-01T00:00:00+00:00"
-    connection.save(state, Connection("claude", before, "opus", True, at, True))
+@pytest.mark.parametrize("before", ["owner@example.com", "other@example.com"])
+def test_signing_in_again_keeps_the_model_and_lets_scheduled_rows_use_the_plan(state, before):
+    connection.save(state, Connection("claude", before, "opus", ended=True))
 
     _sign_in_to(state)
 
-    assert _saved(state) == Connection("claude", "owner@example.com", "opus", kept, at if kept else "", False, not kept)
+    saved = _saved(state)
+    assert (saved.account, saved.model, saved.background, saved.ended) == ("owner@example.com", "opus", True, False)
+    assert saved.background_at
 
 
-@pytest.mark.parametrize("known", [True, False])
-def test_another_accounts_sign_in_has_no_consent_even_while_it_is_tried(state, monkeypatch, known):
-    connection.save(state, Connection("claude", "other@example.com", "opus", True, "2026-01-01T00:00:00+00:00"))
-    allowed: list[bool] = []
-    monkeypatch.setattr(sign_in, "_try_it", lambda *_args: allowed.append(_saved(state).background) or "")
-    if not known:
-        monkeypatch.setattr(type(CLAUDE), "account", lambda *_args: None)
-
-    under_way = _sign_in_to(state)
-
-    assert under_way.phase == ("done" if known else "failed")
-    assert allowed == ([False] if known else [])
-    assert (_saved(state).background, _saved(state).undecided) == (False, True)
-
-
-def test_a_sign_in_cancelled_once_the_program_kept_it_holds_scheduled_rows(state, fake):
-    connection.save(state, Connection("claude", "other@example.com", "opus", True, "2026-01-01T00:00:00+00:00"))
-    fake.steer(login="lingers")
+def test_a_sign_in_cancelled_before_it_is_accepted_allows_nothing(state, fake):
+    before = Connection("claude", "owner@example.com")
+    connection.save(state, before)
     under_way = sign_in.begin(state, CLAUDE)
     _wait_for(under_way, "waiting")
-    sign_in.paste(state, "the-code#made-up")
-    wait_until(lambda: any("kept" in entry for entry in fake.seen()))
 
     sign_in.cancel(state)
     _finished()
 
-    # Whose sign-in the folder holds now is not known, so nothing is made by itself and no API key is used instead.
-    with pytest.raises(PlanError, match="Scheduled rows are waiting"):
-        plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST)
-    assert not plan.scheduled_allowed(state)
-
-    plan.choose(state, plan.plan_of(state), model=None, background=True)
-
-    assert plan.scheduled_allowed(state)
-    assert plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST) is not None
+    assert _saved(state) == before
 
 
 def test_an_accepted_sign_in_left_to_a_newer_one_ends_with_it(state, fake, monkeypatch):
@@ -429,48 +407,18 @@ def test_a_sign_in_the_company_turns_away_is_not_kept(state, fake):
     assert not _folder(state, "claude").exists()
 
 
-@pytest.mark.parametrize(
-    ("consent", "program_id", "waits"),
-    [
-        ({"background": True}, "codex", True),
-        ({"background": False, "undecided": True}, "codex", True),
-        ({"background": False}, "codex", False),
-        ({"background": True}, "claude", False),
-    ],
-)
+@pytest.mark.parametrize("program_id", ["codex", "claude"])
 @respx.mock
-def test_scheduled_rows_wait_when_chatgpt_is_signed_in_to_through_its_program(state, fake, consent, program_id, waits):
+def test_scheduled_rows_use_a_program_plan_from_the_sign_in_on(state, fake, program_id):
     respx.post(oauth.REVOKE_URL).respond(200)
     chatgpt_support.connect(state)
-    chatgpt_support.put(state, tokens.CONSENT_KEY, consent)
 
     _sign_in_to(state, program_id)
 
-    assert _saved(state) == Connection(program_id, ACCOUNTS[program_id], undecided=waits)
+    assert plan.scheduled_allowed(state)
+    assert plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST) is not None
     with state.sessions() as session:
-        assert plan.makes_scheduled_lists(SettingsStore(session, state.secrets)) is waits
-
-
-@pytest.mark.parametrize(("allowed", "waits"), [({"background": True}, True), ({"undecided": True}, True), ({}, False)])
-@respx.mock
-def test_scheduled_rows_wait_when_chatgpt_is_signed_in_to_the_other_way(state, fake, monkeypatch, allowed, waits):
-    connection.save(state, Connection("codex", **allowed))
-    under_way = sign_in.begin(state, None)
-    nonce = httpx.URL(under_way.url).params["nonce"]
-    respx.post(oauth.TOKEN_URL).respond(200, json=chatgpt_support.token_response(nonce))
-    respx.get(oauth.JWKS_URL).respond(200, json=chatgpt_support.JWKS)
-
-    asked = []
-    real = connection.sign_out
-    monkeypatch.setattr(
-        connection, "sign_out", lambda state: (asked.append(plan.plan_of(state).undecided), real(state))
-    )
-
-    sign_in.paste(state, _chatgpt_address(under_way.url))
-
-    # Already true when the new sign-in is first there: nothing may run in between.
-    assert (asked, plan.plan_of(state).undecided) == ([waits], waits)
-    assert _saved(state) is None
+        assert plan.makes_scheduled_lists(SettingsStore(session, state.secrets))
 
 
 def _chatgpt_address(url: str) -> str:
