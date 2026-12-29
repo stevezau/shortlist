@@ -9048,12 +9048,17 @@
             "type": "integer"
           },
           "id": {
-            "description": "\"chatgpt\", \"claude\", \"copilot\", \"grok\" or \"google\".",
+            "description": "\"codex\" is ChatGPT, \"chatgpt\" is ChatGPT without its program, or \"claude\", \"copilot\", \"grok\" or \"google\".",
             "title": "Id",
             "type": "string"
           },
+          "other_way_to": {
+            "description": "Set on a second way to sign in to a plan that is also listed: that one's id. Else blank.",
+            "title": "Other Way To",
+            "type": "string"
+          },
           "pastes_code": {
-            "description": "The owner copies something back into Shortlist: a code, or for ChatGPT the whole address.",
+            "description": "The owner copies something back into Shortlist: a code, or for chatgpt the whole address.",
             "title": "Pastes Code",
             "type": "boolean"
           },
@@ -9067,7 +9072,8 @@
           "title",
           "available",
           "download_mb",
-          "pastes_code"
+          "pastes_code",
+          "other_way_to"
         ],
         "title": "PlanChoiceOut",
         "type": "object"

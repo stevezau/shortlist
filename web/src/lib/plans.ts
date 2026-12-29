@@ -13,10 +13,22 @@ interface PlanWords {
   /** Said before signing in. `risk` when using the plan here could cost the owner something. */
   note?: { text: string; risk?: boolean };
   usage?: string;
+  /** What the owner must switch on at the company before its page takes a code. */
+  turnOn?: { url: string; text: string };
 }
 
+const CHATGPT: PlanWords = { company: "OpenAI", site: "ChatGPT", usage: "https://chatgpt.com/settings/usage" };
+
 const WORDS: Record<string, PlanWords> = {
-  chatgpt: { company: "OpenAI", site: "ChatGPT", usage: "https://chatgpt.com/settings/usage" },
+  codex: {
+    ...CHATGPT,
+    program: "Codex",
+    turnOn: {
+      url: "https://chatgpt.com/#settings/Security",
+      text: "Turn on “Enable device code sign-in for Codex” in ChatGPT’s security settings. You only do this once.",
+    },
+  },
+  chatgpt: CHATGPT,
   claude: {
     company: "Anthropic",
     site: "Claude",

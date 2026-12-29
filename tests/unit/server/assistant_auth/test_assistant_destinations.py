@@ -15,6 +15,7 @@ from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import SettingsStore
 
 PLAN_AT = {
+    "codex": "https://chatgpt.com",
     "chatgpt": "https://api.openai.com/v1",
     "claude": "https://api.anthropic.com",
     "copilot": "https://api.githubcopilot.com",

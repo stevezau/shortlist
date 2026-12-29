@@ -95,6 +95,7 @@ def test_the_choices_and_nothing_signed_in(client: TestClient, fake):
 
     assert [(c["id"], c["available"], c["pastes_code"]) for c in said["choices"]] == [
         ("chatgpt", True, True),
+        ("codex", True, False),
         ("claude", True, True),
         ("copilot", True, False),
         ("grok", True, False),
@@ -102,6 +103,7 @@ def test_the_choices_and_nothing_signed_in(client: TestClient, fake):
     ]
     assert said["choices"][0]["download_mb"] == 0
     assert all(c["download_mb"] > 100 for c in said["choices"][1:])
+    assert {c["id"]: c["other_way_to"] for c in said["choices"] if c["other_way_to"]} == {"chatgpt": "codex"}
     assert (said["plan"], said["sign_in"]) == (None, None)
     assert client.get("/api/plans/sign-in").json() is None
 
@@ -109,7 +111,15 @@ def test_the_choices_and_nothing_signed_in(client: TestClient, fake):
 def test_a_machine_without_programs_offers_only_chatgpt(client: TestClient, monkeypatch):
     monkeypatch.setattr(install, "arch", lambda: None)
 
-    assert [c["available"] for c in client.get("/api/plans").json()["choices"]] == [True, False, False, False, False]
+    choices = client.get("/api/plans").json()["choices"]
+    assert [(c["id"], c["available"]) for c in choices] == [
+        ("chatgpt", True),
+        ("claude", False),
+        ("copilot", False),
+        ("grok", False),
+        ("google", False),
+    ]
+    assert choices[0]["other_way_to"] == ""
     refused = client.post("/api/plans/claude/sign-in")
     assert (refused.status_code, refused.json()["detail"]) == (409, "Claude has no program for this kind of server.")
     assert client.post("/api/plans/chatgpt/sign-in").status_code == 202

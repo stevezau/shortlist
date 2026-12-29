@@ -23,6 +23,7 @@ BINARY = b"#!/bin/sh\necho made up\n"
 CLAUDE = "https://downloads.claude.ai/claude-code-releases"
 COPILOT = "https://github.com/github/copilot-cli/releases"
 GROK = "https://x.ai/cli"
+CODEX = "https://api.github.com/repos/openai/codex/releases/latest"
 GOOGLE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 
 
@@ -78,7 +79,7 @@ def test_a_version_that_is_no_folders_name_is_refused(place, version):
     keep.write_bytes(BINARY)
     release = Release(version, f"{CLAUDE}/made-up", "sha256", hashlib.sha256(BINARY).hexdigest())
     respx.get(release.url).respond(200, content=BINARY)
-    program = SimpleNamespace(id="claude", title="Claude", packed_as="", release=lambda _http, _arch: release)
+    program = SimpleNamespace(id="claude", title="Claude", release=lambda _http, _arch: release)
 
     with pytest.raises(install.InstallError, match="couldn't download"):
         install.install(program, place)
@@ -328,7 +329,29 @@ def test_copilot_says_its_newest_version(arch):
         f"{COPILOT}/download/v1.0.129/copilot-linux-{arch}.tar.gz",
         "sha256",
         {"x64": "aaa", "arm64": "bbb"}[arch],
+        packed_as="copilot",
     )
+
+
+@pytest.mark.parametrize(("arch", "name"), [("x64", "x86_64"), ("arm64", "aarch64")])
+@respx.mock
+def test_chatgpts_program_says_its_newest_version(arch, name):
+    assets = [
+        {
+            "name": f"{file}-{cpu}-unknown-linux-musl.tar.gz",
+            "digest": f"sha256:{file}-{cpu}",
+            "browser_download_url": f"https://dl.test/{file}-{cpu}",
+        }
+        for file in ("codex-app-server", "codex")
+        for cpu in ("x86_64", "aarch64")
+    ]
+    respx.get(CODEX).respond(200, json={"tag_name": "rust-v0.180.0", "assets": assets})
+
+    with httpx.Client() as http:
+        release = PROGRAMS["codex"].release(http, arch)
+
+    binary = f"codex-{name}-unknown-linux-musl"
+    assert release == Release("0.180.0", f"https://dl.test/codex-{name}", "sha256", f"codex-{name}", packed_as=binary)
 
 
 @pytest.mark.parametrize(("arch", "name"), [("x64", "x86_64"), ("arm64", "aarch64")])
@@ -374,4 +397,4 @@ def test_google_says_its_newest_version(arch, name):
     with httpx.Client() as http:
         release = PROGRAMS["google"].release(http, arch)
 
-    assert release == Release("1.6.4", newest["url"], "sha512", "abc")
+    assert release == Release("1.6.4", newest["url"], "sha512", "abc", packed_as="antigravity")

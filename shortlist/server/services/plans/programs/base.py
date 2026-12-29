@@ -26,6 +26,8 @@ class Release:
     url: str
     algorithm: str
     digest: str
+    #: The file inside the download, or "" when the download is the program itself.
+    packed_as: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,7 @@ class Link:
 Run = Callable[[list[str]], tuple[int, str]]
 
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+\w")
-_CODE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}\b")
+_CODE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b")
 
 
 @dataclass(frozen=True)
@@ -127,8 +129,6 @@ class Program:
     code_shape: str = r"\S+"
     #: The model used when the owner picked none; "" leaves it to the program.
     usual_model: str = ""
-    #: The file inside the download, or "" when the download is the program itself.
-    packed_as: str = ""
     extra_environment: dict[str, str] = field(default_factory=dict)
 
     @property

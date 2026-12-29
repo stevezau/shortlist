@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The command lines of Claude Code, Copilot CLI, Grok Build and Antigravity, as far as Shortlist drives them.
+"""The command lines of Codex, Claude Code, Copilot CLI, Grok Build and Antigravity, as far as Shortlist drives them.
 
-One script for all four: which one it is comes from the folder it is run from (``<id>/program/<version>/run``). Like
+One script for all five: which one it is comes from the folder it is run from (``<id>/program/<version>/run``). Like
 the real ones it takes the tool server's address from its own settings, and it refuses to run without the options that
 keep its own tools away.
 
@@ -119,6 +119,13 @@ def login() -> None:
     elif PROGRAM == "google":
         print("Visit this address to sign in: https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=abc")
         print("Then paste the authorization code: ", flush=True)
+    elif PROGRAM == "codex":
+        settings = tomllib.loads((HOME / ".codex" / "config.toml").read_text())
+        if settings["cli_auth_credentials_store"] != "file":
+            refuse("there is no password store here, and it was not told to keep the sign-in in a file")
+        print("1. Open this link in your browser\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n")
+        print("2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m", flush=True)
+        print("   \x1b[94mWXYZ-98765\x1b[0m\n", flush=True)
     elif PROGRAM == "copilot":
         settings = HOME / ".copilot" / "settings.json"
         if not settings.exists() or not json.loads(settings.read_text()).get("storeTokenPlaintext"):
@@ -164,7 +171,10 @@ def status() -> None:
 
 
 def models() -> None:
-    if PROGRAM == "copilot":
+    if PROGRAM == "codex":
+        listed = [("gpt-made-up", "list"), ("codex-hidden", "hide")]
+        emit({"models": [{"slug": slug, "visibility": seen} for slug, seen in listed]})
+    elif PROGRAM == "copilot":
         print('  `model`: AI model to use.\n    - "gpt-made-up"\n    - "claude-made-up"\n\n  `theme`: colours.')
     elif PROGRAM == "grok":
         if not signed_in():
@@ -192,6 +202,16 @@ def tool_server() -> tuple[str, str, str]:
         servers = json.loads(Path(value("--mcp-config")).read_text())["mcpServers"]
         url = servers.get("shortlist", {}).get("url", "")
         return url, Path(value("--system-prompt-file")).read_text(), sys.stdin.read()
+    if PROGRAM == "codex":
+        need("exec", "--json", "--ephemeral", "--ignore-rules", "--skip-git-repo-check", "--sandbox=read-only")
+        need("--web-search=disabled", "--no-subagents", "-")
+        need(*(f"--disable={tool}" for tool in ("shell_tool", "code_mode_host", "apps", "plugins", "hooks")))
+        settings = tomllib.loads((HOME / ".codex" / "config.toml").read_text())
+        if settings["approval_policy"] != "never":
+            refuse("it would wait for somebody to say yes")
+        servers = settings.get("mcp_servers", {})
+        system = Path(settings["model_instructions_file"]).read_text()
+        return servers.get("shortlist", {}).get("url", ""), system, sys.stdin.read()
     if PROGRAM == "copilot":
         need("--output-format=json", "--available-tools=mcp:*", "--allow-tool=shortlist", "--no-ask-user")
         need("--disable-builtin-mcps", "--no-custom-instructions", "--no-auto-update")
@@ -267,6 +287,9 @@ def fail(kind: str) -> None:
         print(words, file=sys.stderr, flush=True)
     elif PROGRAM == "claude":
         emit({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": words})
+    elif PROGRAM == "codex":
+        emit({"type": "error", "message": words})
+        emit({"type": "turn.failed", "error": {"message": words}})
     elif PROGRAM == "copilot":
         emit({"type": "session.error", "data": {"errorType": "query", "message": words}})
     elif PROGRAM == "grok":
@@ -292,6 +315,10 @@ class Replies:
             # Like the real one, it prints each part on its own and repeats what the whole message used.
             for part in content:
                 emit({"type": "assistant", "message": {"id": f"m{self.count}", "content": [part], "usage": usage}})
+        elif PROGRAM == "codex":
+            emit({"type": "item.completed", "item": {"type": "agent_message", "text": said}})
+            for name in names:
+                emit({"type": "item.started", "item": {"type": "mcp_tool_call", "server": "shortlist", "tool": name}})
         elif PROGRAM == "copilot":
             requests = [{"name": f"shortlist-{name}"} for name in names]
             data = {"content": said, "toolRequests": requests, "outputTokens": WRITTEN}
@@ -317,6 +344,13 @@ class Replies:
                 "output_tokens": usage["output_tokens"],
             }
             emit({"type": "result", "subtype": "success", "is_error": False, "result": text, "usage": whole})
+        elif PROGRAM == "codex":
+            emit({"type": "item.completed", "item": {"type": "agent_message", "text": text}})
+            used = {
+                "input_tokens": usage["total_tokens"] - usage["output_tokens"],
+                "output_tokens": usage["output_tokens"],
+            }
+            emit({"type": "turn.completed", "usage": used})
         elif PROGRAM == "copilot":
             emit({"type": "assistant.message", "data": {"content": text, "toolRequests": [], "outputTokens": WRITTEN}})
             used = {
@@ -387,16 +421,18 @@ def main() -> None:
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "GH_TOKEN"):
         if name in os.environ:
             refuse(f"{name} would be used instead of the plan")
-    if words[:2] == ["auth", "login"] or (words[:1] == ["login"] and "--status" not in words):
+    if words[:2] == ["auth", "login"] or (words[:1] == ["login"] and not {"status", "--status"} & set(words)):
         log(command=words, env=dict(os.environ), cwd=os.getcwd(), modes=modes())
         login()
         return
     commands = {
         ("auth", "status"): status,
+        ("login", "status"): status,
         ("login", "--status"): status,
         ("auth", "logout"): logout,
         ("logout",): logout,
         ("models",): models,
+        ("debug", "models"): models,
         ("help", "config"): models,
     }
     if known := commands.get(tuple(words)):

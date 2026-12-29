@@ -31,7 +31,9 @@ class CopilotProgram(Program):
         name = f"copilot-linux-{arch}.tar.gz"
         listed = fetch_text(http, f"{_RELEASES}/download/{tag}/SHA256SUMS.txt")
         sums = {file: digest for digest, file in (line.split() for line in listed.splitlines() if line.strip())}
-        return Release(tag.removeprefix("v"), f"{_RELEASES}/download/{tag}/{name}", "sha256", sums[name])
+        return Release(
+            tag.removeprefix("v"), f"{_RELEASES}/download/{tag}/{name}", "sha256", sums[name], packed_as="copilot"
+        )
 
     def prepare(self, place: Place) -> None:
         # It keeps a sign-in in the system's password store, which a container doesn't have, and otherwise asks.
@@ -94,7 +96,6 @@ COPILOT = CopilotProgram(
     pastes_code=False,
     sign_in_hosts=("github.com",),
     sign_in=("--no-auto-update", "login", "--device-code"),
-    packed_as="copilot",
     when_refused="Check at github.com/settings/copilot that you have a Copilot plan and that Copilot CLI is turned on.",
     extra_environment={"COPILOT_AUTO_UPDATE": "false"},
 )

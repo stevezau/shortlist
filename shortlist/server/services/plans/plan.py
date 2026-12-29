@@ -5,8 +5,8 @@ with an API key. One person's plan must not serve another person's requests, and
 (https://openai.com/policies/sign-in-with-chatgpt-terms/, and the other companies' terms say the same). So a caller says
 what a call is for, and anything not listed here keeps the provider path. A plan is never a ``curator.provider`` value.
 
-The owner has one plan at a time. ChatGPT is called directly, with the sign-in OpenAI offers to apps; every other
-company's plan is used through its own program (`programs`).
+The owner has one plan at a time. It is used through its company's own program (`programs`). ChatGPT has a second way
+for when its program can't be used: called directly, with the sign-in OpenAI offers to apps.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import SettingsStore
 
+#: ChatGPT called directly. Through its program it is `CODEX`.
 CHATGPT = "chatgpt"
 
 
@@ -55,7 +56,7 @@ def plan_use(scope: str, cause: str, *, by_api_token: bool = False) -> PlanUse |
 class Plan:
     """The plan the owner signed in to."""
 
-    #: "chatgpt" or a program's id.
+    #: `CHATGPT` or a program's id.
     id: str
     title: str
     #: False once the company ended the sign-in. The owner still chose it, so nothing else is used in its place.

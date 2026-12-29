@@ -29,9 +29,12 @@ export function PlanSignIn({
   const [picked, setPicked] = useState<string>();
   const { start, paste, cancel } = usePlanSignIn();
 
-  const shown = picked ?? signIn?.id ?? ended;
+  // Two ways to sign in to one plan are one choice.
+  const planOf = (id: string | undefined) => choices.find((one) => one.id === id)?.other_way_to || id;
+  const shown = planOf(picked ?? signIn?.id ?? ended);
   const choice = choices.find(({ id }) => id === shown);
-  const mine = signIn && signIn.id === shown ? signIn : null;
+  const otherWay = choices.find((one) => one.other_way_to === shown);
+  const mine = signIn && planOf(signIn.id) === shown ? signIn : null;
   const begin = (planId: string) => {
     setPicked(planId);
     onBegin();
@@ -45,7 +48,7 @@ export function PlanSignIn({
         legend="Which plan do you have?"
         value={shown ?? null}
         options={choices
-          .filter(({ id }) => !(plan?.connected && plan.id === id))
+          .filter(({ id, other_way_to }) => !other_way_to && !(plan?.connected && planOf(plan.id) === id))
           .map(({ id, title, available }) => ({
             value: id,
             label: title,
@@ -61,10 +64,11 @@ export function PlanSignIn({
       {choice &&
         (mine ? (
           <UnderWay
-            choice={choice}
+            choice={choices.find(({ id }) => id === mine.id) ?? choice}
             signIn={mine}
             paste={paste}
-            onRestart={() => begin(choice.id)}
+            onRestart={() => begin(mine.id)}
+            onOtherWay={otherWay && mine.id !== otherWay.id ? () => begin(otherWay.id) : undefined}
             onCancel={() => {
               paste.reset();
               cancel.mutate();
@@ -74,7 +78,7 @@ export function PlanSignIn({
         ) : (
           <Offer
             choice={choice}
-            replaces={plan && plan.id !== choice.id ? plan.title : undefined}
+            replaces={plan && planOf(plan.id) !== choice.id ? plan.title : undefined}
             starting={start.isPending}
             onContinue={() => begin(choice.id)}
           />
@@ -125,15 +129,23 @@ function UnderWay({
   signIn,
   paste: finish,
   onRestart,
+  onOtherWay,
   onCancel,
 }: {
   choice: PlanChoice;
   signIn: SignIn;
   paste: Finish;
   onRestart: () => void;
+  /** Starts the plan's second way to sign in, if it has one. */
+  onOtherWay?: () => void;
   onCancel: () => void;
 }) {
-  const { site, program = "its program" } = planWords(choice);
+  const { site, program = "its program", turnOn } = planWords(choice);
+  const otherWay = onOtherWay && (
+    <Button type="button" variant="ghost" size="sm" onClick={onOtherWay}>
+      Sign in another way
+    </Button>
+  );
 
   if (signIn.phase === "failed") {
     return (
@@ -145,6 +157,7 @@ function UnderWay({
           <Button type="button" variant="outline" size="sm" onClick={onRestart}>
             Start again
           </Button>
+          {otherWay}
           <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
             Cancel
           </Button>
@@ -195,13 +208,16 @@ function UnderWay({
         </div>
       )}
       {signIn.phase === "opening" && <Busy>Opening the sign-in</Busy>}
-      {signIn.phase === "waiting" && <CodeSteps site={site} signIn={signIn} />}
+      {signIn.phase === "waiting" && <CodeSteps site={site} program={program} turnOn={turnOn} signIn={signIn} />}
       {/* "done" until the page has read the plan it made. */}
       {(signIn.phase === "checking" || signIn.phase === "done") && <Busy>Checking it works</Busy>}
       {signInUnderWay(signIn) && signIn.phase !== "checking" && (
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {signIn.phase === "waiting" && otherWay}
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -221,10 +237,31 @@ function Busy({ children }: { children: ReactNode }) {
 }
 
 /** The page asks for a code Shortlist already has, so there is nothing to bring back. */
-function CodeSteps({ site, signIn }: { site: string; signIn: SignIn }) {
+function CodeSteps({
+  site,
+  program,
+  turnOn,
+  signIn,
+}: {
+  site: string;
+  program: string;
+  turnOn: ReturnType<typeof planWords>["turnOn"];
+  signIn: SignIn;
+}) {
   return (
     <>
       <ol className={STEPS}>
+        {turnOn && (
+          <li className="space-y-2">
+            <p>{turnOn.text}</p>
+            <Button asChild variant="outline" size="sm">
+              <a href={turnOn.url} target="_blank" rel="noreferrer">
+                Open security settings
+                <ExternalLink aria-hidden="true" />
+              </a>
+            </Button>
+          </li>
+        )}
         <li className="space-y-2">
           <p>Copy this code.</p>
           <div className="flex flex-wrap items-center gap-3">
@@ -235,7 +272,10 @@ function CodeSteps({ site, signIn }: { site: string; signIn: SignIn }) {
           </div>
         </li>
         <li className="space-y-2">
-          <p>Sign in to {site}, enter the code if it asks for one, and allow access.</p>
+          <p>
+            Sign in to {site}, enter the code if it asks for one, and allow access.
+            {turnOn && ` It asks about ${program}, the program Shortlist signs in with.`}
+          </p>
           <Button asChild variant="outline" size="sm">
             <a href={signIn.url} target="_blank" rel="noreferrer">
               Open {site}
