@@ -37,7 +37,7 @@ SEARCHES_MAX = 6
 WEB_RESULTS = 5
 _PLOT_MAX = 160
 _SNIPPET_MAX = 600
-_ASKED_MAX = 120
+_ASKED_MAX = 240
 _GENRES_MAX = 10
 #: Most titles a list may ask the owner for.
 MISSING_MAX = 10
@@ -491,7 +491,7 @@ class Toolbox:
         said = "" if has_words or not rows else "No title has those words. The closest by description:\n"
         return Answer(
             said + self._rows(rows) if rows else "Nothing in the library matches." + self._unknown_genres(genres),
-            one_line(", ".join(a for a in asked if a), _ASKED_MAX),
+            _cut_at_word(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
             _names(rows),
             order=order,

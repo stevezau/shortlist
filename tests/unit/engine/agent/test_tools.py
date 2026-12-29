@@ -388,6 +388,20 @@ def test_a_search_is_recorded_in_words_and_a_sort_alone_as_an_order(tmp_path, ar
     assert (answer.asked, answer.order) == (asked, order)
 
 
+def test_a_long_search_is_recorded_whole(tmp_path):
+    tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,))
+    left_out = ["Romance", "Comedy", "Family", "Action", "Thriller", "Adventure"]
+
+    answer = tools.call(
+        "search_library", {"without_genres": left_out, "max_critics": 40, "min_audience": 85, "sort": "newest release"}
+    )
+
+    assert answer.asked == (
+        "no Romance, no Comedy, no Family, no Action, no Thriller, no Adventure, "
+        "critics 40% or less, audience 85% or more, newest release"
+    )
+
+
 @pytest.mark.parametrize("idea", ["Films for a quiet evening.", "Films for a quiet evening"])
 def test_the_last_lists_idea_ends_in_one_full_stop(idea):
     message = first_message("Something calm", previous=[("Quiet", idea)])
