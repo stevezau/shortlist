@@ -6,6 +6,7 @@ import { FirstRunPanel } from "@/components/dashboard/first-run-panel";
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import { PrivacyCallout } from "@/components/dashboard/privacy-callout";
 import { ReportSkeleton } from "@/components/dashboard/report-skeleton";
+import { GuideCard } from "@/components/guide/guide-card";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,8 @@ export function DashboardPage() {
       />
 
       <PrivacyCallout status={privacy.data} />
+
+      {report.data !== undefined && !firstRun && <GuideCard />}
 
       {loading ? (
         <ReportSkeleton />

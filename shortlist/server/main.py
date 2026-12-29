@@ -37,6 +37,7 @@ from shortlist.server.api import (
     library,
     movie_nights,
     notifications,
+    openrouter,
     picks,
     privacy,
     report,
@@ -668,6 +669,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         # The usual answer repeats what was sent, and a pasted sign-in address holds a one-time code.
         if request.url.path.endswith("/chatgpt/sign-in/finish"):
             return JSONResponse({"detail": "Paste the whole address from your browser."}, 422)
+        if request.url.path.endswith("/openrouter/sign-in/finish"):
+            return JSONResponse({"detail": "Paste the code OpenRouter shows you."}, 422)
         try:
             return await request_validation_exception_handler(request, exc)
         except ValueError:  # it repeats what was sent, and a NaN cannot be sent back
@@ -720,6 +723,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         collections,
         agent_rows,
         chatgpt,
+        openrouter,
         library,
         movie_nights,
         trailers,

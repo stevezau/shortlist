@@ -90,6 +90,7 @@ from shortlist.server.services.rows.mutations import (
     set_ai_paused_in_session,
 )
 from shortlist.server.services.rows.serialize import preview_titles, rows_on_plex, serialize_row
+from shortlist.server.services.rows.views import current_name
 from shortlist.server.services.themes import theme_rotation, theme_store
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
@@ -758,9 +759,8 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
     is_default = collection.slug == DEFAULT_SLUG
     new_template = body.name_template.strip()
     if not new_template:
-        if is_default:
-            return SettingsStore(session).get("row.name_template") or collection.name_template or collection.name
-        return collection.name_template or collection.name
+        title = current_name(collection, SettingsStore(session).get("row.name_template"))
+        return title or collection.name_template or collection.name
     # /rename retitles the collections on Plex and works without a PATCH first, so it runs the same checks as
     # one, BEFORE either write: a refusal renames nothing here or on Plex.
     try:
@@ -768,9 +768,12 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from None
     if not body.dry_run:
+        store = SettingsStore(session)
+        old = current_name(collection, str(store.get("row.name_template") or ""))
+        poster_service.follow_name(collection, old, new_template)
         # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
         if is_default:
-            SettingsStore(session).set("row.name_template", new_template)
+            store.set("row.name_template", new_template)
         else:
             collection.name_template = new_template
     return new_template
@@ -1329,6 +1332,11 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
         logger.warning("poster preview failed (mode {!r}, {})", mode, type(exc).__name__)
         reason = missing_model if poster_service.is_missing_model(exc) else f"({type(exc).__name__})"
         raise HTTPException(status_code=502, detail=f"couldn't generate a preview. {reason}") from exc
+    if not image and poster_service.preview_engine(mode) == "text" and poster_service.title_unreadable(body.title):
+        raise HTTPException(
+            status_code=422,
+            detail="The poster font can't draw some letters in this title, so the row keeps the picture it has.",
+        )
     if not image:
         raise HTTPException(status_code=502, detail="couldn't produce a poster image")
     return Response(image, media_type="image/png")

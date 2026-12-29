@@ -44,7 +44,11 @@ beforeEach(() => {
     rows.push(made);
     return made;
   });
-  api.updateCollection.mockImplementation(async (id: number, body: CollectionBody) => ({ ...madeRow(body, id) }));
+  api.updateCollection.mockImplementation(async (id: number, body: CollectionBody) => {
+    // The server answers with the whole row, not only what was sent.
+    const found = rows.find((row) => row.id === id);
+    return found ? ({ ...found, ...body } as Collection) : madeRow(body, id);
+  });
   api.deleteUnusedCollection.mockImplementation(async (id: number) => {
     rows = rows.filter((row) => row.id !== id);
   });
@@ -67,15 +71,22 @@ beforeEach(() => {
 
 const done = vi.fn();
 
-function Harness({ setup }: { setup?: boolean }) {
+const PICKED_DEFAULTS = {
+  name: DEFAULT_ROW.name,
+  refresh_days: 1,
+  poster: { mode: "text", title: "✨ {library_name} Picked for You", subtitle: "{user}", style: "" },
+};
+
+function Harness({ setup, pickedName = DEFAULT_ROW.name }: { setup?: boolean; pickedName?: string }) {
   const [answers, setAnswers] = useState<WizardAnswers>({});
+  const [given, setGiven] = useState<number[]>([]);
   return (
     <RowWizard
       answers={answers}
       onAnswers={setAnswers}
       onDone={done}
       {...(setup
-        ? { setup: { pickedName: "✨ {library_name} Picked for You", save: async () => {}, blocked: false, extra: null } }
+        ? { setup: { pickedName, save: async () => {}, blocked: false, extra: null, given, onGiven: setGiven } }
         : {})}
     />
   );
@@ -279,7 +290,8 @@ describe("putting rows on Plex", () => {
 
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(done.mock.calls[0]?.[0]).toBeNull();
-    expect(api.updateCollection).not.toHaveBeenCalled();
+    // Only the poster and cycle setup gives the row every server starts with.
+    expect(api.updateCollection.mock.calls).toEqual([[1, PICKED_DEFAULTS]]);
     expect(api.startRun.mock.calls.filter(([body]) => !(body as RunRequest).dry_run)).toEqual([]);
   });
 
@@ -298,11 +310,11 @@ describe("putting rows on Plex", () => {
   it("only switches them on in setup", async () => {
     renderWithProviders(<Harness setup />);
     await ready();
-    await userEvent.click(screen.getByRole("button", { name: "Skip the preview" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use the suggested rows" }));
 
     await waitFor(() => expect(done.mock.calls[0]?.[0]).toBeNull());
     expect(created().map((body) => body.schedule)).toEqual(["", "", "", ""]);
-    expect(api.updateCollection).toHaveBeenCalledTimes(4);
+    expect(api.updateCollection).toHaveBeenCalledTimes(5);
     expect(api.startRun).not.toHaveBeenCalled();
   });
 
@@ -354,5 +366,121 @@ describe("putting rows on Plex", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(/Couldn’t switch on “🎯 Because you watched …”\. No\./)).toBeInTheDocument();
     expect(done).not.toHaveBeenCalled();
+  });
+});
+
+describe("rows that are already set up", () => {
+  const goOn = async (label = "Use the suggested rows") => {
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+  };
+  const patched = () => api.updateCollection.mock.calls.filter(([id]) => id === DEFAULT_ROW.id);
+
+  it.each([{ refresh_days: 5 }, { poster: { mode: "upload" } }])("setup leaves Picked for You with %o alone", async (own) => {
+    rows = [{ ...DEFAULT_ROW, ...own } as Collection];
+    renderWithProviders(<Harness setup />);
+    await goOn();
+    expect(patched()).toEqual([]);
+  });
+
+  it("setup gives Picked for You no poster when Plex's own is chosen", async () => {
+    renderWithProviders(<Harness setup />);
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Plex’s own" }));
+    expect(screen.queryAllByTestId("row-poster")).toHaveLength(0);
+    await goOn("Use these rows");
+    expect(patched()).toEqual([[1, { name: DEFAULT_ROW.name, refresh_days: 1 }]]);
+    expect(created().every((body) => !body.poster?.mode)).toBe(true);
+  });
+
+  describe("coming back in setup after using the rows", () => {
+    const again = async (label: string) => {
+      api.updateCollection.mockClear();
+      done.mockClear();
+      await waitFor(() => expect(screen.getAllByText("Included").length).toBeGreaterThan(1));
+      await userEvent.click(screen.getByRole("button", { name: label }));
+    };
+    function Renamed() {
+      const [name, setName] = useState<string>(DEFAULT_ROW.name);
+      return (
+        <>
+          <button onClick={() => setName("Fresh picks")}>Rename it</button>
+          <Harness setup pickedName={name} />
+        </>
+      );
+    }
+    const sentPosters = () => api.updateCollection.mock.calls.map(([id, body]) => [id, (body as CollectionBody).poster]);
+
+    beforeEach(() => {
+      // As the server does: what is saved is what the next read shows.
+      api.updateCollection.mockImplementation(async (id: number, body: CollectionBody) => {
+        rows = rows.map((row) => (row.id === id ? ({ ...row, ...body } as Collection) : row));
+        return rows.find((row) => row.id === id);
+      });
+    });
+
+    it("takes its posters off when Plex's own is chosen", async () => {
+      renderWithProviders(<Harness setup />);
+      await goOn();
+      await again("Plex’s own");
+      await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters().map(([id]) => id)).toEqual([1, 2, 3, 4, 5]);
+      expect(sentPosters().every(([, poster]) => (poster as { mode: string }).mode === "")).toBe(true);
+    });
+
+    it("puts them on when Plex's own was chosen first", async () => {
+      renderWithProviders(<Harness setup />);
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Plex’s own" }));
+      await goOn("Use these rows");
+      await again("Shortlist’s");
+      await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters()[0]).toEqual([1, PICKED_DEFAULTS.poster]);
+      expect(sentPosters().every(([, poster]) => (poster as { mode: string }).mode === "text")).toBe(true);
+    });
+
+    it("puts Picked for You's new name on its poster", async () => {
+      renderWithProviders(<Renamed />);
+      await goOn();
+      await userEvent.click(screen.getByRole("button", { name: "Rename it" }));
+      await again("Use the suggested rows");
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters()[0]).toEqual([1, { ...PICKED_DEFAULTS.poster, title: "Fresh picks" }]);
+    });
+
+    it("still does so after a row that would not switch on", async () => {
+      api.updateCollection.mockImplementationOnce(async (id: number, body: CollectionBody) => {
+        rows = rows.map((row) => (row.id === id ? ({ ...row, ...body } as Collection) : row));
+        return rows.find((row) => row.id === id);
+      });
+      api.updateCollection.mockRejectedValueOnce(new ApiError(503, "Busy."));
+      renderWithProviders(<Harness setup />);
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Use the suggested rows" }));
+      expect(await screen.findByText(/Busy\./)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Plex’s own" }));
+      await goOn("Use these rows");
+      expect(rows.every((row) => !row.poster?.mode)).toBe(true);
+    });
+  });
+
+  it("never changes an existing row outside setup", async () => {
+    renderWithProviders(<Harness />);
+    await ready();
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Put these rows on Plex" }));
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(patched()).toEqual([]);
+  });
+
+  it("draws each new row's poster with a person's name on their own rows", async () => {
+    renderWithProviders(<Harness setup />);
+    await ready();
+    const posters = screen.getAllByTestId("row-poster");
+    expect(posters.length).toBeGreaterThan(1);
+    expect(posters[0]).toHaveTextContent("Picked for YouSarah");
   });
 });

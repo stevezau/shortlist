@@ -66,21 +66,23 @@ export function namedRowSeeds(media: string): number {
   return media === "both" ? 2 : 1;
 }
 
+type NamedRow = Partial<Pick<CollectionInput, "name" | "name_template">>;
+
 /**
  * The name template the engine renders for this row (`rows.titles.raw_row_template`): the row's own,
  * else — for the default row only — the global `row.name_template`. A new row has no template yet,
  * so its typed name stands in.
  */
 function effectiveRowName(
-  input: CollectionInput,
+  input: NamedRow,
   ctx: Pick<RowKindContext, "isDefault" | "defaultRowName">,
 ): string {
-  return input.name_template || (ctx.isDefault ? ctx.defaultRowName : input.name);
+  return input.name_template || (ctx.isDefault ? ctx.defaultRowName : (input.name ?? ""));
 }
 
 /** Whether the row's title claims one particular watch. Mirrors the engine's `title_names_a_watch`. */
 export function namesASeed(
-  input: CollectionInput,
+  input: NamedRow,
   ctx: Pick<RowKindContext, "isDefault" | "defaultRowName">,
 ): boolean {
   return effectiveRowName(input, ctx).includes(TOP_SEED);
@@ -95,10 +97,10 @@ export function effectiveMaxSeeds(input: CollectionInput, ctx: Pick<RowKindConte
  * a watch, or it takes turns between several. Its own cadence is ignored then.
  */
 export function followsAWatch(
-  input: CollectionInput,
+  input: NamedRow & Partial<Pick<CollectionInput, "seed_window">>,
   ctx: Pick<RowKindContext, "isDefault" | "defaultRowName">,
 ): boolean {
-  return namesASeed(input, ctx) || input.seed_window > 1;
+  return namesASeed(input, ctx) || (input.seed_window ?? 1) > 1;
 }
 
 /** Whether "Take turns between their last N watches" can be used: only on a row built from 1 or 2. */

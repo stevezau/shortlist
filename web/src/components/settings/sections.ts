@@ -160,8 +160,8 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     where: "Connections",
   },
   {
-    label: "AI provider",
-    keywords: "model anthropic claude openai gpt gemini google ollama local curator key",
+    label: "AI",
+    keywords: "provider openrouter sign in model anthropic claude openai gpt gemini google ollama local curator key",
     to: at("connections", "connection-llm"),
     where: "Connections",
   },

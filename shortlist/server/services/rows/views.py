@@ -38,6 +38,13 @@ def live_avoid_rows(session: Session, collection: Collection) -> list[str] | Non
     return [slug for slug in collection.avoid_rows if slug in live] or None
 
 
+def current_name(collection: Collection, default_title: str) -> str:
+    """The name template a row wears now. The default row's is ``default_title``, the `row.name_template` setting."""
+    if collection.slug == DEFAULT_SLUG:
+        return default_title
+    return collection.name_template or collection.name
+
+
 def row_display_name(session: Session, collection: Collection) -> str:
     """What the Rows page calls a row.
 

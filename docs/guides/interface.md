@@ -15,6 +15,8 @@ need you. After an update, **What's new** shows the release notes once.
 - The impact report compares what Shortlist delivered with what people watched, over 7, 30 (the default)
   or 90 days, or all time. **Sync now** refreshes the numbers.
 - Before the first run you get **Run now** and **Dry run first** instead. A dry run writes nothing to Plex.
+- After the first run, **Get more from Shortlist** lists things still to set up. **Hide** removes one and
+  **Hide all** removes the card. It goes away when everything listed is done.
 
 <div class="preview-gallery">
   <figure><a href="{{ '/images/preview-dashboard.webp' | relative_url }}"><img src="{{ '/images/preview-dashboard.webp' | relative_url }}" alt="The dashboard with the Last run, Next run, Privacy and Plex status strip and the Impact report" loading="lazy"></a></figure>

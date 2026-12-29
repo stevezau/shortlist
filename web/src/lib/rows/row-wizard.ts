@@ -6,12 +6,12 @@
 import { emptyRowText } from "@/lib/people/empty-row";
 import { byName, personName } from "@/lib/people/user-names";
 import { userState } from "@/lib/people/user-state";
-import { DEFAULT_ROW_SLUG } from "@/lib/constants";
+import { DEFAULT_ROW_SLUG, REFRESH_DAYS_DEFAULT, ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { plural } from "@/lib/format";
 import { DECISION_TEXT, resolveRowName, type RowDecision } from "@/lib/runs/run-rows";
 import { AGENT_DEFAULT_DAYS } from "@/lib/rows/agent";
 import { blankInput, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
-import { rowKindOf } from "@/lib/rows/row-kinds";
+import { followsAWatch, rowKindOf } from "@/lib/rows/row-kinds";
 import { findRowTemplate, inLanguage, watchedAtHomeName } from "@/lib/rows/row-templates";
 import { isBetweenSeasons, seasonStatusLine } from "@/lib/seasons/seasons";
 import type { Collection, CollectionBody, Pick, RunDetail, User, WizardFacts } from "@/lib/types";
@@ -63,6 +63,36 @@ export interface WizardAnswers {
   /** Only what the owner changed: an untouched tick follows the facts. */
   ticks?: Partial<Record<Goal, boolean>>;
   removed?: RowId[];
+  posters?: Posters;
+}
+
+/** Whose posters new rows get: Shortlist's text posters, or the artwork Plex makes itself. */
+export type Posters = "shortlist" | "plex";
+
+// The server's limit on a poster's title.
+const POSTER_TITLE_MAX = 120;
+
+/** The text poster a row is given: its own name, and whose it is when each person has their own. */
+export function shortlistPoster(name: string, shared: boolean) {
+  return {
+    mode: "text" as const,
+    title: [...name].slice(0, POSTER_TITLE_MAX).join(""),
+    subtitle: shared ? "" : "{user}",
+    style: "",
+  };
+}
+
+/** What a row gets when nobody has chosen: titles that change every day and Shortlist's text poster. */
+export const SETUP_DEFAULTS: { refreshDays: number; posters: Posters } = { refreshDays: 1, posters: "shortlist" };
+
+export const NO_POSTER = { mode: "" as const, title: "", subtitle: "", style: "" };
+
+/**
+ * Whether setup gives a row that is already there its own poster and refresh cycle: one it gave them to before
+ * (`given`), or Picked for You while nobody has chosen either.
+ */
+export function takesSetupDefaults(row: Collection, picked: boolean, given: readonly number[]): boolean {
+  return given.includes(row.id) || (picked && !row.poster?.mode && row.refresh_days == null);
 }
 
 export function defaultWho(facts: WizardFacts): Who {
@@ -155,14 +185,11 @@ function watchedByTwo(count: number): string {
 function reasonFor(id: RowId, facts: WizardFacts, today: Date, existing: Collection | null): string {
   switch (id) {
     case "picked":
-      return "A row for each person, from what they watched.";
+      return "From what each person watched.";
     case "because-you-watched":
-      return "Names the last film they finished and shows more like it.";
-    case "popular-here": {
-      const count = facts.watched_by_two;
-      if (count === null) return "What several people here are watching.";
-      return watchedByTwo(count);
-    }
+      return "More like the last film they finished.";
+    case "popular-here":
+      return "What several people watched this month.";
     case "seasonal": {
       // A row they have can follow other seasons than the template's.
       const own = seasonStatusLine(existing?.season_status);
@@ -211,9 +238,10 @@ function rowBody(
   pickedName: string,
   language: string,
   schedule: string | undefined,
+  posters: Posters,
 ): CollectionBody {
   const template = findRowTemplate(id === "picked" ? "picked-for-you" : id);
-  return {
+  const body: CollectionBody = {
     ...blankInput(),
     ...OVER_TIME_DEFAULTS,
     ...(template && inLanguage(template, language).values),
@@ -222,6 +250,24 @@ function rowBody(
     hub_anchor: {},
     ...(schedule === undefined ? {} : { schedule }),
   };
+  return {
+    ...body,
+    // Null would mean the server's default, which is days between changes.
+    refresh_days: body.refresh_days ?? SETUP_DEFAULTS.refreshDays,
+    ...(posters === "shortlist" ? { poster: shortlistPoster(body.name ?? "", body.build === "shared") } : {}),
+  };
+}
+
+/** "15 titles, some new every night." A row that follows a watch is rebuilt nightly, whatever its own cycle. */
+function getsLine(id: RowId, size: number, days: number, afterAWatch: boolean): string {
+  // A seasonal row's line says when it shows, which is what decides what they see.
+  if (id === "seasonal") return "";
+  const titles = plural(size, "title");
+  // An AI list has its own cycle, which its reason already says.
+  if (id === "ai-agent") return `${titles}.`;
+  if (afterAWatch) return `${titles}, new every night.`;
+  if (days <= 0) return `${titles}, which never change.`;
+  return days === 1 ? `${titles}, some new every night.` : `${titles}, some new every ${days} days.`;
 }
 
 export interface PlannedRow {
@@ -229,6 +275,10 @@ export interface PlannedRow {
   /** The name as people will see it, with no library in it. */
   title: string;
   why: string;
+  /** How many titles it holds and how often they change. */
+  gets?: string;
+  /** Set when the row wears a text poster. `person` says it carries each person's name. */
+  poster?: { person: boolean } | null;
   /** The server's row that already does this, used instead of making another. */
   existing: Collection | null;
   /** What to create when there is no such row. */
@@ -257,23 +307,44 @@ export interface PlanInput {
   language: string;
   /** Setup sends `""`: nothing runs before it is finished. */
   schedule?: string;
+  /** Setup gives Picked for You, which is already there, the same defaults as a new row. */
+  setup?: boolean;
+  /** The rows setup gave its defaults on an earlier visit to this step, which still follow the answers. */
+  given?: readonly number[];
+  /** `row.size`: the default row's size. */
+  rowSize?: number;
+  /** `recommendations.refresh_days`: what a row with no cycle of its own follows. */
+  refreshDays?: number;
   today?: Date;
 }
 
 export function planRows(input: PlanInput): RowPlan {
   const { facts, answers, rows, globalMaxSeeds, pickedName, language, schedule, today = new Date() } = input;
+  const { setup = false, given = [], rowSize, refreshDays = REFRESH_DAYS_DEFAULT } = input;
+  const posters = answers.posters ?? SETUP_DEFAULTS.posters;
   const who = answers.who ?? defaultWho(facts);
   const removed = new Set(answers.removed ?? []);
   const plan: RowPlan = { who, ticks: [], rows: [], notSuggested: [] };
 
   const add = (id: RowId, existing: Collection | null) => {
-    const body = existing ? null : rowBody(id, who, facts, pickedName, language, schedule);
+    const body = existing ? null : rowBody(id, who, facts, pickedName, language, schedule, posters);
+    const adopted = setup && existing !== null && takesSetupDefaults(existing, id === "picked", given);
+    const size = (existing?.slug === DEFAULT_ROW_SLUG ? rowSize : undefined) ?? existing?.size ?? body?.size ?? ROW_SIZE_DEFAULT;
+    const input = existing ? toInput(existing) : body;
+    // Only its own name or its turns are read here: the default row is never a "Because you watched" one.
+    const afterAWatch =
+      id === "because-you-watched" && input !== null && followsAWatch(input, { isDefault: false, defaultRowName: "" });
+    const days = (existing ?? body)?.refresh_days ?? (adopted ? SETUP_DEFAULTS.refreshDays : refreshDays);
+    const chosen = posters === "shortlist" ? "text" : undefined;
+    const worn = adopted ? chosen : (existing ?? body)?.poster?.mode;
     const template =
       id === "picked" ? pickedName : existing ? themedName(existing, existing.name) : (body?.name ?? "");
     plan.rows.push({
       id,
       title: resolveRowName(template, { user: "their name" }),
       why: reasonFor(id, facts, today, existing),
+      gets: getsLine(id, size, days, afterAWatch),
+      poster: worn === "text" ? { person: (existing ?? body)?.build !== "shared" } : null,
       existing,
       body,
       on: Boolean(existing?.enabled),

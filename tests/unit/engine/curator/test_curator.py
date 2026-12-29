@@ -645,6 +645,35 @@ class TestOpenAICompatibleCurator:
         call_kwargs = curator._client.chat.completions.create.call_args.kwargs
         assert call_kwargs["model"] == "llama3.3"  # resolved off the server's model list, not OpenAI's default
 
+    @pytest.mark.parametrize(
+        ("account", "says"),
+        [
+            ({"is_free_tier": False}, "OpenRouter is connected."),
+            (
+                {"is_free_tier": True},
+                "OpenRouter is connected, but the account has no credit yet. Add some on openrouter.ai to use it.",
+            ),
+        ],
+    )
+    @respx.mock
+    def test_ping_asks_openrouter_about_the_key(self, account: dict, says: str):
+        asked = respx.get("https://openrouter.ai/api/v1/key").respond(200, json={"data": account})
+        curator = make_curator("openai_compatible", api_key="sk-or-v1-x", base_url="https://openrouter.ai/api/v1")
+
+        assert curator.ping() == says
+        assert asked.calls.last.request.headers["Authorization"] == "Bearer sk-or-v1-x"
+
+    @respx.mock
+    def test_ping_fails_for_a_key_openrouter_refuses_though_it_lists_models_to_anybody(self):
+        respx.get("https://openrouter.ai/api/v1/models").respond(200, json={"data": []})
+        respx.get("https://openrouter.ai/api/v1/key").respond(
+            401, json={"error": {"message": "User not found.", "code": 401}}
+        )
+        curator = make_curator("openai_compatible", api_key="sk-or-v1-x", base_url="https://openrouter.ai/api/v1")
+
+        with pytest.raises(openai.AuthenticationError):
+            curator.ping()
+
     def test_ping_checks_the_context_window_of_the_model_it_would_send_when_none_is_chosen(self, monkeypatch):
         seen: list[str] = []
         monkeypatch.setattr(

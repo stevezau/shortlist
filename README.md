@@ -83,8 +83,9 @@ nobody sees anyone else's.
 - AI rows: say what you want, and the AI writes a list from your library, once or every few days.
 - Ask Shortlist: ask what people watched, why a title was picked or whether anything is failing, or ask for a change.
   It needs an AI provider, or a ChatGPT plan with no API key.
-- Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
-  releases, and for themed rows you describe in a sentence.
+- Works without AI. Sign in with OpenRouter or add an API key for themed rows you describe in a sentence, and
+  for [web search](https://shortlistapp.dev/guides/ai/) that finds new releases (OpenRouter needs Exa, SearXNG
+  or Keenable for it).
 - [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) for Halloween, Christmas and other holidays
   you pick appear on their own and hide between seasons.
 - Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after

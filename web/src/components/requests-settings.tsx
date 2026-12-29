@@ -1,7 +1,8 @@
 import { Film, Inbox, Tv } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
+import { SwitchOnRequests } from "@/components/switch-on-requests";
 import { ArrFilingFields } from "@/components/fields/arr-filing-fields";
 import { NumberPresets } from "@/components/fields/number-presets";
 import { RequestHoldsField } from "@/components/fields/request-holds-field";
@@ -451,6 +452,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
     };
     return values;
   });
+  // Turning requests on asks first who approves, and saves nothing until they answer.
+  const [asking, setAsking] = useState(false);
   const navigate = useNavigate();
   const { search } = useLocation();
   const viaSeerr = form.target === "overseerr";
@@ -552,13 +555,29 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             </p>
           </div>
           <Switch
-            checked={form.enabled}
-            onCheckedChange={(enabled) => set({ enabled })}
+            checked={form.enabled || asking}
+            onCheckedChange={(on) => {
+              setAsking(on && !form.enabled);
+              if (!on && form.enabled) set({ enabled: false });
+            }}
             aria-label="Find missing titles"
           />
         </div>
 
-        {!form.enabled && (
+        {asking && !form.enabled && (
+          <SwitchOnRequests
+            viaSeerr={viaSeerr}
+            maxPerRun={form.maxPerRun}
+            wantedBy={form.autoMinDemand}
+            onCancel={() => setAsking(false)}
+            onSwitchOn={(autoSend) => {
+              setAsking(false);
+              set({ enabled: true, autoSend });
+            }}
+          />
+        )}
+
+        {!form.enabled && !asking && (
           <p className="text-sm text-muted-foreground">
             Off. Runs won&rsquo;t request anything and nothing new reaches
             your Requests inbox.

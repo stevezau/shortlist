@@ -114,6 +114,10 @@ class HubAnchorIn(StrictRequestModel):
     enabled: bool = True
 
 
+#: How long a poster's title and subtitle can be. The setup wizard cuts a row's name to it.
+POSTER_TITLE_MAX = 120
+
+
 class PosterIn(StrictRequestModel):
     """A row's custom poster settings.
 
@@ -124,8 +128,8 @@ class PosterIn(StrictRequestModel):
     """
 
     mode: str = closed_set(POSTER_MODES, "", 'Poster source; "" leaves Plex artwork alone.')
-    title: str = Field(default="", max_length=120)
-    subtitle: str = Field(default="", max_length=120)
+    title: str = Field(default="", max_length=POSTER_TITLE_MAX)
+    subtitle: str = Field(default="", max_length=POSTER_TITLE_MAX)
     style: str = Field(default="", max_length=400)
 
     @field_validator("mode", mode="before")

@@ -39,6 +39,13 @@ describe("canLeaveStep", () => {
     expect(canLeaveStep(1, { linked: true })).toBe(true);
   });
 
+  it("holds Next for a sign-in that hasn't finished, even with None saved before it", () => {
+    for (const ai_choice of ["chatgpt", "openrouter"] as const) {
+      expect(canLeaveStep(3, { curator_provider: "none", ai_choice })).toBe(false);
+      expect(canLeaveStep(3, { curator_provider: "none", ai_choice, curator_ready: true })).toBe(true);
+    }
+  });
+
   it("gates step 3: None is ready at once, a key provider needs a passing test", () => {
     expect(canLeaveStep(3, {})).toBe(false);
     expect(canLeaveStep(3, { curator_provider: "none" })).toBe(true);

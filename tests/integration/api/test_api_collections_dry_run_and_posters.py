@@ -60,6 +60,28 @@ def test_a_dry_run_rename_saves_nothing(client: TestClient, monkeypatch, which):
         assert session.get(Collection, row["id"]).name_template == column
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("which", ["ordinary", "default"])
+def test_a_poster_that_carries_the_rows_name_follows_a_rename(client: TestClient, monkeypatch, which, dry_run):
+    _fake_plex(monkeypatch, client)
+    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
+    if which == "default":
+        row = _default(client)
+        name = client.get("/api/settings").json()["row.name_template"]
+    else:
+        row = client.post("/api/collections", json={"name": "Gems"}).json()
+        name = "Gems"
+    poster = {"mode": "text", "title": name}
+    assert client.patch(f"/api/collections/{row['id']}", json={"name": name, "poster": poster}).status_code == 200
+
+    body = {"name_template": "Hidden Treasure", "dry_run": dry_run}
+    r = client.post(f"/api/collections/{row['id']}/rename", json=body)
+
+    assert r.status_code == 200 and '"done": true' in r.text
+    with client.app.state.sessions() as session:
+        assert session.get(Collection, row["id"]).poster["title"] == (name if dry_run else "Hidden Treasure")
+
+
 def test_cleanup_in_safe_mode_says_it_only_previewed(client: TestClient, monkeypatch):
     _fake_plex(monkeypatch, client)
     row = client.post("/api/collections", json={"name": "Gems"}).json()
@@ -165,3 +187,16 @@ def test_a_preview_names_the_image_model_the_provider_does_not_have(client: Test
     assert r.status_code == 502
     assert (poster_service.OPENAI_IMAGE_MODEL in r.json()["detail"]) is named
     assert "secret provider text" not in r.text
+
+
+def test_a_title_the_poster_font_cannot_draw_is_said_in_plain_words(client: TestClient):
+    row = client.post("/api/collections", json={"name": "Gems", "poster": {"mode": "text", "title": "漢字"}}).json()
+
+    preview = client.post(f"/api/collections/{row['id']}/poster/preview", json={"mode": "text", "title": "漢字"})
+
+    assert preview.status_code == 422
+    assert preview.json()["detail"] == (
+        "The poster font can't draw some letters in this title, so the row keeps the picture it has."
+    )
+    assert row["poster"]["has_image"] is False
+    assert client.get(f"/api/collections/{row['id']}/poster/image").status_code == 404

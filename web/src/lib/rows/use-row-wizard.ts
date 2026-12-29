@@ -4,7 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, apiErrorMessage } from "@/lib/api";
 import { queryKeys, useRefreshRowsAndSettings, useRun } from "@/lib/queries";
 import { toInput } from "@/lib/rows/collections";
-import { previewIds, type PlannedRow, type PreparedRow, type RowId } from "@/lib/rows/row-wizard";
+import {
+  NO_POSTER,
+  previewIds,
+  SETUP_DEFAULTS,
+  shortlistPoster,
+  takesSetupDefaults,
+  type PlannedRow,
+  type PreparedRow,
+  type RowId,
+} from "@/lib/rows/row-wizard";
 import type { Collection, CollectionBody, RunRequest, User } from "@/lib/types";
 
 export function useWizardFacts() {
@@ -31,6 +40,32 @@ async function drop(id: number): Promise<void> {
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
+}
+
+export interface SetupDefaults {
+  /** Picked for You's name template, as just saved. */
+  pickedName: string;
+  posters: boolean;
+  /** The rows an earlier visit to this step gave them to. */
+  given: readonly number[];
+  /** Told every row given them so far, also when a later one fails. */
+  onGiven: (ids: number[]) => void;
+}
+
+/**
+ * Gives a row that is already there what a new one gets: the Picked for You every server starts with, and the
+ * rows setup made before the owner came back and changed an answer. A row the owner has set up is left alone.
+ */
+async function withSetupDefaults(now: Collection, picked: boolean, defaults: SetupDefaults): Promise<Collection> {
+  if (!takesSetupDefaults(now, picked, defaults.given)) return now;
+  const poster = defaults.posters
+    ? shortlistPoster(picked ? defaults.pickedName : now.name, now.build === "shared")
+    : now.poster?.mode && NO_POSTER;
+  return api.updateCollection(now.id, {
+    name: now.name,
+    refresh_days: now.refresh_days ?? SETUP_DEFAULTS.refreshDays,
+    ...(poster ? { poster } : {}),
+  });
 }
 
 /**
@@ -149,10 +184,31 @@ export function useRowWizard() {
   });
 
   const confirm = useMutation({
-    mutationFn: async ({ prepared, run }: { prepared: PreparedRow[]; run: boolean }) => {
+    mutationFn: async ({
+      prepared,
+      run,
+      setupDefaults,
+    }: {
+      prepared: PreparedRow[];
+      run: boolean;
+      /** Sent by setup only: nowhere else is a row that already exists changed. */
+      setupDefaults?: SetupDefaults;
+    }) => {
       confirming.current = true;
+      const given = new Set(setupDefaults?.given);
       try {
+        // Read again: Picked for You's name may have just been saved.
+        const saved = setupDefaults ? await api.listCollections() : [];
         for (const one of prepared) {
+          const now = one.row.existing && saved.find((row) => row.id === one.collection.id);
+          if (setupDefaults && now) {
+            try {
+              one.collection = await withSetupDefaults(now, one.row.id === "picked", setupDefaults);
+            } catch (error) {
+              throw rowError("set up", one.row.title, error);
+            }
+            if (one.collection !== now) given.add(now.id);
+          }
           if (one.collection.enabled) continue;
           try {
             one.collection = await api.updateCollection(one.collection.id, {
@@ -163,6 +219,7 @@ export function useRowWizard() {
             throw rowError("switch on", one.row.title, error);
           }
           switchedOn.current.add(one.collection.id);
+          if (!one.row.existing) given.add(one.collection.id);
           made.current.delete(one.row.id);
           noteMade();
         }
@@ -173,6 +230,7 @@ export function useRowWizard() {
         return ids.length === 0 ? null : (await api.startRun({ collection_ids: ids })).run_id;
       } finally {
         confirming.current = false;
+        setupDefaults?.onGiven([...given]);
       }
     },
     onSettled: refresh,

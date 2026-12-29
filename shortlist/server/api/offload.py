@@ -7,7 +7,6 @@ import asyncio
 import traceback
 from collections.abc import Callable
 from typing import Annotated
-from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
 import httpx
@@ -22,6 +21,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.server.coded_error import PLEX_NOT_CONNECTED, TMDB_KEY_MISSING, CodedError
+from shortlist.server.services.settings.connection_results import unanswered
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.settings_store import UnreadableSecret
 
@@ -77,17 +77,6 @@ async def off_loop[T](read: Callable[[], T], what: str) -> T:
         ) from e
 
 
-def _origin_of(url: str) -> str:
-    """``scheme://host[:port]`` of a configured address: no credentials, path or query string."""
-    try:
-        parsed = urlsplit(url)
-        host = parsed.hostname or ""
-        port = f":{parsed.port}" if parsed.port else ""
-    except ValueError:  # a stored port can be out of range or not a number
-        host = ""
-    return f"{parsed.scheme}://{host}{port}" if host and parsed.scheme else "the address you entered"
-
-
 def service_error_detail(app: str, url: str, error: Exception) -> str:
     """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
 
@@ -100,8 +89,3 @@ def service_error_detail(app: str, url: str, error: Exception) -> str:
     if isinstance(error, ArrError | SeerrError) and not error.unreachable:
         return text
     return unanswered(app, url)
-
-
-def unanswered(app: str, url: str) -> str:
-    """The sentence for an app nothing came back from, naming the address's scheme and host only."""
-    return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."

@@ -49,7 +49,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows import poster_service, title_clashes
 from shortlist.server.services.rows.changes import (
     RowChange,
 )
@@ -65,6 +65,7 @@ from shortlist.server.services.rows.models import (
     size_refusal,
 )
 from shortlist.server.services.rows.rule_error import RuleError
+from shortlist.server.services.rows.views import current_name
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.year_range import refuse_reversed_years
@@ -973,8 +974,10 @@ def apply_row_patch(
     """
     was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
     was_agent = (collection.theme_mode, collection.agent_scope, collection.theme_id)
+    store = SettingsStore(session, secrets)
+    old_name = current_name(collection, str(store.get("row.name_template") or ""))
     if default_rename_to:
-        SettingsStore(session, secrets).set_in_transaction("row.name_template", default_rename_to)
+        store.set_in_transaction("row.name_template", default_rename_to)
     elif "name" in sent and not is_default:
         collection.name = body.name
     for column in PATCHABLE_COLUMNS:
@@ -1013,6 +1016,8 @@ def apply_row_patch(
         collection.poster = body.poster.model_dump()
         mode = body.poster.mode or "default"
         add_audit(session, "collection.poster", "info", slug=collection.slug, mode=mode, actor=actor)
+    new_name = current_name(collection, default_rename_to or old_name)
+    poster_service.follow_name(collection, old_name, new_name)
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
         add_audit(

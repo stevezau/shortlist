@@ -17,8 +17,8 @@ updated: 2026-12-26
 ### Optional extras
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
-- An AI provider: Claude, OpenAI or Gemini, or a local server you run yourself (Ollama, llama.cpp,
-  LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
+- An AI: an OpenRouter sign-in, a Claude, OpenAI or Gemini API key, or a server you run yourself (Ollama,
+  llama.cpp, LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
   and can write [AI rows](guides/ai.md#an-ai-row) and draw [row posters](guides/rows/placement.md#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
@@ -82,18 +82,25 @@ The wizard has 7 steps:
 
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
-4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
-   **None** (the default). Keys are stored encrypted. You can also sign in with a
-   [ChatGPT plan](guides/ai.md#use-your-chatgpt-plan). **Ask Shortlist** and rows you describe in your own
-   words need one of these.
+4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
+   - **ChatGPT plan**: [sign in](guides/ai.md#use-your-chatgpt-plan), no key.
+   - **OpenRouter**: [sign in](guides/ai.md#openrouter), billed by use.
+   - **API key**: Claude, OpenAI or Gemini.
+   - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
+
+   Keys are stored encrypted. **Ask Shortlist** and rows you describe in your own words need one of these.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Choose your rows**: say who uses your server and what they would like to find, then **Show me real
-   titles** and **Use these rows**, or **Skip the preview**. Picked for You's name and size are under **Name and
-   size of Picked for You**. See [Choose your rows](guides/rows.md#choose-your-rows).
+6. **Choose your rows**: say who uses your server, what they would like to find and whose posters the rows
+   get. Press **Use the suggested rows** (**Use these rows** once you change something), or **Show me real
+   titles** to look first. Picked for You's name and size are under **Name and size of Picked for You**. See
+   [Choose your rows](guides/rows.md#choose-your-rows).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
    runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can
    change that on the **Rows** page.
+
+   When the run is over, **Good things to do next** links to your rows, requests and, if you have none, an AI.
+   The Dashboard keeps a longer list under [**Get more from Shortlist**](guides/interface.md#dashboard).
 
 ## Trying it safely
 

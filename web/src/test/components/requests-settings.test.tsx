@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
@@ -94,6 +94,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(
       screen.getByLabelText("Find missing titles"),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
 
     // Neither app is connected, so their cards stay away and the box above says what to do.
     expect(screen.getByText("Connect Radarr or Sonarr to start requesting")).toBeTruthy();
@@ -108,6 +109,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(
       screen.getByLabelText("Find missing titles"),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
     // The connection (address + key) lives in Connections now; blank settings show the prompt
     // and a way to get there rather than profile/folder dropdowns.
     expect(
@@ -125,6 +127,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(
       screen.getByLabelText("Find missing titles"),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
     // No Save button — flipping the toggle persists on its own (debounced).
     expect(screen.queryByRole("button", { name: /Save requests/i })).toBeNull();
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
@@ -132,7 +135,7 @@ describe("RequestsSettings", () => {
     const payload = putSettings.mock.calls.at(-1)?.[0] ?? {};
     // Only what was touched. Re-sending the rest would undo a change made elsewhere since the page
     // opened, and the connection's URL and key belong to Connections.
-    expect(payload).toEqual({ "requests.enabled": true });
+    expect(payload).toEqual({ "requests.enabled": true, "requests.auto_send": false });
   });
 
   it("saves held genres and tags, and loads the ones already saved", async () => {
@@ -283,6 +286,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(
       screen.getByLabelText("Find missing titles"),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
     // Radarr is connected, so the top "connect first" callout is gone and its filing pickers render.
     expect(
       screen.queryByText(/Connect Radarr or Sonarr to start requesting/i),
@@ -940,5 +944,56 @@ describe("Requests connection shortcuts across the Settings tabs", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     expect(provider).toBeVisible();
     expect(provider).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("turning requests on", () => {
+  beforeEach(() => {
+    putSettings.mockClear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fake from here, so the autosave's wait can be skipped over. */
+  const onFakeTimers = () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  };
+  const pastTheAutosave = () => act(() => vi.advanceTimersByTimeAsync(900));
+
+  const flip = () => userEvent.click(screen.getByLabelText("Find missing titles"));
+
+  it("asks who approves first, and saves nothing until that is answered", async () => {
+    renderPanel({ "requests.max_per_run": 3 });
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
+
+    expect(screen.getByRole("radio", { name: /Ask me first/ })).toBeChecked();
+    expect(screen.getByText(/that 3 people want go to Radarr or Sonarr by themselves, up to 3 a run/)).toBeInTheDocument();
+    await pastTheAutosave();
+    expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("can be backed out of with nothing saved", async () => {
+    renderPanel();
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("button", { name: "Switch on requests" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Find missing titles")).not.toBeChecked();
+    await pastTheAutosave();
+    expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("sends titles by itself only when the owner picks that", async () => {
+    renderPanel({ "requests.auto_send": false });
+    await flip();
+    await userEvent.click(screen.getByRole("radio", { name: /Send them for me/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
+
+    await waitFor(() => expect(putSettings).toHaveBeenCalled());
+    expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({ "requests.enabled": true, "requests.auto_send": true });
   });
 });

@@ -9,7 +9,7 @@ updated: 2026-12-26
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, the ChatGPT plan, AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, AI (ChatGPT plan, OpenRouter, API key, your own server), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
@@ -50,7 +50,8 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 
 The optional AI model and the web search behind the `llm_web` source. See [AI web search](../guides/ai.md)
 for what AI does and what it costs.
-The `curator.*` keys are on the **AI provider** card, and the search keys on the **AI web search** card.
+The `curator.*` keys are set by the **OpenRouter**, **API key** and **Your own AI server** cards under **AI**, and
+the search keys on the **AI web search** card.
 The [ChatGPT plan](../guides/ai.md#use-your-chatgpt-plan) card is set up by signing in, with the model and the
 scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
 

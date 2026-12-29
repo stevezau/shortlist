@@ -104,6 +104,15 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
     return None
 
 
+def is_openrouter(base_url: str) -> bool:
+    """Whether the address is OpenRouter's."""
+    try:
+        host = urlparse(base_url).hostname or ""
+    except ValueError:
+        return False
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
 def _on_own_network(base_url: str) -> bool:
     """Whether the address is a private one, or a name only the owner's network knows, such as ``ollama``."""
     host = httpx.URL(base_url).host
@@ -213,12 +222,25 @@ class OpenAICompatibleCurator(OpenAICurator):
         for information a model list gives instantly — and it fails outright when the server is up
         but has no model loaded, which is exactly the state you'd want Test to help you diagnose.
         """
+        if is_openrouter(str(self._client.base_url)):
+            return self._ping_openrouter()
         models = self.list_models()
         if not models:
             return "Connected. The server reports no models loaded."
         result = f"Connected. {len(models)} model{'' if len(models) == 1 else 's'} available."
         warning = ollama_context_warning(str(self._client.base_url), self._send_model())
         return f"{result} {warning}" if warning else result
+
+    def _ping_openrouter(self) -> str:
+        """Check the key itself: OpenRouter lists its models to anybody.
+
+        https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key
+        """
+        answer = self._client.get("/key", cast_to=object)
+        account = answer.get("data") if isinstance(answer, dict) else None
+        if isinstance(account, dict) and account.get("is_free_tier"):
+            return "OpenRouter is connected, but the account has no credit yet. Add some on openrouter.ai to use it."
+        return "OpenRouter is connected."
 
     def converse(
         self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000

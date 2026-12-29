@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.themes.season_names import ROW_LANGUAGES
 from shortlist.server.catalogs.templates import name_in_language
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
-from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows import poster_service, title_clashes
 
 
 @dataclass(frozen=True)
@@ -42,8 +42,10 @@ def renames(session: Session, language: str) -> tuple[RowRename, ...]:
 def rename_in_session(session: Session, language: str, changes: tuple[RowRename, ...]) -> None:
     """Write the new names. The caller checks for clashes, commits and renames the collections on Plex."""
     for row in session.scalars(select(Collection).where(Collection.slug.in_([change.slug for change in changes]))):
+        old = row.name_template or row.name
         row.name = name_in_language(row.name, language)
         row.name_template = name_in_language(row.name_template, language)
+        poster_service.follow_name(row, old, row.name_template or row.name)
     session.flush()
 
 

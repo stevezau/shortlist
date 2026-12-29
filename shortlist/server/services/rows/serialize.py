@@ -45,7 +45,7 @@ def poster_view(session: Session, collection: Collection) -> dict:
         image_version = poster_service.upload_version(session, collection.id)
         has_image = image_version is not None
     elif mode == "text":
-        has_image = True
+        has_image = not poster_service.title_unreadable(cfg.get("title") or "")
     elif mode == "ai":
         has_image = poster_service.has_preview(
             session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""

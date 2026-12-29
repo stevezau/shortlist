@@ -60,6 +60,8 @@ export type ConnectionField =
       helpLabel?: string;
       /** "model" only: what blank means, where that is not the provider's default model. */
       blankNote?: string;
+      /** Save stays off while this is blank. */
+      required?: boolean;
     }
   | {
       key: string;
@@ -108,8 +110,14 @@ export function ConnectionCard({
   footnote,
   testLabel = "Test",
   testBlocked,
-  builtInOnly = false,
+  idleLabel = "Not set up",
+  setUpLabel = "Set up",
+  base,
+  fresh = false,
+  replaces,
+  removeKeys,
   headerExtra,
+  editExtra,
   note,
   removable = true,
   testOf = "",
@@ -146,12 +154,23 @@ export function ConnectionCard({
   testLabel?: string;
   /** Why a test cannot be run now; the button is disabled and says so. */
   testBlocked?: string;
-  /** True when the saved choice is "no AI": rows use the built-in picker, which has nothing to
-   *  connect. Said as "Not set up" rather than a green "Connected" beside a provider of "None". */
-  builtInOnly?: boolean;
+  /** The status and button of a service with nothing on file. */
+  idleLabel?: string;
+  setUpLabel?: string;
+  /** What this card stands for that it has no field for, such as the provider of an address-only card. */
+  base?: Record<string, string>;
+  /** True when the saved connection is another card's. The form starts blank, `base` is saved with it,
+   *  and the saved key is removed, never sent or reused. */
+  fresh?: boolean;
+  /** Said beside the button, and beside Save, before this card takes another's place. */
+  replaces?: string;
+  /** What Remove resets, where that is more than the fields. */
+  removeKeys?: string[];
   /** A control that belongs to this service but is not part of connecting it (the webhook's alerts
    *  switch), shown on the header row beside the buttons. */
   headerExtra?: ReactNode;
+  /** Another way to change the connection, above the fields while it is edited. It calls `changed` once saved. */
+  editExtra?: (changed: () => void) => ReactNode;
   /** What the saved choice still lacks or should be told, shown while the card is closed. */
   note?: string;
   /** False where the connection has nothing on file to remove. */
@@ -168,11 +187,10 @@ export function ConnectionCard({
   // saved URL/key), so the first tap asks and the second commits — no accidental one-click wipe.
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [values, setValues] = useState<Record<string, string>>(() =>
-    initialValues(settings, fields),
+    initialValues(settings, fields, fresh ? base : undefined),
   );
   const fieldId = useId();
-  // "No AI" is a choice, not something on file: it gets "Set up", never Edit / Test / Remove.
-  const configured = (isSetUp ?? Boolean(summary)) && !builtInOnly;
+  const configured = isSetUp ?? Boolean(summary);
   // A saved secret belongs to the choice it was saved under (an API key to its provider). Once the
   // form picks another, it must not be shown, sent or kept as that choice's own.
   const orphaned = new Set(
@@ -182,12 +200,11 @@ export function ConnectionCard({
         : [],
     ),
   );
-  const addressMoved = savedKeyLeftBehind(
-    settings,
-    values["curator.provider"] ?? "",
-    values["curator.openai_base_url"] ?? "",
-  );
+  const form = { ...base, ...values };
+  const addressMoved =
+    !fresh && savedKeyLeftBehind(settings, form["curator.provider"] ?? "", form["curator.openai_base_url"] ?? "");
   if (addressMoved) orphaned.add("curator.api_key");
+  if (fresh && settingString(settings, "curator.api_key") === REDACTED) orphaned.add("curator.api_key");
 
   // A "model" field shows the AI provider's available models in a real dropdown (plus a "Custom…"
   // escape hatch). The list is fetched for the provider + key CURRENTLY in the form (a redacted key
@@ -195,10 +212,10 @@ export function ConnectionCard({
   // models. The whole (provider, key, url) generation is debounced TOGETHER: the fetch fires only
   // once the form settles (the debounced snapshot matches what's on screen), so a provider switch can
   // never pair the old key with the new provider, and typing a key never refetches per keystroke.
-  const provider = values["curator.provider"] ?? "";
-  const enteredKey = values["curator.api_key"] ?? "";
+  const provider = form["curator.provider"] ?? "";
+  const enteredKey = form["curator.api_key"] ?? "";
   // A local/self-hosted server's "credential" is its URL, not a key.
-  const enteredUrl = values["curator.openai_base_url"] ?? "";
+  const enteredUrl = form["curator.openai_base_url"] ?? "";
   const hasModelField = fields.some((f) => f.kind === "model");
   const formGeneration = `${provider} ${enteredKey} ${enteredUrl}`;
   const settled = useDebouncedValue(formGeneration, 500) === formGeneration;
@@ -248,26 +265,25 @@ export function ConnectionCard({
   }, [testOf, forgetTest]);
 
   // The state in words, once. "Connected" only ever comes from a test that passed.
-  const status: { label: string; tone: StatusTone } = builtInOnly
-    ? { label: "Not set up", tone: "neutral" }
-    : test.isSuccess && test.data.ok
+  const status: { label: string; tone: StatusTone } =
+    test.isSuccess && test.data.ok
       ? { label: "Connected", tone: "ok" }
       : test.isSuccess || test.isError
         ? { label: "Connection failed", tone: "bad" }
         : configured
           ? { label: test.isPending ? "Checking…" : "Not tested yet", tone: "neutral" }
-          : { label: "Not set up", tone: need === "required" ? "warn" : "neutral" };
+          : { label: idleLabel, tone: need === "required" ? "warn" : "neutral" };
   // A test the owner pressed answers in the server's own words, which then stand in for the status.
   const answered = testRequested && !editing && test.isSuccess && test.data.ok;
 
   const openEditor = () => {
-    setValues(initialValues(settings, fields));
+    setValues(initialValues(settings, fields, fresh ? base : undefined));
     setEditing(true);
     save.reset();
   };
 
   const changes = () => {
-    const payload: Settings = {};
+    const payload: Settings = fresh ? { ...base } : {};
     for (const field of fields) {
       const value = values[field.key] ?? "";
       // A password left as the redacted placeholder OR left blank means "no change" — never wipe a
@@ -282,8 +298,16 @@ export function ConnectionCard({
     }
     return payload;
   };
-  // Nothing to save until a field differs from what is on file.
-  const unchanged = Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
+  // Nothing to save until a field differs from what is on file, or from the blank form of a new connection.
+  const before = initialValues(settings, fields, fresh ? base : undefined);
+  const unchanged = fresh
+    ? fields.every((field) => (values[field.key] ?? "") === before[field.key])
+    : Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
+  const missing = fields.some((field) => {
+    if (field.kind === "select" || !field.required) return false;
+    const value = values[field.key] ?? "";
+    return value === "" || (value === REDACTED && orphaned.has(field.key));
+  });
 
   useReportUnsaved(editing && !unchanged);
 
@@ -307,7 +331,7 @@ export function ConnectionCard({
   // a choice refuses a blank, and a blank header name would override the default one.
   const remove = () =>
     reset.mutate(
-      fields.map((field) => field.key),
+      removeKeys ?? fields.map((field) => field.key),
       {
         onSuccess: () => {
           setConfirmRemove(false);
@@ -336,6 +360,7 @@ export function ConnectionCard({
           </div>
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
           {!editing && headerExtra}
+          {!editing && replaces && <span className="text-sm text-muted-foreground">{replaces}</span>}
           {!editing &&
             (confirmRemove ? (
               // Inline confirm on the idle row — the destructive tap and its "keep it" escape sit
@@ -398,7 +423,7 @@ export function ConnectionCard({
               // Nothing to test until something is on file, so the only action is the one that
               // gets it there.
               <Button variant="outline" size="sm" className="shrink-0" onClick={openEditor}>
-                Set up
+                {setUpLabel}
               </Button>
             ))}
           </div>
@@ -420,6 +445,10 @@ export function ConnectionCard({
                 {requires}
               </Badge>
             )}
+            {editExtra?.(() => {
+              setEditing(false);
+              test.mutate();
+            })}
             {fields.map((field, i) => {
               if (field.showIf && !field.showIf(values)) return null;
               const id = `${fieldId}-${i}`;
@@ -532,7 +561,8 @@ export function ConnectionCard({
               <MutationAlert error={save.error} fallback={SAVE_FAILED_MESSAGE} />
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button size="sm" onClick={commit} loading={save.isPending} disabled={unchanged}>
+              {replaces && <span className="text-sm text-muted-foreground">{replaces}</span>}
+              <Button size="sm" onClick={commit} loading={save.isPending} disabled={unchanged || missing}>
                 Save
               </Button>
               <Button
@@ -563,13 +593,15 @@ export function ConnectionCard({
   );
 }
 
+/** The saved values, or those of a new connection: `fresh` and blanks. */
 function initialValues(
   settings: Settings,
   fields: ConnectionField[],
+  fresh?: Record<string, string>,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const field of fields)
-    out[field.key] = settingString(settings, field.key);
+    out[field.key] = fresh ? (fresh[field.key] ?? "") : settingString(settings, field.key);
   return out;
 }
 

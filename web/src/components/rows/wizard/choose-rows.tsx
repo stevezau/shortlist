@@ -1,10 +1,19 @@
 import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
 
+import { Segmented } from "@/components/fields/segmented";
+import { RowPosterPreview } from "@/components/rows/wizard/row-poster-preview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
-import { foundLine, WHO_CHOICES, type RowId, type RowPlan, type WizardAnswers } from "@/lib/rows/row-wizard";
+import {
+  foundLine,
+  WHO_CHOICES,
+  type Posters,
+  type RowId,
+  type RowPlan,
+  type WizardAnswers,
+} from "@/lib/rows/row-wizard";
 import type { WizardFacts } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +27,7 @@ export function ChooseRows({
   onAnswers,
   disabled,
   inSetup,
+  personName,
   extra,
   headingRef,
 }: {
@@ -28,6 +38,8 @@ export function ChooseRows({
   disabled: boolean;
   /** Setup has no Settings page to link to yet. */
   inSetup: boolean;
+  /** Whose name the little posters show. */
+  personName: string;
   /** Setup's name and size fields. */
   extra?: ReactNode;
   headingRef: Ref<HTMLHeadingElement>;
@@ -45,7 +57,12 @@ export function ChooseRows({
       <h2 ref={headingRef} tabIndex={-1} className="sr-only">
         Your answers
       </h2>
-      <p className="text-sm text-muted-foreground">{foundLine(facts)}</p>
+      <div className="space-y-1">
+        <p className="text-sm">
+          We picked these for your server. You can change every row later: its name, size, poster and who gets it.
+        </p>
+        <p className="text-sm text-muted-foreground">{foundLine(facts)}</p>
+      </div>
       <div className="grid items-start gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div className="min-w-0 space-y-5">
           <fieldset disabled={disabled}>
@@ -84,6 +101,18 @@ export function ChooseRows({
               ))}
             </div>
           </fieldset>
+          <fieldset disabled={disabled} className="space-y-2">
+            <Segmented<Posters>
+              legend="Posters"
+              value={answers.posters ?? "shortlist"}
+              onChange={(posters) => onAnswers({ ...answers, posters })}
+              options={[
+                { value: "shortlist", label: "Shortlist’s" },
+                { value: "plex", label: "Plex’s own" },
+              ]}
+            />
+            <p className="text-sm text-muted-foreground">They show in each library’s Collections tab.</p>
+          </fieldset>
           {extra}
         </div>
         <section aria-labelledby="wizard-rows" className="min-w-0 space-y-3">
@@ -96,11 +125,12 @@ export function ChooseRows({
                 key={row.id}
                 className={cn("flex items-start justify-between gap-3 rounded-lg border bg-card p-3", row.removed && "border-dashed")}
               >
-                <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                {row.poster && <RowPosterPreview title={row.title} person={row.poster.person ? personName : ""} />}
+                <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                   <p className={cn("text-sm font-medium", row.removed && "text-muted-foreground line-through")}>
                     {row.title}
                   </p>
-                  <p className="text-xs text-muted-foreground">{row.why}</p>
+                  <p className="text-xs text-muted-foreground">{[row.why, row.gets].filter(Boolean).join(" ")}</p>
                   {row.existing && (
                     <Badge variant="secondary">
                       {inSetup ? "Included" : row.on ? "You have this" : "You have this, switched off"}

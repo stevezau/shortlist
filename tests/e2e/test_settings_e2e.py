@@ -62,10 +62,10 @@ class TestConnectionCards:
         tmdb.get_by_role("button", name="Test").click()
         expect(tmdb).to_contain_text("TMDB key works", timeout=LOAD)
 
-        # "No AI" is a choice, not a connection: the card offers one "Set up" and no Test, because
-        # there is nothing to test until a provider is chosen.
+        # With no AI there is nothing to test, only ways to add one.
         llm = page.get_by_test_id("connection-llm")
-        expect(llm.get_by_role("button", name="Set up")).to_be_visible(timeout=LOAD)
+        for choice in ("Continue with OpenRouter", "Add a key", "Add a server"):
+            expect(llm.get_by_role("button", name=choice)).to_be_visible(timeout=LOAD)
         expect(llm.get_by_role("button", name="Test")).to_have_count(0)
 
         # An unconfigured connection says so plainly and never claims a connection it doesn't have —
@@ -92,22 +92,16 @@ class TestDefaults:
     def test_a_local_ai_server_can_be_pointed_at_from_settings(self, page: Page, app: ShortlistApp):
         """The wizard is only walked once; everyone who adds a local AI server later does it HERE.
 
-        Covers the whole path an existing owner takes: pick the provider, get a URL field at all,
-        type the address their server is known by, and have it persist under the right key (#7).
+        Covers the whole path an existing owner takes: add a server, type the address it is known by, and have
+        it persist under the right key (#7).
         """
         page.goto("/settings")
-        # The provider has its own card; web search has another, with a test id of its own.
-        card = page.get_by_test_id("connection-llm")
-        expect(card).to_be_visible(timeout=LOAD)
-        card.get_by_role("button", name=re.compile("^(Edit|Set up)$")).first.click()
-
-        # "AI provider" renders as a segmented group, not a <select> — pick the option by its label.
-        page.get_by_label("AI provider").get_by_role("button", name=re.compile(r"^Local")).click()
-        # The URL field must APPEAR — without it there is no way to say where the server is.
+        card = page.get_by_test_id("connection-ai-server")
+        card.get_by_role("button", name=re.compile("^(Edit|Add a server)$")).click(timeout=LOAD)
         url = page.get_by_label("Server URL")
         expect(url).to_be_visible(timeout=LOAD)
         url.fill("http://llama.local:8080")
-        page.get_by_role("button", name="Save").first.click()
+        card.get_by_role("button", name="Save").click()
 
         app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
         settings = app.api("GET", "/api/settings").json()

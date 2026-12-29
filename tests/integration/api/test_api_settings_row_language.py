@@ -82,6 +82,38 @@ def test_rows_shortlist_named_follow_the_language_and_typed_names_stay(client: T
     assert _names(client) == before
 
 
+def _poster_title(client: TestClient, row_id: int) -> str:
+    return next(row["poster"]["title"] for row in client.get("/api/collections").json() if row["id"] == row_id)
+
+
+def _text_poster(title: str) -> dict:
+    return {"mode": "text", "title": title, "subtitle": "{user}", "style": ""}
+
+
+def test_a_poster_that_carries_the_rows_name_follows_it(client: TestClient, renames: list[dict]):
+    name = "🎯 Because you watched {top_seed}"
+    same = _add(client, name, poster=_text_poster(name))
+    own = _add(client, "Sunday films", poster=_text_poster("Film club"))
+    picked = client.get("/api/collections").json()[0]
+    default = {"name": picked["name"], "poster": _text_poster("✨ {library_name} Picked for You")}
+    assert client.patch(f"/api/collections/{picked['id']}", json=default).status_code == 200
+
+    assert _speak(client, "da").status_code == 200
+
+    assert _poster_title(client, picked["id"]) == "✨ Udvalgt til dig: {library_name}"
+    assert _poster_title(client, same["id"]) == "🎯 Fordi du så {top_seed}"
+    assert _poster_title(client, own["id"]) == "Film club"
+
+    renamed = {"name": "Friday films", "name_template": "Friday films"}
+    for row, body in ((same, renamed), (own, {"name": "Sunday club", "name_template": "Sunday club"})):
+        assert client.patch(f"/api/collections/{row['id']}", json=body).status_code == 200
+    assert client.put("/api/settings", json={"values": {"row.name_template": "Fresh"}}).status_code == 200
+
+    assert _poster_title(client, picked["id"]) == "Fresh"
+    assert _poster_title(client, same["id"]) == "Friday films"
+    assert _poster_title(client, own["id"]) == "Film club"
+
+
 def test_a_ready_made_title_kept_apart_from_the_row_name_is_translated(client: TestClient, renames: list[dict]):
     """The title is what the next run writes, so it can't stay in English."""
     added = _titled(client, "Fresh picks", "🌱 New {library_name} to try")

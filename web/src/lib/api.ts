@@ -1,3 +1,4 @@
+import type { components } from "./api-schema";
 import type {
   EmailConnect,
   EmailDraft,
@@ -478,6 +479,11 @@ export const api = {
     request("/api/chatgpt", { method: "PUT", body: JSON.stringify(body) }),
   getChatGptModels: (): Promise<ChatGptModel[]> => request("/api/chatgpt/models"),
   testChatGpt: (): Promise<ConnectionTestResult> => request("/api/chatgpt/test", { method: "POST" }),
+
+  startOpenRouterSignIn: (): Promise<components["schemas"]["OpenRouterSignInOut"]> =>
+    request("/api/openrouter/sign-in", { method: "POST" }),
+  finishOpenRouterSignIn: (code: string): Promise<components["schemas"]["ConnectionTestOut"]> =>
+    request("/api/openrouter/sign-in/finish", { method: "POST", body: JSON.stringify({ code }) }),
 
   applyAskChange: (changeId: string, contentHash: string): Promise<AskApplied> =>
     request(`/api/assistant/ask/changes/${encodeURIComponent(changeId)}/apply`, {

@@ -49,8 +49,8 @@ current filter and keeps everything else, except on an account that has left the
 ## Key facts
 
 - License: MIT. Free, nothing phones home.
-- AI is optional. The built-in picker needs no keys. Optional providers: Anthropic Claude, OpenAI GPT,
-  Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
+- AI is optional. The built-in picker needs no keys. Options: a ChatGPT plan or OpenRouter sign-in, an API
+  key for Anthropic Claude, OpenAI GPT or Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".
 - Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
@@ -88,8 +88,8 @@ Requirements, Docker install, first login and the setup wizard that connects you
 ### Optional extras
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
-- An AI provider: Claude, OpenAI or Gemini, or a local server you run yourself (Ollama, llama.cpp,
-  LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
+- An AI: an OpenRouter sign-in, a Claude, OpenAI or Gemini API key, or a server you run yourself (Ollama,
+  llama.cpp, LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
   and can write [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row) and draw [row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
@@ -169,18 +169,25 @@ The Connect Plex step after running checks: the discovered server with its reach
 
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
-4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
-   **None** (the default). Keys are stored encrypted. You can also sign in with a
-   [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan). **Ask Shortlist** and rows you describe in your own
-   words need one of these.
+4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
+   - **ChatGPT plan**: [sign in](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan), no key.
+   - **OpenRouter**: [sign in](https://shortlistapp.dev/guides/ai/#openrouter), billed by use.
+   - **API key**: Claude, OpenAI or Gemini.
+   - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
+
+   Keys are stored encrypted. **Ask Shortlist** and rows you describe in your own words need one of these.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Choose your rows**: say who uses your server and what they would like to find, then **Show me real
-   titles** and **Use these rows**, or **Skip the preview**. Picked for You's name and size are under **Name and
-   size of Picked for You**. See [Choose your rows](https://shortlistapp.dev/guides/rows/#choose-your-rows).
+6. **Choose your rows**: say who uses your server, what they would like to find and whose posters the rows
+   get. Press **Use the suggested rows** (**Use these rows** once you change something), or **Show me real
+   titles** to look first. Picked for You's name and size are under **Name and size of Picked for You**. See
+   [Choose your rows](https://shortlistapp.dev/guides/rows/#choose-your-rows).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
    runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can
    change that on the **Rows** page.
+
+   When the run is over, **Good things to do next** links to your rows, requests and, if you have none, an AI.
+   The Dashboard keeps a longer list under [**Get more from Shortlist**](https://shortlistapp.dev/guides/interface/#dashboard).
 
 ## Trying it safely
 
@@ -275,6 +282,8 @@ need you. After an update, **What's new** shows the release notes once.
 - The impact report compares what Shortlist delivered with what people watched, over 7, 30 (the default)
   or 90 days, or all time. **Sync now** refreshes the numbers.
 - Before the first run you get **Run now** and **Dry run first** instead. A dry run writes nothing to Plex.
+- After the first run, **Get more from Shortlist** lists things still to set up. **Hide** removes one and
+  **Hide all** removes the card. It goes away when everything listed is done.
 
 The dashboard with the Last run, Next run, Privacy and Plex status strip and the Impact report (https://shortlistapp.dev/images/preview-dashboard.webp)
 
@@ -674,10 +683,15 @@ To stop the weekly check, turn off **Weekly suggestions** under **Settings → S
 **Rows → Suggest rows** suggests rows for your server. Setup shows the same screen.
 
 1. Say who uses your server and what they would like to find. Both are already answered for you.
-2. **Remove** any row you don't want, then press **Show me real titles**. Shortlist does a dry run and shows one
-   person's rows. Pick someone else from **Person**.
-3. Press **Put these rows on Plex**. In setup the button is **Use these rows**, and they go on Plex at the
+2. Under **Posters**, keep **Shortlist’s** text posters or pick **Plex’s own**.
+3. **Remove** any row you don't want. Each row says how many titles it holds and how often they change.
+4. Press **Show me real titles**. Shortlist does a dry run and shows one person's rows. Pick someone else from
+   **Person**.
+5. Press **Put these rows on Plex**. In setup the button is **Use these rows**, and they go on Plex at the
    first run.
+
+In setup you can skip the preview: press **Use the suggested rows**, or **Use these rows** once you change
+something.
 
 The preview leaves out an AI row's titles: the AI makes its list when the row is first built. **Show me now**
 makes one straight away, and uses AI tokens.
@@ -1250,14 +1264,19 @@ between runs.
 
 Pick one under **Row editor → Name & look → Poster**:
 
-- **Plex default** (default): Plex's own artwork. Switching back to it restores that artwork when you save.
+- **Plex default**: Plex's own artwork. Switching back to it restores that artwork when you save.
 - **Upload**: your image (2:3 looks best, up to 8 MB), applied on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient, no AI needed. `{user}`, `{library_name}` and
-  `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic;
-  Chinese, Japanese, Korean, Arabic and Hebrew show as boxes, and emoji are left out.
+  `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic. A title
+  it can't draw, such as Chinese, Japanese or Arabic, gets no poster and the row keeps the picture it has. A
+  subtitle or a `{top_seed}` title it can't draw is left out, and so are emoji. When the title is the row's own
+  name, renaming the row changes it too.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
   provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.
+
+A row starts on **Plex default**. Rows made by [Choose your rows](https://shortlistapp.dev/guides/rows/#choose-your-rows) start on
+**Text** unless you pick **Plex’s own** there.
 
 **Preview** shows a sample. A poster that can't be made never stops a row building. Old generated posters are
 [cleared out](https://shortlistapp.dev/guides/interface/#how-long-history-is-kept); uploads are kept.
@@ -1553,7 +1572,7 @@ Shortlist works with no AI at all. What AI adds when you turn it on, which searc
 
 ## What AI does, and what it costs
 
-AI is off by default: the provider is **None** and the AI web-search source is off. You still get
+AI is off by default: no AI is connected and the AI web-search source is off. You still get
 private, per-person rows built from TMDB, Trakt and your own libraries, ranked by score, with "Because you watched..."
 reasons.
 
@@ -1568,11 +1587,10 @@ AI is used in these places, each optional:
 - A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
-
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) on the Library page finds titles you own for a request.
 
-With the provider set to **None**, these are off, except AI web search through Exa and what a
+With no AI connected, these are off, except AI web search through Exa and what a
 [ChatGPT plan](#use-your-chatgpt-plan) covers.
 
 Each row is built in four steps:
@@ -1584,6 +1602,33 @@ Each row is built in four steps:
 3. Each source gets a fair share, and the titles are scored.
 4. The top titles fill the row, each with a one-line "why", like "Because you watched Dune: more
    sci-fi".
+
+### Connect an AI
+
+Setup and **Settings → Connections**, under **AI**, offer the same choices:
+
+- [**ChatGPT plan**](#use-your-chatgpt-plan): sign in, no key.
+- [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models.
+- **API key**: Claude, OpenAI or Gemini.
+- **Your own AI server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
+
+OpenRouter, an API key and your own server replace each other. A ChatGPT plan can be connected beside any of
+them.
+
+### OpenRouter
+
+OpenRouter charges by use.
+
+1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
+2. Approve Shortlist and copy the code OpenRouter shows you.
+3. Paste it into Shortlist. If you typed it in, press **Finish sign-in**.
+
+Shortlist saves the key OpenRouter gives it. It starts on a cheap model, which you can change on the
+**OpenRouter** card in Settings. If the key stops working, press **Edit** on that card, then **Sign in again**. It
+keeps the models you chose.
+
+OpenRouter works like your own AI server: web search needs Exa, SearXNG or Keenable, and it can't draw AI
+posters.
 
 ### The source that uses AI
 
@@ -1599,13 +1644,13 @@ To give the AI guidance such as "prefer award-winning dramas" or "no horror", se
 default in **Settings → Defaults → Where picks come from**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#ai-instructions).
 
-Add your AI provider under **Settings → Connections → AI provider**. Choose the search backend in
+[Connect your AI](#connect-an-ai) under **Settings → Connections**. Choose the search backend in
 **Settings → Connections → AI web search**, where that backend's
 credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| Your provider's own web search      | Claude, GPT, Gemini only           | No extra signup, but unavailable on local models    |
+| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Not on OpenRouter or local models  |
 | [Exa](https://exa.ai) key           | Every provider, local included     | One extra free-tier signup; billed per search       |
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
@@ -1631,7 +1676,7 @@ If a source fails during a run, such as an AI provider that stops answering, the
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
 Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
 
-It needs an AI provider or a [ChatGPT plan](#use-your-chatgpt-plan), and the panel says how to connect one.
+It needs a [connected AI](#connect-an-ai), and the panel says how to connect one.
 The model must be able to use tools.
 
 It looks things up on your server and in these docs, which come with Shortlist, and links the page it used. You
@@ -1653,11 +1698,12 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 
 ### Use your ChatGPT plan
 
-If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
+Sign in with ChatGPT to use your plan in Shortlist, with no API key. It covers
 [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
-**Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
-AI web search, AI names similar titles, the email, Movie night and posters.
+**Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
+topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
+OpenAI or Gemini key.
 
 1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
 2. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
@@ -1685,7 +1731,7 @@ Settings **Test** button warns below 16,384 when it can read the window. Set
 ### Exa, SearXNG or Keenable?
 
 - **Exa** returns page text, about 800 characters per result, so the model reads more about each
-  title. It also works with the provider set to **None**. The free tier covers about 1,000 searches a
+  title. It also works with no AI connected. The free tier covers about 1,000 searches a
   month, and it bills per search beyond that.
 - **SearXNG** returns short snippets and needs an AI provider to read them. There is no account or key,
   and it costs nothing.
@@ -1759,8 +1805,7 @@ In the editor, **Advanced: how the AI is instructed** shows what the AI is told 
 guidance. Below it are the tokens the row has used. **Pause AI for this row** stops the spend, and the
 row keeps filling from its saved theme.
 
-Writing the list needs an AI provider (**Settings → Connections → AI provider**) or a
-[ChatGPT plan](#use-your-chatgpt-plan). With neither, you can still edit its tags,
+Writing the list needs a [connected AI](#connect-an-ai). Without one, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
 
 ### Naming an AI row
@@ -1849,7 +1894,7 @@ works at once, unless the row's AI is paused. A scheduled run doesn't build a ro
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
 To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
-**Settings → Connections → AI provider**.
+the OpenRouter, API key or own server card under **Settings → Connections**.
 
 #### What the AI can look at
 
@@ -1922,7 +1967,8 @@ doesn't have, then requests the best few.
 
 Set it up under **Settings → Requests**:
 
-1. Turn on **Find missing titles**.
+1. Turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
+   **Switch on requests**.
 2. Under **Where requests go**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -1930,9 +1976,10 @@ Set it up under **Settings → Requests**:
    under _Settings → General_), then press **Test** and save. Radarr v3+ and Sonarr v4+ work, and each
    must be reachable from the Shortlist container.
 4. Back on **Requests**, pick a **Quality** profile and a **Save to** folder for each.
-5. Under **Approval**, **Send the strongest titles automatically** is on: titles that clear both the
-   demand and rating minimums are sent, and the rest wait in your **Requests** inbox. Turn it off to
-   approve everything yourself. **Most to send automatically in one run** caps both apps together.
+5. Under **Approval**, **Send the strongest titles automatically** is on if you chose **Send them for me**:
+   titles that clear both the demand and rating minimums are sent, and the rest wait in your **Requests**
+   inbox. Off, you approve everything yourself. **Most to send automatically in one run** caps both apps
+   together.
 6. Set **Rules for every request**, the minimum a title must clear to be requested at all: the rating source,
    minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
    judged by its first-air year). IMDb, Rotten Tomatoes, Metacritic and Trakt scores come from
@@ -3212,17 +3259,22 @@ Plex Pass is needed because only Plex Pass servers can filter shares by label, w
 | ------------ | -------------------------------------------------------- | ------------------------------------------------ |
 | **Trakt**    | Titles TMDB misses, from its own lists                    | An API key, which now needs Trakt's paid VIP plan |
 
-## AI providers
+## AI
 
-Any one of these, or none. A model is used for web search, AI rows and AI image posters only. Shortlist writes the reason next to each pick itself.
+Any of these, or none. Shortlist writes the reason next to each pick itself. See
+[AI and cost](https://shortlistapp.dev/guides/ai/) for what AI does.
 
-| Service                                              | What you need                        |
-| ---------------------------------------------------- | ------------------------------------ |
-| **Claude, GPT, Gemini**                               | An API key for that provider          |
-| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key      |
+| Service                                              | What you need                                   |
+| ---------------------------------------------------- | ----------------------------------------------- |
+| **ChatGPT plan**                                     | A sign-in. It [covers only some features](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) |
+| **OpenRouter**                                       | A sign-in, billed by use                         |
+| **Claude, GPT, Gemini**                               | An API key from that company                     |
+| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 
-For web search, use your provider's own search (Claude, GPT and Gemini), Exa, SearXNG or Keenable. A
-model you run yourself needs one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
+OpenRouter, an API key and your own server replace each other. A ChatGPT plan works beside any of them.
+
+For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
+Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles
@@ -3354,7 +3406,7 @@ Every Shortlist settings key with its default, grouped by area, per-row request 
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, the ChatGPT plan, AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, AI (ChatGPT plan, OpenRouter, API key, your own server), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
@@ -3395,7 +3447,8 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 
 The optional AI model and the web search behind the `llm_web` source. See [AI web search](https://shortlistapp.dev/guides/ai/)
 for what AI does and what it costs.
-The `curator.*` keys are on the **AI provider** card, and the search keys on the **AI web search** card.
+The `curator.*` keys are set by the **OpenRouter**, **API key** and **Your own AI server** cards under **AI**, and
+the search keys on the **AI web search** card.
 The [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) card is set up by signing in, with the model and the
 scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
 
@@ -4131,7 +4184,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event with `queued: true` and the reason in `error`, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
-- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image.
+- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image. 422 for a text poster whose title the font can't draw.
 
 ### Seasons
 
@@ -4260,6 +4313,19 @@ These need the owner's browser session.
 - `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
 - `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
 - `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
+
+## OpenRouter
+
+```http
+POST /api/openrouter/sign-in
+POST /api/openrouter/sign-in/finish {code}
+```
+
+These need the owner's browser session.
+
+- `sign-in` -> `{url}`, the OpenRouter page to open. It lasts 10 minutes.
+- `sign-in/finish` takes the code OpenRouter shows, saves OpenRouter as the AI provider, tests it and returns
+  `{ok, message}`. 422 when the sign-in has expired, the code is refused or OpenRouter doesn't answer.
 
 ## Movie nights
 
@@ -5724,9 +5790,9 @@ llama.cpp, LM Studio, vLLM and LocalAI. They all answer requests the way OpenAI'
 tool built for OpenAI can usually be pointed at one by changing the web address. For Shortlist's web
 search, a local model also needs [Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai).
 
-The same setting covers hosted gateways that speak this API, such as ollama.com's cloud and
-OpenRouter. Give the "Local / OpenAI-compatible" option the gateway's address and its key. A server on
-your own network needs the address alone.
+OpenRouter has its own sign-in: see [OpenRouter](https://shortlistapp.dev/guides/ai/#openrouter). For another hosted gateway, such
+as ollama.com's cloud, give **Your own AI server** the gateway's address and its key. A server on your own
+network needs the address alone.
 
 ## What it costs on a cloud provider
 

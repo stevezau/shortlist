@@ -3,26 +3,20 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from typing import Annotated, Literal
 
-import httpx
-import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from plexapi.exceptions import Unauthorized as PlexUnauthorized
 from pydantic import Field
 
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT, NO_SUCH_MODEL, advice_for, status_of
-from shortlist.server.api.offload import service_error_detail, unanswered
+from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.audit import actor_of
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.settings.connection_checks import AI_PROVIDER_NAMES, TESTABLE_SERVICES, probe_connection
+from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
     configured_arr_connection,
@@ -30,21 +24,19 @@ from shortlist.server.services.settings.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
+from shortlist.server.services.settings.connection_results import ConnectionTestOut, run_connection_test
 from shortlist.server.services.settings.mutations import (
     SettingsMutation,
     ai_key_moves,
-    apply_settings_in_session,
-    plan_settings_in_session,
+    save_settings_in_session,
 )
 from shortlist.server.services.settings.validation import check_settings_change, reject_blocked_urls
 from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
-from shortlist.server.services.setup.plex_reachability import PlexUnreachable, error_text
 from shortlist.server.settings_store import (
     DEFAULTS,
     PRIVATE_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
-    DetachedSettings,
     SettingsStore,
 )
 
@@ -152,8 +144,6 @@ async def put_settings(
     # authenticates once and this just receives what it returned.
     auth: Annotated[dict, Depends(require_owner)],
 ) -> dict:
-    from shortlist.server.services.convergence import queue_convergence_in_session
-
     state = request.app.state
     resets = tuple(update.resets)
 
@@ -172,15 +162,11 @@ async def put_settings(
         with state.sessions() as session:
             # The change is worked out from what is saved now, so another save must not land in between.
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
-            apply_settings_in_session(session, state.secrets, mutation)
-            if mutation.changed:
-                add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
-            job = None
-            if mutation.steps:
-                job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+            mutation, queued = save_settings_in_session(
+                session, state.secrets, values, resets=resets, actor=actor_of(auth, request)
+            )
             session.commit()
-            return job is not None, mutation, SettingsStore(session, state.secrets).all_public()
+            return queued, mutation, SettingsStore(session, state.secrets).all_public()
 
     needs_drain, mutation, result = await asyncio.to_thread(save)
     apply_local_steps(state, mutation.steps)
@@ -192,130 +178,12 @@ async def put_settings(
     return result
 
 
-class ConnectionTestOut(PassthroughModel):
-    """`message` is plain English either way: the success line, or a redacted failure the screens show as sent."""
-
-    ok: bool
-    message: str
-
-
-#: What each testable service is called in a failure, and the setting holding its address. No setting means a
-#: hosted service with nothing for the owner to check.
-_TESTED_SERVICE = {
-    "plex": ("Plex", "plex.url"),
-    "tautulli": ("Tautulli", "tautulli.url"),
-    "tmdb": ("TMDB", None),
-    "radarr": ("Radarr", "requests.radarr.url"),
-    "sonarr": ("Sonarr", "requests.sonarr.url"),
-    "overseerr": ("Overseerr", "requests.overseerr.url"),
-    "mdblist": ("MDBList", None),
-    "trakt": ("Trakt", None),
-    "exa": ("Exa", None),
-    "searxng": ("SearXNG", "searxng.url"),
-    "keenable": ("Keenable", None),
-    "llm": ("The AI provider", None),
-    "native_search": ("The AI provider", None),
-    "notify": ("The notification address", None),
-}
-
-#: The tested services that are the owner's AI provider.
-_AI_SERVICES = frozenset({"llm", "native_search"})
-#: The AI SDKs' own names for "nothing came back". Matched by name so no SDK has to be imported to test Radarr.
-_SDK_NO_ANSWER = frozenset({"APIConnectionError", "APITimeoutError"})
-
-
-def _no_answer(error: Exception) -> bool:
-    return (
-        isinstance(
-            error, httpx.TransportError | requests.ConnectionError | requests.Timeout | ConnectionError | TimeoutError
-        )
-        or type(error).__name__ in _SDK_NO_ANSWER
-        # Our clients' bare report of a network failure: "Radarr unreachable (ConnectError)".
-        or (isinstance(error, RuntimeError) and "unreachable (" in str(error))
-    )
-
-
-def _key_refused(error: Exception) -> bool:
-    """Whether a service other than an AI provider refused the key; `advice_for` says it of those."""
-    return (
-        status_of(error) in (401, 403)
-        or isinstance(error, PlexUnauthorized)
-        or re.search(r"API error HTTP 40[13]", str(error)) is not None
-    )
-
-
-#: Where a JSON body starts: an object, or a list of them, with a quoted first key.
-_BODY_START = re.compile(r"""(?:\[\s*)?\{\s*['"][^'"]{1,60}['"]\s*:""")
-#: The sentence inside a body. A backslash matches only as an escape, or a cut-off body takes exponential time.
-_BODY_MESSAGE = re.compile(r"""['"](?:message|errorMessage|error)['"]\s*:\s*(['"])((?:\\.|(?!\1)[^\\])*)\1""")
-
-
-def _without_body(text: str) -> str:
-    """``text`` with any JSON body replaced by the message inside it, so no screen shows raw JSON."""
-    body = _BODY_START.search(text)
-    if body is None:
-        return text
-    start, end = body.start(), max(text.rfind("}"), text.rfind("]")) + 1
-    if end <= start:
-        end = len(text)
-    said = _BODY_MESSAGE.search(text, start, end)
-    message = re.sub(r"\\(.)", r"\1", said.group(2).replace("\\n", " ")) if said else ""
-    return f"{text[:start]}{message}{text[end:]}".strip(" -:")
-
-
-def _test_failure(service: str, url: str, error: Exception, provider: str = "") -> str:
-    """A failed connection test as a finished sentence, safe to show: no class names, no credentials.
-
-    Messages our own clients wrote are kept as they are, because they often carry the fix.
-    """
-    name, _ = _TESTED_SERVICE[service]
-    if isinstance(error, PlexUnreachable):
-        return str(error)
-    if _no_answer(error):
-        return unanswered(name, url) if url else f"{name} didn't answer. Check the connection, then test it again."
-    if service in _AI_SERVICES:
-        advice = advice_for(error)
-        if advice == KEY_REFUSED:
-            return f"{AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then test it again."
-        if advice in (NO_CREDIT, LIMIT_REACHED, NO_SUCH_MODEL):
-            return advice
-        if provider == "openai_compatible" and status_of(error) == 404:
-            return "Nothing found at that address. Check the server URL."
-    text = _without_body(redact(str(error)))
-    if service not in _AI_SERVICES and _key_refused(error):
-        return f"{name} refused the key. Check it, then test it again." + (f" It said: {text}" if text else "")
-    if not text and str(error).strip():
-        return f"{name} returned an error. Check it, then test it again."
-    return text or error_text(error)
-
-
 @router.post("/test/{service}", response_model=ConnectionTestOut)
 async def test_connection(service: str, request: Request) -> dict:
     """One tiny call per service; returns plain-English ok/error (design: everything re-testable)."""
-    state = request.app.state
     if service not in TESTABLE_SERVICES:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
-
-    def probe() -> str:
-        # Reads one setting at a time: only the tested service's secret is decrypted, and no database
-        # connection is held while the service answers.
-        return probe_connection(service, DetachedSettings(state.sessions, state.secrets))
-
-    try:
-        message = await asyncio.get_running_loop().run_in_executor(None, probe)
-        return {"ok": True, "message": message}
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning("{} connection test failed ({}): {}", service, type(e).__name__, redact(str(e)))
-        address_key = _TESTED_SERVICE[service][1]
-        with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            url = str(store.get(address_key) or "") if address_key else ""
-            provider = str(store.get("curator.provider") or "")
-        # plexapi/PMS exceptions can embed the tokened request URL, so the sentence is redacted
-        # (plex-safety rule 9: tokens never leave the box, even in an error string).
-        return {"ok": False, "message": _test_failure(service, url, e, provider)}
+    return await run_connection_test(request.app.state, service, probe_connection)
 
 
 class QualityProfileOut(PassthroughModel):

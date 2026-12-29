@@ -22,17 +22,22 @@ Plex Pass is needed because only Plex Pass servers can filter shares by label, w
 | ------------ | -------------------------------------------------------- | ------------------------------------------------ |
 | **Trakt**    | Titles TMDB misses, from its own lists                    | An API key, which now needs Trakt's paid VIP plan |
 
-## AI providers
+## AI
 
-Any one of these, or none. A model is used for web search, AI rows and AI image posters only. Shortlist writes the reason next to each pick itself.
+Any of these, or none. Shortlist writes the reason next to each pick itself. See
+[AI and cost](guides/ai.md) for what AI does.
 
-| Service                                              | What you need                        |
-| ---------------------------------------------------- | ------------------------------------ |
-| **Claude, GPT, Gemini**                               | An API key for that provider          |
-| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key      |
+| Service                                              | What you need                                   |
+| ---------------------------------------------------- | ----------------------------------------------- |
+| **ChatGPT plan**                                     | A sign-in. It [covers only some features](guides/ai.md#use-your-chatgpt-plan) |
+| **OpenRouter**                                       | A sign-in, billed by use                         |
+| **Claude, GPT, Gemini**                               | An API key from that company                     |
+| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
 
-For web search, use your provider's own search (Claude, GPT and Gemini), Exa, SearXNG or Keenable. A
-model you run yourself needs one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
+OpenRouter, an API key and your own server replace each other. A ChatGPT plan works beside any of them.
+
+For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
+Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles

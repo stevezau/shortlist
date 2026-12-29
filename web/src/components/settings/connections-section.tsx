@@ -1,6 +1,7 @@
-import { Compass, Film, Globe, Inbox, Server, Sparkles, Tv, Webhook } from "lucide-react";
+import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { AiConnections } from "@/components/ai/ai-connections";
 import {
   MdblistGlyph,
   TautulliGlyph,
@@ -11,7 +12,7 @@ import { ChatGptCard } from "@/components/settings/chatgpt-card";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import { plural, settingBool, settingString } from "@/lib/format";
-import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
+import { findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
 import {
@@ -82,7 +83,7 @@ function searchNote(settings: Settings): string | undefined {
     return settingString(settings, "curator.provider") === "google" ? GEMINI_NOTE : undefined;
   }
   if (backend !== "exa" && !hasCurator(settings))
-    return "Needs an AI provider to read its results. Add one under AI provider.";
+    return "Needs an AI provider to read its results. Add one under AI.";
   return undefined;
 }
 
@@ -131,15 +132,6 @@ function searchSummary(settings: Settings): string {
 function providerName(settings: Settings): string {
   const id = settingString(settings, "curator.provider");
   return findProvider(id)?.label ?? id;
-}
-
-/** The closed AI provider card's one line: who, and for a local server where. */
-function providerSummary(settings: Settings): string {
-  if (!hasCurator(settings)) return "";
-  const url = settingString(settings, "curator.openai_base_url");
-  return settingString(settings, "curator.provider") === "openai_compatible" && url
-    ? `${providerName(settings)} at ${url}`
-    : providerName(settings);
 }
 
 /** How long a web search is reused before it is paid for again — the copy half of
@@ -269,64 +261,10 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
       <ConnectionGroup
         id="connections-ai"
         title="AI"
-        description="Optional. Ask Shortlist, AI rows, AI posters, AI web search and AI names similar titles use it."
+        description="The same choices as setup. You can use your ChatGPT plan together with one of the others."
       >
-        <ConnectionCard
-          service="llm"
-          title="AI provider"
-          purpose="Claude, OpenAI, Gemini, or a model you run yourself."
-          settings={settings}
-          summary={providerSummary(settings)}
-          // "None" is a choice, not a connection: there is nothing to test.
-          builtInOnly={at("curator.provider") === "none"}
-          glyph={<Sparkles aria-hidden className="text-primary" />}
-          fields={[
-            {
-              key: "curator.provider",
-              label: "AI provider",
-              kind: "select",
-              options: CURATOR_PROVIDERS.map(({ id, label }) => ({ value: id, label })),
-              // Switching provider invalidates the old provider's model + key — clear both so the new
-              // provider's models load fresh once its key is entered.
-              resets: ["curator.model", "curator.agent_model", "curator.api_key"],
-            },
-            {
-              key: "curator.model",
-              label: "Model (blank = a sensible default)",
-              kind: "model",
-              placeholder: "e.g. claude-haiku-4-5",
-              showIf: (v) => v["curator.provider"] !== "none",
-            },
-            {
-              key: "curator.agent_model",
-              label: "Model for AI rows",
-              kind: "model",
-              blankNote: "Blank uses the model above. With Claude and no model above, it uses Claude Haiku 5.5.",
-              showIf: (v) => v["curator.provider"] !== "none",
-            },
-            {
-              key: "curator.api_key",
-              label: "API key",
-              kind: "password",
-              showIf: (v) =>
-                // A local server needs no key, but a hosted gateway (OpenRouter) does — so the
-                // field stays and the backend substitutes a placeholder when it's left blank.
-                (v["curator.provider"] ?? "") !== "none",
-              // Link straight to the selected provider's key page (Anthropic/OpenAI/Google console).
-              helpUrl: (v) => findProvider(v["curator.provider"] ?? "")?.keyUrl,
-            },
-            {
-              // One field for every self-hosted runtime. `/v1` is appended server-side when the URL
-              // is a bare host, so the address people know their server by just works.
-              key: "curator.openai_base_url",
-              label: "Server URL",
-              kind: "text",
-              placeholder: "http://localhost:11434",
-              showIf: (v) => v["curator.provider"] === "openai_compatible",
-            },
-          ]}
-        />
         <ChatGptCard />
+        <AiConnections settings={settings} />
       </ConnectionGroup>
       <ConnectionGroup
         id="connections-discovery"

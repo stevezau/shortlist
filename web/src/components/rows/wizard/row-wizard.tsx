@@ -8,9 +8,11 @@ import { ChooseRows } from "@/components/rows/wizard/choose-rows";
 import { PreviewRows } from "@/components/rows/wizard/preview-rows";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { settingString } from "@/lib/format";
+import { ROW_SIZE_DEFAULT } from "@/lib/constants";
+import { settingNumber, settingString } from "@/lib/format";
 import { useCollections, useSettings, useUsers } from "@/lib/queries";
-import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { personName } from "@/lib/people/user-names";
+import { maxSeedsSeed, refreshDaysSeed } from "@/lib/rows/row-globals";
 import { rowLanguage } from "@/lib/rows/row-language";
 import { planRows, previewPeople, type PreparedRow, type WizardAnswers } from "@/lib/rows/row-wizard";
 import { useRowWizard, useWizardFacts } from "@/lib/rows/use-row-wizard";
@@ -22,6 +24,13 @@ export interface SetupOptions {
   save: () => Promise<unknown>;
   /** The name and size fields can't be saved as they are. */
   blocked: boolean;
+  /** The size typed for Picked for You. */
+  rowSize?: number;
+  /** The owner changed the name or size. */
+  changed?: boolean;
+  /** The rows an earlier visit gave setup's defaults to, and where to keep them. */
+  given: readonly number[];
+  onGiven: (ids: number[]) => void;
   extra: ReactNode;
   back?: () => void;
 }
@@ -92,7 +101,9 @@ export function RowWizard({
     globalMaxSeeds: maxSeedsSeed(settings.data),
     pickedName: setup?.pickedName ?? settingString(settings.data, "row.name_template"),
     language: rowLanguage(settings.data),
-    ...(setup ? { schedule: "" } : {}),
+    rowSize: setup?.rowSize ?? settingNumber(settings.data, "row.size", ROW_SIZE_DEFAULT),
+    refreshDays: refreshDaysSeed(settings.data),
+    ...(setup ? { schedule: "", setup: true, given: setup.given } : {}),
   });
   const { people, first } = previewPeople(users.data);
   const person = people.find((user) => user.id === personId) ?? first;
@@ -115,7 +126,23 @@ export function RowWizard({
       void wizard.preview(made, person);
     });
   const putOnPlex = (rows: PreparedRow[]) =>
-    confirm.mutate({ prepared: rows, run: !setup }, { onSuccess: onDone });
+    confirm.mutate(
+      {
+        prepared: rows,
+        run: !setup,
+        ...(setup
+          ? {
+              setupDefaults: {
+                pickedName: setup.pickedName,
+                posters: (answers.posters ?? "shortlist") === "shortlist",
+                given: setup.given,
+                onGiven: setup.onGiven,
+              },
+            }
+          : {}),
+      },
+      { onSuccess: onDone },
+    );
 
   if (prepared) {
     return (
@@ -179,6 +206,7 @@ export function RowWizard({
         }}
         disabled={busy}
         inSetup={setup !== undefined}
+        personName={first ? personName(first) : ""}
         extra={setup?.extra}
         headingRef={headingRef}
       />
@@ -199,7 +227,7 @@ export function RowWizard({
           <div className="flex flex-wrap items-center gap-3">
             {setup && (
               <Button variant="ghost" disabled={cannotStart} onClick={() => make(putOnPlex)}>
-                Skip the preview
+                {setup.changed || Object.keys(answers).length > 0 ? "Use these rows" : "Use the suggested rows"}
               </Button>
             )}
             <Button onClick={showTitles} disabled={cannotStart} loading={prepare.isPending}>
