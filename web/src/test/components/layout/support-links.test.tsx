@@ -6,14 +6,28 @@
  * them, and exactly who a GitHub Sponsors link shut out.
  */
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SupportLinks } from "@/components/layout/app-shell";
+import { api } from "@/lib/api";
+
+const dismissNotification = vi.spyOn(api, "dismissNotification");
+
+function renderLinks() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SupportLinks />
+    </QueryClientProvider>,
+  );
+}
 
 describe("SupportLinks", () => {
   it("links the star to the repo and the coffee to Ko-fi", () => {
-    render(<SupportLinks />);
+    renderLinks();
 
     const star = screen.getByRole("link", { name: /star on github/i });
     const coffee = screen.getByRole("link", { name: /buy me a coffee/i });
@@ -23,7 +37,7 @@ describe("SupportLinks", () => {
   });
 
   it("colours the icons, not the words, so the links are visible without shouting", () => {
-    render(<SupportLinks />);
+    renderLinks();
 
     const star = screen.getByRole("link", { name: /star on github/i });
     const coffee = screen.getByRole("link", { name: /buy me a coffee/i });
@@ -35,11 +49,50 @@ describe("SupportLinks", () => {
   });
 
   it("opens both in a new tab without handing the app's window to the other site", () => {
-    render(<SupportLinks />);
+    renderLinks();
 
     for (const link of screen.getAllByRole("link")) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toContain("noopener");
     }
+  });
+});
+
+describe("following the star link", () => {
+  beforeEach(() => {
+    dismissNotification.mockReset().mockResolvedValue({ ok: true });
+  });
+
+  function star() {
+    renderLinks();
+    const link = screen.getByRole("link", { name: "Star on GitHub" });
+    // jsdom would try to navigate.
+    link.addEventListener("click", (event) => event.preventDefault());
+    return link;
+  }
+
+  it.each(["[MouseLeft]", "[MouseMiddle]"])("answers the bell's ask for good on %s", async (button) => {
+    await userEvent.pointer({ keys: button, target: star() });
+
+    await waitFor(() => expect(dismissNotification).toHaveBeenCalledExactlyOnceWith("star-on-github"));
+  });
+
+  it("says nothing when the answer can't be saved, because GitHub opened anyway", async () => {
+    dismissNotification.mockRejectedValue(new Error("offline"));
+    const error = vi.spyOn(toast, "error");
+    await userEvent.click(star());
+
+    await waitFor(() => expect(dismissNotification.mock.settledResults[0]?.type).toBe("rejected"));
+    await Promise.resolve();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("does not count opening its right-click menu, or buying a coffee", async () => {
+    await userEvent.pointer({ keys: "[MouseRight]", target: star() });
+    const coffee = screen.getByRole("link", { name: "Buy me a coffee" });
+    coffee.addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(coffee);
+
+    expect(dismissNotification).not.toHaveBeenCalled();
   });
 });

@@ -68,6 +68,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- Opening GitHub from the star icon in the sidebar counts as your answer, so the bell never asks for a star afterwards. A middle click on the icon or on a link in the bell counts too.
 - An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
 - Setup says at the start that you need Plex Pass and shows what a row looks like. At the end, **Go to dashboard** is above everyone's results instead of under them.
 - **Ask Shortlist** keeps **Do it** in view, gives a row's schedule as a time, and says when a new row goes on Plex.

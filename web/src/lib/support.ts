@@ -32,6 +32,9 @@ export const DOCS_SHELF_CONTENTION_URL =
  *  button is. */
 export const STAR_URL = GITHUB_REPO;
 
+/** The bell's one-time ask for a star. Following any star link answers it, so it never shows again. */
+export const STAR_ASK_ID = "star-on-github";
+
 /** Where "Buy me a coffee" goes. Ko-fi rather than GitHub Sponsors: Sponsors needs a GitHub account
  *  and a card, which most Plex owners reading this sidebar do not have to hand, while Ko-fi takes a
  *  guest checkout (card, Apple/Google Pay, PayPal) and charges no fee on one-time tips. GitHub
