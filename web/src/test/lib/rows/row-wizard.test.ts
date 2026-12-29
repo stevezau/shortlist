@@ -310,6 +310,15 @@ describe("what a new row is given", () => {
     expect(days["seen-it-already"]).toBe(11);
   });
 
+  it.each([
+    ["named after a watch", { name: "Because you watched {top_seed}", refresh_days: 8 }, "new every night."],
+    ["renamed, on its own cycle", { name: "Film night", refresh_days: 5 }, "some new every 5 days."],
+  ])("gives the real cycle of a Because you watched row %s", (_case, over, ending) => {
+    const own = { ...DEFAULT_ROW, id: 9, slug: "after", max_seeds: 1, size: 20, name_template: "", ...over };
+    const made = plan({ rows: [own as Collection] }).rows.find((one) => one.id === "because-you-watched");
+    expect(made?.gets).toBe(`20 titles, ${ending}`);
+  });
+
   it("says how many titles it holds and how often they change", () => {
     const made = plan({ rows: [], answers: { ticks: { old: true } } });
     const gets = Object.fromEntries(made.rows.map((one) => [one.id, one.gets]));

@@ -7,6 +7,7 @@ import { toInput } from "@/lib/rows/collections";
 import {
   NO_POSTER,
   previewIds,
+  SETUP_DEFAULTS,
   shortlistPoster,
   takesSetupDefaults,
   type PlannedRow,
@@ -62,7 +63,7 @@ async function withSetupDefaults(now: Collection, picked: boolean, defaults: Set
     : now.poster?.mode && NO_POSTER;
   return api.updateCollection(now.id, {
     name: now.name,
-    refresh_days: now.refresh_days ?? 1,
+    refresh_days: now.refresh_days ?? SETUP_DEFAULTS.refreshDays,
     ...(poster ? { poster } : {}),
   });
 }

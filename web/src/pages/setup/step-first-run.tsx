@@ -54,7 +54,7 @@ function countsLine(counts: Record<string, number | string>): string {
 }
 
 /** When a new install's row updates by itself: finishing setup gives it the schedule every new row starts with. */
-const NIGHTLY = describeCron(blankInput().schedule).replace(/^Every/, "every");
+const REFRESHES = `Titles refresh every night at ${describeCron(blankInput().schedule).split(" at ")[1]}`;
 
 /** Whether the first run builds a row for this person. */
 const getsRow = (user: User) => user.enabled && !profileBlocksRows(user);
@@ -301,7 +301,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             onlyTheOwner(usersQuery.data)
               ? "You see your rows on your Home screen next time you open Plex."
               : "Each person sees their rows on their Home screen next time they open Plex."
-          } Some titles change ${NIGHTLY.replace("every day", "every night")}.${anySkipped ? " Skipped people are listed in the results." : ""}`
+          } ${REFRESHES}.${anySkipped ? " Skipped people are listed in the results." : ""}`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
@@ -343,13 +343,13 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               )}
               {willGetRow.length > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Rows then update {NIGHTLY}. You can change the time later, on the Rows page.
+                  {REFRESHES}. You can change the time later, on the Rows page.
                 </p>
               )}
               {usersQuery.data !== undefined && willGetRow.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Go back to step 5 and switch someone on, or skip this step. Anyone you switch on later gets rows{" "}
-                  {NIGHTLY}.
+                  Go back to step 5 and switch someone on, or skip this step. Anyone you switch on later gets rows too.{" "}
+                  {REFRESHES}.
                 </p>
               )}
             </CardContent>

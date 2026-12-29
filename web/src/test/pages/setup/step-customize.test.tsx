@@ -106,6 +106,17 @@ describe("StepCustomize seeds from what is already saved", () => {
     expect(screen.queryByText(/You have this/)).not.toBeInTheDocument();
   });
 
+  it("stops calling the rows suggested once the owner changes something", async () => {
+    renderStep();
+    await screen.findByDisplayValue("25");
+    expect(await screen.findByRole("button", { name: "Use the suggested rows" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "10 titles" }));
+
+    expect(screen.getByRole("button", { name: "Use these rows" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use the suggested rows" })).not.toBeInTheDocument();
+  });
+
   it("keeps arbitrary row sizes available beside the preset shortcuts", async () => {
     renderStep();
     await screen.findByDisplayValue("25");
@@ -115,7 +126,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await userEvent.clear(size);
     await userEvent.type(size, "17");
     await userEvent.tab();
-    await userEvent.click(screen.getByRole("button", { name: /^Use (these|the suggested) rows$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(firstSave()["row.size"]).toBe(17);
   });
@@ -125,7 +136,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await screen.findByDisplayValue("25");
 
     await userEvent.click(
-      await screen.findByRole("button", { name: /^Use (these|the suggested) rows$/ }),
+      await screen.findByRole("button", { name: "Use the suggested rows" }),
     );
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
@@ -147,7 +158,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
 
     await userEvent.click(
-      await screen.findByRole("button", { name: /^Use (these|the suggested) rows$/ }),
+      await screen.findByRole("button", { name: "Use the suggested rows" }),
     );
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
@@ -170,7 +181,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     resolve({ "row.name_template": "✨ {library_name} Picked for You" });
     await userEvent.click(await screen.findByText(/write your own name/i));
 
-    await userEvent.click(await screen.findByRole("button", { name: /^Use (these|the suggested) rows$/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Use these rows" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(firstSave()["row.name_template"]).toBe("✨ Fresh picks");
@@ -190,7 +201,7 @@ describe("StepCustomize after a save", () => {
     const name = await screen.findByDisplayValue("🔥 My Own Row Name");
     await userEvent.clear(name);
     await userEvent.type(name, "Saturday picks");
-    await userEvent.click(screen.getByRole("button", { name: /^Use (these|the suggested) rows$/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     first.unmount();
 
@@ -221,7 +232,7 @@ describe("StepCustomize after a save", () => {
     await userEvent.clear(name);
     await userEvent.type(name, "  ");
 
-    expect(screen.getByRole("button", { name: /^Use (these|the suggested) rows$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use these rows" })).toBeDisabled();
     expect(screen.getByText("Enter a name")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Preview" })).toHaveTextContent("Your row name");
     expect(screen.getByRole("region", { name: "Preview" })).not.toHaveTextContent("{library_name}");

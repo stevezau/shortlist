@@ -52,7 +52,7 @@ function guideItems(
     items.push({
       id: "watching",
       title: "Stop seeing everyone’s rows",
-      text: "Plex shows the server owner every row. Watch on a second account and you only see yours.",
+      text: "Plex shows the server owner every row. Watch on your watching account and you only see yours.",
       action: "Show me how",
       to: "/watching-account",
       done: watchesElsewhere || rowsOnTheSharedShelf(rows).length === 0,

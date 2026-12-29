@@ -24,7 +24,7 @@ from shortlist.server.services.settings.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
-from shortlist.server.services.settings.connection_results import run_connection_test
+from shortlist.server.services.settings.connection_results import ConnectionTestOut, run_connection_test
 from shortlist.server.services.settings.mutations import (
     SettingsMutation,
     ai_key_moves,
@@ -176,13 +176,6 @@ async def put_settings(
     elif needs_drain:
         await jobs.drain_briefly(state, "settings changed")
     return result
-
-
-class ConnectionTestOut(PassthroughModel):
-    """`message` is plain English either way: the success line, or a redacted failure the screens show as sent."""
-
-    ok: bool
-    message: str
 
 
 @router.post("/test/{service}", response_model=ConnectionTestOut)

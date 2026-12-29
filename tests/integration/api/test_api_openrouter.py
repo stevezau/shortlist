@@ -200,3 +200,39 @@ def test_a_badly_formed_paste_is_not_repeated(client, body: dict):
 
     assert response.status_code == 422
     assert response.json() == {"detail": "Paste the code OpenRouter shows you."}
+
+
+@respx.mock
+def test_a_second_finish_during_the_exchange_cannot_use_the_same_sign_in(client):
+    second: list[str] = []
+
+    def exchange(request) -> httpx.Response:
+        with pytest.raises(openrouter.SignInError) as refused:
+            openrouter.finish_sign_in(client.app.state, CODE, {})
+        second.append(str(refused.value))
+        return httpx.Response(200, json={"key": KEY})
+
+    route = respx.post(openrouter.KEYS_URL).mock(side_effect=exchange)
+    _start(client)
+
+    assert _finish(client).status_code == 200
+    assert second == [openrouter.TIMED_OUT]
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_a_key_that_cannot_be_saved_says_to_start_again(client, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError(f"cannot write {KEY}")
+
+    respx.post(openrouter.KEYS_URL).respond(200, json={"key": KEY})
+    monkeypatch.setattr(openrouter, "save_settings_in_session", broken)
+    _start(client)
+
+    with captured_messages("DEBUG") as logged:
+        response = _finish(client)
+
+    assert (response.status_code, response.json()) == (422, {"detail": openrouter.NOT_SAVED})
+    assert client.app.state.openrouter_pending is None
+    assert not _saved(client, "curator.api_key")
+    assert not any(KEY in line for line in logged)

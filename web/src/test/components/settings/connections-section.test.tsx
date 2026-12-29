@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectionsSection } from "@/components/settings/connections-section";
 import type * as ApiModule from "@/lib/api";
@@ -50,6 +50,10 @@ function renderSection(settings: Settings) {
 }
 
 describe("ConnectionsSection", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     putSettings.mockClear();
     resetSettings.mockClear();
@@ -144,12 +148,13 @@ describe("ConnectionsSection", () => {
       expect(card.getByLabelText("API key (optional)")).toHaveValue("");
       expect(card.queryByText(/server address changed/)).not.toBeInTheDocument();
 
-      await userEvent.type(card.getByLabelText("Server URL"), "http://box:11434");
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 700));
-      });
+      // Fake from here, so the wait before the models are listed can be skipped over.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.type(card.getByLabelText("Server URL"), "http://box:11434");
+      await act(() => vi.advanceTimersByTimeAsync(700));
       expect(getCuratorModels).not.toHaveBeenCalled();
-      await userEvent.click(card.getByRole("button", { name: "Save" }));
+      await user.click(card.getByRole("button", { name: "Save" }));
 
       expect(putSettings).toHaveBeenCalledWith({
         "curator.provider": "openai_compatible",

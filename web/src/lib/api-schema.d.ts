@@ -7880,18 +7880,6 @@ export interface components {
             /** Code */
             code: string;
         };
-        /**
-         * OpenRouterSignInFinishOut
-         * @description The saved sign-in was tested: ``message`` is the same sentence the AI Test button shows.
-         */
-        OpenRouterSignInFinishOut: {
-            /** Message */
-            message: string;
-            /** Ok */
-            ok: boolean;
-        } & {
-            [key: string]: unknown;
-        };
         /** OpenRouterSignInOut */
         OpenRouterSignInOut: {
             /** Url */
@@ -14116,7 +14104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OpenRouterSignInFinishOut"];
+                    "application/json": components["schemas"]["ConnectionTestOut"];
                 };
             };
             /** @description Validation Error */

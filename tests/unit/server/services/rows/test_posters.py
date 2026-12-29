@@ -18,6 +18,7 @@ from shortlist.engine.plex.delivery import apply_poster
 from shortlist.engine.rows import delivery as row_delivery
 from shortlist.engine.rows.posters import draw_posters, poster_request, render_poster_text, season_poster
 from shortlist.server.db.models import PosterAsset, utcnow
+from shortlist.server.services.rows import poster_service
 from shortlist.server.services.rows.poster_service import (
     PosterStudio,
     ai_image_prompt,
@@ -487,7 +488,14 @@ class TestRenderTextPoster:
 
     def test_without_pillow_no_title_is_called_unreadable(self, monkeypatch):
         """The Rows page asks this of every row with a text poster."""
+        poster_service._font_can_draw.cache_clear()
         monkeypatch.setitem(sys.modules, "PIL", None)
+
+        assert title_unreadable("千と千尋の神隠し") is False
+
+    def test_a_font_that_cannot_be_read_calls_no_title_unreadable(self, monkeypatch, tmp_path):
+        poster_service._font_can_draw.cache_clear()
+        monkeypatch.setattr(poster_service, "_FONT_PATH", tmp_path / "gone.ttf")
 
         assert title_unreadable("千と千尋の神隠し") is False
 
