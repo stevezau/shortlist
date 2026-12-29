@@ -24,6 +24,7 @@ def one_film(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setattr(posters, "OUT", out)
     monkeypatch.setattr(posters, "DEMO_MOVIES", [(TITLE, 2001)])
     monkeypatch.setattr(posters, "DEMO_SHOWS", [])
+    monkeypatch.setattr(posters, "DEMO_REQUESTABLE", (9, "Not In The Library", 2002))
     return out
 
 
@@ -36,12 +37,12 @@ def _image(response: httpx.Response) -> None:
 
 
 @respx.mock
-def test_a_good_download_is_saved_under_the_rating_key(one_film: Path):
+def test_a_good_download_is_saved_under_the_name_it_is_served_by(one_film: Path):
     _search(httpx.Response(200, json={"results": [{"poster_path": "/p.jpg"}]}))
     _image(httpx.Response(200, content=b"jpeg"))
 
     assert posters.main() == 0
-    assert {path.name: path.read_bytes() for path in one_film.iterdir()} == {"101.jpg": b"jpeg"}
+    assert {path.name: path.read_bytes() for path in one_film.iterdir()} == {"101.jpg": b"jpeg", "tmdb-9.jpg": b"jpeg"}
 
 
 @pytest.mark.parametrize("status", [404, 429, 503])

@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from pathlib import Path
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e.conftest import ShortlistApp
+from tests.e2e.conftest import ShortlistApp, build_real_rows
+from tests.fakes.fake_plex import DEMO_REQUESTABLE
 
 LOAD = 20_000
+
+#: `DEMO_REQUESTABLE`'s poster: the path the email asks TMDB for, and the file `scripts/fetch_demo_posters.py` saves.
+REQUESTABLE_POSTER_PATH = "/1ho0d4LNZw3Y0voeKmSvPSgJOJ2.jpg"
+REQUESTABLE_POSTER = Path(__file__).parent / "assets" / "posters" / f"tmdb-{DEMO_REQUESTABLE[0]}.jpg"
 
 #: How far past the viewport edge counts as overflow. Sub-pixel layout rounding routinely produces
 #: fractions of a pixel; 2px keeps those out of the report without hiding anything a user would see.
@@ -132,13 +138,70 @@ def sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sarah
 
 
 def add_missing_pick(
-    app: ShortlistApp, username: str, tmdb_id: int, title: str, year: int = 2024, media: str = "movie"
+    app: ShortlistApp,
+    username: str,
+    tmdb_id: int,
+    title: str,
+    year: int = 2024,
+    media: str = "movie",
+    poster_path: str = "",
 ) -> None:
     """Something a run found for this person that no library has."""
     user_id = app.users_by_name()[username]["id"]
     with sqlite3.connect(app.config_dir / "shortlist.db", timeout=30) as db:
         db.execute(
-            "INSERT INTO missing_picks (user_id, tmdb_id, media, title, year, rating, votes, score, genres, seen_at) "
-            "VALUES (?, ?, ?, ?, ?, 8.1, 5000, 1.0, '[]', datetime('now'))",
-            (user_id, tmdb_id, media, title, year),
+            "INSERT INTO missing_picks "
+            "(user_id, tmdb_id, media, title, year, rating, votes, score, genres, seen_at, poster_path) "
+            "VALUES (?, ?, ?, ?, ?, 8.1, 5000, 1.0, '[]', datetime('now'), ?)",
+            (user_id, tmdb_id, media, title, year, poster_path),
         )
+
+
+def set_up_email(app: ShortlistApp) -> None:
+    """Real rows, one title to request, and email connected, so Settings can preview sarah's email."""
+    app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
+    build_real_rows(app)  # first: a run drops the titles it did not find again
+    add_missing_pick(app, "sarah", *DEMO_REQUESTABLE, poster_path=REQUESTABLE_POSTER_PATH)
+    app.put_settings(
+        {
+            "email.provider": "gmail",
+            "email.from_address": "alex@example.com",
+            "email.password": "abcdefghijklmnop",
+            "email.ready_count": 3,
+            "email.count": 1,
+        }
+    )
+    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
+    assert app.wait_for_job(job["id"])["status"] == "done"
+
+
+def open_email_preview(page: Page) -> Locator:
+    """Settings, at the email preview; returns its white card. TMDB's poster is served from disk."""
+    assert REQUESTABLE_POSTER.is_file(), f"{REQUESTABLE_POSTER} is missing: run scripts/fetch_demo_posters.py"
+    page.route(
+        f"https://image.tmdb.org/t/p/w154{REQUESTABLE_POSTER_PATH}",
+        lambda route: route.fulfill(path=REQUESTABLE_POSTER, content_type="image/jpeg"),
+    )
+    page.goto("/settings/ask")
+    expect(page.locator("#email").get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
+    expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
+    return page.locator("#email .bg-white.rounded-xl")
+
+
+def wait_for_images(element: Locator) -> None:
+    """Until every image in `element` is drawn. Posters load lazily, so one below the fold photographs blank.
+
+    One that fails to load is swapped for a placeholder by the app, which takes it out of this list.
+    """
+    element.evaluate(
+        """async node => {
+            const images = () => [...node.querySelectorAll('img')]
+            images().forEach(image => { image.loading = 'eager' })
+            const deadline = Date.now() + 20000
+            while (!images().every(image => image.complete && image.naturalWidth > 0)) {
+                if (Date.now() > deadline) throw new Error('an image never loaded')
+                await new Promise(resolve => setTimeout(resolve, 50))
+            }
+            await Promise.all(images().map(image => image.decode()))
+        }"""
+    )

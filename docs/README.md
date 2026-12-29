@@ -24,6 +24,9 @@ than built from site.url/site.baseurl.
 | [FAQ](faq.md)                                             | Privacy model, Plex requirements, Kometa coexistence, uninstalling |
 | [Plex how-to](plex-how-to.md)                             | What Plex does about recommendations, and the manual methods       |
 | [Per-user Plex collections](plex-per-user-collections.md) | The label and share-filter mechanism that keeps rows private       |
+| [Plex Watchlist requests](plex-watchlist-requests.md)     | Seerr, Pulsarr, Radarr, Sonarr and Shortlist, and what each needs  |
+| [Christmas and Halloween rows](plex-christmas-halloween-rows.md) | Plex's own row, by hand, Kometa, Agregarr and Shortlist     |
+| [Pick a film for a group](plex-movie-night.md)            | Random picks, swiping apps, and films nobody has seen              |
 | [How a row is filled](guides/rows/how-a-row-is-filled.md)        | Because you watched and Watch it again rows, cold start, title order |
 | [AI and cost](guides/ai.md)                               | What AI adds, which search backend to pick, keeping the bill small |
 
@@ -45,5 +48,6 @@ at release, run `python scripts/build_feed.py` for the release feed, and remove 
 preview boxes (`<details class="dev-preview">`, plus `dev_preview: true` in its front matter once the
 last one goes) only when the corresponding features reach stable. A page that is wholly about an unreleased
 feature carries `unreleased: true` in its front matter and says so in its first paragraph. Remove both in the
-release commit.
+release commit. Do the same with any sentence that says a feature comes with the next release:
+`tests/unit/repo/test_docs_config_release.py` lists them once the CHANGELOG has nothing unreleased.
 Recapture sample-account screenshots against the documented build, keeping their channel labels.

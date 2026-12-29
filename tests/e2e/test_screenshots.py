@@ -13,6 +13,7 @@ Shots are captured at 2x device scale: the docs site renders them at half their 
 from __future__ import annotations
 
 import io
+import json
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -22,10 +23,18 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import Browser, Page, Route, expect
 
+from shortlist.engine.curator.base import AgentTurn, ToolCall
+from shortlist.server.assistant import ask_routes
 from tests.e2e.agent_support import PROMPT, FakeAgent
-from tests.e2e.capture import shot_path, skip_unless_capturing
+from tests.e2e.capture import shot_path, skip_unless_capturing, stack
 from tests.e2e.conftest import ShortlistApp, block_plex_popup, build_real_rows
-from tests.e2e.e2e_support import add_missing_pick, pick_new_list_cadence, pick_row_kind
+from tests.e2e.e2e_support import (
+    open_email_preview,
+    pick_new_list_cadence,
+    pick_row_kind,
+    set_up_email,
+    wait_for_images,
+)
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -153,11 +162,11 @@ def _fade_bottom(image: Image.Image) -> Image.Image:
     return Image.composite(background, image, mask)
 
 
-def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str | None = None) -> None:
+def _readme_shot(page: Page, path: str, name: str, *, wait: str) -> None:
     """Write a framed 16:10 README image of `<main>` (no nav rail).
 
-    The viewport is tall so `<main>` shows everything; the crop takes a 16:10 window starting just above the
-    first element showing `start_at` (or at the top), and fades out if it cuts the content short.
+    The viewport is tall so `<main>` shows everything; the crop takes a 16:10 window from the top, and fades
+    out if it cuts the content short.
     """
     page.set_viewport_size({"width": 1280, "height": 1700})
     page.goto(path)
@@ -165,16 +174,10 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
         timeout=LOAD
     )
     page.wait_for_timeout(1500)
-    main = page.locator("main")
-    top = 0.0
-    if start_at:
-        main_top = main.bounding_box()["y"]
-        top = max(0.0, main.get_by_text(start_at, exact=True).first.bounding_box()["y"] - main_top - 32)
-    image = Image.open(io.BytesIO(main.screenshot())).convert("RGB")
+    image = Image.open(io.BytesIO(page.locator("main").screenshot())).convert("RGB")
     window = round(image.width * README_SIZE[1] / README_SIZE[0])
-    start = min(round(top * 2), max(0, image.height - window))
-    cut = image.crop((0, start, image.width, min(image.height, start + window)))
-    if start + window < image.height:
+    cut = image.crop((0, 0, image.width, min(image.height, window)))
+    if window < image.height:
         cut = _fade_bottom(cut)
     _framed(cut).save(shot_path(name), "WEBP", quality=86, method=6)
 
@@ -443,9 +446,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, "/rows/new", "templates.webp", wait="What this row will look like")
 
     _readme_shot(shot_page, f"/users/{sarah}", "readme-picks.webp", wait="Because you watched")
-    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at="Impact")
     _readme_shot(shot_page, "/rows/new", "readme-add-row.webp", wait="What this row will look like")
-    _readme_shot(shot_page, "/rows", "readme-rows.webp", wait="Picked for You")
 
 
 def _save_element(page: Page, selector: str, name: str) -> None:
@@ -453,16 +454,14 @@ def _save_element(page: Page, selector: str, name: str) -> None:
     page.wait_for_timeout(1000)
     card = page.locator(selector)
     card.evaluate("node => { node.style.padding = '24px' }")  # so the picture has a margin
+    wait_for_images(card)
     png = card.screenshot(animations="disabled")
     Image.open(io.BytesIO(png)).convert("RGB").save(shot_path(name), "WEBP", quality=88, method=6)
 
 
 @skip_unless_capturing
 def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: ShortlistApp) -> None:
-    app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
-    build_real_rows(app)  # first: a run drops the titles it did not find again
-    for media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
-        add_missing_pick(app, "sarah", tmdb_id, title, year, media)
+    set_up_email(app)
 
     page = shot_page
     page.goto("/rows/movie-night")
@@ -474,22 +473,43 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     _fit_viewport(page)
     _shot(page, "movie-night.webp")
 
-    app.put_settings(
-        {
-            "email.provider": "gmail",
-            "email.from_address": "alex@example.com",
-            "email.password": "abcdefghijklmnop",
-            "email.ready_count": 3,
-            "email.count": 2,
-        }
-    )
-    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
-    assert app.wait_for_job(job["id"])["status"] == "done"
     page.set_viewport_size(VIEWPORT)
-    page.goto("/settings/ask")
-    expect(page.locator("#email").get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
-    expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
+    card = open_email_preview(page)
     _save_element(page, "#email", "email.webp")
+    png = card.screenshot(animations="disabled")
+    Image.open(io.BytesIO(png)).convert("RGB").save(shot_path("email-request.webp"), "WEBP", quality=88, method=6)
+
+
+@skip_unless_capturing
+def test_capture_seasonal_row_screenshot(shot_page: Page, app: ShortlistApp) -> None:
+    build_real_rows(app)
+    page = shot_page
+    page.goto("/rows")
+    pick_row_kind(page, "Seasonal")
+    page.get_by_role("link", name="Set every option yourself").click()
+    expect(page.locator("li[data-season]")).to_have_count(3, timeout=LOAD)
+    # Tall enough that nothing scrolls, so the save bar stays off the parts photographed.
+    page.set_viewport_size({"width": 1100, "height": 3200})
+    # Folded away: its ready-made seasons say "too few films" of this small demo library.
+    page.locator("summary", has_text="Add more seasons").click()
+    page.wait_for_timeout(1500)
+
+    def part(*elements) -> Image.Image:
+        boxes = [element.bounding_box() for element in elements]
+        left, top = min(b["x"] for b in boxes) - 8, min(b["y"] for b in boxes) - 8
+        right = max(b["x"] + b["width"] for b in boxes) + 8
+        bottom = max(b["y"] + b["height"] for b in boxes) + 8
+        png = page.screenshot(clip={"x": left, "y": top, "width": right - left, "height": bottom - top})
+        return Image.open(io.BytesIO(png)).convert("RGB")
+
+    name_box = page.get_by_label("Name", exact=True)
+    seasons = page.get_by_role("heading", name="Seasons", exact=True)
+    ticked = page.get_by_role("group", name="Seasons")
+    when = page.get_by_role("heading", name="When this row shows").locator("..")
+    name_label = page.get_by_text("Name", exact=True).first
+    on_plex = page.locator("div.flow-root", has_text="On Plex")
+    pieces = [part(name_label, name_box), part(on_plex), part(seasons, ticked), part(when)]
+    stack(pieces, gap=24).save(shot_path("seasonal-row.webp"), "WEBP", quality=88, method=6)
 
 
 @skip_unless_capturing
@@ -512,6 +532,128 @@ def test_capture_agent_row_screenshot(shot_page: Page, app: ShortlistApp, monkey
     page.evaluate("window.scrollTo(0, 0)")
     page.wait_for_timeout(1200)
     _shot(page, "agent-row.webp")
+
+
+ASK_QUESTION = "Why did sarah get Whiplash?"
+
+
+def _calls(name: str, arguments: dict) -> AgentTurn:
+    return AgentTurn(text="", calls=(ToolCall(f"call-{name}", name, arguments),), stop="tools", raw=None)
+
+
+class AskScript:
+    """The AI behind the Ask panel: it looks sarah's pick up, then answers from what the look-up returned.
+
+    The answer is built from the tool result, so the picture cannot give a reason Shortlist did not record.
+    """
+
+    supports_tools = True
+    last_tokens = 900
+
+    def __init__(self, sarah_id: int) -> None:
+        self.sarah_id = sarah_id
+        self.answer = ""
+
+    def converse(self, system, conversation, tools, *, max_tokens: int = 8000) -> AgentTurn:
+        if len(conversation) == 1:
+            return _calls("shortlist_find_picks", {"person": "sarah", "title": "Whiplash"})
+        found = json.loads(conversation[-1][0].text)
+        (pick,) = [pick for pick in found.get("result", found)["picks"] if pick["in_the_row_now"]]
+        self.answer = (
+            f"Whiplash is in sarah's **{pick['row']}** row. The reason Shortlist recorded is "
+            f"\u201c{pick['reason']}\u201d.\n\n[See sarah's rows](/users/{self.sarah_id})"
+        )
+        return AgentTurn(text=self.answer, calls=(), stop="done", raw=None)
+
+
+@skip_unless_capturing
+def test_capture_ask_shortlist_screenshot(shot_page: Page, app: ShortlistApp, monkeypatch) -> None:
+    build_real_rows(app)
+    sarah = app.users_by_name()["sarah"]["id"]
+    script = AskScript(sarah)
+    monkeypatch.setattr(ask_routes, "saved_curator", lambda *_args, **_kwargs: script)
+    app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
+
+    page = shot_page
+    page.goto(f"/users/{sarah}")
+    expect(page.locator("main").get_by_text("Because you watched").first).to_be_visible(timeout=LOAD)
+    # The panel is as tall as the window and the conversation is short, so the window is too. The narrow rail
+    # still fits in it.
+    page.get_by_role("button", name="Collapse sidebar").click()
+    page.set_viewport_size({"width": VIEWPORT["width"], "height": 620})
+    page.evaluate("window.scrollTo(0, 0)")
+    page.get_by_role("button", name="Ask Shortlist").click()
+    panel = page.get_by_role("dialog", name="Ask Shortlist")
+    panel.get_by_role("button", name="OK", exact=True).click()
+    panel.get_by_label("Your question").fill(ASK_QUESTION)
+    panel.get_by_role("button", name="Send").click()
+    expect(panel.get_by_role("link", name="See sarah's rows")).to_be_visible(timeout=LOAD)
+    assert "Because you watched GoodFellas" in script.answer
+    page.wait_for_timeout(1200)
+    _shot(page, "ask-shortlist.webp")
+
+
+LIBRARY_REQUEST = "A tense thriller for tonight"
+
+#: Films in the fake library that are thrillers, each with a reason that is true of the film.
+THRILLERS = {
+    "Se7en (1995)": "Two detectives hunt a killer who works through the seven deadly sins.",
+    "Prisoners (2013)": "A father takes the search for his missing daughter into his own hands.",
+    "Sicario (2015)": "An FBI agent is drawn into a shadowy operation against a drug cartel.",
+    "No Country for Old Men (2007)": "A man who takes drug money is hunted by a relentless killer.",
+    "Nightcrawler (2014)": "A freelance cameraman goes further and further for crime footage.",
+    "Heat (1995)": "A detective and a master thief close in on each other.",
+    "The Departed (2006)": "An undercover officer and a police mole race to unmask each other.",
+    "Drive (2011)": "A getaway driver helps a neighbour and a robbery goes badly wrong.",
+}
+
+
+class ThrillerScript:
+    """The AI behind Let AI pick: it checks which thrillers the library holds, then lists those."""
+
+    name = "anthropic"
+    can_complete = True
+    supports_tools = True
+    last_tokens = 1200
+
+    def converse(self, system, conversation, tools, *, max_tokens: int = 8000) -> AgentTurn:
+        if len(conversation) == 1:
+            return _calls("check_titles", {"names": list(THRILLERS)})
+        ids = {title: i for i, title in re.findall(r"^(m\d+) \| ([^|]+?) \|", conversation[-1][0].text, re.MULTILINE)}
+        return _calls(
+            "build_row",
+            {
+                "name": "Tense tonight",
+                "idea": "Thrillers that keep the pressure on.",
+                "titles": [{"id": ids[title], "reason": reason} for title, reason in THRILLERS.items()],
+            },
+        )
+
+
+def _installed_library(route: Route) -> None:
+    """Show the library status as the Docker image would: the test app has no title model and no Plex socket."""
+    response = route.fetch()
+    status = response.json()
+    route.fulfill(response=response, json={**status, "problem": None, "live": True, "ready": status["titles"]})
+
+
+@skip_unless_capturing
+def test_capture_library_screenshot(shot_page: Page, app: ShortlistApp, monkeypatch) -> None:
+    script = ThrillerScript()
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", lambda provider, **_: script)
+    app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
+    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
+    assert app.wait_for_job(job["id"])["status"] == "done"
+
+    page = shot_page
+    page.route(re.compile(r"/api/library/status$"), _installed_library)
+    page.goto("/library?tab=ai&media=movie")
+    page.get_by_label("What are you looking for?").fill(LIBRARY_REQUEST)
+    page.get_by_role("button", name="Find titles").click()
+    expect(page.get_by_role("list", name="Titles").get_by_role("listitem")).to_have_count(len(THRILLERS), timeout=LOAD)
+    page.wait_for_timeout(1200)
+    _fit_viewport(page)
+    _shot(page, "library.webp")
 
 
 @skip_unless_capturing

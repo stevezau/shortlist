@@ -5,13 +5,36 @@ permalink: /llms-full.txt
 ---
 # Shortlist
 
-> Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server their
-> own recommendation rows (Picked for You, Because you watched, seasonal picks, the titles they asked
-> for), built from what they watched and hidden from everyone else. One Docker container, no AI key
-> required. Website: https://shortlistapp.dev/
+> Shortlist helps everyone on your Plex server find something to watch. Each person gets their own rows on
+> their Plex Home screen (Picked for You, Because you watched, Watch it again, seasonal rows), picked from
+> your library using what they've watched. People you share with don't see each other's rows. Free, open
+> source, self-hosted, one Docker container, no AI needed. Website: https://shortlistapp.dev/
 
-Plex's built-in recommendation shelves are identical for every account on the server. Shortlist builds
-different rows for each person on their own Home screen.
+Plex has no row picked from what one person watches. Some built-in rows leave out what a person has seen (Top Unplayed
+Movies), and its newest one, Popular in Your Libraries, shows what is most watched on the whole server.
+
+## What it does
+
+In the stable release:
+
+- Rows for each person: Picked for You, Because you watched, Watch it again, and rows for what they asked for or
+  have on their Plex Watchlist. Shared rows: Popular on this server and seasonal rows.
+- Seasonal rows for Christmas, Halloween, Valentine's Day, twenty other holidays and film days, and your own
+  dates, shown for the season and hidden afterwards.
+- A row from a sentence, with an AI connected.
+- Requests for missing titles to Radarr, Sonarr or Overseerr (Jellyseerr, Seerr), with an approval inbox.
+- A dashboard of what people watched from their rows.
+- Access for an AI assistant over MCP.
+
+In the `:dev` image until the next release:
+
+- Movie night: pick who is watching and get films none of them has seen, in a row that is removed afterwards.
+- Requests from people's Plex Watchlists, with your approval if you want it and a weekly limit for each person.
+- An email with a few titles for each person.
+- AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
+- Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
+- Similar titles found by comparing descriptions in your own library, on your server.
+- Sign-in with OpenRouter or a ChatGPT plan, and single sign-on for the owner.
 
 ## Install
 
@@ -30,8 +53,8 @@ nothing to Plex. Install guide: https://shortlistapp.dev/getting-started/
 
 ## How it differs from other tools
 
-Kometa, SuggestArr and Recommendarr are server-wide: Kometa builds library-wide collections from YAML
-rules, and the other two request new content. Shortlist builds different rows for each person from that
+Kometa, SuggestArr and Recommendarr are server-wide: Kometa builds collections from YAML rules, and the other two
+request new content. Shortlist builds different rows for each person from that
 person's own watch history and hides each row from every other account. Comparison:
 https://shortlistapp.dev/plex-recommendation-tools/
 
@@ -49,8 +72,9 @@ current filter and keeps everything else, except on an account that has left the
 ## Key facts
 
 - License: MIT. Free, nothing phones home.
-- AI is optional. The built-in picker needs no keys. Options: a ChatGPT plan or OpenRouter sign-in, an API
-  key for Anthropic Claude, OpenAI GPT or Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
+- AI is optional. The built-in picker needs no keys. Options: an API key for Anthropic Claude, OpenAI GPT or Google
+  Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). In `:dev` until the next
+  release: signing in with a ChatGPT plan or OpenRouter.
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".
 - Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
@@ -64,10 +88,10 @@ current filter and keeps everything else, except on an account that has left the
 
 Every page of the Shortlist documentation, in the site's own reading order. The index version of this file is at https://shortlistapp.dev/llms.txt.
 
-# Every person on your Plex server gets their own recommendations
+# Plex recommendations for each person on your server
 Source: https://shortlistapp.dev/
 
-Shortlist is a free, open-source, self-hosted tool that adds personal recommendation rows to Plex, built from each person's watch history and hidden from everyone else.
+Help everyone on your Plex server find something to watch. Shortlist gives each person their own rows on their Plex Home screen, picked from your library using what they've watched. Free and self-hosted.
 
 ---
 
@@ -123,6 +147,23 @@ services:
 
 Add `SHORTLIST_DRY_RUN=1` under `environment:` to see every change it would make while writing
 nothing to Plex (see [Trying it safely](#trying-it-safely)).
+
+## Install on Windows
+
+Shortlist has no Windows installer. It runs in Docker Desktop, which is
+[free for personal use](https://docs.docker.com/subscription/desktop-license/).
+
+1. [Install Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) and start it. That page lists
+   the Windows versions it supports. It needs 8 GB of memory.
+2. Make a folder for Shortlist, such as `C:\shortlist`, and save the `docker-compose.yml` above in it.
+3. Open a terminal in that folder and run `docker compose up -d`.
+4. Open `http://localhost:5959` and follow the wizard. If Plex is on the same PC and the wizard can't reach it, type
+   `http://host.docker.internal:32400` as the **Server address**
+   ([more on this](https://shortlistapp.dev/guides/troubleshooting/#shortlist-cant-reach-plex)).
+5. In Docker Desktop, open **Settings → General** and turn on **Start Docker Desktop when you sign in to your computer**.
+   It is off at first, and Shortlist stops when Docker Desktop does.
+
+After a restart, Shortlist starts again once someone signs in to Windows.
 
 ## Other ways to install
 
@@ -1458,6 +1499,9 @@ You get titles from your library with a reason for each. Under **What it looked 
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
+Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
+Library → Let AI pick, after a request for anyone.
+
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
 
@@ -1955,10 +1999,10 @@ and Gemini include input they served from their own prompt cache, which they bil
 
 ---
 
-# Requests
+# Request missing movies with Radarr, Sonarr or Overseerr
 Source: https://shortlistapp.dev/guides/requests/
 
-Let Shortlist ask Radarr or Sonarr for titles your people want that the library doesn't have yet, with an approval inbox and rules for every request.
+Let Shortlist send titles your library doesn't have to Radarr, Sonarr or Overseerr. They come from what people watch or from their Plex Watchlists, and you can approve each one first.
 
 ## Requests (Radarr / Sonarr, or Overseerr)
 
@@ -2336,6 +2380,8 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.
 
+Other tools do this too, and faster: see [Plex Watchlist requests](https://shortlistapp.dev/plex-watchlist-requests/).
+
 Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
@@ -2604,8 +2650,11 @@ Work down this list:
 
 ### Rows not appearing for anyone
 
-New rows can sit low on the screen, so people may need to scroll or pin the row with "Manage Home
-Screen" on their client. Press **Check and fix rows on Plex** (Activity → Jobs) to confirm the rows are
+Plex shows a library's rows on someone's Home screen only if they have made that library a
+[favorite](https://support.plex.tv/articles/manage-favorite-libraries/), the heart beside its name in their Plex app.
+Older apps call this pinning the library. Each person does it once for each library.
+
+New rows can also sit low on the screen, so people may need to scroll. Press **Check and fix rows on Plex** (Activity → Jobs) to confirm the rows are
 where they should be.
 
 ### A row is missing and you didn't switch it off
@@ -5436,83 +5485,29 @@ version in [Requirements](https://shortlistapp.dev/getting-started/#requirements
 # Plex how-to guides
 Source: https://shortlistapp.dev/plex-how-to/
 
-How Plex handles recommendations and per-user rows, how to build rows from each person's watch history yourself, and where the manual methods stop scaling.
+What Plex does about recommendations, watch history, per-user rows, Watchlist requests and seasonal films, and how far you can get by hand.
 
-These pages explain what Plex itself does about recommendations and per-user rows, and how far you
-can get by hand. For Shortlist's own screens, see the [Guides](https://shortlistapp.dev/guides/).
+These pages explain what Plex does by itself, how far you can get by hand, and which tools do the rest. For Shortlist's
+own screens, see the [Guides](https://shortlistapp.dev/guides/).
 
 | The question                                          | The page                                                                    |
 | ----------------------------------------------------- | --------------------------------------------------------------------------- |
 | My recommendations are bad. What can I change?        | [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/)      |
-| Can Plex recommend things based on what I've watched? | [Watch history](#what-plex-does-with-watch-history)                         |
-| How do I get rows that feel like Netflix's?           | [Netflix-style rows](#netflix-style-rows)                                   |
-| Can each user have their own home screen rows?        | [Per-user collections](https://shortlistapp.dev/plex-per-user-collections/)                        |
+| Where do I see watch history, and can Plex recommend from it? | [Plex watch history](https://shortlistapp.dev/plex-recommendations-watch-history/)         |
 | Can I make a collection only one person can see?      | [Per-user collections](https://shortlistapp.dev/plex-per-user-collections/)                        |
-| Can Kometa give each user their own recommendations?  | [Kometa in the tools comparison](https://shortlistapp.dev/plex-recommendation-tools/#kometa)       |
+| Can people request films from their Plex Watchlist?   | [Watchlist requests](https://shortlistapp.dev/plex-watchlist-requests/)                            |
+| How do I get Christmas or Halloween rows?             | [Christmas and Halloween rows](https://shortlistapp.dev/plex-christmas-halloween-rows/)            |
+| What should we watch tonight?                         | [Pick a film for a group](https://shortlistapp.dev/plex-movie-night/)                              |
+| How do I get rows that feel like Netflix's?           | [Netflix-style rows](#netflix-style-rows)                                   |
 | Does AI help here?                                    | [AI recommendations for Plex](https://shortlistapp.dev/plex-ai-recommendations/)                   |
 | Which tool should I install?                          | [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/)          |
-
-## What Plex does with watch history
-
-Plex records watch history per account, but it only uses it in two places.
-
-- Continue Watching and Up Next are personal. They only contain things you have already started.
-- Discover suggestions are personal, but they mostly point at streaming services, not your library. The
-  setting that controls them is in your Plex account profile, not on the server.
-
-Every other row on the server is the same for everyone with access to the library: Recommended, Home
-shelves, genre rows, Recently Added and anything an admin has published. No Plex setting changes that.
-
-The one thing Plex does evaluate per account is the share filter, including its label restrictions.
-That is what makes a per-user row possible. [Per-user collections](https://shortlistapp.dev/plex-per-user-collections/)
-covers it.
-
-## Build rows from watch history yourself
-
-The history exists and you can read it per person. There are two routes:
-
-- Ask the Plex server directly with each share's own access key. When someone accepts a share, it
-  comes with a key that identifies them, so history read with it is that person's. Shortlist uses this
-  route.
-- [Tautulli](https://tautulli.com/), if you run it, keeps per-user history and exposes it over its API.
-
-From there the job is: take what a person watched, find similar titles that are already in your
-library, drop anything they have seen, and put the result in a collection. Similarity usually comes
-from [TMDB](https://www.themoviedb.org/) (shared genres, keywords, cast, crew) or a service like
-Trakt, optionally with an AI model ranking the shortlist at the end.
-
-The collection you just built is visible to everyone with access to that library. Hiding it from
-everyone but one person is covered in [per-user collections](https://shortlistapp.dev/plex-per-user-collections/).
-
-A usable result needs these:
-
-- Every pick exists in your library. Candidates come from your library, not from a model's memory
-  (see [AI recommendations](https://shortlistapp.dev/plex-ai-recommendations/)).
-- History is read per person. Using the admin's history for everyone gives one set of picks under
-  several names.
-- Rows change and each pick says why. See [Netflix-style rows](#netflix-style-rows).
-- New people with no history get a fallback such as library-popular or recently added titles, not an
-  empty row.
-
-Sarah's Home screen in Plex: Movies Picked for You (Fight Club, Parasite, Whiplash, Forrest Gump, Se7en) and TV Shows Picked for You (Severance, The Bear, Succession, Better Call Saul, True Detective).
-
-Mike's Home screen in Plex on the same server: TV Shows Picked for You (The Expanse, Peaky Blinders, Ted Lasso, Sherlock, Black Mirror), and none of Sarah's rows.
-
-Two accounts, one server, one library. Each row carries its owner's label, such as shortlist_sarah, and every other account's share filter excludes it.
-
--
-Fight ClubBecause you watched GoodFellas: more crime and dramaSarah's movies row
--
-SeveranceBecause you watched The Wire: more drama and crimeSarah's TV row
--
-The ExpanseBecause you watched Breaking Bad: more drama and crimeMike's TV row
-
-Each pick, the watch that earned it, and whose row it is in.
 
 ## Netflix-style rows
 
 Netflix-style rows have four parts: different rows per person, a stated reason on each, rows that
 change, and titles you can play now. Your library already covers the last one.
+[Building them from watch history](https://shortlistapp.dev/plex-recommendations-watch-history/#recommendations-from-each-persons-history) covers
+the first.
 
 - Name the row after its reason. A collection has a title and a summary, so a row can be called
   "Because you watched Arrival" with a summary for each pick. The reason is also how you debug a bad pick.
@@ -5531,25 +5526,39 @@ Label hiding needs a recent Plex Media Server and Plex Pass. See [Requirements](
 # How to improve Plex recommendations
 Source: https://shortlistapp.dev/improve-plex-recommendations/
 
-What the Manage Recommendations menu changes, which Plex settings are worth touching, how far smart collections get you, and what to do when none of it helps.
+Which rows to turn on in Manage Recommendations, how to make a smart collection that hides what each person has watched, and what Plex can't do by itself.
 
-Most of what people try (reordering rows, toggling Manage Recommendations, rebuilding metadata) changes
-which rows appear, not what is in them. Plex's library rows are not personalised, so no setting makes
-them better at suggesting things to a particular person.
+Start with **Manage Recommendations** to choose which rows people see, then add a few smart collections. No setting
+makes Plex suggest titles because of what someone watched. For that you need
+[a row built from their history](https://shortlistapp.dev/plex-recommendations-watch-history/#recommendations-from-each-persons-history).
 
-This page is about the rows on your own server: Recommended, the Home shelf and genre rows. Discover is
-personal but mostly points at streaming services. See
-[Plex how-to](https://shortlistapp.dev/plex-how-to/#what-plex-does-with-watch-history).
+This page is about the rows on your own server. **Discover** suggestions are personal, but mostly point at streaming
+services.
 
 ## What Manage Recommendations does
 
-Open a library → **Manage Recommendations**. You get the list of rows on the Recommended shelf, and
-you can reorder them, hide them, and choose whether each appears on Home, on the library's
-Recommended tab, or both.
+In Plex Web, open **Settings → Libraries** under your server's name, hover over a library and choose **Manage
+Recommendations**. Each row has three boxes:
 
-It changes which rows exist and their order, for everyone with access to that library. It doesn't
-change what is inside them. Use it to hide rows you don't need: if you have no music videos, hide
-that row, and if Recently Added dominates your Home, move it down.
+- **Library Recommended**: the library's own Recommended tab.
+- **Home**: your Home screen.
+- **Shared Users' Home**: the Home screen of everyone you share with.
+
+Drag rows to change their order. Your choices apply to everyone, and you can't change which titles a built-in row
+picks. Use it to hide rows nobody needs, and to move **Recently Added** down if it takes over your Home screen.
+
+Rows worth turning on for Home:
+
+- **Top Unplayed Movies** leaves out what each person has watched.
+- **Top Movies in (Genre)** and **Top Movies by (Actor or Director)** keep changing the genre and the name.
+- **Popular in Your Libraries** shows what people on your server have been watching. It needs Plex Media Server 1.43.3
+  or newer. Its number of weeks is under **Settings → Library**, and 0 turns it off.
+- **Seasonal Movies** appears at some times of year. See
+  [Christmas and Halloween rows](https://shortlistapp.dev/plex-christmas-halloween-rows/).
+
+A library's rows reach someone's Home screen only if they have made that library a
+[favorite](https://support.plex.tv/articles/manage-favorite-libraries/), the heart beside its name in their Plex app. Older
+apps call this pinning. If a friend sees none of your rows, ask them to check that first.
 
 ## Other settings worth changing
 
@@ -5578,16 +5587,17 @@ AND Year >= 2015
 Build a handful ("highly rated thrillers", "under 100 minutes", "90s action", "recently added
 documentaries") and your Home shelf gets some shape. For many servers this is enough.
 
-The filter runs against the library, not the person watching, so `Unplayed` means unplayed by the admin
-account. Everyone sees the same thriller row, including people who have watched all of it.
+**Unplayed** can mean two things. A smart collection filters either by the server owner's watched marks or by those of
+the person looking at it. To choose, edit the collection, open **Advanced** and set **Collection filtering based on** to
+**User currently viewing the content**. Then nobody is shown a thriller they've already watched. It needs Plex Media
+Server 1.25.6 or newer.
+
+Showing a collection on Home or Recommended needs Plex Pass on the server owner's account.
 
 ## What none of this fixes
 
-- Suggestions of things someone has already seen. Watched state is per account, and library rows are
-  not. Only Continue Watching and Up Next follow the person watching.
-- Everyone seeing the same suggestions. No setting changes that.
-- A row that knows what one person likes. Nothing on the server reads one person's history to build
-  them a row.
+A smart collection can hide what someone has watched, but it can't learn what they like. Everyone still gets the same
+thrillers, in the same order, minus the ones they've seen. No row on the server is built from one person's taste.
 
 Closing that gap means reading each person's watch history, building them a collection from titles
 already in your library, and hiding it from every other account with a label restriction on their
@@ -5607,90 +5617,142 @@ docker run -d --name shortlist -p 5959:5959 \
 
 ## Related
 
-- [Plex how-to: building rows from watch history](https://shortlistapp.dev/plex-how-to/#build-rows-from-watch-history-yourself)
+- [Plex watch history](https://shortlistapp.dev/plex-recommendations-watch-history/): where to see it, and building rows from it
 - [Per-user collections](https://shortlistapp.dev/plex-per-user-collections/)
 - [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/)
+
+---
+
+# Plex watch history, and what Plex uses it for
+Source: https://shortlistapp.dev/plex-recommendations-watch-history/
+
+Where to see your own and everyone else's Plex watch history, which rows use it, and how to get recommendations based on what each person has watched.
+
+## Where to see watch history
+
+Your own:
+
+- **On your profile.** Select your picture, then your profile. **Watch History** lists what you've played or marked as
+  watched, on any server. Titles from a personal server are included only if you turn on
+  **Settings → Account → Sync My Watch State and Ratings**.
+
+Everyone's, if you own the server:
+
+- **In Plex Web**, open **Settings → Dashboard** under your server's name. **Play History** can be filtered by
+  person and by film or show, and **View Full History** opens the whole list. It needs Plex Pass.
+- **In [Tautulli](https://tautulli.com/)**, a free monitoring app. It keeps its own record from the day you install it.
+
+What other people see on someone's profile depends on that person's
+[privacy settings](https://support.plex.tv/articles/profile/).
+
+## What Plex uses it for
+
+Plex keeps watch history for each account, and on your server these follow the person watching:
+
+- **Continue Watching** holds what they've already started.
+- **Top Unplayed Movies**, on a movie library's **Recommended** tab, leaves out what they've watched.
+- **Start Watching** and **Rediscover**, in a TV library, hold shows they haven't begun and shows they left a while ago.
+- An **Unplayed** filter shows their own list. A smart collection
+  [can do the same](https://shortlistapp.dev/improve-plex-recommendations/#smart-collections).
+
+**Discover** suggestions are personal too, but mostly point at streaming services and not your library. **Popular in Your
+Libraries** counts what everyone on the server watched and shows it to all of them.
+
+What's missing is a row that suggests something new because of what a person watched. Plex users have
+[asked for one since 2018](https://forums.plex.tv/t/recommendation-based-on-previously-watched-rated/279808).
+
+## Recommendations from each person's history
+
+[Shortlist](https://github.com/stevezau/shortlist), the tool this site is about, does this on a schedule. Other tools do
+parts of it, and [the comparison](https://shortlistapp.dev/plex-recommendation-tools/) covers them. To build it yourself:
+
+1. Read the history for one person. Either ask the Plex server with the access key that comes with that person's
+   share, or read it from Tautulli. Using the admin's history for everyone gives one set of picks under several names.
+2. Find titles like the ones they finished. [TMDB](https://www.themoviedb.org/) is the usual source, through shared
+   genres, keywords, cast and crew. An AI model can rank the list at the end
+   ([what works and what doesn't](https://shortlistapp.dev/plex-ai-recommendations/)).
+3. Keep only titles that are in your library and that they haven't seen.
+4. Put the result in a collection and say why each title is there.
+5. [Hide the collection from everyone else](https://shortlistapp.dev/plex-per-user-collections/). Until you do, the whole server sees it.
+
+People with no history need something else in their row, such as recently added or popular titles.
+
+Sarah's Home screen in Plex: Movies Picked for You (Fight Club, Parasite, Whiplash, Forrest Gump, Se7en) and TV Shows Picked for You (Severance, The Bear, Succession, Better Call Saul, True Detective).
+
+Mike's Home screen in Plex on the same server: TV Shows Picked for You (The Expanse, Peaky Blinders, Ted Lasso, Sherlock, Black Mirror), and none of Sarah's rows.
+
+Two people on one server, each with rows built by Shortlist from what they watched. Pictures here are from a test library.
+
+-
+Fight ClubBecause you watched GoodFellasSarah's movies row
+-
+SeveranceBecause you watched ChernobylSarah's TV row
+-
+The ExpanseBecause you watched Breaking BadMike's TV row
+
+Each pick, the watch that earned it, and whose row it is in.
+
+  Shortlist does this for you
+  Shortlist builds each person's rows nightly from their own watch history and hides them from other accounts with share filters.
+  Sarah's page in Shortlist, with the reason for each pick.
+```
+docker run -d --name shortlist -p 5959:5959 \
+  -e TZ=Etc/UTC -e PUID=1000 -e PGID=1000 \
+  -v /path/to/shortlist/config:/config \
+  --restart unless-stopped \
+  ghcr.io/stevezau/shortlist:latest
+```
+  Getting started
+
+## Related
+
+- [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/): the settings to change first
+- [Netflix-style rows on Plex](https://shortlistapp.dev/plex-how-to/#netflix-style-rows)
+- [How a row is filled](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/) in Shortlist
 
 ---
 
 # Make a Plex collection visible to one user
 Source: https://shortlistapp.dev/plex-per-user-collections/
 
-Plex has no per-user collections or per-user home screen rows, but label restrictions on share filters get you there. What managed users, pinned sources and published collections change, the manual steps, the ordering mistake that leaks, and what it costs at your server's size.
+Label the collection, exclude that label on every other account, then publish it. The steps in Plex Web, the order that avoids showing it to the wrong people, what can't be hidden, and the work it takes on a bigger server.
 
-Plex has no per-user collections, but it has label restrictions. Give the collection a label, then
-tell every other account to exclude that label. The collection is then hidden from every other
-supported account. The [server owner and some restriction profiles](#two-things-to-watch-out-for) are
-exceptions.
+Give the collection a label, exclude that label on every other account you share with, then publish it. Plex has no
+per-user collections, but it does check these label rules for each account.
 
-You need Plex Pass on the admin account and Plex Media Server 1.43.2.10687 or newer. Label hiding
-works on the Home and Recommended shelves from 1.43.1 and on Related rows from 1.43.2.10687. On an older
-server the exclusion is ignored on those shelves and the collection leaks. Check your version under
-**Settings → General**.
-
-## Why there is no direct setting
-
-Plex collections belong to a library, not to a user. Everyone with access to a library sees every
-collection in it. What Plex does have is a per-share content filter, which restricts what a person sees
-by rating, genre or label, and is evaluated per account.
-
-## What the admin and each account control
-
-Managed users (Settings → Users & Sharing) get separate watch history and content restrictions, but
-they see the same library shelves as everyone else.
-
-**Manage Recommendations** (library → **Manage Recommendations**) sets which rows appear on the
-Recommended shelf and in what order, for everybody.
-
-Publishing a collection promotes it to Home or Recommended for every shared user who can see
-that library. The publishing screen has no per-account targeting.
-
-Each user can pin libraries and reorder them in their own sidebar, but they all choose from the same
-rows. Nobody can make a row with different titles for different people through the Plex UI.
+You need Plex Pass on the server owner's account and Plex Media Server 1.43.2.10687 or newer. Older versions ignore the
+rule on some screens, so other people would see the collection. Your version is under **Settings → General**.
 
 ## The manual method
 
-For a single collection shared with a single person:
+This makes a collection only Alice can see. Do the steps in this order. If you publish first, everyone you share with
+can see the collection until you finish.
 
-1. Label the collection. In Plex Web, open the collection → **Edit** → **Tags** → add a label,
-   such as `picks_alice`. Use a prefix nothing else uses, so you can tell your labels from ones Kometa
-   or another tool manages.
-2. Exclude that label from everyone else. Go to **Settings → Users & Sharing**. For every other
-   account with access to that library, edit their library access and add `picks_alice` to **Exclude
-   Labels** under the per-library restrictions. The wording shifts between Plex versions.
-3. Leave Alice's own share alone. She is the one person who should not have the exclusion.
+1. Create the collection and leave it off every screen. Don't use **Visible On** yet.
+2. Label it. In Plex Web, open the collection → **Edit** → **Tags** and add a label, such as `picks_alice`. Use a
+   prefix nothing else uses, so you can tell your labels from ones Kometa or another tool manages.
+3. Hide that label from everyone else. Go to **Settings → Users & Sharing**. For every account except Alice's
+   that has the library, edit their library access and add `picks_alice` to **Exclude Labels** in the restrictions. The
+   wording shifts between Plex versions.
+4. Publish it. In the collection's **⋮** menu choose **Visible On**, then **Shared Users' Home**.
+5. Sign in as someone other than Alice, and not as the owner, and check that it's gone from their Home screen and from the
+   library's **Collections** tab.
+
+Between steps 2 and 3 the collection is on nobody's Home screen, but it is listed in the library's **Collections** tab.
+Keep the gap short.
 
 ### Two things to watch out for
 
-The server owner can't be restricted. Plex doesn't apply share filters to the admin account, so
-you see every labelled collection on the server whatever you do. Check your work from a non-owner
-test account. Plex also refuses label restrictions on an account with a restriction profile (Little Kid,
-Older Kid or Teen), so you can't hide the collection from that account.
+The server owner can't be restricted, so you see every labelled collection whatever you do. Plex also refuses label
+restrictions on an account with a restriction profile (Little Kid, Older Kid or Teen), so you can't hide the collection
+from that account.
 
 Movies and TV need separate rows. A collection lives in one library, and Plex keeps label
 restrictions for a movie library and a TV library as two separate settings. A private row of films
 and one of shows is two collections with the same label. A collection holding the wrong type for its
 library matches neither setting, so it can't be hidden from anyone.
 
-## Order matters, or it leaks
-
-Creating the collection and then adding the exclusions leaves a window where the collection is
-visible on the Home screen of everyone you share with. On a server with 40 users, 39 people can see
-a row built from someone else's viewing. Plex clients cache shelves, so fixing it a minute later
-doesn't always un-show it.
-
-The safe order:
-
-1. Create the collection unpromoted, so it is on no shelf.
-2. Label it.
-3. Merge the `label!=` exclusion into every other account's share filter.
-4. Promote it to Home or Recommended.
-
-Keep the gap between steps 1 and 3 short. An unpromoted collection is off every shelf, but it is
-still listed in the library's **Collections** tab for any account whose filter doesn't exclude it
-yet.
-
-### Merge the filter, never rebuild it
+### If you do it with a script
 
 Plex stores a share filter as one string for movies and one for TV, like:
 
@@ -5702,20 +5764,30 @@ Read what is there and add your label to the `label!=` list. Overwriting the str
 removes someone's parental-control restriction or another tool's rules. Leave every other condition
 as it was, and note the original values before your first change so you can restore them.
 
-## What it costs at your server's size
+## The work it takes on a bigger server
 
-Each private row needs an exclusion on every other account. For **n** users with one row each,
-that's **n × (n−1)** share-filter entries:
+Each private row needs an exclusion on every other account. For **n** people with one row each,
+that's **n × (n−1)** entries to maintain:
 
-| Users | Filter entries to maintain |
-| ----- | -------------------------- |
-| 3     | 6                          |
-| 10    | 90                         |
-| 20    | 380                        |
-| 40    | 1,560                      |
+| People | Entries to maintain |
+| ------ | ------------------- |
+| 3      | 6                   |
+| 10     | 90                  |
+| 20     | 380                 |
+| 40     | 1,560               |
 
-Adding a user touches every existing share. Films and shows are separate collections, so a second
-row type doubles it. Every nightly rebuild walks the whole matrix again.
+Someone new on the server means a change to every existing share. Films and shows are separate collections, so having both
+doubles it.
+
+## Why there is no direct setting
+
+Plex collections belong to a library, not to a person. Everyone with access to a library sees every collection in it,
+and the menus that look like they would help apply to everybody:
+
+- **Manage Recommendations** sets which rows appear, and in what order, for you and for all shared users together.
+- **Visible On** publishes a collection to your own Home screen, everyone else's, or both. It can't name one person.
+- Managed users get their own watch history and content restrictions, but the same library rows.
+- Each person can pin and reorder libraries in their own app. They all choose from the same rows.
 
   Shortlist does this for you
   Shortlist builds each person's rows nightly from their own watch history and hides them from other accounts with share filters.
@@ -5732,11 +5804,267 @@ docker run -d --name shortlist -p 5959:5959 \
 ## Related
 
 - [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/): the settings to change first
-- [Plex how-to](https://shortlistapp.dev/plex-how-to/#build-rows-from-watch-history-yourself): where the titles in the row come from
+- [Plex watch history](https://shortlistapp.dev/plex-recommendations-watch-history/#recommendations-from-each-persons-history): choosing titles for one person
 - [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/): which project fits which server
 - [FAQ: how is this private?](https://shortlistapp.dev/faq/#how-is-this-private-plex-doesnt-have-per-user-collections)
 - [Getting started](https://shortlistapp.dev/getting-started/): install and the setup wizard
 - [Reference](https://shortlistapp.dev/reference/): settings, the API, and how Shortlist decides things
+
+---
+
+# Request movies and shows from a Plex Watchlist
+Source: https://shortlistapp.dev/plex-watchlist-requests/
+
+Plex doesn't send Watchlists to Radarr or Sonarr by itself. How to do it with Seerr, Pulsarr, Radarr's and Sonarr's own lists or Shortlist, and what each one needs from the people on your server.
+
+Someone adds a film to their Watchlist in the Plex app, and it turns up on your server. Plex can't do that alone,
+so another tool has to read the Watchlists and pass the titles to Radarr or Sonarr.
+
+| Your situation                                                     | Use                                                      |
+| ------------------------------------------------------------------ | -------------------------------------------------------- |
+| Your people already sign in to Seerr                               | [Seerr's Watchlist setting](#seerr)                      |
+| You want people to ask from the Plex app, with no other login      | [Pulsarr](#pulsarr)                                      |
+| Only your own Watchlist matters                                    | [The list built into Radarr and Sonarr](#radarr-and-sonarr) |
+| You also want each person shown titles they might like to ask for  | [Shortlist](#shortlist)                                  |
+
+## Check the privacy settings first
+
+A Watchlist belongs to a person's Plex account, and each person decides who can see it. Pulsarr, Ombi and Shortlist
+read Watchlists as the server owner, so two things have to be true:
+
+- The person is your **friend** on Plex. Sharing a library with someone and being their friend are separate.
+- Their Watchlist is visible to friends. In Plex they open their
+  [profile](https://support.plex.tv/articles/profile/), then the privacy settings, and set Watchlist to **Friends Only** or
+  wider. A private Watchlist looks the same as an empty one.
+
+Seerr signs in as each person, so neither applies there.
+
+Managed accounts in a Plex Home can't sign in by themselves, so don't expect any of these tools to read their lists.
+
+## Seerr
+
+[Seerr](https://docs.seerr.dev/using-seerr/plex/watchlist-auto-request/) replaces Overseerr and Jellyseerr. If you
+still run Overseerr, move to Seerr: Overseerr is archived and gets no more updates.
+
+1. The person signs in to Seerr once with their Plex account.
+2. You open **Users**, choose the person, then **Permissions**, and turn on **Auto-Request**,
+   **Auto-Request Movies** and **Auto-Request Series**.
+3. The person opens their own profile settings in Seerr and turns on **Auto-Request Movies** and
+   **Auto-Request Series**. Both your step and theirs are needed.
+
+Seerr then checks every 3 minutes. Requests wait for you unless you also turn on **Auto-Approve**. Quotas
+count, and 4K has to be requested by hand.
+
+## Pulsarr
+
+[Pulsarr](https://github.com/jamcalli/Pulsarr) was built for this one job. You connect it to your Plex account,
+Radarr and Sonarr, and it reads your Watchlist and your friends'. Your people do nothing outside the Plex app.
+
+New titles arrive within seconds if you have Plex Pass, and in about five minutes if you don't. You can hold
+requests for approval, set quotas, and route titles to different Radarr or Sonarr instances.
+
+## Radarr and Sonarr
+
+Both can read a Watchlist without another tool.
+
+1. In Radarr or Sonarr, go to **Settings → Import Lists** and add a **Plex Watchlist** list.
+2. Sign in with the Plex account whose list you want.
+3. Repeat for each person. Every list needs that person's own sign-in.
+
+Lists are read every 6 hours, and titles are added without asking you. That suits one or two people.
+
+## Ombi
+
+[Ombi](https://docs.ombi.app/settings/plex/) also imports Watchlists from you and your Plex friends, once an hour by
+default. Its request limits and approval rules apply. If you already run it, look there before adding a tool.
+
+## Shortlist
+
+[Shortlist](https://github.com/stevezau/shortlist) is mainly for recommendations: each person gets rows on their Plex
+Home screen picked from what they've watched. It can also show people titles your server doesn't have, in Plex or in an
+email, and treat adding one to their Watchlist as asking for it.
+
+You choose what happens under **Settings → Requests from people**. A new title can wait for your approval, or be sent
+to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
+[Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) has the details.
+
+Watchlist requests come with the next release. Until then they are in the
+[`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
+
+If you only want Watchlists turned into requests, use Pulsarr or Seerr. They check far more often.
+
+An email titled 4 films and shows you might like. Fight Club, Severance and Parasite have a Watch on Plex button. Under Request this one, Anatomy of a Fall says to open it in Plex and add it to the Watchlist.
+Shortlist's email to one person: titles to watch now, then titles to ask for. Pictures here are from a test library.
+
+## When a title doesn't arrive
+
+- The list looks empty to the tool. Check the person's Plex privacy setting and that you are friends.
+- The title is waiting for approval in the tool that read it.
+- Radarr or Sonarr has it on an import-exclusion list, usually because it was deleted once.
+- The library uses an old or third-party metadata agent. Plex supports the Watchlist only on libraries that use its
+  own [Plex Movie and Plex TV Series agents](https://support.plex.tv/articles/universal-watchlist/).
+
+## Related
+
+- [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/)
+- [Requests in Shortlist](https://shortlistapp.dev/guides/requests/): Radarr, Sonarr and Overseerr settings
+
+---
+
+# Christmas and Halloween rows in Plex
+Source: https://shortlistapp.dev/plex-christmas-halloween-rows/
+
+Plex shows its own Seasonal Movies row at some times of year. To choose the films and the dates yourself, make a collection by hand, or let Kometa, Agregarr or Shortlist show and hide one for you.
+
+Plex may already do some of this. Movie libraries have a **Seasonal Movies** row that can appear in December, and
+at other times such as the Academy Awards. You can turn it on or off, but not choose its films or its dates.
+
+For a row you control, you need a collection. Showing one on the Home screen needs Plex Pass on the server owner's
+account.
+
+| What you want                                             | Use                                             |
+| --------------------------------------------------------- | ----------------------------------------------- |
+| One row this month, and you'll remember to take it down   | [A collection by hand](#make-one-by-hand)       |
+| You already run Kometa                                    | [Its seasonal defaults](#kometa)                |
+| You already run Agregarr                                  | [A date range on a collection](#agregarr)       |
+| Films chosen for each person, shown and hidden by date    | [A Shortlist seasonal row](#shortlist)          |
+
+## Plex's Seasonal Movies row
+
+In Plex Web, open **Settings → Libraries** under your server's name, hover over the movie library and choose **Manage
+Recommendations**. Find **Seasonal Movies** and tick **Home** for yourself and **Shared Users' Home** for everyone else. Both are on unless someone changed them.
+
+If it's on and nothing shows, Plex has no seasonal row for you at the moment. Also check that the library is a
+[favorite](https://support.plex.tv/articles/manage-favorite-libraries/) in your Plex app, or pinned in an older one. Plex
+shows a library's rows on Home only to people who have done that.
+
+## Make one by hand
+
+1. In the movie library, tick the films you want with the circle on each poster.
+2. From the **Add To** menu choose **Add to Collection**, and name it, for example "Christmas films".
+3. Open the collection's **⋮** menu, choose **Visible On**, then pick **Home** and **Shared Users' Home**.
+4. In January, open **Visible On** again and untick them.
+
+Plex's help pages describe no way to give a collection start and end dates, so step 4 is yours to remember. The
+collection keeps its films for next year.
+
+## Kometa
+
+[Kometa](https://kometa.wiki/en/latest/defaults/movie/seasonal/) comes with collections for 19 occasions. Add this to
+the movie library in its config file:
+
+```yaml
+collection_files:
+  - default: seasonal
+    template_variables:
+      visible_home: true
+      visible_shared: true
+```
+
+Halloween runs through October and Christmas through December. Out of season Kometa deletes the collection, and it
+builds it again next year. To change the dates, add a line such as
+`schedule_christmas: range(11/24-12/31)` under `template_variables`.
+
+Kometa checks dates when it runs, so schedule it daily. Everyone on the server gets the same films.
+
+## Agregarr
+
+In [Agregarr](https://agregarr.org/docs/options/time-restrictions/), untick **Always Active** on a collection and add a
+date range, written day first, such as `01-12` to `31-12`. Out of season it can remove the collection or only hide it.
+It checks on every sync, which is every 12 hours by default.
+
+## Shortlist
+
+A [seasonal row](https://shortlistapp.dev/guides/rows/seasonal/) in [Shortlist](https://github.com/stevezau/shortlist) can be different for each
+person. It leads with the season's films closest to what they watch, so someone who likes thrillers gets Die Hard
+before a Christmas romance. Or make it one shared row of the season's films most watched on your server.
+
+Christmas, Halloween and Valentine's Day are built in. You can add twenty more occasions, such as Thanksgiving, or
+your own dates. The row appears at midnight on its first day and is hidden after its last.
+
+1. On **Rows**, press **Add a row** and pick the **Seasonal** template.
+2. Tick the seasons you want.
+3. Choose **Per person** or **Shared**, then save. The next run builds it.
+
+It only uses films already in your library. Shortlist runs in Docker and is free:
+[Getting started](https://shortlistapp.dev/getting-started/).
+
+A row named after its season. Valentine's Day, Halloween and Christmas are ticked, each with the dates it shows, above a strip of the year with the three periods marked.
+A seasonal row in Shortlist's row editor. Pictures here are from a test library.
+
+## Related
+
+- [How to pick a film for a group](https://shortlistapp.dev/plex-movie-night/)
+- [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/)
+- [Make a collection visible to one user](https://shortlistapp.dev/plex-per-user-collections/)
+
+---
+
+# Pick a movie for a group from your Plex library
+Source: https://shortlistapp.dev/plex-movie-night/
+
+Ways to choose what to watch on Plex, from a random film in two clicks to swiping apps for a group, and how to find a film none of you has seen.
+
+| What you want                               | Use                                                        |
+| ------------------------------------------- | ---------------------------------------------------------- |
+| A random film, right now                    | [Plex's filters and Shuffle](#a-random-film)               |
+| Everyone votes on their phone               | [What to Watch on Plex, KinoSwipe or Matcharr](#vote-on-it) |
+| A film nobody in the room has seen          | [Shortlist's movie night](#a-film-none-of-you-has-seen)    |
+| To watch at the same time in different homes | [Plex's Watch Together](#watching-in-different-homes)      |
+
+## A random film
+
+Plex can do this without anything installed. In Plex Web:
+
+1. Open the movie library and choose the **Unplayed** filter.
+2. Use **Custom filter…** to add more, such as a genre or a year.
+3. Press **Shuffle**. Plex plays the filtered films in random order. Skip until you like one.
+
+**Unplayed** means unplayed by the account you are signed in with. It knows nothing about the others in the room.
+
+## Vote on it
+
+These apps show everyone the same films to swipe on, and stop when you agree. Each runs on your server in Docker.
+
+- [What to Watch on Plex](https://github.com/netplexflix/What-to-watch-on-Plex) can stop at the first film everyone likes,
+  or collect a few and hold a vote. People join with a link or a QR code. It covers shows too, and anyone who signs in with
+  Plex has titles they've watched left out of their own cards.
+- [KinoSwipe](https://github.com/Bergasha/kino-swipe) works with Plex and Jellyfin.
+- [Matcharr](https://github.com/IPandral/Matcharr) also works with both. People join with a code and need no account.
+
+MovieMatch, which older threads recommend, has had no release since 2021.
+
+## A film none of you has seen
+
+Plex has no filter for this. Watched marks belong to each account, and a filter reads one account at a time.
+
+[Shortlist](https://github.com/stevezau/shortlist) reads each person's history from your server, so it can compare them.
+Choose who is watching and it lists films in your library that none of them has seen and all of them are allowed to
+watch. With an AI connected you can also say what you're in the mood for.
+
+The films go in a row on the Home screen of the people you picked, hidden from other accounts, and the row is removed the morning after.
+[Movie night together](https://shortlistapp.dev/guides/rows/#movie-night-together) has the steps. It comes with the next release. Until then it is
+in the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
+
+Shortlist's Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.
+Two people picked, and films neither has seen. Pictures here are from a test library.
+
+Without Shortlist, the closest you can get is a swiping app where everyone signs in with Plex.
+
+A film someone watched elsewhere, such as at the cinema or on Netflix, still counts as unseen unless they marked it as
+watched in Plex.
+
+## Watching in different homes
+
+[Watch Together](https://support.plex.tv/articles/watch-together/) plays the same film for everyone in step. Plex
+[brought it back to its new apps](https://www.plex.tv/blog/watch-together-is-back-what-else-did-we-ship-in-2026/) in
+December 2026. You need to be friends on Plex, and they need access to the film. It doesn't help you choose one.
+
+## Related
+
+- [Christmas and Halloween rows in Plex](https://shortlistapp.dev/plex-christmas-halloween-rows/)
+- [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/)
+- [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/)
 
 ---
 
@@ -5815,7 +6143,7 @@ docker run -d --name shortlist -p 5959:5959 \
 ## Related
 
 - [How to improve Plex recommendations](https://shortlistapp.dev/improve-plex-recommendations/): the non-AI settings first
-- [Plex how-to](https://shortlistapp.dev/plex-how-to/#build-rows-from-watch-history-yourself): where candidates come from
+- [Plex watch history](https://shortlistapp.dev/plex-recommendations-watch-history/#recommendations-from-each-persons-history): where candidates come from
 - [Plex recommendation tools compared](https://shortlistapp.dev/plex-recommendation-tools/): which tools require a key
 - [AI and cost](https://shortlistapp.dev/guides/ai/): provider setup and keeping the bill down in Shortlist
 
@@ -5827,21 +6155,22 @@ Source: https://shortlistapp.dev/plex-recommendation-tools/
 What each tool does, and which ones give every Plex user their own private recommendations.
 
 ## Short answer
-As of <time datetime="26 December 2026">26 December 2026</time>
+As of <time datetime="29 December 2026">29 December 2026</time>
 
-- Shortlist (#shortlist)For private per-user rows: each person gets their own rows on their Home screen, hidden from every other account.
+- Shortlist (#shortlist)For private per-user rows: each person gets their own rows on their Home screen, and the other people you share with don’t see them.
 - Immaculaterr (#immaculaterr)For the richest set of automatic collections, reacting in real time, when it doesn’t matter who sees whose row.
 - Curatarr (#curatarr)For per-user collections without Docker: standalone binaries for Windows, macOS and Linux.
 - SuggestArr (#suggestarr)For getting new content: it requests titles like what you watched through Seerr, or Radarr and Sonarr.
 - Kometa (#kometa)For organising the library you already have: rule-built collections, artwork and metadata.
 - Diskovarr (#diskovarr)For a separate discovery app your users sign into, on Plex or Jellyfin, with requests built in.
-- Conjurr (#conjurr)For AI suggestions per user from Tautulli history, on a web page or in a newsletter. Needs a Google Gemini key.
+- Conjurr (#conjurr)For AI suggestions per user from Tautulli history, on a web page or in a newsletter. Needs a key for Gemini, Mistral or OpenRouter.
 - Nextt (#nextt)For a what-to-watch dashboard built from your star ratings, on Plex or Jellyfin, with no AI.
+- playlisterr (#playlisterr)For private picks without Plex Pass: a playlist for each person, chosen by an AI model you connect.
 
 Disclosure: Shortlist is my project, so read its row with that in mind. I’ve tried to be accurate about everything else and to say plainly where another tool is the better pick.
 
-The tools split into four groups: add content, organise content, dashboards you open to choose, and
-a different row on each person's Home screen. Only the last group can be private.
+Some tools add content and some organise it. Some give you a page to open and choose from. Others put different titles in
+front of each person inside Plex, as a row or a playlist.
 
 ## The comparison
 
@@ -5855,24 +6184,24 @@ Pick it if |
 
 Shortlist (#shortlist) |
 Yes |
-Yeshidden by share filters before the row is shown |
+Yeshidden with Plex labels before the row is shown |
 Yesonly after the hiding is in place |
 Yesbuilt-in picker needs no key |
 Yesv1.18.1, 2026-12-14 |
-each person should get rows nobody else can see |
+each person should get rows the others don’t see |
 
 Immaculaterr (#immaculaterr) |
 Yes |
 Nonot claimed |
-Yespins rows where that person can see them |
-YesGoogle and OpenAI are optional helpers |
+Yesshared users’ rows go on the Home screen of everyone you share with |
+YesOpenAI is an optional helper |
 Yesv1.7.10, 4 Sep 2026 |
 you want the most automatic collections and don’t mind who sees them |
 
 Curatarr (#curatarr) |
 Yes |
-Partiallabel restrictions; its FAQ calls this UI-level, not access control |
-Unknownnot stated in its README |
+Yeshidden with Plex labels |
+Noyou pin them yourself |
 Yesscoring, no AI |
 Yesv2.23.0, 8 Dec 2026 |
 you want per-user collections without running Docker |
@@ -5882,14 +6211,14 @@ Partialper-user carousels inside its own app |
 Nonot claimed for its Plex collections |
 Yesits list collections, set per collection |
 Yesscoring, no AI |
-Yesv3.4.12, 20 Dec 2026 |
+Yesv3.4.13, 27 Dec 2026 |
 your users will sign into a separate discovery app |
 
 Conjurr (#conjurr) |
 Partialper-user lists on its own web page, not Plex rows |
 Nouser mode asks only for a Plex email or username |
 Nowrites nothing to Plex |
-Noneeds a Google Gemini key |
+Noneeds a Gemini, Mistral or OpenRouter key |
 Yesv4.1.0, 2 Oct 2025; commits since |
 you run Tautulli and want AI picks per user, or for a newsletter |
 
@@ -5922,16 +6251,32 @@ Noit adds files, not rows |
 No |
 No |
 YesAI is optional |
-Yesv3.8.0, 20 Dec 2026 |
+Yesv3.9.0, 28 Dec 2026 |
 you want new content added automatically |
+
+playlisterr (#playlisterr) |
+Partiala playlist per person and library, not a row |
+Yesa playlist belongs to one account |
+Noits collection mode can, for everyone |
+Noneeds a model: Ollama or an OpenAI-compatible service |
+Yesno releases; last commit 12 Oct 2026 |
+you want private picks without Plex Pass and can run a model |
+
+PlexMind (#plexmind) |
+Partialplaylists; the owner gets Watchlist entries |
+Yesfor playlists |
+No |
+Noa local model or a cloud service |
+Yesv1.0.29, 28 Dec 2026 |
+you have an NVIDIA graphics card and also want subtitles made or translated |
 
 TV-Show-Recommendations-for-Plex (#tv-show-recommendations-for-plex) |
 Partialvia labels |
-No |
+Noits README explains hiding by hand |
 Nolabels only |
 Yesno AI |
 Nov2.2, 19 Mar 2025 |
-you want a small script to run from cron and approve picks by hand |
+you want a small script you can run by hand or from cron |
 
 plex-recommendations-ai (#plex-recommendations-ai) |
 Noone shared collection |
@@ -5948,7 +6293,8 @@ Yes, No and Partial mean the same in every column, and a Partial says why in the
 ### Shortlist
 
 Per-user rows (Picked for You, Because you watched, Watch it again, seasonal picks and more) built
-from each person's own watch history and hidden from every other account with Plex share filters.
+from each person's own watch history and hidden from the other people you share with, using Plex share filters. The server
+owner still sees every row in the library.
 Plex-only, MIT, with AI optional. Install steps and requirements are in [Getting started](https://shortlistapp.dev/getting-started/).
 
 ### Immaculaterr
@@ -5960,8 +6306,8 @@ of named collections ("Based on your recently watched", "Change of Taste", "Fres
 supports profiles with their own users, media types and filters, and integrates with Radarr and
 Sonarr. Ships on both GHCR and Docker Hub.
 
-Gives each monitored person separate rows and separate history, and pins rows to the Plex surfaces
-that person can see. It makes no claim to hide one person's rows from another. Licensed under its own
+Gives each monitored person separate rows and separate history. Its FAQ says rows for the people you share with are
+pinned to Friends' Home, which all of them see. It makes no claim to hide one person's rows from another. Licensed under its own
 terms, not a standard open-source licence.
 
 ### Curatarr
@@ -5972,8 +6318,9 @@ creating per-user collections that update automatically. Also generates external
 know what to acquire next, and groups picks by streaming availability.
 
 By default it hides each user's collection from other users with Plex label restrictions. Its own FAQ
-calls this UI-level separation rather than access control: the server owner sees every collection,
-and someone who knows a collection's ID can still fetch it through the Plex API.
+calls this UI-level separation and not access control: the server owner sees every collection,
+and someone who knows a collection's ID can still fetch it through the Plex API. Shortlist uses the same Plex labels,
+so read that warning for both. You pin the collections to the Home screen yourself.
 
 Distributed as standalone binaries for Windows, macOS (Apple Silicon) and Linux, as a container image,
 and from source. The binaries need no Docker, which makes it the easiest install here. Licensed
@@ -5993,9 +6340,9 @@ README says MIT; the repository has no licence file.
 ### Conjurr
 
 [yungsnuzzy/conjurr](https://github.com/yungsnuzzy/conjurr). Reads Plex watch history through
-Tautulli and asks Google Gemini what each person should watch next. The results appear on its own web
+Tautulli and asks Gemini, Mistral or a model on OpenRouter what each person should watch next. The results appear on its own web
 page: an admin view with a user picker, and a user mode where someone enters their Plex email or
-username. Overseerr supplies availability and request links.
+username. It checks your Plex library for which picks you already have.
 [newsletterr](https://github.com/jma1ice/newsletterr) can pull its picks into the emails it
 sends.
 
@@ -6023,12 +6370,26 @@ There's a hosted Cloud beta so friends can request without access to your apps.
 [kometa.wiki](https://kometa.wiki/). Formerly Plex Meta Manager. A metadata and collection builder: it
 creates collections from rules you write in YAML (by genre, by decade, by IMDb or MDBList list and more) and
 manages artwork and metadata. Its charts can show what is popular on your server through Tautulli or Tracearr.
-Its collections are the same for everyone, so it can't give one person their own row. Its playlists can be sent
-to chosen people, each getting the same list.
+It doesn't pick titles for a person. A smart collection it builds can leave out what the person looking at it has watched
+(`collection_filtering: user`), and its playlists can be sent to chosen people, each getting the same list.
 
 Shortlist runs alongside it without touching its collections
 ([FAQ](https://shortlistapp.dev/faq/#will-it-fight-with-kometa)). A workable split is Kometa for the shared shelves (genres,
 franchises, Top 250) and Shortlist for the rows that differ per person.
+
+### playlisterr
+
+[JamesClayPatton/playlisterr](https://github.com/JamesClayPatton/playlisterr). A model you connect picks unwatched titles
+from your library for each person and gives a reason for each. The result is a playlist, which Plex keeps private to the
+account it belongs to, so it needs no Plex Pass and no share filters. The trade is where it shows: under Playlists, and not as a
+row on the Home screen. Managed users without a token are skipped. People with little history get a shared "House
+Picks" list. AGPL-3.0.
+
+### PlexMind
+
+[FineChAInesium/PlexMind](https://github.com/FineChAInesium/PlexMind). Mainly a tool that makes and translates subtitles,
+which also recommends. Each person gets a playlist, and the owner's picks go on their Watchlist. Its README asks for an
+NVIDIA graphics card with 8 GB or more. MIT.
 
 ### SuggestArr
 
@@ -6054,16 +6415,21 @@ in this space; not per-user, and unchanged since May 2023. No licence file.
 
 ## Three questions that narrow the list
 
-1. Do you want content acquired, or content surfaced? SuggestArr adds files to your library. Kometa
-organises the files you have. Neither changes what any individual sees on their home screen.
+1. Do you want new content, or help with what you have? SuggestArr adds files to your library. Kometa
+organises the files you have. Neither picks different titles for different people.
 
 2. Do you need rows to be private, or just personal? _Personal_ means the titles are chosen for
-one person. _Private_ means nobody else can see the row. Most tools do the first. Doing the second
-requires Plex's label restrictions on share filters, a recent server version and Plex Pass. See
-[per-user collections](https://shortlistapp.dev/plex-per-user-collections/).
+one person. _Private_ means other people don't see them. A private row on the Home screen needs Plex's label restrictions on
+share filters, a recent server version and Plex Pass ([per-user collections](https://shortlistapp.dev/plex-per-user-collections/)). A playlist is
+private without any of that, but people have to open Playlists to find it.
 
 3. Does it need to coexist with what you already run? Check that whatever you pick scopes its
 writes to its own collections, and if you run Kometa, that the two won't overwrite each other.
+
+## Related kinds of tool
+
+- Requests from a Plex Watchlist: [Pulsarr, Seerr and others](https://shortlistapp.dev/plex-watchlist-requests/)
+- Choosing a film as a group: [What to Watch on Plex, KinoSwipe and others](https://shortlistapp.dev/plex-movie-night/)
 
 ## Related
 

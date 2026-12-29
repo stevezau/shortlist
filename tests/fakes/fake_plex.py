@@ -846,6 +846,9 @@ DEMO_SHOWS: tuple[tuple[str, int], ...] = (
     ("The Boys", 2019),
 )
 
+#: The film the captured email offers to request, by TMDB id. No fake library has it.
+DEMO_REQUESTABLE: tuple[int, str, int] = (915935, "Anatomy of a Fall", 2023)
+
 
 def movie_title(index: int) -> str:
     """The demo library's Nth film, 1-based — the title on rating_key ``100 + index``."""

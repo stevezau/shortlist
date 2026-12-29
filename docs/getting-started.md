@@ -2,7 +2,7 @@
 title: Install Shortlist for Plex with Docker
 description: Requirements, Docker install, first login and the setup wizard that connects your Plex server and builds each user's first personalized rows.
 heading: Getting started
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 ## Requirements
@@ -39,6 +39,23 @@ container. Back up `/config` before changing channels. To return to an older ver
 
 Add `SHORTLIST_DRY_RUN=1` under `environment:` to see every change it would make while writing
 nothing to Plex (see [Trying it safely](#trying-it-safely)).
+
+## Install on Windows
+
+Shortlist has no Windows installer. It runs in Docker Desktop, which is
+[free for personal use](https://docs.docker.com/subscription/desktop-license/).
+
+1. [Install Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) and start it. That page lists
+   the Windows versions it supports. It needs 8 GB of memory.
+2. Make a folder for Shortlist, such as `C:\shortlist`, and save the `docker-compose.yml` above in it.
+3. Open a terminal in that folder and run `docker compose up -d`.
+4. Open `http://localhost:5959` and follow the wizard. If Plex is on the same PC and the wizard can't reach it, type
+   `http://host.docker.internal:32400` as the **Server address**
+   ([more on this](guides/troubleshooting.md#shortlist-cant-reach-plex)).
+5. In Docker Desktop, open **Settings → General** and turn on **Start Docker Desktop when you sign in to your computer**.
+   It is off at first, and Shortlist stops when Docker Desktop does.
+
+After a restart, Shortlist starts again once someone signs in to Windows.
 
 ## Other ways to install
 

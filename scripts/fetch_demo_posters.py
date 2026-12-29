@@ -6,10 +6,10 @@ placeholders made the site's own screenshots read as an unfinished mock-up, so t
 (`tests/fakes/fake_plex.py`) names real titles and this fetches the matching posters.
 
 The art is NOT committed. It lands in `tests/e2e/assets/posters/` (gitignored), named by the fake
-PMS rating key, and `_fake_poster` serves it only when it is there — so an ordinary test run needs
-no network, no key, and no third-party art, while the committed screenshots still show the real
-thing. That is the same posture the hero image already has: the repo ships the finished picture, not
-a library of posters.
+PMS rating key (the film in the captured email that no library has goes by its TMDB id), and is
+served only when it is there — so an ordinary test run needs no network, no key, and no third-party
+art, while the committed screenshots still show the real thing. That is the same posture the hero
+image already has: the repo ships the finished picture, not a library of posters.
 
     TMDB_API_KEY=... python scripts/fetch_demo_posters.py
 
@@ -29,7 +29,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS
+from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_REQUESTABLE, DEMO_SHOWS
 
 OUT = Path(__file__).resolve().parents[1] / "tests" / "e2e" / "assets" / "posters"
 #: w500 is the smallest TMDB bucket that still looks sharp at the 2x device scale the captures use.
@@ -74,10 +74,13 @@ def main() -> int:
     wanted = [("movie", 100 + i, t, y) for i, (t, y) in enumerate(DEMO_MOVIES, start=1)]
     wanted += [("show", 300 + i, t, y) for i, (t, y) in enumerate(DEMO_SHOWS, start=1)]
 
+    tmdb_id, title, year = DEMO_REQUESTABLE
+    wanted.append(("movie", f"tmdb-{tmdb_id}", title, year))
+
     missing: list[str] = []
     with httpx.Client(timeout=30, follow_redirects=True) as client:
-        for kind, rating_key, title, year in wanted:
-            target = OUT / f"{rating_key}.jpg"
+        for kind, name, title, year in wanted:
+            target = OUT / f"{name}.jpg"
             if target.exists():
                 continue
             try:

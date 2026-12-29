@@ -5,13 +5,36 @@ permalink: /llms.txt
 ---
 # Shortlist
 
-> Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server their
-> own recommendation rows (Picked for You, Because you watched, seasonal picks, the titles they asked
-> for), built from what they watched and hidden from everyone else. One Docker container, no AI key
-> required. Website: https://shortlistapp.dev/
+> Shortlist helps everyone on your Plex server find something to watch. Each person gets their own rows on
+> their Plex Home screen (Picked for You, Because you watched, Watch it again, seasonal rows), picked from
+> your library using what they've watched. People you share with don't see each other's rows. Free, open
+> source, self-hosted, one Docker container, no AI needed. Website: https://shortlistapp.dev/
 
-Plex's built-in recommendation shelves are identical for every account on the server. Shortlist builds
-different rows for each person on their own Home screen.
+Plex has no row picked from what one person watches. Some built-in rows leave out what a person has seen (Top Unplayed
+Movies), and its newest one, Popular in Your Libraries, shows what is most watched on the whole server.
+
+## What it does
+
+In the stable release:
+
+- Rows for each person: Picked for You, Because you watched, Watch it again, and rows for what they asked for or
+  have on their Plex Watchlist. Shared rows: Popular on this server and seasonal rows.
+- Seasonal rows for Christmas, Halloween, Valentine's Day, twenty other holidays and film days, and your own
+  dates, shown for the season and hidden afterwards.
+- A row from a sentence, with an AI connected.
+- Requests for missing titles to Radarr, Sonarr or Overseerr (Jellyseerr, Seerr), with an approval inbox.
+- A dashboard of what people watched from their rows.
+- Access for an AI assistant over MCP.
+
+In the `:dev` image until the next release:
+
+- Movie night: pick who is watching and get films none of them has seen, in a row that is removed afterwards.
+- Requests from people's Plex Watchlists, with your approval if you want it and a weekly limit for each person.
+- An email with a few titles for each person.
+- AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
+- Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
+- Similar titles found by comparing descriptions in your own library, on your server.
+- Sign-in with OpenRouter or a ChatGPT plan, and single sign-on for the owner.
 
 ## Install
 
@@ -30,8 +53,8 @@ nothing to Plex. Install guide: https://shortlistapp.dev/getting-started/
 
 ## How it differs from other tools
 
-Kometa, SuggestArr and Recommendarr are server-wide: Kometa builds library-wide collections from YAML
-rules, and the other two request new content. Shortlist builds different rows for each person from that
+Kometa, SuggestArr and Recommendarr are server-wide: Kometa builds collections from YAML rules, and the other two
+request new content. Shortlist builds different rows for each person from that
 person's own watch history and hides each row from every other account. Comparison:
 https://shortlistapp.dev/plex-recommendation-tools/
 
@@ -49,8 +72,9 @@ current filter and keeps everything else, except on an account that has left the
 ## Key facts
 
 - License: MIT. Free, nothing phones home.
-- AI is optional. The built-in picker needs no keys. Options: a ChatGPT plan or OpenRouter sign-in, an API
-  key for Anthropic Claude, OpenAI GPT or Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
+- AI is optional. The built-in picker needs no keys. Options: an API key for Anthropic Claude, OpenAI GPT or Google
+  Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). In `:dev` until the next
+  release: signing in with a ChatGPT plan or OpenRouter.
 - Every pick is verified to exist in the person's library before delivery, and carries a reason such
   as "Because you watched X".
 - Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
@@ -89,11 +113,15 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [MCP assistant reference]({{ '/reference/assistant' | absolute_url }}): assistant tools, scoped permissions, reviewed changes, operation receipts and provider costs
 - [How Shortlist decides things]({{ '/reference/concepts' | absolute_url }}): what "already watched" means, watched vs finished, why the owner sees every row, how a pick is chosen, how rows stay private
 - [FAQ]({{ '/faq' | absolute_url }}): privacy model, what the owner can see, Kometa coexistence, uninstalling
-- [Plex how-to]({{ '/plex-how-to' | absolute_url }}): what Plex does about recommendations and per-user rows, watch history, Netflix-style rows
-- [How to make a Plex collection visible to only one user]({{ '/plex-per-user-collections' | absolute_url }}): the label and share-filter mechanism, the manual steps, the order that avoids a leak, and the cost at your server's size
-- [How to improve Plex recommendations]({{ '/improve-plex-recommendations' | absolute_url }}): what the Manage Recommendations menu changes, which settings help, and where the built-in tools stop
+- [Plex how-to]({{ '/plex-how-to' | absolute_url }}): an index of the pages below about Plex itself, and Netflix-style rows
+- [How to improve Plex recommendations]({{ '/improve-plex-recommendations' | absolute_url }}): which rows to turn on in Manage Recommendations, smart collections that hide what each person has watched, and what Plex can't do by itself
+- [Plex watch history]({{ '/plex-recommendations-watch-history' | absolute_url }}): where to see your own and everyone's watch history, which Plex rows use it, and how to build recommendations from it
+- [How to make a Plex collection visible to only one user]({{ '/plex-per-user-collections' | absolute_url }}): the manual steps with labels and share filters, the order that avoids a leak, and the cost at your server's size
+- [How to turn Plex Watchlists into requests]({{ '/plex-watchlist-requests' | absolute_url }}): Seerr, Pulsarr, the lists built into Radarr and Sonarr, Ombi and Shortlist, what each needs, and how fast each is
+- [Christmas and Halloween rows in Plex]({{ '/plex-christmas-halloween-rows' | absolute_url }}): Plex's Seasonal Movies row, a collection by hand, and dates with Kometa, Agregarr or Shortlist
+- [How to pick a film to watch together on Plex]({{ '/plex-movie-night' | absolute_url }}): a random unplayed film, swiping apps for a group, films none of the group has seen, and Watch Together
 - [AI recommendations for Plex]({{ '/plex-ai-recommendations' | absolute_url }}): why asking a model for titles hallucinates, the candidates-from-library-then-rank shape that works, local models, cost
-- [Best Plex recommendation tools in 2026, compared]({{ '/plex-recommendation-tools' | absolute_url }}): Shortlist for private per-user rows, each hidden from every other account; Immaculaterr for the richest set of automatic collections when it doesn't matter who sees whose row; Curatarr for per-user collections without Docker; SuggestArr for acquiring new content; Kometa for organising the library you have (and why it is not per-user); Diskovarr for a separate discovery app; Conjurr for Gemini picks per user from Tautulli; Nextt for a ratings-based dashboard
+- [Best Plex recommendation tools in 2026, compared]({{ '/plex-recommendation-tools' | absolute_url }}): Shortlist for private per-user rows; Immaculaterr for the richest set of automatic collections when it doesn't matter who sees whose row; Curatarr for per-user collections without Docker; SuggestArr for acquiring new content; Kometa for organising the library you have; Diskovarr for a separate discovery app; Conjurr for AI picks per user from Tautulli; Nextt for a ratings-based dashboard; playlisterr for private playlists without Plex Pass; PlexMind for playlists plus generated subtitles
 
 ## Source
 

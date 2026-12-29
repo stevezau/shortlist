@@ -45,6 +45,10 @@
       "requests-on-a-row": "/guides/requests/#different-settings-per-row",
       "development-preview-editor-navigation": "/guides/rows/#editing-a-row",
     },
+    "/plex-how-to/": {
+      "what-plex-does-with-watch-history": "/plex-recommendations-watch-history/#what-plex-uses-it-for",
+      "build-rows-from-watch-history-yourself": "/plex-recommendations-watch-history/#recommendations-from-each-persons-history",
+    },
     "/guides/requests/": {
       "requests-on-a-row": "/guides/requests/#different-settings-per-row",
     },

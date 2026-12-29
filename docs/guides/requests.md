@@ -1,8 +1,8 @@
 ---
-title: "Requests"
-description: Let Shortlist ask Radarr or Sonarr for titles your people want that the library doesn't have yet, with an approval inbox and rules for every request.
-heading: Requests (Radarr and Sonarr)
-updated: 2026-12-26
+title: "Request missing movies with Radarr, Sonarr or Overseerr"
+description: Let Shortlist send titles your library doesn't have to Radarr, Sonarr or Overseerr. They come from what people watch or from their Plex Watchlists, and you can approve each one first.
+heading: Requests to Radarr, Sonarr and Overseerr
+updated: 2026-12-29
 ---
 
 ## Requests (Radarr / Sonarr, or Overseerr)
@@ -381,6 +381,8 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.
 
+Other tools do this too, and faster: see [Plex Watchlist requests](../plex-watchlist-requests.md).
+
 Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
@@ -485,7 +487,7 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1488" loading="lazy"
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1352" loading="lazy"
        alt="The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.">
   <figcaption><strong>Settings → Requests from people → Email</strong>, with a preview for one person.</figcaption>
 </figure>

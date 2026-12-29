@@ -1,8 +1,8 @@
 title: Shortlist
-tagline: Per-user Plex recommendations, built from each person's own watch history
+tagline: Help everyone on your Plex server find something to watch
 description: >-
-  Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server
-  their own rows, built from what they watched and hidden from everyone else.
+  Shortlist helps everyone on your Plex server find something to watch. Each person gets their own rows on
+  their Plex Home screen, picked from your library using what they've watched. Free, open source and self-hosted.
 
 # Where the site lives. Pages build their links from these two with `relative_url` / `absolute_url`.
 url: https://shortlistapp.dev
@@ -113,8 +113,16 @@ nav:
     children:
       - title: Improving Plex's recommendations
         url: /improve-plex-recommendations/
+      - title: Watch history
+        url: /plex-recommendations-watch-history/
       - title: Per-user collections
         url: /plex-per-user-collections/
+      - title: Watchlist requests
+        url: /plex-watchlist-requests/
+      - title: Christmas and Halloween rows
+        url: /plex-christmas-halloween-rows/
+      - title: Pick a film for a group
+        url: /plex-movie-night/
       - title: AI recommendations
         url: /plex-ai-recommendations/
       - title: Tools compared

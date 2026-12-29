@@ -1,86 +1,49 @@
 ---
 title: Make a Plex collection visible to one user
-description: Plex has no per-user collections or per-user home screen rows, but label restrictions on share filters get you there. What managed users, pinned sources and published collections change, the manual steps, the ordering mistake that leaks, and what it costs at your server's size.
+description: Label the collection, exclude that label on every other account, then publish it. The steps in Plex Web, the order that avoids showing it to the wrong people, what can't be hidden, and the work it takes on a bigger server.
 heading: How to make a Plex collection visible to only one user
-updated: 2026-12-26
+updated: 2026-12-29
 byline: true
 redirect_from:
   - /plex-per-user-home-screen/
 ---
 
-Plex has no per-user collections, but it has label restrictions. Give the collection a label, then
-tell every other account to exclude that label. The collection is then hidden from every other
-supported account. The [server owner and some restriction profiles](#two-things-to-watch-out-for) are
-exceptions.
+Give the collection a label, exclude that label on every other account you share with, then publish it. Plex has no
+per-user collections, but it does check these label rules for each account.
 
-You need Plex Pass on the admin account and Plex Media Server 1.43.2.10687 or newer. Label hiding
-works on the Home and Recommended shelves from 1.43.1 and on Related rows from 1.43.2.10687. On an older
-server the exclusion is ignored on those shelves and the collection leaks. Check your version under
-**Settings → General**.
-
-## Why there is no direct setting
-
-Plex collections belong to a library, not to a user. Everyone with access to a library sees every
-collection in it. What Plex does have is a per-share content filter, which restricts what a person sees
-by rating, genre or label, and is evaluated per account.
-
-## What the admin and each account control
-
-Managed users (Settings → Users & Sharing) get separate watch history and content restrictions, but
-they see the same library shelves as everyone else.
-
-**Manage Recommendations** (library → **Manage Recommendations**) sets which rows appear on the
-Recommended shelf and in what order, for everybody.
-
-Publishing a collection promotes it to Home or Recommended for every shared user who can see
-that library. The publishing screen has no per-account targeting.
-
-Each user can pin libraries and reorder them in their own sidebar, but they all choose from the same
-rows. Nobody can make a row with different titles for different people through the Plex UI.
+You need Plex Pass on the server owner's account and Plex Media Server 1.43.2.10687 or newer. Older versions ignore the
+rule on some screens, so other people would see the collection. Your version is under **Settings → General**.
 
 ## The manual method
 
-For a single collection shared with a single person:
+This makes a collection only Alice can see. Do the steps in this order. If you publish first, everyone you share with
+can see the collection until you finish.
 
-1. Label the collection. In Plex Web, open the collection → **Edit** → **Tags** → add a label,
-   such as `picks_alice`. Use a prefix nothing else uses, so you can tell your labels from ones Kometa
-   or another tool manages.
-2. Exclude that label from everyone else. Go to **Settings → Users & Sharing**. For every other
-   account with access to that library, edit their library access and add `picks_alice` to **Exclude
-   Labels** under the per-library restrictions. The wording shifts between Plex versions.
-3. Leave Alice's own share alone. She is the one person who should not have the exclusion.
+1. Create the collection and leave it off every screen. Don't use **Visible On** yet.
+2. Label it. In Plex Web, open the collection → **Edit** → **Tags** and add a label, such as `picks_alice`. Use a
+   prefix nothing else uses, so you can tell your labels from ones Kometa or another tool manages.
+3. Hide that label from everyone else. Go to **Settings → Users & Sharing**. For every account except Alice's
+   that has the library, edit their library access and add `picks_alice` to **Exclude Labels** in the restrictions. The
+   wording shifts between Plex versions.
+4. Publish it. In the collection's **⋮** menu choose **Visible On**, then **Shared Users' Home**.
+5. Sign in as someone other than Alice, and not as the owner, and check that it's gone from their Home screen and from the
+   library's **Collections** tab.
+
+Between steps 2 and 3 the collection is on nobody's Home screen, but it is listed in the library's **Collections** tab.
+Keep the gap short.
 
 ### Two things to watch out for
 
-The server owner can't be restricted. Plex doesn't apply share filters to the admin account, so
-you see every labelled collection on the server whatever you do. Check your work from a non-owner
-test account. Plex also refuses label restrictions on an account with a restriction profile (Little Kid,
-Older Kid or Teen), so you can't hide the collection from that account.
+The server owner can't be restricted, so you see every labelled collection whatever you do. Plex also refuses label
+restrictions on an account with a restriction profile (Little Kid, Older Kid or Teen), so you can't hide the collection
+from that account.
 
 Movies and TV need separate rows. A collection lives in one library, and Plex keeps label
 restrictions for a movie library and a TV library as two separate settings. A private row of films
 and one of shows is two collections with the same label. A collection holding the wrong type for its
 library matches neither setting, so it can't be hidden from anyone.
 
-## Order matters, or it leaks
-
-Creating the collection and then adding the exclusions leaves a window where the collection is
-visible on the Home screen of everyone you share with. On a server with 40 users, 39 people can see
-a row built from someone else's viewing. Plex clients cache shelves, so fixing it a minute later
-doesn't always un-show it.
-
-The safe order:
-
-1. Create the collection unpromoted, so it is on no shelf.
-2. Label it.
-3. Merge the `label!=` exclusion into every other account's share filter.
-4. Promote it to Home or Recommended.
-
-Keep the gap between steps 1 and 3 short. An unpromoted collection is off every shelf, but it is
-still listed in the library's **Collections** tab for any account whose filter doesn't exclude it
-yet.
-
-### Merge the filter, never rebuild it
+### If you do it with a script
 
 Plex stores a share filter as one string for movies and one for TV, like:
 
@@ -92,20 +55,30 @@ Read what is there and add your label to the `label!=` list. Overwriting the str
 removes someone's parental-control restriction or another tool's rules. Leave every other condition
 as it was, and note the original values before your first change so you can restore them.
 
-## What it costs at your server's size
+## The work it takes on a bigger server
 
-Each private row needs an exclusion on every other account. For **n** users with one row each,
-that's **n × (n−1)** share-filter entries:
+Each private row needs an exclusion on every other account. For **n** people with one row each,
+that's **n × (n−1)** entries to maintain:
 
-| Users | Filter entries to maintain |
-| ----- | -------------------------- |
-| 3     | 6                          |
-| 10    | 90                         |
-| 20    | 380                        |
-| 40    | 1,560                      |
+| People | Entries to maintain |
+| ------ | ------------------- |
+| 3      | 6                   |
+| 10     | 90                  |
+| 20     | 380                 |
+| 40     | 1,560               |
 
-Adding a user touches every existing share. Films and shows are separate collections, so a second
-row type doubles it. Every nightly rebuild walks the whole matrix again.
+Someone new on the server means a change to every existing share. Films and shows are separate collections, so having both
+doubles it.
+
+## Why there is no direct setting
+
+Plex collections belong to a library, not to a person. Everyone with access to a library sees every collection in it,
+and the menus that look like they would help apply to everybody:
+
+- **Manage Recommendations** sets which rows appear, and in what order, for you and for all shared users together.
+- **Visible On** publishes a collection to your own Home screen, everyone else's, or both. It can't name one person.
+- Managed users get their own watch history and content restrictions, but the same library rows.
+- Each person can pin and reorder libraries in their own app. They all choose from the same rows.
 
 {% include seo-closing.html shot="two-account.webp" shot_w="1440" shot_h="811"
    shot_alt="Two Plex Homes on one server side by side. Sarah's shows Movies and TV Shows Picked for You and lists Jess's 2 rows and Mike's row as not on this Home; Mike's shows TV Shows Picked for You and lists Jess's and Sarah's rows as not on his."
@@ -114,7 +87,7 @@ row type doubles it. Every nightly rebuild walks the whole matrix again.
 ## Related
 
 - [How to improve Plex recommendations](improve-plex-recommendations.md): the settings to change first
-- [Plex how-to](plex-how-to.md#build-rows-from-watch-history-yourself): where the titles in the row come from
+- [Plex watch history](plex-recommendations-watch-history.md#recommendations-from-each-persons-history): choosing titles for one person
 - [Plex recommendation tools compared](plex-recommendation-tools.md): which project fits which server
 - [FAQ: how is this private?](faq.md#how-is-this-private-plex-doesnt-have-per-user-collections)
 - [Getting started](getting-started.md): install and the setup wizard
