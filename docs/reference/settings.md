@@ -108,6 +108,12 @@ AI web search card in Settings shows "Last run: N web searches".
 | <span id="key-recommendations-use-plex-ratings"></span>`recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | <span id="key-recommendations-dislike-threshold"></span>`recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
 
+### People
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| <span id="key-users-auto-enable"></span>`users.auto_enable` | `false` | **Turn new people on automatically**, on the Users page. When on, someone who joins your Plex server afterwards is switched on. People already listed are not changed. See [Turn new people on automatically](../guides/people-and-sharing.md#turn-new-people-on-automatically). |
+
 ### Privacy
 
 | Key | Default | Notes |
@@ -208,7 +214,7 @@ settings but not change them.
 | --- | --- | --- |
 | <span id="key-notify-webhook-enabled"></span>`notify.webhook.enabled` | `false` | Send alerts to a webhook. |
 | <span id="key-notify-webhook-url"></span>`notify.webhook.url` | none | The webhook address. Secret: encrypted at rest, shown as dots. |
-| <span id="key-notify-webhook-events"></span>`notify.webhook.events` | `["run.partial", "run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available`. See [Outgoing notifications](api.md#outgoing-notifications). |
+| <span id="key-notify-webhook-events"></span>`notify.webhook.events` | `["run.partial", "run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `person.joined`, `requests.waiting`, `update.available`. See [Outgoing notifications](api.md#outgoing-notifications). |
 | <span id="key-notify-webhook-auth-header-name"></span>`notify.webhook.auth_header_name` | `Authorization` | The header the value below is sent in. Blank sends no header. |
 | <span id="key-notify-webhook-auth-header-value"></span>`notify.webhook.auth_header_value` | none | Optional key sent with every webhook POST, for example `Bearer …`. Secret: encrypted at rest, shown as dots. |
 

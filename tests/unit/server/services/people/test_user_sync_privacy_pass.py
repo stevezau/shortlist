@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.engine.clients.plextv import PlexTvUser
-from shortlist.engine.models import UserType
-from shortlist.server.db.models import Job, Server, User
+from shortlist.engine.models import FilterSnapshot, UserType
+from shortlist.server.db.adapters import DbSnapshotStore
+from shortlist.server.db.models import Event, Job, Server, User
 from shortlist.server.services import jobs
 from shortlist.server.services.people import user_sync
 from shortlist.server.services.settings.secrets import SecretBox
@@ -144,3 +145,70 @@ def test_the_roster_is_saved_off_the_event_loop(world, monkeypatch):
     _sync(world)
 
     assert threads and threads[0] != threading.get_ident()
+
+
+def _auto_enable(world, on: bool) -> None:
+    with world.sessions() as session:
+        SettingsStore(session, world.state.secrets).set("users.auto_enable", on)
+
+
+def _saved(world, plex_id: int) -> tuple[bool, list[dict]]:
+    """Whether that account is switched on, and the hand-switch audit rows written for anyone."""
+    with world.sessions() as session:
+        enabled = session.query(User).filter_by(plex_account_id=plex_id).one().enabled
+        return enabled, [event.message for event in session.query(Event).filter_by(scope="users.update")]
+
+
+def _snapshot(world, plex_id: int, name: str) -> None:
+    """What a privacy pass does for an account it has not seen, before writing its share filter."""
+    DbSnapshotStore(world.sessions).save(
+        FilterSnapshot(plex_account_id=plex_id, username=name, taken_at=datetime(2026, 1, 1, tzinfo=UTC), filters={})
+    )
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_an_account_first_seen_by_a_privacy_pass_follows_the_setting_and_keeps_it_through_the_sync(world, on):
+    _known_owner(world.sessions)
+    _auto_enable(world, on)
+    world.roster.append(_account(SARAH_ID, "sarah"))
+
+    _snapshot(world, SARAH_ID, "sarah")
+    enabled, audit = _saved(world, SARAH_ID)
+
+    assert enabled is on
+    assert [(row["field"], row["before"], row["after"], row["actor"]) for row in audit] == (
+        [("enabled", False, True, {"via": "users.auto_enable"})] if on else []
+    )
+
+    _sync(world)
+
+    assert _saved(world, SARAH_ID) == (on, audit)
+
+
+def test_an_account_first_seen_by_the_sync_is_switched_on_but_the_owner_is_not(world):
+    _auto_enable(world, True)
+    world.roster.append(_account(SARAH_ID, "sarah"))
+
+    _sync(world)
+
+    enabled, audit = _saved(world, SARAH_ID)
+    assert enabled is True
+    assert [row["slug"] for row in audit] == ["sarah"]
+    assert _saved(world, OWNER_ID)[0] is False
+
+
+@pytest.mark.parametrize(
+    "before",
+    [{}, {"departed_at": datetime(2026, 1, 1, tzinfo=UTC)}, {"removed_at": datetime(2026, 1, 2, tzinfo=UTC)}],
+    ids=["switched-off", "came-back", "removed-and-came-back"],
+)
+def test_someone_already_saved_as_off_stays_off(world, before):
+    _known_owner(world.sessions)
+    _person(world.sessions, SARAH_ID, "sarah", enabled=False, **before)
+    _auto_enable(world, True)
+    world.roster.append(_account(SARAH_ID, "sarah"))
+
+    _snapshot(world, SARAH_ID, "sarah")
+    _sync(world)
+
+    assert _saved(world, SARAH_ID) == (False, [])

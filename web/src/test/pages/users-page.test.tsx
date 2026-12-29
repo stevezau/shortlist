@@ -28,6 +28,7 @@ vi.mock("sonner", () => ({
 }));
 
 const {
+  getSettings,
   getUsers,
   getRequestRowSources,
   getPrivacyStatus,
@@ -37,6 +38,7 @@ const {
   setAllUsersEnabled,
   syncUsers,
 } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
   getUsers: vi.fn(),
   getRequestRowSources: vi.fn(),
   getPrivacyStatus: vi.fn(),
@@ -80,6 +82,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      getSettings: () => getSettings(),
       getUsers: () => getUsers(),
       getNotifications: () => Promise.reject(new Error("no notifications")),
       getRequestRowSources: (pattern: string) => getRequestRowSources(pattern),
@@ -139,6 +142,9 @@ function row(id: number, patch: Partial<Collection> = {}): Collection {
 
 // Every mock starts each test from here, so no test runs on what an earlier one left behind.
 beforeEach(() => {
+  // Left loading, so the server-wide switch above the list isn't one of the switches counted here.
+  getSettings.mockReset();
+  getSettings.mockReturnValue(new Promise(() => {}));
   getUsers.mockReset();
   getRequestRowSources.mockReset();
   getRequestRowSources.mockResolvedValue(sources([]));

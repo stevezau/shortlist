@@ -37,11 +37,14 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from loguru import logger
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import UserType
 from shortlist.server import notifications
-from shortlist.server.db.models import Job, RequestCandidate, Run
+from shortlist.server.db.models import Job, RequestCandidate, Run, User
+from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
@@ -58,6 +61,7 @@ EVENTS: tuple[str, ...] = (
     "job.failed",
     "job.skipped",
     "privacy.exposure",
+    "person.joined",
     "requests.waiting",
     "update.available",
 )
@@ -407,7 +411,7 @@ def enqueue_job_skipped(
 
 
 def after_run(sessions, run_id: int, current_version: str) -> None:
-    """The checks every finished real run makes: a privacy exposure, requests waiting, a newer release.
+    """The checks every finished real run makes: a privacy exposure, new people, requests waiting, a newer release.
 
     Blocking — the update check can reach GitHub — so the run calls this from an executor. Each check
     is independent and none raises: a failure in one is logged and the others still run.
@@ -425,7 +429,7 @@ def after_run(sessions, run_id: int, current_version: str) -> None:
     except Exception as e:
         _could_not_queue(f"run {run_id} follow-up", e)
         return
-    for check in (_check_privacy, _check_requests, _check_update):
+    for check in (_check_privacy, _check_joined, _check_requests, _check_update):
         try:
             check(sessions, current_version)
         except Exception as e:
@@ -438,6 +442,41 @@ def after_privacy_sync(sessions) -> None:
         _check_privacy(sessions, "")
     except Exception as e:
         _could_not_queue("privacy", e)
+
+
+def after_people_saved(sessions) -> None:
+    """Send `person.joined` after a job that can save a new account, without waiting for the next run."""
+    try:
+        _check_joined(sessions, "")
+    except Exception as e:
+        _could_not_queue("joined", e)
+
+
+def _check_joined(sessions, _current_version: str) -> None:
+    """`person.joined`, for the people saved since the last time this looked.
+
+    The first look only records where to start, so an upgrade does not announce everyone. The mark moves on every
+    look, so ticking the event later does not announce earlier joiners.
+    """
+    with sessions() as session:
+        store = SettingsStore(session)
+        newest = session.query(func.max(User.id)).scalar()
+        if newest is None:
+            return
+        seen = store.get("notify.webhook.people_seen")
+        if seen == newest:
+            return
+        store.set("notify.webhook.people_seen", newest)
+        if seen is None or not _wanted(session, "person.joined"):
+            return
+        joined = session.query(User.enabled).filter(
+            User.id > seen, User.id <= newest, User.user_type != UserType.OWNER.value, *ON_SERVER
+        )
+        states = [enabled for (enabled,) in joined]
+        if not states:
+            return
+        item = notifications.people_joined_alert(sum(states), len(states) - sum(states), newest)
+    _queue(sessions, "person.joined", item)
 
 
 def _check_privacy(sessions, _current_version: str) -> None:

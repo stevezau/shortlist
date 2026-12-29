@@ -480,6 +480,36 @@ def privacy_exposure_alert(accounts: int) -> dict:
     }
 
 
+def people_joined_alert(on: int, off: int, newest_id: int) -> dict:
+    """People were saved for the first time (`person.joined`). Counts, never names.
+
+    Args:
+        on: How many of them are switched on.
+        off: How many of them are switched off.
+        newest_id: The highest user id counted, which makes each message's id its own.
+
+    Returns:
+        A notification dict that names no account.
+    """
+    total = on + off
+    if not off:
+        body = "They're on. Their rows build at the next run."
+    elif not on:
+        body = "They're off. Open Users to turn them on."
+    else:
+        are_on, are_off = f"{on} {'is' if on == 1 else 'are'} on", f"{off} {'is' if off == 1 else 'are'} off"
+        body = f"{are_on} and {are_off}. Open Users to turn them on."
+    return {
+        "id": f"people-joined-{newest_id}",
+        "severity": "info",
+        "title": f"{total} {'person' if total == 1 else 'people'} joined your Plex server",
+        "body": body,
+        "action_url": "/users",
+        "action_label": "Open Users",
+        "dismissable": True,
+    }
+
+
 def requests_waiting_alert(waiting: int, new: int) -> dict:
     """Titles are waiting for the owner's approval (`requests.waiting`).
 

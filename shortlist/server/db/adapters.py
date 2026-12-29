@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.models import SHARED_SLUG_PREFIX, FilterSnapshot, UserType, dedupe_slug, slugify
 from shortlist.server.db.models import CacheRow, RestrictionSnapshotRow, User
+from shortlist.server.services.audit import add_audit
 from shortlist.server.settings_store import FILTER_FLUSH_OWED_KEY, SettingsStore
 
 
@@ -33,6 +34,47 @@ def unique_slug(session: Session, username: str) -> str:
     if base.startswith(f"{SHARED_SLUG_PREFIX}_"):
         base = f"user_{base}"
     return dedupe_slug(base, lambda slug: session.query(User).filter_by(slug=slug).first() is not None)
+
+
+def add_new_person(session: Session, *, plex_account_id: int, username: str, **fields) -> User:
+    """Save someone Shortlist has not seen before, switched on if `users.auto_enable` says so.
+
+    Every path that can be first to see a new account goes through here: the privacy pass records an account to
+    snapshot it seconds after it joins, usually before the people sync does. The server's owner does not.
+
+    Args:
+        session: An open session; the caller owns the commit.
+        plex_account_id: The new account.
+        username: Its Plex username.
+        **fields: Any other ``User`` columns, except ``slug`` and ``enabled``.
+
+    Returns:
+        The added and flushed user.
+    """
+    enabled = bool(SettingsStore(session).get("users.auto_enable"))
+    user = User(
+        plex_account_id=plex_account_id,
+        username=username,
+        slug=unique_slug(session, username),
+        enabled=enabled,
+        **fields,
+    )
+    session.add(user)
+    session.flush()
+    if enabled:
+        # The row a hand switch writes, so the audit log says why they are on.
+        add_audit(
+            session,
+            "users.update",
+            "info",
+            user_id=user.id,
+            slug=user.slug,
+            field="enabled",
+            before=False,
+            after=True,
+            actor={"via": "users.auto_enable"},
+        )
+    return user
 
 
 class DbSnapshotStore:
@@ -69,17 +111,14 @@ class DbSnapshotStore:
                 # owner invited to Plex since the last time the Users page was opened. We still
                 # have to write their share filter (a row is visible to anyone whose filter does
                 # not exclude it), and rule 2 says we cannot write it without a snapshot first.
-                # So record them: disabled (we build no row for them) but restorable, because
+                # So record them, switched on or off as `users.auto_enable` says, and restorable, because
                 # uninstall reaches snapshots through this table.
-                user = User(
+                user = add_new_person(
+                    session,
                     plex_account_id=snapshot.plex_account_id,
                     username=snapshot.username,
-                    slug=unique_slug(session, snapshot.username),
                     user_type=UserType.SHARED.value,
-                    enabled=False,
                 )
-                session.add(user)
-                session.flush()
                 logger.info("{}: first seen during a run — recorded so their filters can be restored", user.username)
             session.add(
                 RestrictionSnapshotRow(

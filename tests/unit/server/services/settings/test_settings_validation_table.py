@@ -195,6 +195,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
         (
             "notify.webhook.enabled",
             "privacy.hide_shared_from_disabled",
+            "users.auto_enable",
             "requests.auto_user_tag",
             "rows.manage_shelf_order",
             "rows.suggest_enabled",

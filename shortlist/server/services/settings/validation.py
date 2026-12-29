@@ -548,6 +548,7 @@ VALIDATORS = {
     "dashboard.guide_hidden": _short_ids,
     "notify.webhook.enabled": _is_bool,
     "privacy.hide_shared_from_disabled": _is_bool,
+    "users.auto_enable": _is_bool,
     "requests.auto_user_tag": _is_bool,
     "requests.display_language": _display_language,
     "rows.manage_shelf_order": _is_bool,

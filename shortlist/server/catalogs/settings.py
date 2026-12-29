@@ -694,6 +694,13 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         ),
     ),
     _setting(
+        "users.auto_enable",
+        "Turn new people on automatically",
+        "Whether someone who joins the Plex server from now on is switched on. People already saved are not changed.",
+        SettingGroup.ROW_DEFAULTS,
+        effects=(LOCAL, FUTURE_ROW),
+    ),
+    _setting(
         "privacy.group_labels",
         "Group labels",
         "Keeps share filters short on servers with many people.",

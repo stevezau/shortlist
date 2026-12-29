@@ -502,9 +502,81 @@ class TestAuthHeader:
         assert {
             "notify.webhook.privacy_sent_at",
             "notify.webhook.requests_seen",
+            "notify.webhook.people_seen",
             "notify.webhook.update_sent",
         } <= PRIVATE_KEYS
 
 
 def _raise(*_args, **_kwargs):
     raise RuntimeError("unavailable")
+
+
+def seed_person(sessions, name: str, *, enabled: bool = False, **fields) -> None:
+    with sessions() as session:
+        account_id = 700 + session.query(User).count()
+        session.add(User(plex_account_id=account_id, username=name, slug=name, enabled=enabled, **fields))
+        session.commit()
+
+
+class TestPersonJoined:
+    def test_the_first_look_announces_nobody(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        seed_person(seeded_sessions, "sarah")
+        notify.after_people_saved(seeded_sessions)
+        assert queued(seeded_sessions) == []
+
+    @pytest.mark.parametrize(
+        ("enabled", "body"),
+        [
+            ((True, True), "They're on. Their rows build at the next run."),
+            ((False, False), "They're off. Open Users to turn them on."),
+            ((True, False), "1 is on and 1 is off. Open Users to turn them on."),
+        ],
+        ids=["all on", "all off", "mixed"],
+    )
+    def test_two_joiners_are_one_message_that_names_nobody(self, seeded_sessions, secrets, enabled, body):
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        seed_person(seeded_sessions, "jess")
+        notify.after_people_saved(seeded_sessions)
+        seed_person(seeded_sessions, "sarah", enabled=enabled[0])
+        seed_person(seeded_sessions, "mike", enabled=enabled[1])
+        notify.after_run(seeded_sessions, make_run(seeded_sessions), "1.9.0")
+        notify.after_run(seeded_sessions, make_run(seeded_sessions), "1.9.0")
+        [item] = queued(seeded_sessions)
+        assert (item["event"], item["title"], item["body"]) == (
+            "person.joined",
+            "2 people joined your Plex server",
+            body,
+        )
+        assert item["action_url"] == "/users"
+        assert_names_nobody(item)
+
+    def test_ticking_the_event_later_does_not_announce_earlier_joiners(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, events=["run.failed"])
+        seed_person(seeded_sessions, "jess")
+        notify.after_people_saved(seeded_sessions)
+        seed_person(seeded_sessions, "sarah")
+        notify.after_people_saved(seeded_sessions)
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        notify.after_people_saved(seeded_sessions)
+        assert queued(seeded_sessions) == []
+
+    def test_the_owner_and_people_no_longer_on_the_server_are_not_counted(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        seed_person(seeded_sessions, "jess")
+        notify.after_people_saved(seeded_sessions)
+        seed_person(seeded_sessions, "admin", user_type="owner")
+        seed_person(seeded_sessions, "kim", departed_at=datetime.now(UTC))
+        seed_person(seeded_sessions, "sarah")
+        notify.after_people_saved(seeded_sessions)
+        [item] = queued(seeded_sessions)
+        assert item["title"] == "1 person joined your Plex server"
+
+    @pytest.mark.parametrize("kind", ["privacy.sync", "sync.users"])
+    def test_a_finished_job_that_can_save_an_account_announces_it(self, seeded_sessions, secrets, kind):
+        configure(seeded_sessions, secrets, events=["person.joined"])
+        seed_person(seeded_sessions, "jess")
+        notify.after_people_saved(seeded_sessions)
+        seed_person(seeded_sessions, "sarah")
+        jobs._finish(seeded_sessions, make_job(seeded_sessions, kind), result={})
+        assert events_queued(seeded_sessions) == ["person.joined"]

@@ -50,6 +50,17 @@ shortlistgroup_0_1
 - If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
   nothing until Shortlist corrects it.
 
+### Turn new people on automatically
+
+Someone new starts switched off. To give each new person rows without doing it by hand, turn on **Turn new people
+on automatically** on the **Users** page.
+
+- It covers people who join after you turn it on. Anyone who is off stays off, including someone who left and came
+  back.
+- Their rows appear after the next run.
+- If the picks email goes to everyone, they get it too.
+- If Watchlist requests are on, titles they add to their Watchlist count as requests.
+
 ## Turning people on and off
 
 Switch each person on or off, or use **Enable all** / **Disable all**. **Select people** lets you **Pause

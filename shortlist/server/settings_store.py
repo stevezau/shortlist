@@ -302,6 +302,9 @@ DEFAULTS: dict[str, Any] = {
     # this server" rows), so a disabled user sees nothing from Shortlist. Off = disabled users still see
     # public shared rows like any other account with library access.
     "privacy.hide_shared_from_disabled": True,
+    # Off: someone who joins the Plex server waits for the owner to switch them on. On: they are saved switched
+    # on. Only people not saved yet are affected.
+    "users.auto_enable": False,
     # "auto": private rows carry group labels and share filters are trimmed to a few group excludes. "off" stops
     # claims, backfill and trim, and the merge re-adds every person's exclude. Switching it queues a privacy sync.
     "privacy.group_labels": "auto",
@@ -443,6 +446,7 @@ PRIVATE_KEYS = {
     # write could re-arm or silence an alert, so nothing but the sender moves them.
     "notify.webhook.privacy_sent_at",
     "notify.webhook.requests_seen",
+    "notify.webhook.people_seen",
     "notify.webhook.update_sent",
     # Single sign-on (`api/sso.py`). These decide who may sign in, so a generic write must never reach them.
     "sso.name",

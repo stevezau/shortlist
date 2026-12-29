@@ -150,6 +150,7 @@ const EXTERNAL_BACKENDS = SEARCH_BACKENDS.filter((backend) => backend.value !== 
 
 const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Search your library", keywords: "films shows titles find description up to date check now", to: "/library", where: "Library" },
+  { label: "Turn new people on automatically", keywords: "new users people enable default automatically join", to: "/users", where: "Users" },
   { label: "AI assistants", keywords: "mcp chatgpt claude codex connect connection assistant access permissions", to: "/assistant-access", where: "Connections & permissions" },
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },

@@ -24,7 +24,7 @@ from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.engine.rows import placeholders
-from shortlist.server.db.adapters import unique_slug
+from shortlist.server.db.adapters import add_new_person, unique_slug
 from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
@@ -253,17 +253,16 @@ def _save_roster(
     for i, r in enumerate(roster, start=1):
         user = users.get(r.id)
         if user is None:
-            users[r.id] = added = User(
+            users[r.id] = add_new_person(
+                session,
                 plex_account_id=r.id,
                 username=r.username,
-                slug=unique_slug(session, r.username),
                 avatar_url=r.avatar_url,
                 user_type=r.user_type.value,
                 restricted=r.restricted,
                 restriction_profile=r.restriction_profile,
                 friendly_name=friendly_names.get(r.id, ""),
             )
-            session.add(added)
             changes.added += 1
             changes.refilter.append(r.username)
         else:
