@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import platform
+import re
 import shutil
 import tarfile
 import time
@@ -25,6 +26,8 @@ FRESH_FOR_S = 7 * 24 * 3600
 _MOST_BYTES = 800_000_000
 #: Where a download is put until it is whole. One cut short by a restart is not a program.
 _COMING = "coming"
+#: A version names a folder here, and the company's server says what it is.
+_VERSION = re.compile(r"\d[\w.+-]{0,99}", re.ASCII)
 _ARCHES = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}
 
 
@@ -62,6 +65,8 @@ def install(program: Program, place: Place, on_percent: Callable[[int], None] = 
     try:
         with httpx.Client(timeout=60, follow_redirects=True) as http:
             release = program.release(http, machine)
+            if not _VERSION.fullmatch(release.version):
+                raise ValueError("that is not a version")
             if here is not None and here.parent.name == release.version:
                 here.touch()
                 return here

@@ -117,7 +117,9 @@ def test_a_tool_that_is_used_up_is_refused_without_costing_a_reply(client, progr
     assert (last.stop, last.text) == ("done", "All done.")
     assert used + client.last_tokens == 3 * 59  # The refused reply is counted too.
     refused = [entry["results"] for entry in fake.seen() if "results" in entry][1]
-    assert [(r["text"], r["is_error"]) for r in refused] == [("That can't be used any more. Use finish now.", True)] * 2
+    assert [(r["text"], r["is_error"]) for r in refused] == [
+        ("That can't be used any more. Finish with what you have.", True)
+    ] * 2
     _free(program)
 
 

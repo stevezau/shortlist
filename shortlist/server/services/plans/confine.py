@@ -6,6 +6,7 @@ to Plex. Linux can limit what one process may open (Landlock), and `setpriv` app
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -37,15 +38,14 @@ def _limits(folder: str | Path) -> list[str]:
 @lru_cache(maxsize=1)
 def available() -> bool:
     """Whether this machine can hold a program to its own folder. Asked by running one."""
-    if shutil.which("setpriv") is None:
-        return False
-    try:
-        tried = subprocess.run([*_limits(tempfile.gettempdir()), "true"], capture_output=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    if tried.returncode != 0:
-        logger.info("plans: this system can't limit which files a plan's program opens")
-    return tried.returncode == 0
+    works = False
+    if shutil.which("setpriv") is not None:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            trial = [*_limits(tempfile.gettempdir()), "true"]
+            works = subprocess.run(trial, capture_output=True, timeout=10, check=False).returncode == 0
+    if not works:
+        logger.warning("plans: this system can't keep a plan's program away from Shortlist's files")
+    return works
 
 
 def confined(command: list[str], folder: Path) -> list[str]:

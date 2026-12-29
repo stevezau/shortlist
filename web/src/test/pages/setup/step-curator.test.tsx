@@ -294,6 +294,7 @@ describe("StepCurator — what is saved and what stays open", () => {
     await userEvent.click(screen.getByRole("button", { name: "OpenAI" }));
 
     expect(flow.data().curator_provider).toBe("openai");
+    expect(screen.queryByLabelText("Claude API key")).toBeNull();
     expect(screen.getByLabelText("OpenAI API key")).toHaveValue("");
     expect(screen.getByRole("button", { name: /Save & test/i })).toBeDisabled();
   });

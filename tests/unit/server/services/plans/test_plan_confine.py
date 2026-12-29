@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+from itertools import pairwise
+from pathlib import Path
 
 import pytest
 
@@ -55,6 +57,23 @@ def test_it_cannot_read_shortlists_environment(folder):
 
     assert done.returncode != 0
     assert done.stdout == ""
+
+
+def test_only_the_folder_and_the_systems_files_are_let_through(monkeypatch):
+    """Runs everywhere, unlike the ones above: what is asked for, where they show that it holds."""
+    monkeypatch.setattr(confine.shutil, "which", lambda _name: "/usr/bin/setpriv")
+    monkeypatch.setattr(confine.subprocess, "run", lambda *_args, **_how: subprocess.CompletedProcess([], 0))
+    folder = Path("/config/plans/claude")
+
+    command = confine.confined(["program", "--flag"], folder)
+
+    assert command[:4] == ["setpriv", "--no-new-privs", "--landlock-access", "fs"]
+    assert command[-2:] == ["program", "--flag"]
+    rules = [rule.split(":") for flag, rule in pairwise(command) if flag == "--landlock-rule"]
+    assert {path for _kind, _may, path in rules} <= {*confine._SYSTEM, *confine._DEVICES, str(folder)}
+    assert not any(path.startswith(("/proc", "/config", "/home")) for path in (*confine._SYSTEM, *confine._DEVICES))
+    # Devices aside, only its own folder can be changed.
+    assert [path for _kind, may, path in rules if "write-file" in may and not path.startswith("/dev/")] == [str(folder)]
 
 
 @pytest.mark.parametrize("why", ["no-setpriv", "it-fails", "it-cannot-run"])

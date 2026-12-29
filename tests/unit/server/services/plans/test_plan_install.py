@@ -8,6 +8,7 @@ import io
 import os
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -69,6 +70,22 @@ def test_the_newest_version_is_fetched_and_can_be_run(place):
     assert _left(place) == ["2.0.0", "2.0.0/run"]
 
 
+@pytest.mark.parametrize("version", ["/", "../../..", "2.0/../../..", "..", "", "coming", "2.0.0 x", "2" * 101])
+@respx.mock
+def test_a_version_that_is_no_folders_name_is_refused(place, version):
+    keep = place.root / "program" / "1.0.0" / "run"
+    keep.parent.mkdir(parents=True)
+    keep.write_bytes(BINARY)
+    release = Release(version, f"{CLAUDE}/made-up", "sha256", hashlib.sha256(BINARY).hexdigest())
+    respx.get(release.url).respond(200, content=BINARY)
+    program = SimpleNamespace(id="claude", title="Claude", packed_as="", release=lambda _http, _arch: release)
+
+    with pytest.raises(install.InstallError, match="couldn't download"):
+        install.install(program, place)
+
+    assert _left(place) == ["1.0.0", "1.0.0/run"]
+
+
 @respx.mock
 def test_the_same_version_is_not_fetched_again_and_counts_as_fresh(place):
     download = _claude()
@@ -77,6 +94,8 @@ def test_the_same_version_is_not_fetched_again_and_counts_as_fresh(place):
     assert not install.is_fresh(program)
 
     assert install.install(PROGRAMS["claude"], place) == program
+
+    assert install.is_fresh(program)
 
     assert download.call_count == 1
 

@@ -293,7 +293,7 @@ describe("Let AI pick on the Library page", () => {
     expect(screen.queryByRole("button", { name: "Find titles" })).not.toBeInTheDocument();
   });
 
-  it("says a AI plan can't pick for one person", async () => {
+  it("says an AI plan can't pick for one person", async () => {
     api.getAgentStatus.mockResolvedValue({ ...READY, ai_ready: false, plan_ready: true });
     renderAt("/library?tab=ai&ask=Clever+thrillers");
     expect(await screen.findByText(/It uses your AI plan/)).toBeInTheDocument();

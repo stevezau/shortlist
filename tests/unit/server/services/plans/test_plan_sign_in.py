@@ -79,7 +79,7 @@ ACCOUNTS = {
 @pytest.mark.parametrize("program_id", PROGRAM_IDS)
 def test_a_whole_sign_in_keeps_the_plan(state, fake, program_id):
     program = PROGRAMS[program_id]
-    fake.steer(approve_after=0.1)
+    fake.steer(approved=False)
     under_way = sign_in.begin(state, program)
     _wait_for(under_way, "waiting")
 
@@ -89,6 +89,7 @@ def test_a_whole_sign_in_keeps_the_plan(state, fake, program_id):
     if program.pastes_code:
         sign_in.paste(state, " the-code#made-up \n")
         assert [e["pasted"] for e in _until_pasted(fake)] == ["the-code#made-up"]
+    fake.steer(approved=True)
     _finished()
 
     assert (under_way.phase, under_way.message) == ("done", "")
@@ -290,12 +291,16 @@ def test_another_sign_in_takes_the_place_of_the_first(state, fake):
 
 def test_it_ends_when_the_owner_takes_too_long(state, fake, monkeypatch):
     monkeypatch.setattr(sign_in, "_PATIENCE_S", 0.2)
+    fake.steer(login="hang-before-link")
 
     under_way = sign_in.begin(state, CLAUDE)
     _finished()
 
-    assert under_way.phase == "failed"
-    assert under_way.message.startswith(("The Claude sign-in ended before", "Claude couldn't start a sign-in"))
+    assert (under_way.phase, under_way.message) == (
+        "failed",
+        "Claude couldn't start a sign-in. Try again in a moment.",
+    )
+    assert under_way.process.returncode < 0  # Stopped, where one that failed by itself says so with a code.
     assert not any(alive(pid) for pid in _pids(fake))
 
 

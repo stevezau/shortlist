@@ -20,7 +20,7 @@ from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.plan import Plan, PlanUse
 from shortlist.server.services.plans.process import NotInstalled
 from shortlist.server.services.plans.programs import PROGRAMS
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SettingsStore
 from tests.unit.server.services import chatgpt_support
 from tests.unit.server.services.plans.plans_support import TOOLS, alive, app_state, wait_until
 
@@ -81,11 +81,29 @@ def test_what_each_kind_of_sign_in_is_and_may_make(state, kind, background):
 
 def test_an_id_the_app_does_not_know_is_no_plan(state):
     with state.sessions() as session:
-        SettingsStore(session, state.secrets).set(connection.KEY, {"id": "made-up", "background": True})
+        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, {"id": "made-up", "background": True})
 
     assert _store_says(state, plan.saved_plan) is None
     assert _store_says(state, plan.makes_scheduled_lists) is False
     assert plan.plan_curator(state, PlanUse.ASK) is None
+
+
+def test_a_choice_another_version_saved_is_still_read(state):
+    with state.sessions() as session:
+        saved = {"id": "claude", "account": "owner@example.com", "made_up": 1}
+        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, saved)
+
+    assert connection.load(state) == Connection("claude", "owner@example.com")
+
+
+def test_a_plan_signed_out_of_a_moment_ago_says_so(state):
+    connection.save(state, Connection("claude"))
+    mine = plan.plan_of(state)
+    connection.sign_out(state)
+
+    for asks in (plan.test, lambda state: plan.models(state, mine)):
+        with pytest.raises(PlanError, match="Sign in to a plan first"):
+            asks(state)
 
 
 def test_a_programs_client_remembers_that_its_company_ended_the_sign_in(state):

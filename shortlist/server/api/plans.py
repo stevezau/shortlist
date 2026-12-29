@@ -14,7 +14,7 @@ from shortlist.engine.curator.base import PlanError
 from shortlist.server.auth import require_browser_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.plans import install, plan, sign_in
-from shortlist.server.services.plans.plan import CHATGPT, Plan, PlanUse, plan_curator, plan_of
+from shortlist.server.services.plans.plan import CHATGPT, Plan, plan_of
 from shortlist.server.services.plans.programs import PROGRAMS
 
 router = APIRouter(prefix="/plans", tags=["plans"], dependencies=[Depends(require_browser_owner)])
@@ -182,7 +182,7 @@ def test_plan(request: Request) -> dict:
     state = request.app.state
     mine = _mine(state)
     try:
-        plan_curator(state, PlanUse.ASK).ping()
+        plan.test(state)
     except PlanError as error:
         return {"ok": False, "message": str(error)}
     return {"ok": True, "message": f"{mine.title} answered."}

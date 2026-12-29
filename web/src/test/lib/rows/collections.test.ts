@@ -155,13 +155,13 @@ describe("an AI row with no AI provider", () => {
     [{ theme_mode: "agent", agent_scope: "everyone" }, false],
     [{ theme_mode: "agent", agent_scope: "person" }, true],
     [{ theme_mode: "explore", agent_scope: "everyone" }, true],
-  ] as const)("with only a AI plan, %o needs a provider: %s", (patch, needed) => {
+  ] as const)("with only an AI plan, %o needs a provider: %s", (patch, needed) => {
     const plan = { plan_ready: true, plan_scheduled: true };
     const problems = rowProblems(fullCollection(patch), LIBRARIES, { "curator.provider": "none" }, plan);
     expect(problems.includes(line)).toBe(needed);
   });
 
-  it("asks for the OK a AI plan needs to run on a schedule", () => {
+  it("asks for the OK an AI plan needs to run on a schedule", () => {
     const row = fullCollection({ theme_mode: "agent", agent_scope: "everyone" });
     const plan = { plan_ready: true, plan_scheduled: false };
     const ask = "Can’t use your AI plan on a schedule yet (allow it in Connections)";

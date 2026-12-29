@@ -1753,9 +1753,12 @@ For every plan except ChatGPT, Shortlist downloads the company's own program at 
 | Grok           | Grok CLI        | 240 MB   |
 | Google AI      | Antigravity CLI | 380 MB   |
 
-It checks the download against the company's checksum and keeps it under `plans/` in the config folder. Where your
-system supports it, the program can open its own folder and the system's files, and nothing of Shortlist's. The
-program keeps your sign-in, and Shortlist never reads it.
+It checks the download against the checksum the company gives and keeps it under `plans/` in the config folder. For
+Grok, that checksum comes from the server the download is on. The program keeps your sign-in, and Shortlist never reads
+it.
+
+On Linux 5.13 or later with Landlock switched on, the program can open its own folder and the system's files, and
+nothing of Shortlist's. On other systems it can open any file Shortlist can.
 
 You need:
 

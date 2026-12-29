@@ -248,6 +248,15 @@ function CodeSteps({ site, signIn }: { site: string; signIn: SignIn }) {
   );
 }
 
+/** Where the sign-in page ends up, which the server names inside the link it made. */
+function pasteAddress(url: string): string | null {
+  try {
+    return new URL(url).searchParams.get("redirect_uri");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * ChatGPT sends the owner to an address on their own computer, where nothing answers. It looks like a fault, so
  * the steps say so before ChatGPT opens.
@@ -263,8 +272,7 @@ function ChatGptSteps({
   onRestart: () => void;
   onCancel: () => void;
 }) {
-  // The server names that address inside the link it made.
-  const callback = new URL(signIn.url).searchParams.get("redirect_uri");
+  const callback = pasteAddress(signIn.url);
   return (
     <PasteBackForm
       name="ChatGPT"

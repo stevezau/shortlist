@@ -1,6 +1,6 @@
 """The owner's plan at a company whose program Shortlist runs, in the shape every AI provider has here.
 
-Not a ``curator.provider`` value: only `plan.plan_curator` builds it, and `sign_in` to try a new sign-in.
+Not a ``curator.provider`` value. Only `plan.plan_curator` builds one, and `sign_in`, which tries a new sign-in with it.
 """
 
 from __future__ import annotations
@@ -21,8 +21,9 @@ from shortlist.server.services.plans.conversation import Conversation, SignedOut
 from shortlist.server.services.plans.install import InstallError, install, installed, is_fresh
 from shortlist.server.services.plans.programs.base import Place, Program
 
-#: How many times in a row a program may call a tool it can't use any more.
+#: How many times in a row a program may call a tool it can't use any more, and what it is told.
 _REFUSALS = 3
+_USED_UP = "That can't be used any more. Finish with what you have."
 
 
 class ProgramCurator(ThreadLocalTokenCounts):
@@ -74,13 +75,12 @@ class ProgramCurator(ThreadLocalTokenCounts):
         """Its next turn. The program keeps every tool it was started with, so a call to one that is no longer in
         ``tools`` is refused here, and it is asked again."""
         offered = {tool.name for tool in tools}
-        refused = f"That can't be used any more. Use {', '.join(sorted(offered))} now."
         try:
             turn = running.next_turn()
             for _ in range(_REFUSALS):
                 if not turn.calls or any(call.name in offered for call in turn.calls):
                     break
-                running.answer([ToolResult(call.id, call.name, refused, is_error=True) for call in turn.calls])
+                running.answer([ToolResult(call.id, call.name, _USED_UP, is_error=True) for call in turn.calls])
                 turn = running.next_turn()
             return turn
         finally:

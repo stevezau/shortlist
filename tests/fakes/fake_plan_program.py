@@ -133,7 +133,8 @@ def login() -> None:
     if PROGRAM in ("claude", "google"):
         ask_for_code()
     else:
-        time.sleep(float(steer().get("approve_after", 0)))
+        while not steer().get("approved", True):
+            time.sleep(0.02)
     SIGNED_IN.write_text("yes")
     said = {"copilot": "Signed in successfully as octo-owner.", "grok": "Logged in as owner@example.com"}
     print(said.get(PROGRAM, "Login successful."), flush=True)

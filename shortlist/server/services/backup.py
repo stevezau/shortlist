@@ -32,8 +32,7 @@ from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, PRE_MIGRATION_LABEL, read_stamp, script_revisions
 from shortlist.server.services.chatgpt.tokens import CONNECTION_KEY, CONSENT_KEY
-from shortlist.server.services.plans.connection import KEY as PLAN_KEY
-from shortlist.server.settings_store import SSO_CONNECTION_KEY
+from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SSO_CONNECTION_KEY
 
 DEFAULT_MAX_BACKUPS = 10
 #: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
@@ -436,7 +435,7 @@ _CREDENTIAL_SETTINGS = (
     "api.token_created_at",
     CONNECTION_KEY,
     CONSENT_KEY,
-    PLAN_KEY,
+    PLAN_CONNECTION_KEY,
 )
 #: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
 #: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.

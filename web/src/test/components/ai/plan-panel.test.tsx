@@ -467,7 +467,7 @@ describe("PlanPanel: following a sign-in", () => {
     await waitFor(() => {
       for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
     });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
     for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
   });
 });

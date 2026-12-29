@@ -396,11 +396,12 @@ async def run_ask(
     result = AskResult()
     prepared: dict[str, _Card] = {}
     used: list[str] = []
+    offered = specs
 
     def ask_model() -> tuple[AgentTurn | None, int, CuratorError | None]:
         # `last_tokens` is per thread, so it is read on the thread that made the call.
         try:
-            turn = curator.converse(system, conversation, specs, max_tokens=MAX_REPLY_TOKENS)
+            turn = curator.converse(system, conversation, offered, max_tokens=MAX_REPLY_TOKENS)
         except CuratorError as error:
             return None, curator.last_tokens, error
         return turn, curator.last_tokens, None
@@ -445,6 +446,7 @@ async def run_ask(
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:
                 # Not added to a look-up's answer: the system prompt says never to take instructions from those.
                 conversation.append(UserText(_ANSWER_NOW))
+                offered = [spec for spec in specs if spec.name in _PLAN_TOOLS]  # Some models look things up regardless.
         result.error = TOO_MANY_STEPS
         return result
     finally:

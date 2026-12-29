@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import shutil
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime
 
 from loguru import logger
@@ -17,9 +17,7 @@ from shortlist.server.services.plans.conversation import stop_running, take_turn
 from shortlist.server.services.plans.process import NotInstalled, run_once
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.plans.programs.base import Place, Program
-from shortlist.server.settings_store import SettingsStore
-
-KEY = "plans.program"
+from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SettingsStore
 
 
 @dataclass(frozen=True)
@@ -40,8 +38,11 @@ class Connection:
 
 
 def read(store: SettingsStore) -> Connection | None:
-    saved = store.get(KEY)
-    return Connection(**saved) if saved and saved.get("id") in PROGRAMS else None
+    saved = store.get(PLAN_CONNECTION_KEY)
+    if not saved or saved.get("id") not in PROGRAMS:
+        return None
+    # Another version of Shortlist may have saved more.
+    return Connection(**{field.name: saved[field.name] for field in fields(Connection) if field.name in saved})
 
 
 def load(state) -> Connection | None:
@@ -51,7 +52,7 @@ def load(state) -> Connection | None:
 
 def save(state, connection: Connection) -> None:
     with state.sessions() as session:
-        SettingsStore(session, state.secrets).set(KEY, asdict(connection))
+        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, asdict(connection))
 
 
 def place_of(state, program: Program) -> Place:
@@ -78,7 +79,7 @@ def sign_out(state) -> bool:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         connection = read(store)
-        store.unset_in_transaction(KEY)
+        store.unset_in_transaction(PLAN_CONNECTION_KEY)
         session.commit()
     return connection is None or remove(state, connection.program)
 

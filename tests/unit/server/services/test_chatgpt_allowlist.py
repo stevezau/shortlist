@@ -25,7 +25,6 @@ from tests.unit.server.services.chatgpt_support import app_state, connect, put
 #: scheduled row that is the same for everyone.
 MAY_NAME_THE_PLAN = {
     "engine/curator/chatgpt.py",
-    "server/api/plans.py",
     "server/assistant/ask_routes.py",
     "server/services/agents/lists.py",
     "server/services/plans/plan.py",

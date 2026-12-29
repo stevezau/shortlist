@@ -22,6 +22,7 @@ from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection
 from shortlist.server.services.plans.conversation import signed_out
 from shortlist.server.services.plans.curator import ProgramCurator
+from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import SettingsStore
 
 CHATGPT = "chatgpt"
@@ -144,11 +145,32 @@ def plan_curator(state, use: PlanUse) -> Curator | None:
         if not plan.connected:
             raise PlanError(SIGN_IN_AGAIN)
         return ChatGPTCurator(partial(tokens.access_token, state), plan.model)
-    program = connection.PROGRAMS[plan.id]
+    program = PROGRAMS[plan.id]
     if not plan.connected:
         raise signed_out(program)
     place = connection.place_of(state, program)
     return ProgramCurator(program, place, plan.model, partial(connection.mark_ended, state, program))
+
+
+def _asking(state) -> Curator:
+    """A client for the owner's own question.
+
+    Raises:
+        PlanError: they are signed out, perhaps only just.
+    """
+    curator = plan_curator(state, PlanUse.ASK)
+    if curator is None:
+        raise PlanError("Sign in to a plan first.")
+    return curator
+
+
+def test(state) -> None:
+    """Ask the plan one word.
+
+    Raises:
+        PlanError: it can't be used, with the reason.
+    """
+    _asking(state).ping()
 
 
 def models(state, plan: Plan) -> list[tuple[str, str]]:
@@ -159,7 +181,7 @@ def models(state, plan: Plan) -> list[tuple[str, str]]:
     """
     if plan.id == CHATGPT:
         return [(m["slug"], m["display_name"]) for m in plan_models(partial(tokens.access_token, state))]
-    return [(name, name) for name in plan_curator(state, PlanUse.ASK).list_models()]
+    return [(name, name) for name in _asking(state).list_models()]
 
 
 def choose(state, plan: Plan, *, model: str | None, background: bool | None) -> None:
