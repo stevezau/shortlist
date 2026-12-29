@@ -12,7 +12,6 @@ describe("aiKind", () => {
     [{ "curator.provider": "openai" }, "key"],
     [{ "curator.provider": "google" }, "key"],
     [server("https://openrouter.ai/api/v1"), "openrouter"],
-    [server("openrouter.ai/api/v1"), "openrouter"],
     [server("http://localhost:11434"), "server"],
     [server("http://notopenrouter.ai/v1"), "server"],
     [server(""), "server"],

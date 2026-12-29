@@ -77,15 +77,16 @@ const PICKED_DEFAULTS = {
   poster: { mode: "text", title: "✨ {library_name} Picked for You", subtitle: "{user}", style: "" },
 };
 
-function Harness({ setup }: { setup?: boolean }) {
+function Harness({ setup, pickedName = DEFAULT_ROW.name }: { setup?: boolean; pickedName?: string }) {
   const [answers, setAnswers] = useState<WizardAnswers>({});
+  const [given, setGiven] = useState<number[]>([]);
   return (
     <RowWizard
       answers={answers}
       onAnswers={setAnswers}
       onDone={done}
       {...(setup
-        ? { setup: { pickedName: "✨ {library_name} Picked for You", save: async () => {}, blocked: false, extra: null } }
+        ? { setup: { pickedName, save: async () => {}, blocked: false, extra: null, given, onGiven: setGiven } }
         : {})}
     />
   );
@@ -391,6 +392,79 @@ describe("rows that are already set up", () => {
     await goOn("Use these rows");
     expect(patched()).toEqual([[1, { name: DEFAULT_ROW.name, refresh_days: 1 }]]);
     expect(created().every((body) => !body.poster?.mode)).toBe(true);
+  });
+
+  describe("coming back in setup after using the rows", () => {
+    const again = async (label: string) => {
+      api.updateCollection.mockClear();
+      done.mockClear();
+      await waitFor(() => expect(screen.getAllByText("Included").length).toBeGreaterThan(1));
+      await userEvent.click(screen.getByRole("button", { name: label }));
+    };
+    function Renamed() {
+      const [name, setName] = useState<string>(DEFAULT_ROW.name);
+      return (
+        <>
+          <button onClick={() => setName("Fresh picks")}>Rename it</button>
+          <Harness setup pickedName={name} />
+        </>
+      );
+    }
+    const sentPosters = () => api.updateCollection.mock.calls.map(([id, body]) => [id, (body as CollectionBody).poster]);
+
+    beforeEach(() => {
+      // As the server does: what is saved is what the next read shows.
+      api.updateCollection.mockImplementation(async (id: number, body: CollectionBody) => {
+        rows = rows.map((row) => (row.id === id ? ({ ...row, ...body } as Collection) : row));
+        return rows.find((row) => row.id === id);
+      });
+    });
+
+    it("takes its posters off when Plex's own is chosen", async () => {
+      renderWithProviders(<Harness setup />);
+      await goOn();
+      await again("Plex’s own");
+      await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters().map(([id]) => id)).toEqual([1, 2, 3, 4, 5]);
+      expect(sentPosters().every(([, poster]) => (poster as { mode: string }).mode === "")).toBe(true);
+    });
+
+    it("puts them on when Plex's own was chosen first", async () => {
+      renderWithProviders(<Harness setup />);
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Plex’s own" }));
+      await goOn("Use these rows");
+      await again("Shortlist’s");
+      await userEvent.click(screen.getByRole("button", { name: "Use these rows" }));
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters()[0]).toEqual([1, PICKED_DEFAULTS.poster]);
+      expect(sentPosters().every(([, poster]) => (poster as { mode: string }).mode === "text")).toBe(true);
+    });
+
+    it("puts Picked for You's new name on its poster", async () => {
+      renderWithProviders(<Renamed />);
+      await goOn();
+      await userEvent.click(screen.getByRole("button", { name: "Rename it" }));
+      await again("Use the suggested rows");
+      await waitFor(() => expect(done).toHaveBeenCalled());
+      expect(sentPosters()[0]).toEqual([1, { ...PICKED_DEFAULTS.poster, title: "Fresh picks" }]);
+    });
+
+    it("still does so after a row that would not switch on", async () => {
+      api.updateCollection.mockImplementationOnce(async (id: number, body: CollectionBody) => {
+        rows = rows.map((row) => (row.id === id ? ({ ...row, ...body } as Collection) : row));
+        return rows.find((row) => row.id === id);
+      });
+      api.updateCollection.mockRejectedValueOnce(new ApiError(503, "Busy."));
+      renderWithProviders(<Harness setup />);
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Use the suggested rows" }));
+      expect(await screen.findByText(/Busy\./)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Plex’s own" }));
+      await goOn("Use these rows");
+      expect(rows.every((row) => !row.poster?.mode)).toBe(true);
+    });
   });
 
   it("never changes an existing row outside setup", async () => {

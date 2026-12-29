@@ -768,9 +768,12 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
     except ValidationError as e:
         raise RequestValidationError(e.errors()) from None
     if not body.dry_run:
+        store = SettingsStore(session)
+        old = str(store.get("row.name_template") or "") if is_default else collection.name_template or collection.name
+        poster_service.follow_name(collection, old, new_template)
         # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
         if is_default:
-            SettingsStore(session).set("row.name_template", new_template)
+            store.set("row.name_template", new_template)
         else:
             collection.name_template = new_template
     return new_template
@@ -1332,7 +1335,7 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
     if not image and poster_service.preview_engine(mode) == "text" and poster_service.title_unreadable(body.title):
         raise HTTPException(
             status_code=422,
-            detail="The poster font can't draw some letters in this title, so the row keeps Plex's own picture.",
+            detail="The poster font can't draw some letters in this title, so the row keeps the picture it has.",
         )
     if not image:
         raise HTTPException(status_code=502, detail="couldn't produce a poster image")

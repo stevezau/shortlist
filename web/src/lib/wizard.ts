@@ -43,6 +43,8 @@ interface WizardData {
   customized?: boolean;
   /** What the owner changed in "Choose your rows". */
   rowAnswers?: WizardAnswers;
+  /** The rows "Choose your rows" gave its defaults to, so going back can still change their posters. */
+  setup_rows?: number[];
   /** Step 5 has had its say on who is on (everyone pre-selected, or the owner's own choice), so a
    *  return to it must not switch anyone on again. */
   users_preselected?: boolean;

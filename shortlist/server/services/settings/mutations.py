@@ -18,10 +18,11 @@ from shortlist.server.catalogs.templates import name_in_language
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, providers
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import language as row_language
-from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows import poster_service, title_clashes
 from shortlist.server.services.settings.validation import (
     audit_change,
     check_settings_change,
@@ -228,6 +229,28 @@ def plan_settings_in_session(
     return SettingsMutation(normalized, tuple(sorted(reset_keys)), changed, tuple(steps), row_renames)
 
 
+def save_settings_in_session(
+    session: Session, secrets, values: dict, *, resets: tuple[str, ...] = (), actor: dict
+) -> tuple[SettingsMutation, bool]:
+    """Save an update that `check_settings_change` has passed, with its audit entry and its queued follow-up.
+
+    The caller has opened the transaction for writing. It commits, then runs `apply_local_steps`.
+
+    Returns:
+        The change, and whether a job was queued for it.
+    """
+    from shortlist.server.services.convergence import queue_convergence_in_session
+
+    mutation = plan_settings_in_session(session, secrets, values, resets=resets)
+    apply_settings_in_session(session, secrets, mutation)
+    if mutation.changed:
+        add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor)
+    job = None
+    if mutation.steps:
+        job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+    return mutation, job is not None
+
+
 def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutation) -> None:
     """Apply a validated change, leaving commit and the change's `steps` to the caller.
 
@@ -237,11 +260,16 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     store = SettingsStore(session, secrets)
     watchlist_mode = watchlists.effective_mode(store.get)
     language = store.get("row.language")
+    old_name = str(store.get("row.name_template") or "")
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
     watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
+    if "row.name_template" in mutation.changed:
+        default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
+        if default_row is not None:
+            poster_service.follow_name(default_row, old_name, str(store.get("row.name_template") or ""))
     if "row.language" in mutation.changed:
         spoken = str(store.get("row.language"))
         row_language.rename_in_session(session, spoken, mutation.row_renames)

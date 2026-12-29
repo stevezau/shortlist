@@ -5,6 +5,7 @@ import { api, ApiError, apiErrorMessage } from "@/lib/api";
 import { queryKeys, useRefreshRowsAndSettings, useRun } from "@/lib/queries";
 import { toInput } from "@/lib/rows/collections";
 import {
+  NO_POSTER,
   previewIds,
   shortlistPoster,
   takesSetupDefaults,
@@ -44,20 +45,25 @@ export interface SetupDefaults {
   /** Picked for You's name template, as just saved. */
   pickedName: string;
   posters: boolean;
+  /** The rows an earlier visit to this step gave them to. */
+  given: readonly number[];
+  /** Told every row given them so far, also when a later one fails. */
+  onGiven: (ids: number[]) => void;
 }
 
 /**
- * Gives the Picked for You every server starts with what a new row gets. Read again first: its name may have
- * just been saved, and a row the owner has set up is left alone.
+ * Gives a row that is already there what a new one gets: the Picked for You every server starts with, and the
+ * rows setup made before the owner came back and changed an answer. A row the owner has set up is left alone.
  */
-async function withSetupDefaults(row: Collection, { pickedName, posters }: SetupDefaults): Promise<Collection> {
-  const now = (await api.listCollections()).find((one) => one.id === row.id);
-  if (!now) return row;
-  if (!takesSetupDefaults(now)) return now;
+async function withSetupDefaults(now: Collection, picked: boolean, defaults: SetupDefaults): Promise<Collection> {
+  if (!defaults.given.includes(now.id) && !(picked && takesSetupDefaults(now))) return now;
+  const poster = defaults.posters
+    ? shortlistPoster(picked ? defaults.pickedName : now.name, now.build === "shared")
+    : now.poster?.mode && NO_POSTER;
   return api.updateCollection(now.id, {
     name: now.name,
-    refresh_days: 1,
-    ...(posters ? { poster: shortlistPoster(pickedName, now.build === "shared") } : {}),
+    refresh_days: now.refresh_days ?? 1,
+    ...(poster ? { poster } : {}),
   });
 }
 
@@ -188,14 +194,19 @@ export function useRowWizard() {
       setupDefaults?: SetupDefaults;
     }) => {
       confirming.current = true;
+      const given = new Set(setupDefaults?.given);
       try {
+        // Read again: Picked for You's name may have just been saved.
+        const saved = setupDefaults ? await api.listCollections() : [];
         for (const one of prepared) {
-          if (setupDefaults && one.row.id === "picked" && one.row.existing) {
+          const now = one.row.existing && saved.find((row) => row.id === one.collection.id);
+          if (setupDefaults && now) {
             try {
-              one.collection = await withSetupDefaults(one.collection, setupDefaults);
+              one.collection = await withSetupDefaults(now, one.row.id === "picked", setupDefaults);
             } catch (error) {
               throw rowError("set up", one.row.title, error);
             }
+            if (one.collection !== now) given.add(now.id);
           }
           if (one.collection.enabled) continue;
           try {
@@ -207,6 +218,7 @@ export function useRowWizard() {
             throw rowError("switch on", one.row.title, error);
           }
           switchedOn.current.add(one.collection.id);
+          if (!one.row.existing) given.add(one.collection.id);
           made.current.delete(one.row.id);
           noteMade();
         }
@@ -217,6 +229,7 @@ export function useRowWizard() {
         return ids.length === 0 ? null : (await api.startRun({ collection_ids: ids })).run_id;
       } finally {
         confirming.current = false;
+        setupDefaults?.onGiven([...given]);
       }
     },
     onSettled: refresh,

@@ -1399,6 +1399,7 @@ def test_ai_instructions_setting_accepts_text_up_to_2000_characters(client: Test
     [
         ("openai_compatible", "Nothing found at that address. Check the server URL."),
         ("openai", "Error code: 404"),
+        ("openrouter", "Error code: 404"),
     ],
 )
 def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, expected: str):

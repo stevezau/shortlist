@@ -103,7 +103,7 @@ export type AiKind = "none" | "key" | "openrouter" | "server";
 
 function isOpenRouter(url: string): boolean {
   try {
-    const { hostname } = new URL(url.includes("://") ? url : `https://${url}`);
+    const { hostname } = new URL(url);
     return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
   } catch {
     return false;

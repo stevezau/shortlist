@@ -40,7 +40,8 @@ from shortlist.engine.provider_calls import (
     provider_call,
 )
 from shortlist.engine.rows.placeholders import names_a_person
-from shortlist.server.db.models import PosterAsset, utcnow
+from shortlist.server.db.models import Collection, PosterAsset, utcnow
+from shortlist.server.services.rows.models import POSTER_TITLE_MAX
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import without_emoji
 
@@ -359,7 +360,17 @@ def _font_can_draw(text: str) -> bool:
 
 def title_unreadable(title: str) -> bool:
     """Whether a row's text poster can't be drawn because of its title, with the preview's sample values filled in."""
-    return not _font_can_draw(without_emoji(_sample_text(title)))
+    try:
+        return not _font_can_draw(without_emoji(_sample_text(title)))
+    except ImportError:  # no Pillow: nothing is drawn, whatever the title says
+        return False
+
+
+def follow_name(collection: Collection, old: str, new: str) -> None:
+    """Rename the row on its poster too, while the poster's title is still the row's old name."""
+    cfg = collection.poster or {}
+    if old and cfg.get("title") == old[:POSTER_TITLE_MAX]:
+        collection.poster = {**cfg, "title": new[:POSTER_TITLE_MAX]}
 
 
 def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:
@@ -384,7 +395,7 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
         subtitle = ""
     if not _font_can_draw(title):
         if not artwork:
-            logger.info("the poster font can't draw this title, so the row keeps Plex's own picture")
+            logger.info("the poster font can't draw this title, so the row keeps the picture it has")
             return None
         logger.info("the poster font can't draw this title, so the artwork goes without it")
         title = ""

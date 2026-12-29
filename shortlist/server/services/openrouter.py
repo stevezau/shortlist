@@ -14,13 +14,14 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 import httpx
 from loguru import logger
 
-from shortlist.server.services.audit import add_audit
-from shortlist.server.services.settings.mutations import apply_settings_in_session, plan_settings_in_session
+from shortlist.engine.curator import openai_compatible
+from shortlist.server.services.local_effects import apply_local_steps
+from shortlist.server.services.settings.mutations import save_settings_in_session
 from shortlist.server.services.settings.validation import check_settings_change
 from shortlist.server.settings_store import SettingsStore
 
@@ -30,8 +31,8 @@ API_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "~openai/gpt-luna-latest"
 PENDING_S = 600
 
-TIMED_OUT = "That sign-in has expired. Press Continue with OpenRouter again."
-WRONG_CODE = "OpenRouter didn't accept that code. Copy it again, or start again."
+TIMED_OUT = "The sign-in timed out. Click Start again."
+WRONG_CODE = "OpenRouter didn't accept that code. Copy it again, or click Start again."
 NO_ANSWER = "OpenRouter didn't answer. Try again in a minute."
 
 _lock = threading.Lock()
@@ -114,18 +115,11 @@ def _exchange(code: str, verifier: str) -> str:
 
 def is_openrouter(provider: object, base_url: object) -> bool:
     """Whether these saved AI settings point at OpenRouter."""
-    try:
-        host = urlsplit(str(base_url or "")).hostname or ""
-    except ValueError:
-        return False
-    return provider == "openai_compatible" and (host == "openrouter.ai" or host.endswith(".openrouter.ai"))
+    return provider == "openai_compatible" and openai_compatible.is_openrouter(str(base_url or ""))
 
 
 def _save(state, key: str, actor: dict) -> None:
-    """Save the provider the way the settings page does, in one transaction with its audit entry.
-
-    None of these settings has a follow-up step to queue.
-    """
+    """Save the provider the way the settings page does."""
     with state.sessions() as session:
         # The change is worked out from what is saved now, so another save must not land in between.
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -142,8 +136,8 @@ def _save(state, key: str, actor: dict) -> None:
             "curator.model"
         ):
             del values["curator.model"], values["curator.agent_model"]
-        mutation = plan_settings_in_session(session, state.secrets, check_settings_change(store, values))
-        apply_settings_in_session(session, state.secrets, mutation)
-        if mutation.changed:
-            add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor)
+        mutation, _ = save_settings_in_session(
+            session, state.secrets, check_settings_change(store, values), actor=actor
+        )
         session.commit()
+    apply_local_steps(state, mutation.steps)

@@ -95,7 +95,8 @@ Pick one under **Row editor → Name & look → Poster**:
 - **Text**: your **Title** and **Subtitle** over a gradient, no AI needed. `{user}`, `{library_name}` and
   `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic. A title
   it can't draw, such as Chinese, Japanese or Arabic, gets no poster and the row keeps the picture it has. A
-  subtitle it can't draw is left out, and so are emoji.
+  subtitle or a `{top_seed}` title it can't draw is left out, and so are emoji. When the title is the row's own
+  name, renaming the row changes it too.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
   provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.

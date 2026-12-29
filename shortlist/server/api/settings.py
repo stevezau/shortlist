@@ -14,7 +14,7 @@ from shortlist.server.auth import require_owner
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.audit import actor_of
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.settings.connection_choices import (
@@ -28,8 +28,7 @@ from shortlist.server.services.settings.connection_results import run_connection
 from shortlist.server.services.settings.mutations import (
     SettingsMutation,
     ai_key_moves,
-    apply_settings_in_session,
-    plan_settings_in_session,
+    save_settings_in_session,
 )
 from shortlist.server.services.settings.validation import check_settings_change, reject_blocked_urls
 from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
@@ -145,8 +144,6 @@ async def put_settings(
     # authenticates once and this just receives what it returned.
     auth: Annotated[dict, Depends(require_owner)],
 ) -> dict:
-    from shortlist.server.services.convergence import queue_convergence_in_session
-
     state = request.app.state
     resets = tuple(update.resets)
 
@@ -165,15 +162,11 @@ async def put_settings(
         with state.sessions() as session:
             # The change is worked out from what is saved now, so another save must not land in between.
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
-            apply_settings_in_session(session, state.secrets, mutation)
-            if mutation.changed:
-                add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
-            job = None
-            if mutation.steps:
-                job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+            mutation, queued = save_settings_in_session(
+                session, state.secrets, values, resets=resets, actor=actor_of(auth, request)
+            )
             session.commit()
-            return job is not None, mutation, SettingsStore(session, state.secrets).all_public()
+            return queued, mutation, SettingsStore(session, state.secrets).all_public()
 
     needs_drain, mutation, result = await asyncio.to_thread(save)
     apply_local_steps(state, mutation.steps)

@@ -117,6 +117,7 @@ export function ConnectionCard({
   replaces,
   removeKeys,
   headerExtra,
+  editExtra,
   note,
   removable = true,
   testOf = "",
@@ -168,6 +169,8 @@ export function ConnectionCard({
   /** A control that belongs to this service but is not part of connecting it (the webhook's alerts
    *  switch), shown on the header row beside the buttons. */
   headerExtra?: ReactNode;
+  /** Another way to change the connection, above the fields while it is edited. It calls `changed` once saved. */
+  editExtra?: (changed: () => void) => ReactNode;
   /** What the saved choice still lacks or should be told, shown while the card is closed. */
   note?: string;
   /** False where the connection has nothing on file to remove. */
@@ -442,6 +445,10 @@ export function ConnectionCard({
                 {requires}
               </Badge>
             )}
+            {editExtra?.(() => {
+              setEditing(false);
+              test.mutate();
+            })}
             {fields.map((field, i) => {
               if (field.showIf && !field.showIf(values)) return null;
               const id = `${fieldId}-${i}`;

@@ -104,6 +104,21 @@ describe("ConnectionsSection", () => {
       }
     });
 
+    it("signs in to OpenRouter again from Edit, then tests the new key", async () => {
+      renderSection(openRouter);
+      const card = within(screen.getByTestId("connection-openrouter"));
+      await card.findByText("Connected");
+      await userEvent.click(card.getByRole("button", { name: "Edit" }));
+      await userEvent.click(card.getByRole("button", { name: "Sign in again" }));
+      await userEvent.click(await card.findByLabelText("Paste the code OpenRouter shows you"));
+      testConnection.mockClear();
+      await userEvent.paste("new-code");
+
+      await waitFor(() => expect(testConnection).toHaveBeenCalledWith("llm"));
+      expect(finishOpenRouter).toHaveBeenCalledWith("new-code");
+      expect(card.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    });
+
     it("removes everything the connection saved", async () => {
       renderSection(openRouter);
       await userEvent.click(screen.getByRole("button", { name: "Remove OpenRouter connection" }));

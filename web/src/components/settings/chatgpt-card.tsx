@@ -1,14 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { ExternalLink, MessageCircle } from "lucide-react";
-import { useId, useState, type ClipboardEvent, type FormEvent } from "react";
+import { useId, useState } from "react";
 
-import { useFocusOnReturn } from "@/components/ai/use-focus-on-return";
+import { PasteBackSignIn } from "@/components/ai/paste-back-sign-in";
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { TestResult } from "@/components/test-result";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,111 +124,54 @@ export function ChatGptCard({ bare }: { bare?: { selected: boolean; onBegin: () 
   );
 }
 
+/** The server names the address ChatGPT sends the owner to inside the link it made. */
+const callbackIn = (url: string) => new URLSearchParams(url.split("?")[1]).get("redirect_uri");
+
 /**
  * Open ChatGPT, then take back the address it lands on: that page is on the browser's own computer, where nothing
  * answers. It looks like a fault, so the steps show before ChatGPT opens.
  */
 function SignIn({ onBegin, onSignedIn }: { onBegin?: () => void; onSignedIn: (firstTime: boolean) => void }) {
-  const addressId = useId();
   const changed = useChatGptChanged();
-  const [address, setAddress] = useState("");
-  const { field, leave, forget } = useFocusOnReturn();
-  const start = useMutation({ mutationFn: api.startChatGptSignIn });
   const finish = useMutation({
     mutationFn: api.finishChatGptSignIn,
     onSuccess: (result) => {
-      setAddress("");
-      start.reset();
       onSignedIn(result.first_time);
       changed();
     },
   });
-
-  // The server names the address ChatGPT sends the owner to inside the link it made.
-  const callback = new URLSearchParams(start.data?.url.split("?")[1]).get("redirect_uri");
-
-  const begin = () => {
-    finish.reset();
-    setAddress("");
-    forget();
-    onBegin?.();
-    start.mutate();
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (address.trim()) finish.mutate(address.trim());
-  };
-
-  const paste = (event: ClipboardEvent) => {
-    const pasted = event.clipboardData.getData("text").trim();
-    forget();
-    if (!callback || !pasted.startsWith(`${callback}?`) || finish.isPending) return;
-    event.preventDefault();
-    setAddress(pasted);
-    finish.mutate(pasted);
-  };
-
   return (
-    <div className="space-y-3">
-      {!start.data && (
-        <Button type="button" variant="outline" loading={start.isPending} onClick={begin}>
-          Continue with ChatGPT
-        </Button>
+    <PasteBackSignIn
+      name="ChatGPT"
+      start={api.startChatGptSignIn}
+      finish={finish}
+      onBegin={onBegin}
+      label="Paste the address here within 10 minutes."
+      placeholder={(url) => {
+        const callback = callbackIn(url);
+        return callback ? `${callback}?code=…` : undefined;
+      }}
+      isWhole={(pasted, url) => {
+        const callback = callbackIn(url);
+        return callback !== null && pasted.startsWith(`${callback}?`);
+      }}
+    >
+      {(open, paste) => (
+        <ol className="max-w-prose list-decimal space-y-3 pl-5 text-sm">
+          <li className="space-y-2">
+            <p>Sign in to ChatGPT and allow Shortlist.</p>
+            {open}
+          </li>
+          <li>
+            <p>
+              You land on a page that can’t load. That is expected, and you’re nearly done. Copy its whole address,
+              which starts with <span className="[overflow-wrap:anywhere]">http://127.0.0.1</span>.
+            </p>
+          </li>
+          <li>{paste}</li>
+        </ol>
       )}
-      {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start the sign-in. Try again." />}
-      {start.data && (
-        <form onSubmit={submit} className="space-y-3">
-          <ol className="max-w-prose list-decimal space-y-3 pl-5 text-sm">
-            <li className="space-y-2">
-              <p>Sign in to ChatGPT and allow Shortlist.</p>
-              <Button asChild variant="outline" size="sm">
-                <a
-                  href={start.data.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={leave}
-                >
-                  Open ChatGPT
-                  <ExternalLink aria-hidden="true" />
-                </a>
-              </Button>
-            </li>
-            <li>
-              <p>
-                You land on a page that can’t load. That is expected, and you’re nearly done. Copy its whole address,
-                which starts with <span className="[overflow-wrap:anywhere]">http://127.0.0.1</span>.
-              </p>
-            </li>
-            <li className="space-y-2">
-              <Label htmlFor={addressId} className="block font-normal">
-                Paste the address here within 10 minutes.
-              </Label>
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  ref={field}
-                  id={addressId}
-                  value={address}
-                  placeholder={callback ? `${callback}?code=…` : undefined}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="min-w-0 flex-1 basis-56"
-                  onPaste={paste}
-                  onChange={(event) => setAddress(event.target.value)}
-                />
-                <Button type="submit" loading={finish.isPending} disabled={!address.trim()}>
-                  Finish sign-in
-                </Button>
-              </div>
-            </li>
-          </ol>
-          <Button type="button" variant="ghost" size="sm" onClick={begin}>
-            Start again
-          </Button>
-        </form>
-      )}
-      {finish.isError && <MutationAlert error={finish.error} fallback="Couldn’t finish the sign-in. Try again." />}
-    </div>
+    </PasteBackSignIn>
   );
 }
 

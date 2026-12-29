@@ -187,6 +187,8 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
         save: saveChoices,
         rowSize,
         changed,
+        given: data.setup_rows ?? [],
+        onGiven: (setup_rows) => update({ setup_rows }),
         blocked: nameMissing || settings.isFetching || settings.isError,
         extra: (
           <>

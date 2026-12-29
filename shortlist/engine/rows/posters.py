@@ -17,9 +17,11 @@ from shortlist.engine.models import (
     UserProfile,
 )
 from shortlist.engine.rows.placeholders import (
+    TOP_SEED,
     fill_season,
     fill_theme,
     names_a_person,
+    names_a_seed,
     uses_theme,
 )
 from shortlist.engine.rows.targets import target_sections
@@ -130,7 +132,12 @@ def draw_posters(
         if key in drawn.images:
             continue
         try:
-            drawn.images[key] = artist.render(**request)
+            image = artist.render(**request)
+            if image is None and poster.mode == "text" and names_a_seed(poster.title):
+                # The font can't draw this film's title, and the poster on Plex still names an earlier one.
+                title = poster.title.replace(TOP_SEED, "")
+                image = artist.render(**request | {"title": render_poster_text(title, profile, own, library_name)})
+            drawn.images[key] = image
         except Exception as exc:  # cosmetic: a poster must never break delivery
             # Only the exception TYPE, not its message: a provider auth error can carry a key fragment.
             logger.warning("{}: couldn't draw the poster ({})", profile.username, type(exc).__name__)

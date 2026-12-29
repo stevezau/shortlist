@@ -55,6 +55,9 @@ export function AiConnections({ settings }: { settings: Settings }) {
           base={{ "curator.provider": "openai_compatible", "curator.openai_base_url": url }}
           removeKeys={AI_KEYS}
           fields={[MODEL, agentModel("Blank uses the model above.")]}
+          editExtra={(changed) => (
+            <OpenRouterSignIn begin="Sign in again" beside="Key not working?" onFinished={changed} />
+          )}
         />
       ) : (
         <section

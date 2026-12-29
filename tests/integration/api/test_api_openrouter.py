@@ -93,6 +93,20 @@ def test_the_pasted_code_is_traded_for_a_key_that_is_saved_and_tested(client, pr
 
 
 @respx.mock
+def test_a_key_openrouter_refuses_is_said_to_be_openrouters(client, monkeypatch):
+    from shortlist.server.services.settings.connection_checks import probe_connection
+
+    monkeypatch.setattr("shortlist.server.api.openrouter.probe_connection", probe_connection)
+    respx.post(openrouter.KEYS_URL).respond(200, json={"key": KEY})
+    respx.get(f"{openrouter.API_BASE_URL}/key").respond(401, json={"error": {"message": "User not found."}})
+    _start(client)
+
+    answer = _finish(client).json()
+
+    assert answer == {"ok": False, "message": "OpenRouter refused the key. Check it, then test it again."}
+
+
+@respx.mock
 def test_signing_in_again_keeps_the_models_the_owner_chose(client):
     _put(
         client,

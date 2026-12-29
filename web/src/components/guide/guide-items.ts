@@ -19,7 +19,7 @@ export const ROWS_ITEM: GuideItem = {
 export const REQUESTS_ITEM: GuideItem = {
   id: "requests",
   title: "Let people ask for titles",
-  text: "Connect Radarr, Sonarr or Overseerr. People add a title to their Plex Watchlist and it lands in your list to approve.",
+  text: "Connect Radarr, Sonarr or Overseerr, and Shortlist can ask for titles people want that you don’t have.",
   action: "Set up requests",
   to: "/settings/requests#requests",
 };

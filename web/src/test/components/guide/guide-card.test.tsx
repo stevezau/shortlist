@@ -122,9 +122,13 @@ describe("Get more from Shortlist", () => {
 
   it("shows nothing when a read fails", async () => {
     api.getChatGpt.mockRejectedValue(new Error("offline"));
-    const { container } = renderWithProviders(<GuideCard />);
-    await waitFor(() => expect(api.getChatGpt).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { container, client } = renderWithProviders(<GuideCard />);
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+      const states = client.getQueryCache().getAll().map((query) => query.state.status);
+      expect(states.filter((status) => status === "error")).toHaveLength(1);
+      expect(states).not.toContain("pending");
+    });
     expect(container).not.toHaveTextContent("Get more from Shortlist");
   });
 });

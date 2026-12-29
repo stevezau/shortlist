@@ -519,15 +519,17 @@ describe("StepCurator — connecting", () => {
     expect(flow.nextOpen()).toBe(false);
   });
 
-  it("offers to continue again when the code is refused", async () => {
-    finishOpenRouter.mockRejectedValue(new ApiError(422, "That sign-in has expired."));
+  it("offers to start again when the sign-in has timed out", async () => {
+    finishOpenRouter.mockRejectedValue(new ApiError(422, "The sign-in timed out. Click Start again."));
     renderFlow();
     await userEvent.type(await openRouterCode(), "old");
 
     await userEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
 
-    expect(await screen.findByText("That sign-in has expired.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue with OpenRouter" })).toBeInTheDocument();
+    expect(await screen.findByText("The sign-in timed out. Click Start again.")).toBeInTheDocument();
+    startOpenRouter.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(startOpenRouter).toHaveBeenCalledOnce();
   });
 
   it("does not open Next for another card when the OpenRouter answer arrives late", async () => {

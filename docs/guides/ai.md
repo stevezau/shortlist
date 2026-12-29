@@ -58,7 +58,8 @@ You pay OpenRouter for what you use.
 3. Paste it into Shortlist. If you typed it in, press **Finish sign-in**.
 
 Shortlist saves the key OpenRouter gives it. It starts on a cheap model, which you can change on the
-**OpenRouter** card in Settings. Signing in again keeps the models you chose.
+**OpenRouter** card in Settings. If the key stops working, press **Edit** on that card, then **Sign in again**. It
+keeps the models you chose.
 
 OpenRouter works like your own AI server: web search needs Exa, SearXNG or Keenable, and it can't draw AI
 posters.

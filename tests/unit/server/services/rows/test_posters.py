@@ -4,6 +4,7 @@ service (provider capability, the text/AI studio, image storage, generation cach
 from __future__ import annotations
 
 import io
+import sys
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from PIL import Image
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
 from shortlist.engine.plex.delivery import apply_poster
 from shortlist.engine.rows import delivery as row_delivery
-from shortlist.engine.rows.posters import render_poster_text, season_poster
+from shortlist.engine.rows.posters import draw_posters, poster_request, render_poster_text, season_poster
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.services.rows.poster_service import (
     PosterStudio,
@@ -33,6 +34,7 @@ from shortlist.server.services.rows.poster_service import (
     prune_generated,
     render_text_poster,
     store_upload,
+    title_unreadable,
 )
 from tests.conftest import make_profile
 from tests.unit.engine.plex.delivery_support import _labelling_plex_mock, _section, picks
@@ -483,6 +485,12 @@ class TestRenderTextPoster:
     def test_a_subtitle_the_font_cannot_draw_is_left_out(self):
         assert render_text_poster("Picks", "漢字", "") == render_text_poster("Picks", "", "")
 
+    def test_without_pillow_no_title_is_called_unreadable(self, monkeypatch):
+        """The Rows page asks this of every row with a text poster."""
+        monkeypatch.setitem(sys.modules, "PIL", None)
+
+        assert title_unreadable("千と千尋の神隠し") is False
+
     def test_a_title_the_font_cannot_draw_keeps_plexs_picture(self):
         assert render_text_poster("Picks for 漢字", "Sub", "") is None
 
@@ -634,6 +642,35 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         assert held_while_drawing == [False]
         collection = plex.create_collection.return_value
         plex.upload_poster.assert_called_once_with(collection, b"image of For sarah")
+
+    def test_a_film_title_the_font_cannot_draw_is_left_off(self):
+        """Else the row is renamed on Plex and its poster still names the film before."""
+        movies = _section("Movies", "movie", 1)
+        row = [replace(pick, seed_title="千と千尋の神隠し") for pick in picks()]
+        poster = PosterSpec(mode="text", title="Because you watched {top_seed}", subtitle="{user}")
+        spec = RowSpec(slug="byw", name_template="Because you watched {top_seed}", size=5, poster=poster)
+        asked: list[str] = []
+
+        class Artist:
+            def render(self, *, title, subtitle, style, engine, personal=False):
+                asked.append(title)
+                return render_text_poster(title, subtitle, style)
+
+        drawn = draw_posters(
+            _profile(),
+            row,
+            SimpleNamespace(dry_run=False, row_name_template=""),
+            spec,
+            sections=[movies],
+            section_index={"1": {pick.tmdb_id: pick.rating_key for pick in row}},
+            section_picks={"1": row},
+            artist=Artist(),
+        )
+
+        assert asked == ["Because you watched 千と千尋の神隠し", "Because you watched"]
+        assert drawn.render(**poster_request(poster, _profile(), row, "Movies")) == render_text_poster(
+            "Because you watched", "Alex", ""
+        )
 
     def test_a_dry_run_draws_nothing(self):
         from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec

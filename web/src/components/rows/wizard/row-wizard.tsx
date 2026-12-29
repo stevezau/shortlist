@@ -28,6 +28,9 @@ export interface SetupOptions {
   rowSize?: number;
   /** The owner changed the name or size. */
   changed?: boolean;
+  /** The rows an earlier visit gave setup's defaults to, and where to keep them. */
+  given: readonly number[];
+  onGiven: (ids: number[]) => void;
   extra: ReactNode;
   back?: () => void;
 }
@@ -100,7 +103,7 @@ export function RowWizard({
     language: rowLanguage(settings.data),
     rowSize: setup?.rowSize ?? settingNumber(settings.data, "row.size", ROW_SIZE_DEFAULT),
     refreshDays: refreshDaysSeed(settings.data),
-    ...(setup ? { schedule: "", setup: true } : {}),
+    ...(setup ? { schedule: "", setup: true, given: setup.given } : {}),
   });
   const { people, first } = previewPeople(users.data);
   const person = people.find((user) => user.id === personId) ?? first;
@@ -128,7 +131,14 @@ export function RowWizard({
         prepared: rows,
         run: !setup,
         ...(setup
-          ? { setupDefaults: { pickedName: setup.pickedName, posters: (answers.posters ?? "shortlist") === "shortlist" } }
+          ? {
+              setupDefaults: {
+                pickedName: setup.pickedName,
+                posters: (answers.posters ?? "shortlist") === "shortlist",
+                given: setup.given,
+                onGiven: setup.onGiven,
+              },
+            }
           : {}),
       },
       { onSuccess: onDone },

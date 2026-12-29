@@ -82,6 +82,8 @@ export function shortlistPoster(name: string, shared: boolean) {
   };
 }
 
+export const NO_POSTER = { mode: "" as const, title: "", subtitle: "", style: "" };
+
 /** Whether nobody has chosen a poster or a refresh cycle for the row, so setup may give it both. */
 export function takesSetupDefaults(row: Collection): boolean {
   return !row.poster?.mode && row.refresh_days == null;
@@ -301,6 +303,8 @@ export interface PlanInput {
   schedule?: string;
   /** Setup gives Picked for You, which is already there, the same defaults as a new row. */
   setup?: boolean;
+  /** The rows setup gave its defaults on an earlier visit to this step, which still follow the answers. */
+  given?: readonly number[];
   /** `row.size`: the default row's size. */
   rowSize?: number;
   /** `recommendations.refresh_days`: what a row with no cycle of its own follows. */
@@ -310,7 +314,7 @@ export interface PlanInput {
 
 export function planRows(input: PlanInput): RowPlan {
   const { facts, answers, rows, globalMaxSeeds, pickedName, language, schedule, today = new Date() } = input;
-  const { setup = false, rowSize, refreshDays = REFRESH_DAYS_DEFAULT } = input;
+  const { setup = false, given = [], rowSize, refreshDays = REFRESH_DAYS_DEFAULT } = input;
   const posters = answers.posters ?? "shortlist";
   const who = answers.who ?? defaultWho(facts);
   const removed = new Set(answers.removed ?? []);
@@ -318,10 +322,12 @@ export function planRows(input: PlanInput): RowPlan {
 
   const add = (id: RowId, existing: Collection | null) => {
     const body = existing ? null : rowBody(id, who, facts, pickedName, language, schedule, posters);
-    const adopted = setup && id === "picked" && existing !== null && takesSetupDefaults(existing);
+    const adopted =
+      setup && existing !== null && (given.includes(existing.id) || (id === "picked" && takesSetupDefaults(existing)));
     const size = (existing?.slug === DEFAULT_ROW_SLUG ? rowSize : undefined) ?? existing?.size ?? body?.size ?? ROW_SIZE_DEFAULT;
-    const days = adopted ? 1 : ((existing ?? body)?.refresh_days ?? refreshDays);
-    const worn = body ? body.poster?.mode : adopted && posters === "shortlist" ? "text" : existing?.poster?.mode;
+    const days = (existing ?? body)?.refresh_days ?? (adopted ? 1 : refreshDays);
+    const chosen = posters === "shortlist" ? "text" : undefined;
+    const worn = adopted ? chosen : (existing ?? body)?.poster?.mode;
     const template =
       id === "picked" ? pickedName : existing ? themedName(existing, existing.name) : (body?.name ?? "");
     plan.rows.push({
