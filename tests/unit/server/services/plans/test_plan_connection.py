@@ -22,6 +22,7 @@ from shortlist.server.services.plans.plan import Plan, PlanUse
 from shortlist.server.services.plans.process import NotInstalled
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SettingsStore
+from tests.log_support import captured_messages
 from tests.unit.server.services import chatgpt_support
 from tests.unit.server.services.plans.plans_support import TOOLS, alive, app_state, wait_until
 
@@ -126,6 +127,17 @@ def test_an_old_clients_news_does_not_end_the_plan_signed_in_since(state):
     assert plan.plan_of(state).connected is True
 
 
+def test_an_ended_sign_in_is_logged_once(state):
+    connection.save(state, Connection("claude"))
+
+    with captured_messages() as logged:
+        connection.mark_ended(state, PROGRAMS["claude"])
+        connection.mark_ended(state, PROGRAMS["claude"])
+
+    assert plan.plan_of(state).connected is False
+    assert sum("ended the sign-in" in line for line in logged) == 1
+
+
 @pytest.mark.parametrize("kind", ["chatgpt", "claude"])
 def test_choosing_a_model_and_the_consent(state, kind):
     _given(state, kind, False)
@@ -228,13 +240,22 @@ def test_removing_a_program_stops_what_it_is_working_on_first(state, fake):
 
 
 @pytest.mark.parametrize("meanwhile", ["signed-out", "another-account", "not-allowed", "nothing"])
-def test_a_request_that_waited_its_turn_looks_at_the_plan_again(threaded_sessions, tmp_path, fake, meanwhile):
+def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
+    threaded_sessions, tmp_path, fake, monkeypatch, meanwhile
+):
     state = app_state(threaded_sessions, tmp_path)
     mine = Connection("claude", "a@example.com", "", True)
     connection.save(state, mine)
     fake.install(connection.place_of(state, mine.program))
     client = plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
     held = take_turn(mine.program)
+    waiting = threading.Event()
+
+    def wait_for_a_turn(program):
+        waiting.set()
+        return take_turn(program)
+
+    monkeypatch.setattr(conversation, "take_turn", wait_for_a_turn)
     said: list[str] = []
 
     def ask() -> None:
@@ -245,6 +266,7 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(threaded_session
 
     asking = threading.Thread(target=ask)
     asking.start()
+    assert waiting.wait(timeout=20)
     if meanwhile == "signed-out":
         with state.sessions() as session:
             SettingsStore(session, state.secrets).unset_in_transaction(PLAN_CONNECTION_KEY)

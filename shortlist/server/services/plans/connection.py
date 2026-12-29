@@ -92,8 +92,13 @@ def allow_background(connection: Connection, allowed: bool) -> Connection:
 
 def mark_ended(state, program: Program) -> None:
     """Remember that the company ended ``program``'s sign-in, unless the owner has moved on since."""
-    if change(state, program.id, lambda now: replace(now, ended=True)):
-        logger.warning("plans: {} ended the sign-in", program.id)
+
+    def end(now: Connection) -> Connection:
+        if not now.ended:
+            logger.warning("plans: {} ended the sign-in", program.id)
+        return replace(now, ended=True)
+
+    change(state, program.id, end)
 
 
 def sign_out(state) -> bool:

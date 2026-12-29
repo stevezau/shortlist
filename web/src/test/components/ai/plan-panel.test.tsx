@@ -619,6 +619,8 @@ describe("PlanPanel: signed in", () => {
     serve({ plan: plan("claude"), sign_in: signIn("grok", "failed", { message: "Grok said no." }) });
     renderWithProviders(<PlanPanel />);
     expect(await screen.findByText("Grok said no.")).toBeInTheDocument();
+    // Cancel is what closes it.
+    expect(screen.queryByRole("button", { name: "Change plan" })).not.toBeInTheDocument();
 
     serve({ plan: plan("claude") });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -627,6 +629,7 @@ describe("PlanPanel: signed in", () => {
     expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
     expect(await tickBox()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change plan" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("closes Change plan by itself once another plan is connected", async () => {

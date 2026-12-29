@@ -294,8 +294,9 @@ def test_a_program_signed_out_while_it_starts_is_stopped_all_the_same(client, pr
     started: list = []
 
     def sign_out_as_it_starts(*args, **kwargs):
+        # It marks the request stopped at once, then waits to end what is only now starting.
         threading.Thread(target=conversation.stop_running, args=(program,), daemon=True).start()
-        time.sleep(0.1)
+        wait_until(lambda: conversation._running[program.id].stopped, seconds=5)
         started.append(start(*args, **kwargs))
         return started[-1]
 

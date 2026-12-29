@@ -43,7 +43,9 @@ export function PlanPanel({ onBegin }: { onBegin?: () => void }) {
   if (plans.isError) return <ErrorState compact error={plans.error} onRetry={() => void plans.refetch()} />;
 
   const { plan } = plans.data;
-  const choosing = !plan?.connected || leaving === plan.id || signInUnderWay(signIn) || signIn?.phase === "failed";
+  // It has its own Cancel, which is what closes it.
+  const signingIn = signInUnderWay(signIn) || signIn?.phase === "failed";
+  const choosing = !plan?.connected || leaving === plan.id || signingIn;
   const signOutButton = plan && (
     <Button type="button" variant="outline" size="sm" loading={signOut.isPending} onClick={() => signOut.mutate(plan)}>
       Sign out{!plan.connected && ` of ${plan.title}`}
@@ -71,7 +73,7 @@ export function PlanPanel({ onBegin }: { onBegin?: () => void }) {
           signIn={done && signIn.id === plan.id ? signIn : null}
           choosing={choosing}
           signOutButton={signOutButton}
-          onChange={() => setLeaving(leaving === plan.id ? "" : plan.id)}
+          onChange={signingIn ? undefined : () => setLeaving(leaving === plan.id ? "" : plan.id)}
         />
       )}
       {signOut.isError && <MutationAlert error={signOut.error} fallback="Couldn’t sign out. Try again." />}
@@ -101,7 +103,8 @@ function Connected({
   signIn: SignIn | null;
   choosing: boolean;
   signOutButton: React.ReactNode;
-  onChange: () => void;
+  /** Undefined while a sign-in to another plan is on screen. */
+  onChange?: () => void;
 }) {
   const modelId = useId();
   const waitingId = useId();
@@ -187,9 +190,11 @@ function Connected({
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save that. Try again." />}
       <div className="flex flex-wrap items-center gap-2">
         {signOutButton}
-        <Button type="button" variant="ghost" size="sm" aria-expanded={choosing} onClick={onChange}>
-          Change plan
-        </Button>
+        {onChange && (
+          <Button type="button" variant="ghost" size="sm" aria-expanded={choosing} onClick={onChange}>
+            Change plan
+          </Button>
+        )}
         {usage && (
           <a
             href={usage}

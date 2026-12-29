@@ -64,8 +64,8 @@ class ClaudeProgram(Program):
             # Counted as it goes, so a row's token limit works while the program is still running. Each part of a
             # message, such as one of its tool calls, comes on its own and repeats what the whole message used.
             message = event["message"]
-            if message["id"] != reply.counted:
-                reply.counted = message["id"]
+            if (part_of := str(message.get("id") or "")) != reply.counted:
+                reply.counted = part_of
                 reply.tokens += _used(message.get("usage") or {})
         elif event.get("type") == "result":
             usage = event.get("usage") or {}

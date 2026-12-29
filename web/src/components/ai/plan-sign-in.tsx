@@ -152,7 +152,33 @@ function UnderWay({
       </div>
     );
   }
-  const waiting = signIn.phase === "waiting";
+  if (signIn.phase === "waiting" && choice.id === "chatgpt") {
+    return <ChatGptSteps signIn={signIn} finish={finish} onRestart={onRestart} onCancel={onCancel} />;
+  }
+  if (signIn.phase === "waiting" && choice.pastes_code) {
+    return (
+      <PasteBackForm
+        name={site}
+        url={signIn.url}
+        finish={finish}
+        onRestart={onRestart}
+        onCancel={onCancel}
+        label="Paste the code here."
+        isWhole={(pasted) => !/\s/.test(pasted)}
+      >
+        {(open, paste) => (
+          <ol className={STEPS}>
+            <li className="space-y-2">
+              <p>Sign in to {site} and allow access.</p>
+              {open}
+            </li>
+            <li>Copy the whole code it shows you.</li>
+            <li>{paste}</li>
+          </ol>
+        )}
+      </PasteBackForm>
+    );
+  }
   return (
     <div className="space-y-3">
       {signIn.phase === "downloading" && (
@@ -169,35 +195,10 @@ function UnderWay({
         </div>
       )}
       {signIn.phase === "opening" && <Busy>Opening the sign-in</Busy>}
-      {waiting && choice.id === "chatgpt" && (
-        <ChatGptSteps signIn={signIn} finish={finish} onRestart={onRestart} onCancel={onCancel} />
-      )}
-      {waiting && choice.id !== "chatgpt" && choice.pastes_code && (
-        <PasteBackForm
-          name={site}
-          url={signIn.url}
-          finish={finish}
-          onRestart={onRestart}
-          onCancel={onCancel}
-          label="Paste the code here."
-          isWhole={(pasted) => !/\s/.test(pasted)}
-        >
-          {(open, paste) => (
-            <ol className={STEPS}>
-              <li className="space-y-2">
-                <p>Sign in to {site} and allow access.</p>
-                {open}
-              </li>
-              <li>Copy the whole code it shows you.</li>
-              <li>{paste}</li>
-            </ol>
-          )}
-        </PasteBackForm>
-      )}
-      {waiting && !choice.pastes_code && <CodeSteps site={site} signIn={signIn} />}
+      {signIn.phase === "waiting" && <CodeSteps site={site} signIn={signIn} />}
       {/* "done" until the page has read the plan it made. */}
       {(signIn.phase === "checking" || signIn.phase === "done") && <Busy>Checking it works</Busy>}
-      {signInUnderWay(signIn) && signIn.phase !== "checking" && !(waiting && choice.pastes_code) && (
+      {signInUnderWay(signIn) && signIn.phase !== "checking" && (
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
