@@ -337,7 +337,7 @@ function formatClock(hour: number, minute: number): string {
 
 function describeDayOfWeek(dow: string): string | null {
   if (dow === "*") return "Every day";
-  if (dow === "1-5") return "Every weekday";
+  if (/^(1-5|mon-fri)$/i.test(dow)) return "Every weekday";
   // A single day or a list of them ("1,4", "mon,thu"); ranges and steps stay undescribed.
   const days = new Set<number>();
   for (const token of dow.toLowerCase().split(",")) {

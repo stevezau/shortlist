@@ -204,6 +204,10 @@ _SENTENCES = frozenset(
 )
 
 
+#: Each way cron writes a day, as its place in a week that starts on Monday. Cron counts Sunday as 0 and as 7.
+_CRON_DAYS = {str(day): (day - 1) % 7 for day in range(8)} | {name[:3].lower(): i for i, name in enumerate(day_name)}
+
+
 def _words(key: str) -> str:
     return str(key).replace("_", " ").replace(".", " ")
 
@@ -225,22 +229,30 @@ def _line(label: str, value: Any) -> str:
 
 
 def _when(cron: str) -> str | None:
-    """A row's cron schedule as "every day at 3:30 AM", or None when it isn't one time on every day, weekday or one day.
+    """A row's cron schedule as "every day at 3:30 AM", or None when it isn't one time on days it can name.
 
     Worded like `describeCron` in web/src/lib/cron.ts, which says the same schedule on the Rows page.
     """
-    match = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7])", cron.strip())
+    match = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\S+)", cron.strip())
     if match is None:
         return None
-    minute, hour, day = int(match[1]), int(match[2]), match[3]
-    if minute > 59 or hour > 23:
+    minute, hour, days = int(match[1]), int(match[2]), _which_days(match[3].lower())
+    if minute > 59 or hour > 23 or days is None:
         return None
-    if day in ("*", "1-5"):
-        days = "every day" if day == "*" else "every weekday"
-    else:
-        # Cron counts Sunday as 0 and as 7; the calendar starts at Monday.
-        days = f"every {day_name[(int(day) - 1) % 7]}"
     return f"{days} at {hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+
+
+def _which_days(field: str) -> str | None:
+    """A cron's day-of-week field in words, or None for a range or step other than Monday to Friday."""
+    if field == "*":
+        return "every day"
+    if field in ("1-5", "mon-fri"):
+        return "every weekday"
+    days = {_CRON_DAYS.get(token) for token in field.split(",")}
+    if None in days:
+        return None
+    *others, last = [day_name[day] for day in sorted(days)]
+    return f"every {', '.join(others)} and {last}" if others else f"every {last}"
 
 
 class _Names:

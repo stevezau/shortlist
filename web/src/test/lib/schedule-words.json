@@ -4,5 +4,10 @@
   "30 3 * * 1-5": "every weekday at 3:30 AM",
   "5 12 * * 1": "every Monday at 12:05 PM",
   "0 20 * * 0": "every Sunday at 8:00 PM",
-  "0 20 * * 7": "every Sunday at 8:00 PM"
+  "0 20 * * 7": "every Sunday at 8:00 PM",
+  "30 3 * * mon": "every Monday at 3:30 AM",
+  "0 18 * * SUN": "every Sunday at 6:00 PM",
+  "30 3 * * mon-fri": "every weekday at 3:30 AM",
+  "0 9 * * thu,mon": "every Monday and Thursday at 9:00 AM",
+  "0 9 * * 1,3,0": "every Monday, Wednesday and Sunday at 9:00 AM"
 }
