@@ -122,7 +122,7 @@ export const AI_CHOICES = {
   plan: {
     title: "AI plan",
     setup:
-      "Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It covers Ask Shortlist and AI rows that are the same for everyone.",
+      "Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It covers Ask Shortlist, ideas for rows, and AI rows that are the same for everyone.",
     settings: "Used for Ask Shortlist and AI rows that are the same for everyone.",
   },
   openrouter: {

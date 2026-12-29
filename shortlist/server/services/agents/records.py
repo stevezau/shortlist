@@ -24,6 +24,8 @@ RUNS_LISTED = 30
 #: This many scheduled runs in a row that spent tokens and made nothing, and the schedule waits out the interval.
 FAILING_AFTER = 3
 INTERRUPTED = "Shortlist restarted before this finished."
+#: The cause of a run that looks for ideas for new rows. It is about no row, and `services.ideas` reads it back.
+IDEAS = "ideas"
 _ERROR_MAX = 255
 
 #: Runs this process is working on, id -> (row, person, cause). A "running" row not in here was cut off.
@@ -45,6 +47,8 @@ def claim(session: Session, *, collection_id: int | None, user_id: int | None, c
         for running_row, running_user, running_cause in _ACTIVE.values():
             if cause == "try" and running_cause == "try":
                 raise Busy("Another try is still running. Wait for it to finish.")
+            if cause == IDEAS and running_cause == IDEAS:
+                raise Busy("Shortlist is already looking for ideas.")
             if cause == "owner" and running_cause != "try" and (running_row, running_user) == (collection_id, user_id):
                 raise Busy("A list is already being made for this row.")
         run = AgentRun(
@@ -175,24 +179,14 @@ def saved_film_titles(session: Session, collection_id: int) -> list[dict]:
     return [{"title": str(t.get("title") or ""), "year": t.get("year")} for t in _newest_titles(session, collection_id)]
 
 
-def view(session: Session, run: AgentRun) -> dict:
-    """One run as the API shows it."""
-    built = _built(run)
+def progress_view(run: AgentRun) -> dict:
+    """How a run is going, or how it ended, and what it looked up."""
     status, error = run.status, run.error
     if status == "running" and run.id not in _ACTIVE:
         status, error = "failed", INTERRUPTED
-    person = None if run.user_id is None else session.get(User, run.user_id)
     return {
         "id": run.id,
-        "collection_id": run.collection_id,
-        "user_id": run.user_id,
-        "person": None if person is None else person.display_name,
         "status": status,
-        "cause": run.cause,
-        "name": str(built.get("asked") or ""),
-        "idea": run.idea or "",
-        "picks": list(built.get("titles") or []),
-        "missing": list(built.get("missing") or []),
         "steps": [
             {k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} | {"names": step.get("names") or []}
             for step in run.steps or []
@@ -201,6 +195,22 @@ def view(session: Session, run: AgentRun) -> dict:
         "error": error,
         "started_at": iso_utc(run.started_at),
         "finished_at": None if run.finished_at is None else iso_utc(run.finished_at),
+    }
+
+
+def view(session: Session, run: AgentRun) -> dict:
+    """One run as the API shows it."""
+    built = _built(run)
+    person = None if run.user_id is None else session.get(User, run.user_id)
+    return progress_view(run) | {
+        "collection_id": run.collection_id,
+        "user_id": run.user_id,
+        "person": None if person is None else person.display_name,
+        "cause": run.cause,
+        "name": str(built.get("asked") or ""),
+        "idea": run.idea or "",
+        "picks": list(built.get("titles") or []),
+        "missing": list(built.get("missing") or []),
     }
 
 

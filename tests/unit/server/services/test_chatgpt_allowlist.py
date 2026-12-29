@@ -25,8 +25,8 @@ from tests.unit.server.services.chatgpt_support import app_state, connect, put
 #: scheduled row that is the same for everyone.
 MAY_NAME_THE_PLAN = {
     "engine/curator/chatgpt.py",
-    "server/assistant/ask_routes.py",
     "server/services/agents/lists.py",
+    "server/services/agents/owner_ai.py",
     "server/services/plans/plan.py",
     "server/services/themes/theme_rotation.py",
 }
@@ -64,6 +64,15 @@ def _modules_naming(*names: str) -> set[str]:
 
 def test_only_listed_modules_name_the_plan():
     assert _modules_naming("plan_curator", "ChatGPTCurator") == MAY_NAME_THE_PLAN
+
+
+def test_only_the_owners_own_requests_ask_the_owners_ai():
+    """Each of these is a route that takes the owner's browser session and nothing else (`require_browser_owner`)."""
+    assert _modules_naming("owner_curator") == {
+        "server/api/row_ideas.py",
+        "server/assistant/ask_routes.py",
+        "server/services/agents/owner_ai.py",
+    }
 
 
 def test_only_the_plan_modules_name_a_programs_client():

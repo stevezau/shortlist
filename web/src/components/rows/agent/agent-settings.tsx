@@ -212,7 +212,7 @@ export function AgentSettings({
             name="What people here watch"
             hint={
               status.popular_available
-                ? "What two or more people here watched in the last 30 days. Nobody is named."
+                ? "What two or more people here have watched, and how many of them. Nobody is named."
                 : "Nobody has watched the same title as someone else in the last 30 days."
             }
           >

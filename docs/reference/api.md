@@ -454,6 +454,19 @@ POST /api/suggestions/{id}/decline
 - `accept` -> `{kind, collection_id, new_row}`. `turn_off` and `refresh_days` are saved as ordinary row edits. `fewer_people` and `new_agent_row` change nothing and stay open: open the row's audience, or fill a new row from `new_row` (`{name, agent_prompt}`). A new row's suggestion goes when a row of that name is created. 409 when it was already answered or no longer applies.
 - `decline` -> 204. The same kind for the same row stays away for 90 days.
 
+## Ideas for rows
+
+```http
+GET  /api/row-ideas
+POST /api/row-ideas
+```
+
+Owner browser session only: an API token is refused, because a search can use the owner's AI plan.
+
+- `POST` -> 202 `{run_id}`. It starts a search with the connected AI, writes nothing to Plex and saves no row. 409 with no AI, before the libraries have been read, or while a search is running.
+- `GET` -> `{run, ideas, found_at}`. `run` is the newest search, `{id, status, steps, tokens, error, started_at, finished_at}`, or null. Poll while its `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why.
+- `ideas` are from the newest search that found some, best first, up to 6: `{name, scope, why, facts, prompt, titles: [{tmdb_id, media, title, year, rating_key}], media, max_runtime, min_year, max_year, show_days}`. `scope` is `everyone` (an AI row with `prompt` as its request) or `person` (a row picked for each person). `facts` are the counts the idea rests on.
+
 ## System, jobs and libraries
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.

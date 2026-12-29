@@ -25,6 +25,7 @@ from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
+from shortlist.server.services.agents.run_models import AgentStartedOut, AgentStepOut
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.plans.plan import connected, scheduled_allowed
 from shortlist.server.services.rows.models import AgentTool
@@ -89,26 +90,8 @@ class AgentChangeRequest(StrictRequestModel):
     text: str = Field(min_length=1, max_length=CHANGE_MAX)
 
 
-class AgentStartedOut(PassthroughModel):
-    run_id: int
-
-
 class AgentStartedManyOut(PassthroughModel):
     run_ids: list[int]
-
-
-class AgentStepOut(PassthroughModel):
-    tool: str
-    asked: str = Field(description="What was asked, shortened. For build_row, the row's name.")
-    found: int = Field(description="How many titles or results came back.")
-    held: int | None = Field(
-        default=None, description="For check_titles: how many names the libraries hold, usable in the row or not."
-    )
-    order: str | None = Field(default=None, description="For a search given only a sort order: that order.")
-    names: list[str] = Field(
-        default_factory=list,
-        description="The first 40 titles or web pages found. Empty for the finished list and for older runs.",
-    )
 
 
 class AgentPickOut(PassthroughModel):
@@ -354,7 +337,7 @@ def get_agent_run(run_id: int, request: Request) -> dict:
     """One run, to poll while its status is "running"."""
     with request.app.state.sessions() as session:
         run = session.get(AgentRun, run_id)
-        if run is None:
+        if run is None or run.cause == records.IDEAS:
             raise HTTPException(status_code=404, detail="No such run.")
         return records.view(session, run)
 

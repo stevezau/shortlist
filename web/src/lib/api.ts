@@ -173,6 +173,7 @@ import type {
   WatchSnapshot,
   WatchedFilters,
   WatchedPage,
+  RowIdeas,
   Suggestions,
 } from "./types";
 
@@ -974,6 +975,12 @@ export const api = {
     request("/api/agent-rows/try", { method: "POST", body: JSON.stringify(body) }),
 
   getAgentRun: (runId: number): Promise<AgentRun> => request(`/api/agent-rows/runs/${runId}`),
+
+  /** The newest search for ideas for new rows, and what the last good one found. */
+  getRowIdeas: (): Promise<RowIdeas> => request("/api/row-ideas"),
+
+  /** Ask the AI for ideas. Poll `getRowIdeas` until its run has ended. */
+  findRowIdeas: (): Promise<{ run_id: number }> => request("/api/row-ideas", { method: "POST" }),
 
   getSuggestions: (): Promise<Suggestions> => request("/api/suggestions"),
 

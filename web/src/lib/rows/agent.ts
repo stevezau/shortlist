@@ -318,7 +318,7 @@ export function stepWords(step: AgentStep): { title: string; detail: string } {
 }
 
 /** "24 seconds, 78,000 tokens" for a finished run. */
-export function runCost(run: AgentRun): string {
+export function runCost(run: Pick<AgentRun, "tokens" | "started_at" | "finished_at">): string {
   const tokens = `${run.tokens.toLocaleString()} tokens`;
   if (!run.finished_at) return tokens;
   const ms = Date.parse(run.finished_at) - Date.parse(run.started_at);

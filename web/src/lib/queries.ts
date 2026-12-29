@@ -86,6 +86,7 @@ export const queryKeys = {
   wizardFacts: ["wizard-facts"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   agentStatus: ["agent-rows", "status"] as const,
+  rowIdeas: ["row-ideas"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>
     ["agent-rows", "instructions", scope, size, askMissing] as const,
   requests: ["requests"] as const,

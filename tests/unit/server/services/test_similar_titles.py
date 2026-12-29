@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import AiSimilarList, User, WatchedTitle
-from shortlist.server.services.similar_titles import DbSimilarStore, popular_recent
+from shortlist.server.services.similar_titles import DbSimilarStore, popular_recent, watcher_counts
 
 
-def _user(session, n: int) -> User:
-    user = User(plex_account_id=n, username=f"person{n}", slug=f"person{n}", enabled=True)
+def _user(session, n: int, enabled: bool = True) -> User:
+    user = User(plex_account_id=n, username=f"person{n}", slug=f"person{n}", enabled=enabled)
     session.add(user)
     session.flush()
     return user
@@ -41,6 +41,19 @@ def test_popular_needs_two_people_in_the_last_30_days(sessions):
         session.commit()
 
     assert [p.tmdb_id for p in popular_recent(sessions)] == [10]
+
+
+def test_watchers_are_counted_over_all_time_and_only_where_there_are_two(sessions):
+    with sessions() as session:
+        one, two, off = _user(session, 1), _user(session, 2), _user(session, 3, enabled=False)
+        _watch(session, one, 10, 400)
+        _watch(session, two, 10, 2)
+        _watch(session, off, 10, 2)
+        _watch(session, one, 11, 2)
+        _watch(session, off, 11, 2)
+        session.commit()
+
+    assert watcher_counts(sessions) == {(MediaType.MOVIE, 10): 2}
 
 
 def test_a_saved_list_is_used_for_90_days(sessions):

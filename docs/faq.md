@@ -116,7 +116,8 @@ it for goes to that plan's company.
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
 - [AI rows with a new list on a schedule](guides/ai.md#what-the-ai-can-look-at): what you asked for and your changes, and titles from
-  your libraries. For a list for each person, also what they watched (when, how much, how often and their
+  your libraries. With **What people here watch** on, how many people watched a title, when two or more did. For a list
+  for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
 - [Let AI pick](guides/title-sources.md#let-ai-pick): your request and titles from your libraries. When you pick for one
@@ -132,6 +133,9 @@ it for goes to that plan's company.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
+- [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries and what people here
+  watch, titles from your libraries, and your rows' names and AI requests. Nobody is named, and nothing is said about
+  what only one person watched. If only one person gets rows, it is all about them, with the last titles they watched.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.

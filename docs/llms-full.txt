@@ -682,7 +682,27 @@ To stop the weekly check, turn off **Weekly suggestions** under **Settings → S
 
 ## Choose your rows
 
-**Rows → Suggest rows** suggests rows for your server. Setup shows the same screen.
+**Rows → Suggest rows** suggests rows for your server in two ways: [ideas from your AI](#ideas-from-your-ai), if
+one is connected, and two questions. Setup shows the two questions.
+
+### Ideas from your AI
+
+Press **Find ideas**. Shortlist counts what is in your libraries and what people here watch, and your
+[AI](https://shortlistapp.dev/guides/ai/#connect-an-ai) suggests up to 6 rows from that. It takes about a minute.
+
+- Each idea shows why it suits your server, titles from your libraries it could hold, and **What Shortlist counted**.
+- **Set up this row** opens a new row with the idea filled in. Nothing is saved until you press **Add row**.
+- An idea is either an [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) that is the same for everyone, or a row
+  picked for each person, which uses no AI.
+- **Find new ideas** looks again and leaves out the ideas you were shown lately.
+
+It works on a new server too: with little watched yet, the ideas come from what is in your libraries. Shortlist
+must have read your libraries first: press **Check now** on the **Library** page.
+
+One search uses about 100,000 tokens. With an [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) that counts towards your plan. See
+[what is sent](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai).
+
+### Answer two questions
 
 1. Say who uses your server and what they would like to find. Both are already answered for you.
 2. Under **Posters**, keep **Shortlist’s** text posters or pick **Plex’s own**.
@@ -1588,6 +1608,7 @@ AI is used in these places, each optional:
 - The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks) has the AI pick the titles to request and word their reasons.
 - A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
+- [**Find ideas**](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) on the Library page finds titles you own for a request.
@@ -1701,8 +1722,8 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 ### Use an AI plan
 
 Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
-It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI
-row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone,
+[ideas for rows](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai), writing an AI row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
 topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
 OpenAI or Gemini key.
@@ -1774,7 +1795,8 @@ the plan and an API key can both do a job, the plan is used. If the plan reaches
 out, Shortlist says so. It never switches to a paid API key by itself. After a new sign-in that may be to another
 account, scheduled rows wait until you say in **Settings → Connections** whether they can use it.
 
-The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
+The plan's company gets titles, plots, your requests and, for ideas and rows that ask for it, counts of what people
+watch, plus people's names and what they watched when you ask
 about them.
 
 **Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
@@ -1974,7 +1996,8 @@ the OpenRouter, API key or own server card under **Settings → Connections**.
 - **Similar titles**: titles in your library that are like one it names.
 - **Search by description**: its library search also takes a plain description of a story, unless
   [Compare titles by what they are about](https://shortlistapp.dev/guides/title-sources/#from-your-library) is off.
-- **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
+- **What people here watch**: titles two or more people watched in the last 30 days. For a list that is the same for
+  everyone, also how many people have ever watched a title, when two or more have. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
 - **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections → AI web search** (Exa,
   SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
@@ -4457,6 +4480,19 @@ POST /api/suggestions/{id}/decline
 - `accept` -> `{kind, collection_id, new_row}`. `turn_off` and `refresh_days` are saved as ordinary row edits. `fewer_people` and `new_agent_row` change nothing and stay open: open the row's audience, or fill a new row from `new_row` (`{name, agent_prompt}`). A new row's suggestion goes when a row of that name is created. 409 when it was already answered or no longer applies.
 - `decline` -> 204. The same kind for the same row stays away for 90 days.
 
+## Ideas for rows
+
+```http
+GET  /api/row-ideas
+POST /api/row-ideas
+```
+
+Owner browser session only: an API token is refused, because a search can use the owner's AI plan.
+
+- `POST` -> 202 `{run_id}`. It starts a search with the connected AI, writes nothing to Plex and saves no row. 409 with no AI, before the libraries have been read, or while a search is running.
+- `GET` -> `{run, ideas, found_at}`. `run` is the newest search, `{id, status, steps, tokens, error, started_at, finished_at}`, or null. Poll while its `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why.
+- `ideas` are from the newest search that found some, best first, up to 6: `{name, scope, why, facts, prompt, titles: [{tmdb_id, media, title, year, rating_key}], media, max_runtime, min_year, max_year, show_days}`. `scope` is `everyone` (an AI row with `prompt` as its request) or `person` (a row picked for each person). `facts` are the counts the idea rests on.
+
 ## System, jobs and libraries
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.
@@ -5478,7 +5514,8 @@ it for goes to that plan's company.
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
 - [AI rows with a new list on a schedule](https://shortlistapp.dev/guides/ai/#what-the-ai-can-look-at): what you asked for and your changes, and titles from
-  your libraries. For a list for each person, also what they watched (when, how much, how often and their
+  your libraries. With **What people here watch** on, how many people watched a title, when two or more did. For a list
+  for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
 - [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick): your request and titles from your libraries. When you pick for one
@@ -5494,6 +5531,9 @@ it for goes to that plan's company.
 - [**Titles to ask for** rows](https://shortlistapp.dev/guides/requests/#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have.
 - [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions): your row names and the trending titles you own.
+- [Ideas for rows](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai): counts of what is in your libraries and what people here
+  watch, titles from your libraries, and your rows' names and AI requests. Nobody is named, and nothing is said about
+  what only one person watched. If only one person gets rows, it is all about them, with the last titles they watched.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.

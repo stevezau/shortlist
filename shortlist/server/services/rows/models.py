@@ -654,7 +654,7 @@ class CollectionIn(StrictRequestModel):
         default_factory=list,
         description=(
             "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular "
-            "(what several people here watched lately), similar (titles like one it names) and watchlist (that "
+            "(what several people here watch), similar (titles like one it names) and watchlist (that "
             "person's Plex Watchlist; only when the list is for each person)."
         ),
     )

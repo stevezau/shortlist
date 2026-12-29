@@ -68,6 +68,19 @@ def watched_recently(min_watchers: int, *columns: Any) -> Select:
     )
 
 
+def watcher_counts(sessions: sessionmaker[Session]) -> dict[tuple[MediaType, int], int]:
+    """How many enabled people have ever watched each title, for the titles two or more have."""
+    query = (
+        select(WatchedTitle.media_type, WatchedTitle.tmdb_id, _watcher_count)
+        .join(User, User.id == WatchedTitle.user_id)
+        .where(*BUILT_FOR, WatchedTitle.tmdb_id.is_not(None))
+        .group_by(WatchedTitle.media_type, WatchedTitle.tmdb_id)
+        .having(_watcher_count >= _MIN_WATCHERS)
+    )
+    with sessions() as session:
+        return {(MediaType(media), tmdb_id): people for media, tmdb_id, people in session.execute(query)}
+
+
 def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
     """Titles two or more enabled people watched in the last 30 days, most watchers first."""
     query = (
