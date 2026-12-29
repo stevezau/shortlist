@@ -43,7 +43,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator
+from shortlist.server.services.plans.plan import PlanUse, plan_curator
 from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -224,7 +224,7 @@ class AuthoringTools:
 def authoring_tools(state, use: PlanUse | None = None) -> AuthoringTools:
     """The AI provider, TMDB client and Plex reader the way the themes API builds them. Connects to Plex.
 
-    ``use`` is only given for a call that may use the owner's ChatGPT plan, which then wins over the provider.
+    ``use`` is only given for a call that may use the owner's AI plan, which then wins over the provider.
     """
     from shortlist.engine.curator import make_curator
     from shortlist.server.settings_store import SettingsStore

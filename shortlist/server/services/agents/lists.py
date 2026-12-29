@@ -29,8 +29,8 @@ from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.server.db.models import AgentRun, Collection, Theme, ThemeHistory, WatchlistTitle
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator, plan_use, signed_in
 from shortlist.server.services.people.person_row_overrides import base_row_values
+from shortlist.server.services.plans.plan import PlanUse, plan_curator, plan_use, signed_in
 from shortlist.server.services.requests.filing import file_waiting
 from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -55,8 +55,8 @@ NO_HISTORY = "Shortlist couldn't read their watch history. Check the Plex connec
 _UNEXPECTED = "Something went wrong while making the list. The log has the details."
 _CHANGED = "The row changed while the list was being made, so it was not saved."
 NEEDS_KEY_PERSON = "A list for each person needs an AI API key. Add one in Settings."
-NEEDS_KEY = "This list needs an AI API key, because your ChatGPT plan can't be used for it. Add one in Settings."
-NEEDS_CONSENT = "Scheduled rows can't use your ChatGPT plan yet. Allow it in Settings, Connections."
+NEEDS_KEY = "This list needs an AI API key, because your AI plan can't be used for it. Add one in Settings."
+NEEDS_CONSENT = "Scheduled rows can't use your AI plan yet. Allow it in Settings, Connections."
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,7 @@ class AgentTools:
 def agent_tools(state, for_lists: bool = False) -> AgentTools:
     """The AI provider (on the agent rows' model), TMDB and the owner's web search. Touches no network.
 
-    ``for_lists`` is making a row's list, where a ChatGPT sign-in is enough on its own: ``curator`` is
+    ``for_lists`` is making a row's list, where signing in to a plan is enough on its own: ``curator`` is
     then None, and `ask_agent` chooses per list whether the plan may be used.
     """
     plan_chosen = for_lists and signed_in(state)
@@ -105,17 +105,17 @@ class AgentDeps:
     profile_for: Callable[[Session, int], UserProfile]
     #: None when the owner switched it off; the AI then searches by words alone.
     similar_titles: SimilarTitles | None = None
-    #: The owner's ChatGPT plan for one use, or None.
+    #: The owner's AI plan for one use, or None.
     plan: Callable[[PlanUse], Curator | None] = lambda _use: None
-    #: (scope, cause) -> why no list can be made with a ChatGPT sign-in and no API key, else "".
+    #: (scope, cause) -> why no list can be made with a plan and no API key, else "".
     unusable: Callable[[str, str], str] = lambda _scope, _cause: ""
     by_api_token: bool = False
 
 
 def unusable(state, scope: str, cause: str, *, by_api_token: bool = False) -> str:
-    """Why nothing can make this list, for an install that signed in to ChatGPT; "" when something can.
+    """Why nothing can make this list, for an install that signed in to a plan; "" when something can.
 
-    Without a ChatGPT sign-in it is always "", and a missing provider is reported by the run as before. Asked
+    Without a plan it is always "", and a missing provider is reported by the run as before. Asked
     before a run is claimed, so a list that was never going to be made does not count towards `backing_off`.
     """
     use = plan_use(scope, cause, by_api_token=by_api_token)
@@ -226,7 +226,7 @@ def ask_agent(
     """Run the agent once. Never raises: every way it can fail is a result with a sentence.
 
     Watch history is read only for a brief whose scope is "person". ``cause`` is what the run records; with the
-    scope it decides whether the owner's ChatGPT plan may make this list.
+    scope it decides whether the owner's AI plan may make this list.
     """
     try:
         built = deps.tools()
@@ -340,7 +340,7 @@ def still_wanted(collection: Collection, user_id: int | None) -> bool:
     """Whether the row still keeps a list for this person, or for everyone when None.
 
     The owner can switch that while lists are being made. Without this check one person's last list would go into
-    the request for everyone's, which may use the owner's ChatGPT plan.
+    the request for everyone's, which may use the owner's AI plan.
     """
     return (user_id is None) == (collection.agent_scope == "everyone")
 

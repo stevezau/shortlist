@@ -409,6 +409,8 @@ PRIVATE_KEYS = {
     "chatgpt.host_id",
     "chatgpt.consent",
     "chatgpt.model",
+    # Every other company's plan (`services/plans`), for the same reason.
+    "plans.program",
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     TRAILERS_STATE_KEY,

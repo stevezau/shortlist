@@ -36,8 +36,18 @@ def provider_destination(store: SettingsStore) -> str:
     return destination.rstrip("/")
 
 
+def plan_destination(store: SettingsStore) -> str:
+    """Where the owner's AI plan sends what it is asked. Only for an owner who has one."""
+    from shortlist.server.services.plans.connection import read
+
+    connection = read(store)
+    # ChatGPT's plan answers at the same address as an OpenAI API key.
+    return OPENAI_API if connection is None else connection.program.destination
+
+
 def configured_destinations(session: Session) -> frozenset[str]:
     """The exact endpoints of the supported services that are configured now."""
+    from shortlist.server.services.plans.connection import KEY as PLAN_KEY
     from shortlist.server.services.requests.actions import service_destination
     from shortlist.server.settings_store import SettingsStore
 
@@ -52,8 +62,9 @@ def configured_destinations(session: Session) -> frozenset[str]:
     if provider_configured(provider) and (provider == "openai_compatible" or store.has_secret("curator.api_key")):
         with suppress(ValueError):
             add(provider_destination(store))
+    if store.has_secret("chatgpt.connection") or store.get(PLAN_KEY):
+        add(plan_destination(store))
     for secret, destination in (
-        ("chatgpt.connection", OPENAI_API),  # the owner's ChatGPT plan answers at the same address as an API key
         ("exa.apikey", EXA_DESTINATION),
         ("tmdb.apikey", TMDB_API),
         ("trakt.client_id", TRAKT_API),

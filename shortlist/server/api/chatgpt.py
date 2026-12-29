@@ -17,7 +17,8 @@ from shortlist.engine.curator.chatgpt import plan_models
 from shortlist.server.auth import require_browser_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.chatgpt import oauth, tokens
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator
+from shortlist.server.services.plans import connection
+from shortlist.server.services.plans.plan import PlanUse, plan_curator
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/chatgpt", tags=["chatgpt"], dependencies=[Depends(require_browser_owner)])
@@ -91,6 +92,7 @@ def sign_in_finish(body: SignInFinishIn, request: Request) -> dict:
         first_time = tokens.finish_sign_in(state, body.address)
     except oauth.SignInError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
+    connection.sign_out(state)  # The owner has one plan at a time.
     return {**_view(state), "first_time": first_time}
 
 

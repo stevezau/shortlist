@@ -26,7 +26,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.chatgpt.plan import connected, scheduled_allowed
+from shortlist.server.services.plans.plan import connected, scheduled_allowed
 from shortlist.server.services.rows.models import AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -156,7 +156,7 @@ class AgentChangesOut(PassthroughModel):
 
 class AgentStatusOut(PassthroughModel):
     ai_ready: bool = Field(description="An AI provider is set up.")
-    plan_ready: bool = Field(description="A ChatGPT plan is signed in. It makes lists for everyone only.")
+    plan_ready: bool = Field(description="An AI plan is signed in. It makes lists for everyone only.")
     plan_scheduled: bool = Field(description="The owner lets rows for everyone use the plan on a schedule.")
     web_search_available: bool = Field(description="A web search provider is set up, so a row can search the web.")
     trending_available: bool = Field(description="A TMDB key is set, so a row can read the trending lists.")

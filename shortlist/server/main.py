@@ -39,6 +39,7 @@ from shortlist.server.api import (
     notifications,
     openrouter,
     picks,
+    plans,
     privacy,
     report,
     requests,
@@ -669,6 +670,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         # The usual answer repeats what was sent, and a pasted sign-in address holds a one-time code.
         if request.url.path.endswith("/chatgpt/sign-in/finish"):
             return JSONResponse({"detail": "Paste the whole address from your browser."}, 422)
+        if request.url.path.endswith("/plans/sign-in/code"):
+            return JSONResponse({"detail": "Paste the code from the sign-in page."}, 422)
         if request.url.path.endswith("/openrouter/sign-in/finish"):
             return JSONResponse({"detail": "Paste the code OpenRouter shows you."}, 422)
         try:
@@ -724,6 +727,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         agent_rows,
         chatgpt,
         openrouter,
+        plans,
         library,
         movie_nights,
         trailers,

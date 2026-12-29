@@ -32,6 +32,7 @@ from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, PRE_MIGRATION_LABEL, read_stamp, script_revisions
 from shortlist.server.services.chatgpt.tokens import CONNECTION_KEY, CONSENT_KEY
+from shortlist.server.services.plans.connection import KEY as PLAN_KEY
 from shortlist.server.settings_store import SSO_CONNECTION_KEY
 
 DEFAULT_MAX_BACKUPS = 10
@@ -428,13 +429,14 @@ def restore_backup(config_dir: Path, backup_name: str) -> bool:
 
 
 #: Settings that let somebody sign in, or let Shortlist sign in as them: the single sign-on account, the API token
-#: and the ChatGPT plan.
+#: and the AI plan.
 _CREDENTIAL_SETTINGS = (
     SSO_CONNECTION_KEY,
     API_TOKEN_KEY,
     "api.token_created_at",
     CONNECTION_KEY,
     CONSENT_KEY,
+    PLAN_KEY,
 )
 #: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
 #: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.

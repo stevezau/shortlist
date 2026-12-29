@@ -1,0 +1,216 @@
+"""Signing in with a company's own program: it is fetched, its sign-in page is passed on, and its answer is waited for.
+
+One sign-in runs at a time. It runs on its own thread and the page asks how it is going, because fetching a program
+and the owner's own steps take minutes.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import subprocess
+import threading
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from loguru import logger
+
+from shortlist.engine.curator.base import PlanError
+from shortlist.server.services.chatgpt import tokens
+from shortlist.server.services.plans import connection, install, process
+from shortlist.server.services.plans.connection import Connection, place_of
+from shortlist.server.services.plans.conversation import SignedOut, could_not_run, take_turn
+from shortlist.server.services.plans.curator import ProgramCurator
+from shortlist.server.services.plans.programs.base import Program
+from shortlist.server.settings_store import SettingsStore
+
+#: How long the owner has to finish at the company's page.
+_PATIENCE_S = 15 * 60
+#: How long a program has to accept a code. One that didn't like it asks again and waits.
+_CODE_S = 60
+
+Phase = Literal["downloading", "opening", "waiting", "checking", "done", "failed"]
+
+
+@dataclass
+class SignIn:
+    """One sign-in under way, read by the page while its thread moves it on."""
+
+    program: Program
+    phase: Phase = "downloading"
+    percent: int = 0
+    url: str = ""
+    code: str = ""
+    #: Why it failed or, once "done", what is wrong with a plan that did sign in, such as a limit that is used up.
+    message: str = ""
+    process: subprocess.Popen | None = None
+    pasted: bool = False
+    deadline: threading.Timer | None = None
+    cancelled: bool = False
+
+    @property
+    def under_way(self) -> bool:
+        return self.phase not in ("done", "failed")
+
+
+_starting = threading.Lock()
+
+
+def current(state) -> SignIn | None:
+    return getattr(state, "plan_sign_in", None)
+
+
+def begin(state, program: Program) -> SignIn:
+    """Start signing in, in place of any sign-in under way."""
+    with _starting:
+        cancel(state)
+        sign_in = SignIn(program)
+        state.plan_sign_in = sign_in
+    threading.Thread(target=_work, args=(state, sign_in), name=f"plan-sign-in-{program.id}", daemon=True).start()
+    return sign_in
+
+
+def cancel(state) -> None:
+    """Stop a sign-in under way and forget how it went."""
+    sign_in = current(state)
+    state.plan_sign_in = None
+    if sign_in is not None and sign_in.under_way:
+        sign_in.cancelled = True
+        if sign_in.process is not None:
+            process.stop(sign_in.process, place_of(state, sign_in.program))
+
+
+def paste(state, code: str) -> None:
+    """Hand over the code the owner copied from the company's page.
+
+    Raises:
+        PlanError: it is not a whole code, or no sign-in waits for one.
+    """
+    sign_in = current(state)
+    if sign_in is None or sign_in.phase != "waiting" or not sign_in.program.pastes_code:
+        raise PlanError("That sign-in is no longer waiting. Start again.")
+    code = code.strip()
+    if not re.fullmatch(sign_in.program.code_shape, code):
+        raise PlanError(f"That isn't the whole code. Copy all of it from {sign_in.program.title}'s page.")
+    sign_in.phase, sign_in.pasted = "checking", True
+    with contextlib.suppress(OSError, ValueError):  # It has ended, and its thread says why.
+        sign_in.process.stdin.write(code + "\n")
+        sign_in.process.stdin.flush()
+    _stop_after(state, sign_in, _CODE_S)
+
+
+def _stop_after(state, sign_in: SignIn, seconds: float) -> None:
+    """End the company's sign-in if it is still going by then, in place of any earlier limit."""
+    if sign_in.deadline is not None:
+        sign_in.deadline.cancel()
+    sign_in.deadline = threading.Timer(seconds, process.stop, (sign_in.process, place_of(state, sign_in.program)))
+    sign_in.deadline.daemon = True
+    sign_in.deadline.start()
+
+
+def _work(state, sign_in: SignIn) -> None:
+    program = sign_in.program
+    try:
+        account = _sign_in(state, sign_in)
+        sign_in.phase = "checking"
+        sign_in.message = _try_it(state, program)
+        if not sign_in.cancelled:
+            _keep(state, program, account)
+            sign_in.phase = "done"
+            logger.info("plans: signed in to {}", program.id)
+    except (PlanError, install.InstallError) as error:
+        sign_in.message, sign_in.phase = str(error), "failed"
+    except Exception as error:
+        logger.warning("plans: signing in to {} failed ({})", program.id, type(error).__name__)
+        sign_in.message, sign_in.phase = f"Shortlist couldn't sign in to {program.title}. Start again.", "failed"
+
+
+def _sign_in(state, sign_in: SignIn) -> str:
+    """Run the company's own sign-in to its end and answer whose account it is, "" when it doesn't say.
+
+    Raises:
+        PlanError: it didn't work, with the reason.
+        InstallError: the program could not be fetched.
+    """
+    program, place = sign_in.program, place_of(state, sign_in.program)
+
+    def on_percent(percent: int) -> None:
+        sign_in.percent = percent
+        if sign_in.cancelled:
+            raise PlanError("Cancelled.")
+
+    lock = take_turn(program)
+    try:
+        install.install(program, place, on_percent)
+        sign_in.phase = "opening"
+        process.make_folders(program, place)
+        process.clear_tmp(place)
+        try:
+            sign_in.process = running = process.start(program, place, list(program.sign_in))
+        except OSError as error:
+            raise could_not_run(program, error) from None
+        _stop_after(state, sign_in, _PATIENCE_S)
+        try:
+            said = _follow(sign_in)
+        finally:
+            sign_in.deadline.cancel()
+            process.stop(running, place)
+        if sign_in.cancelled:
+            raise PlanError("Cancelled.")
+        if running.returncode != 0:
+            raise PlanError(_why_not(sign_in))
+        account = program.account(lambda args: process.run_once(program, place, args), said)
+        if account is None:
+            raise PlanError(_why_not(sign_in))
+        return account
+    finally:
+        lock.release()
+
+
+def _follow(sign_in: SignIn) -> str:
+    """Read what the program prints until it ends, passing its sign-in page on as soon as it is there."""
+    said = ""
+    for line in sign_in.process.stdout:
+        said += line
+        if sign_in.phase == "opening" and (link := sign_in.program.link(said)):
+            sign_in.url, sign_in.code, sign_in.phase = link.url, link.code, "waiting"
+    sign_in.process.wait()
+    return said
+
+
+def _why_not(sign_in: SignIn) -> str:
+    title = sign_in.program.title
+    if sign_in.pasted:
+        return f"{title} didn't accept that code. Start again, and copy all of it."
+    if sign_in.phase == "opening":
+        return f"{title} couldn't start a sign-in. Try again in a moment."
+    return f"The {title} sign-in ended before it was finished. Start again."
+
+
+def _try_it(state, program: Program) -> str:
+    """Ask the plan one word. Answers what is wrong when it can't be used just now.
+
+    Raises:
+        SignedOut: the company turned the new sign-in away.
+    """
+    try:
+        ProgramCurator(program, place_of(state, program), "").ping()
+    except SignedOut:
+        raise
+    except PlanError as error:
+        return str(error)
+    return ""
+
+
+def _keep(state, program: Program, account: str) -> None:
+    """Make this the plan Shortlist uses, in place of any other: two plans would leave it unclear which one is used."""
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        before = connection.read(store)
+        chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
+    same = before is not None and before.id == program.id
+    connection.save(state, replace(before, account=account, ended=False) if same else Connection(program.id, account))
+    if before is not None and not same:
+        connection.remove(state, before.program)
+    if chatgpt:
+        tokens.sign_out(state)

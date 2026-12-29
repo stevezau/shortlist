@@ -1,0 +1,140 @@
+"""What may use the owner's AI plan, and the only place a client for one is built.
+
+A plan is what a person already pays a company for, such as ChatGPT Plus or Claude Max, used by signing in instead of
+with an API key. One person's plan must not serve another person's requests, and nobody else's activity may start one
+(https://openai.com/policies/sign-in-with-chatgpt-terms/, and the other companies' terms say the same). So a caller says
+what a call is for, and anything not listed here keeps the provider path. A plan is never a ``curator.provider`` value.
+
+The owner has one plan at a time. ChatGPT is called directly, with the sign-in OpenAI offers to apps; every other
+company's plan is used through its own program (`programs`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
+
+from shortlist.engine.curator.base import Curator, PlanError
+from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator
+from shortlist.server.services.chatgpt import tokens
+from shortlist.server.services.plans import connection
+from shortlist.server.services.plans.conversation import signed_out
+from shortlist.server.services.plans.curator import ProgramCurator
+from shortlist.server.settings_store import SettingsStore
+
+CHATGPT = "chatgpt"
+
+
+class PlanUse(StrEnum):
+    #: The owner's own question, or a connection check they pressed.
+    ASK = "ask"
+    #: A list for everyone that the owner asked for now.
+    OWNER_LIST = "owner_list"
+    #: A list for everyone made on a schedule. Needs the owner's consent.
+    SCHEDULED_LIST = "scheduled_list"
+
+
+def plan_use(scope: str, cause: str, *, by_api_token: bool = False) -> PlanUse | None:
+    """What an AI row's list counts as, or None when it may not use the plan.
+
+    A script calling with the API token is not the owner pressing a button, so it needs the consent a schedule does.
+    """
+    if scope != "everyone":
+        return None
+    if cause == "schedule" or (by_api_token and cause in ("owner", "try")):
+        return PlanUse.SCHEDULED_LIST
+    if cause in ("owner", "try"):
+        return PlanUse.OWNER_LIST
+    return None
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The plan the owner signed in to."""
+
+    #: "chatgpt" or a program's id.
+    id: str
+    title: str
+    #: False once the company ended the sign-in. The owner still chose it, so nothing else is used in its place.
+    connected: bool
+    account: str
+    model: str
+    #: The owner lets scheduled rows for everyone use it.
+    background: bool
+
+
+def saved_plan(store: SettingsStore) -> Plan | None:
+    """The plan the owner signed in to, or None. Reads no token."""
+    status = tokens.connection_status(store)
+    if status != tokens.SIGNED_OUT:
+        return Plan(
+            CHATGPT,
+            "ChatGPT",
+            status == tokens.CONNECTED,
+            (store.get(tokens.CLIENT_KEY) or {}).get("email", ""),
+            str(store.get(tokens.MODEL_KEY) or ""),
+            bool((store.get(tokens.CONSENT_KEY) or {}).get("background")),
+        )
+    program = connection.read(store)
+    if program is None:
+        return None
+    return Plan(
+        program.id, program.program.title, not program.ended, program.account, program.model, program.background
+    )
+
+
+def plan_of(state) -> Plan | None:
+    with state.sessions() as session:
+        return saved_plan(SettingsStore(session, state.secrets))
+
+
+def connected(state) -> bool:
+    plan = plan_of(state)
+    return plan is not None and plan.connected
+
+
+def signed_in(state) -> bool:
+    """Whether the owner chose to use their plan, even if its company has since ended the sign-in."""
+    return plan_of(state) is not None
+
+
+def scheduled_allowed(state) -> bool:
+    """Whether the owner lets scheduled rows for everyone use the plan."""
+    plan = plan_of(state)
+    return plan is not None and plan.background
+
+
+def makes_scheduled_lists(store: SettingsStore) -> bool:
+    """Whether the plan, and never the API key, makes an AI row's scheduled lists for everyone.
+
+    The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true once the company ends the sign-in: those
+    lists then stop until the owner signs in again.
+    """
+    plan = saved_plan(store)
+    return plan is not None and plan.background
+
+
+def plan_curator(state, use: PlanUse) -> Curator | None:
+    """A client for the owner's plan, or None when they never signed in or ``use`` is not allowed.
+
+    Touches no network.
+
+    Raises:
+        PlanError: the company ended the sign-in. The caller says so, and must not use the API key instead: that would
+            send what the owner agreed to share with one company to another, and bill them for it.
+    """
+    if not isinstance(use, PlanUse):
+        return None
+    plan = plan_of(state)
+    if plan is None or (use is PlanUse.SCHEDULED_LIST and not plan.background):
+        return None
+    if plan.id == CHATGPT:
+        if not plan.connected:
+            raise PlanError(SIGN_IN_AGAIN)
+        return ChatGPTCurator(partial(tokens.access_token, state), plan.model)
+    program = connection.PROGRAMS[plan.id]
+    if not plan.connected:
+        raise signed_out(program)
+    place = connection.place_of(state, program)
+    return ProgramCurator(program, place, plan.model, partial(connection.mark_ended, state, program))

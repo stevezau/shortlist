@@ -15,7 +15,7 @@ from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN
 from shortlist.server.db.models import AgentRun, Collection, Event, User
 from shortlist.server.services.agents import lists, rotation
 from shortlist.server.services.chatgpt import tokens
-from shortlist.server.services.chatgpt.plan import PlanUse, makes_scheduled_lists, plan_curator
+from shortlist.server.services.plans.plan import PlanUse, makes_scheduled_lists, plan_curator
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.agents.lists_support import NOW, Secrets, deps, good, seed
 from tests.unit.server.services.chatgpt_support import connect, put

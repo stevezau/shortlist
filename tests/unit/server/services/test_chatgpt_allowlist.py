@@ -13,7 +13,7 @@ import shortlist
 from shortlist.engine.curator import make_curator
 from shortlist.engine.curator.base import PlanError
 from shortlist.server.services.chatgpt import tokens
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator, plan_use
+from shortlist.server.services.plans.plan import PlanUse, plan_curator, plan_use
 from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.services.settings.validation import validate_values
 from shortlist.server.services.themes.theme_rotation import authoring_tools
@@ -27,7 +27,7 @@ MAY_NAME_THE_PLAN = {
     "server/api/chatgpt.py",
     "server/assistant/ask_routes.py",
     "server/services/agents/lists.py",
-    "server/services/chatgpt/plan.py",
+    "server/services/plans/plan.py",
     "server/services/themes/theme_rotation.py",
 }
 
