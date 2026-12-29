@@ -16,7 +16,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import openrouter
 from shortlist.server.services.audit import actor_of
 from shortlist.server.services.settings.connection_checks import probe_connection
-from shortlist.server.services.settings.connection_results import run_connection_test
+from shortlist.server.services.settings.connection_results import ConnectionTestOut, run_connection_test
 
 router = APIRouter(prefix="/openrouter", tags=["openrouter"], dependencies=[Depends(require_browser_owner)])
 
@@ -29,19 +29,12 @@ class OpenRouterSignInFinishIn(StrictRequestModel):
     code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
-class OpenRouterSignInFinishOut(PassthroughModel):
-    """The saved sign-in was tested: ``message`` is the same sentence the AI Test button shows."""
-
-    ok: bool
-    message: str
-
-
 @router.post("/sign-in", response_model=OpenRouterSignInOut)
 def sign_in(request: Request) -> dict:
     return {"url": openrouter.start_sign_in(request.app.state)}
 
 
-@router.post("/sign-in/finish", response_model=OpenRouterSignInFinishOut)
+@router.post("/sign-in/finish", response_model=ConnectionTestOut)
 async def sign_in_finish(body: OpenRouterSignInFinishIn, request: Request, owner: BrowserOwnerDep) -> dict:
     state = request.app.state
     actor = actor_of({"account_id": owner.account_id}, request)

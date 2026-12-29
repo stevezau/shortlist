@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GuideCard } from "@/components/guide/guide-card";
 import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { Collection, User } from "@/lib/types";
 import { renderWithProviders } from "@/test/support/render-app";
 
@@ -123,12 +124,8 @@ describe("Get more from Shortlist", () => {
   it("shows nothing when a read fails", async () => {
     api.getChatGpt.mockRejectedValue(new Error("offline"));
     const { container, client } = renderWithProviders(<GuideCard />);
-    await waitFor(() => {
-      expect(client.isFetching()).toBe(0);
-      const states = client.getQueryCache().getAll().map((query) => query.state.status);
-      expect(states.filter((status) => status === "error")).toHaveLength(1);
-      expect(states).not.toContain("pending");
-    });
-    expect(container).not.toHaveTextContent("Get more from Shortlist");
+    await waitFor(() => expect(client.getQueryState(queryKeys.chatgpt)?.status).toBe("error"));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -90,6 +90,7 @@ from shortlist.server.services.rows.mutations import (
     set_ai_paused_in_session,
 )
 from shortlist.server.services.rows.serialize import preview_titles, rows_on_plex, serialize_row
+from shortlist.server.services.rows.views import current_name
 from shortlist.server.services.themes import theme_rotation, theme_store
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
@@ -758,9 +759,8 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
     is_default = collection.slug == DEFAULT_SLUG
     new_template = body.name_template.strip()
     if not new_template:
-        if is_default:
-            return SettingsStore(session).get("row.name_template") or collection.name_template or collection.name
-        return collection.name_template or collection.name
+        title = current_name(collection, SettingsStore(session).get("row.name_template"))
+        return title or collection.name_template or collection.name
     # /rename retitles the collections on Plex and works without a PATCH first, so it runs the same checks as
     # one, BEFORE either write: a refusal renames nothing here or on Plex.
     try:
@@ -769,7 +769,7 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
         raise RequestValidationError(e.errors()) from None
     if not body.dry_run:
         store = SettingsStore(session)
-        old = str(store.get("row.name_template") or "") if is_default else collection.name_template or collection.name
+        old = current_name(collection, str(store.get("row.name_template") or ""))
         poster_service.follow_name(collection, old, new_template)
         # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
         if is_default:

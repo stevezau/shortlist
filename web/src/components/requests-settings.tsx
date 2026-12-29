@@ -2,7 +2,7 @@ import { Film, Inbox, Tv } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import { SwitchOnRequests } from "@/components/guide/switch-on-requests";
+import { SwitchOnRequests } from "@/components/switch-on-requests";
 import { ArrFilingFields } from "@/components/fields/arr-filing-fields";
 import { NumberPresets } from "@/components/fields/number-presets";
 import { RequestHoldsField } from "@/components/fields/request-holds-field";

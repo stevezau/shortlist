@@ -136,7 +136,7 @@ export const AI_CHOICES = {
   },
   server: {
     title: "Your own AI server",
-    setup: "Ollama, LM Studio or vLLM. Needs its address.",
+    setup: "For a model you run yourself. Needs its address.",
     settings: "Used instead of OpenRouter or an API key.",
   },
   none: {

@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
@@ -951,28 +951,39 @@ describe("turning requests on", () => {
   beforeEach(() => {
     putSettings.mockClear();
   });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fake from here, so the autosave's wait can be skipped over. */
+  const onFakeTimers = () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  };
+  const pastTheAutosave = () => act(() => vi.advanceTimersByTimeAsync(900));
 
   const flip = () => userEvent.click(screen.getByLabelText("Find missing titles"));
 
   it("asks who approves first, and saves nothing until that is answered", async () => {
     renderPanel({ "requests.max_per_run": 3 });
-    await flip();
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
 
     expect(screen.getByRole("radio", { name: /Ask me first/ })).toBeChecked();
     expect(screen.getByText(/that 3 people want go to Radarr or Sonarr by themselves, up to 3 a run/)).toBeInTheDocument();
-    // Longer than the autosave waits.
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await pastTheAutosave();
     expect(putSettings).not.toHaveBeenCalled();
   });
 
   it("can be backed out of with nothing saved", async () => {
     renderPanel();
-    await flip();
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(screen.queryByRole("button", { name: "Switch on requests" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Find missing titles")).not.toBeChecked();
-    await new Promise((resolve) => setTimeout(resolve, 900));
+    await pastTheAutosave();
     expect(putSettings).not.toHaveBeenCalled();
   });
 

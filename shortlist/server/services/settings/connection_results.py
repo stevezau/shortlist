@@ -16,10 +16,18 @@ from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT, NO_SUCH_MODEL, advice_for, status_of
-from shortlist.server.services.openrouter import is_openrouter
+from shortlist.engine.curator.openai_compatible import is_openrouter
+from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.settings.connection_checks import AI_PROVIDER_NAMES
 from shortlist.server.services.setup.plex_reachability import PlexUnreachable, error_text
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
+
+
+class ConnectionTestOut(PassthroughModel):
+    """`message` is plain English either way: the success line, or a redacted failure the screens show as sent."""
+
+    ok: bool
+    message: str
 
 
 def _origin_of(url: str) -> str:
@@ -102,25 +110,29 @@ def without_body(text: str) -> str:
     return f"{text[:start]}{message}{text[end:]}".strip(" -:")
 
 
-def failure_sentence(service: str, url: str, error: Exception, provider: str = "") -> str:
+def failure_sentence(service: str, url: str, error: Exception, provider: str = "", hosted_name: str = "") -> str:
     """A failed connection test as a finished sentence, safe to show: no class names, no credentials.
 
     Messages our own clients wrote are kept as they are, because they often carry the fix.
+
+    ``hosted_name`` names a hosted AI service reached as an ``openai_compatible`` server, such as OpenRouter.
     """
     name, _ = TESTED_SERVICE[service]
     if isinstance(error, PlexUnreachable):
         return str(error)
-    if provider == "openrouter" and service in _AI_SERVICES:
-        name = "OpenRouter"
+    if service not in _AI_SERVICES:
+        hosted_name = ""
+    name = hosted_name or name
     if _no_answer(error):
         return unanswered(name, url) if url else f"{name} didn't answer. Check the connection, then test it again."
     if service in _AI_SERVICES:
         advice = advice_for(error)
         if advice == KEY_REFUSED:
-            return f"{AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then test it again."
+            refused_by = hosted_name or AI_PROVIDER_NAMES.get(provider, name)
+            return f"{refused_by} refused the key. Check it, then test it again."
         if advice in (NO_CREDIT, LIMIT_REACHED, NO_SUCH_MODEL):
             return advice
-        if provider == "openai_compatible" and status_of(error) == 404:
+        if provider == "openai_compatible" and not hosted_name and status_of(error) == 404:
             return "Nothing found at that address. Check the server URL."
     text = without_body(redact(str(error)))
     if service not in _AI_SERVICES and _key_refused(error):
@@ -159,8 +171,10 @@ async def run_connection_test(state: State, service: str, probe: Callable[[str, 
             store = SettingsStore(session, state.secrets)
             url = str(store.get(address_key) or "") if address_key else ""
             provider = str(store.get("curator.provider") or "")
-            if is_openrouter(provider, store.get("curator.openai_base_url")):
-                provider = "openrouter"
+            via_openrouter = provider == "openai_compatible" and is_openrouter(
+                str(store.get("curator.openai_base_url") or "")
+            )
+        hosted_name = "OpenRouter" if via_openrouter else ""
         # plexapi/PMS exceptions can embed the tokened request URL, so the sentence is redacted
         # (plex-safety rule 9: tokens never leave the box, even in an error string).
-        return {"ok": False, "message": failure_sentence(service, url, e, provider)}
+        return {"ok": False, "message": failure_sentence(service, url, e, provider, hosted_name)}

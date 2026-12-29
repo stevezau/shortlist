@@ -482,7 +482,7 @@ export const api = {
 
   startOpenRouterSignIn: (): Promise<components["schemas"]["OpenRouterSignInOut"]> =>
     request("/api/openrouter/sign-in", { method: "POST" }),
-  finishOpenRouterSignIn: (code: string): Promise<components["schemas"]["OpenRouterSignInFinishOut"]> =>
+  finishOpenRouterSignIn: (code: string): Promise<components["schemas"]["ConnectionTestOut"]> =>
     request("/api/openrouter/sign-in/finish", { method: "POST", body: JSON.stringify({ code }) }),
 
   applyAskChange: (changeId: string, contentHash: string): Promise<AskApplied> =>

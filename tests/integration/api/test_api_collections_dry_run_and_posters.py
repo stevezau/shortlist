@@ -60,6 +60,28 @@ def test_a_dry_run_rename_saves_nothing(client: TestClient, monkeypatch, which):
         assert session.get(Collection, row["id"]).name_template == column
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("which", ["ordinary", "default"])
+def test_a_poster_that_carries_the_rows_name_follows_a_rename(client: TestClient, monkeypatch, which, dry_run):
+    _fake_plex(monkeypatch, client)
+    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
+    if which == "default":
+        row = _default(client)
+        name = client.get("/api/settings").json()["row.name_template"]
+    else:
+        row = client.post("/api/collections", json={"name": "Gems"}).json()
+        name = "Gems"
+    poster = {"mode": "text", "title": name}
+    assert client.patch(f"/api/collections/{row['id']}", json={"name": name, "poster": poster}).status_code == 200
+
+    body = {"name_template": "Hidden Treasure", "dry_run": dry_run}
+    r = client.post(f"/api/collections/{row['id']}/rename", json=body)
+
+    assert r.status_code == 200 and '"done": true' in r.text
+    with client.app.state.sessions() as session:
+        assert session.get(Collection, row["id"]).poster["title"] == (name if dry_run else "Hidden Treasure")
+
+
 def test_cleanup_in_safe_mode_says_it_only_previewed(client: TestClient, monkeypatch):
     _fake_plex(monkeypatch, client)
     row = client.post("/api/collections", json={"name": "Gems"}).json()

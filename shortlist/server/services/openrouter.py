@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 import httpx
 from loguru import logger
 
-from shortlist.engine.curator import openai_compatible
+from shortlist.engine.curator.openai_compatible import is_openrouter
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.settings.mutations import save_settings_in_session
 from shortlist.server.services.settings.validation import check_settings_change
@@ -34,6 +34,7 @@ PENDING_S = 600
 TIMED_OUT = "The sign-in timed out. Click Start again."
 WRONG_CODE = "OpenRouter didn't accept that code. Copy it again, or click Start again."
 NO_ANSWER = "OpenRouter didn't answer. Try again in a minute."
+NOT_SAVED = "OpenRouter signed you in, but Shortlist couldn't save the key. Click Start again."
 
 _lock = threading.Lock()
 
@@ -77,14 +78,25 @@ def finish_sign_in(state, code: str, actor: dict) -> None:
     Raises:
         SignInError: with the reason.
     """
+    # Taken out while it is used, so a second finish can't use it too.
     with _lock:
         pending = getattr(state, "openrouter_pending", None)
-        if pending is None or time.monotonic() > pending.expires_at:
-            state.openrouter_pending = None
-            raise SignInError(TIMED_OUT)
-        key = _exchange(code, pending.verifier)
         state.openrouter_pending = None
+    if pending is None or time.monotonic() > pending.expires_at:
+        raise SignInError(TIMED_OUT)
+    try:
+        key = _exchange(code, pending.verifier)
+    except SignInError:
+        with _lock:
+            if state.openrouter_pending is None:  # unless Start was clicked meanwhile
+                state.openrouter_pending = pending
+        raise
+    try:
         _save(state, key, actor)
+    except Exception as e:
+        # Class name only: a database error can quote the values being written.
+        logger.warning("openrouter sign-in: the key could not be saved ({})", type(e).__name__)
+        raise SignInError(NOT_SAVED) from None
     logger.info("openrouter: signed in")
 
 
@@ -113,11 +125,6 @@ def _exchange(code: str, verifier: str) -> str:
     return key
 
 
-def is_openrouter(provider: object, base_url: object) -> bool:
-    """Whether these saved AI settings point at OpenRouter."""
-    return provider == "openai_compatible" and openai_compatible.is_openrouter(str(base_url or ""))
-
-
 def _save(state, key: str, actor: dict) -> None:
     """Save the provider the way the settings page does."""
     with state.sessions() as session:
@@ -132,9 +139,10 @@ def _save(state, key: str, actor: dict) -> None:
             "curator.agent_model": "",
         }
         # Signing in again keeps the models the owner chose; from any other provider they would not exist here.
-        if is_openrouter(store.get("curator.provider"), store.get("curator.openai_base_url")) and store.get(
-            "curator.model"
-        ):
+        on_openrouter = store.get("curator.provider") == "openai_compatible" and is_openrouter(
+            str(store.get("curator.openai_base_url") or "")
+        )
+        if on_openrouter and store.get("curator.model"):
             del values["curator.model"], values["curator.agent_model"]
         mutation, _ = save_settings_in_session(
             session, state.secrets, check_settings_change(store, values), actor=actor

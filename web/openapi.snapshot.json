@@ -8230,26 +8230,6 @@
         "title": "OpenRouterSignInFinishIn",
         "type": "object"
       },
-      "OpenRouterSignInFinishOut": {
-        "additionalProperties": true,
-        "description": "The saved sign-in was tested: ``message`` is the same sentence the AI Test button shows.",
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ok",
-          "message"
-        ],
-        "title": "OpenRouterSignInFinishOut",
-        "type": "object"
-      },
       "OpenRouterSignInOut": {
         "additionalProperties": true,
         "properties": {
@@ -21443,7 +21423,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpenRouterSignInFinishOut"
+                  "$ref": "#/components/schemas/ConnectionTestOut"
                 }
               }
             },

@@ -24,6 +24,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
+from functools import lru_cache
 from pathlib import Path
 
 from loguru import logger
@@ -345,6 +346,7 @@ def poster_font(size: int):
     return ImageFont.truetype(str(_FONT_PATH), size)
 
 
+@lru_cache(maxsize=1024)
 def _font_can_draw(text: str) -> bool:
     """Whether the poster font has a glyph for every character of ``text``."""
     font = poster_font(48)
@@ -362,7 +364,7 @@ def title_unreadable(title: str) -> bool:
     """Whether a row's text poster can't be drawn because of its title, with the preview's sample values filled in."""
     try:
         return not _font_can_draw(without_emoji(_sample_text(title)))
-    except ImportError:  # no Pillow: nothing is drawn, whatever the title says
+    except (ImportError, OSError):  # no Pillow, or no readable font: nothing is drawn, whatever the title says
         return False
 
 

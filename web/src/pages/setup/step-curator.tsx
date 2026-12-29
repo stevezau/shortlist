@@ -302,7 +302,7 @@ export function StepCurator({ data, update }: StepProps) {
   return (
     <fieldset className="space-y-3">
       <legend className="sr-only">Which AI to connect</legend>
-      <p className={GROUP_HEADING}>Sign in, no key to copy</p>
+      <p className={GROUP_HEADING}>Sign in with your account</p>
       <ChoiceCard
         title={AI_CHOICES.chatgpt.title}
         description={AI_CHOICES.chatgpt.setup}

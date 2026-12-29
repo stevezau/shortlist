@@ -11,7 +11,7 @@ import { plural } from "@/lib/format";
 import { DECISION_TEXT, resolveRowName, type RowDecision } from "@/lib/runs/run-rows";
 import { AGENT_DEFAULT_DAYS } from "@/lib/rows/agent";
 import { blankInput, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
-import { rowKindOf } from "@/lib/rows/row-kinds";
+import { followsAWatch, rowKindOf } from "@/lib/rows/row-kinds";
 import { findRowTemplate, inLanguage, watchedAtHomeName } from "@/lib/rows/row-templates";
 import { isBetweenSeasons, seasonStatusLine } from "@/lib/seasons/seasons";
 import type { Collection, CollectionBody, Pick, RunDetail, User, WizardFacts } from "@/lib/types";
@@ -81,6 +81,9 @@ export function shortlistPoster(name: string, shared: boolean) {
     style: "",
   };
 }
+
+/** What a row gets when nobody has chosen: titles that change every day and Shortlist's text poster. */
+export const SETUP_DEFAULTS: { refreshDays: number; posters: Posters } = { refreshDays: 1, posters: "shortlist" };
 
 export const NO_POSTER = { mode: "" as const, title: "", subtitle: "", style: "" };
 
@@ -247,19 +250,19 @@ function rowBody(
   return {
     ...body,
     // Null would mean the server's default, which is days between changes.
-    refresh_days: body.refresh_days ?? 1,
+    refresh_days: body.refresh_days ?? SETUP_DEFAULTS.refreshDays,
     ...(posters === "shortlist" ? { poster: shortlistPoster(body.name ?? "", body.build === "shared") } : {}),
   };
 }
 
-/** "15 titles, some new every night." */
-function getsLine(id: RowId, size: number, days: number): string {
+/** "15 titles, some new every night." A row that follows a watch is rebuilt nightly, whatever its own cycle. */
+function getsLine(id: RowId, size: number, days: number, afterAWatch: boolean): string {
   // A seasonal row's line says when it shows, which is what decides what they see.
   if (id === "seasonal") return "";
   const titles = plural(size, "title");
   // An AI list has its own cycle, which its reason already says.
   if (id === "ai-agent") return `${titles}.`;
-  if (id === "because-you-watched") return `${titles}, new every night.`;
+  if (afterAWatch) return `${titles}, new every night.`;
   if (days <= 0) return `${titles}, which never change.`;
   return days === 1 ? `${titles}, some new every night.` : `${titles}, some new every ${days} days.`;
 }
@@ -315,7 +318,7 @@ export interface PlanInput {
 export function planRows(input: PlanInput): RowPlan {
   const { facts, answers, rows, globalMaxSeeds, pickedName, language, schedule, today = new Date() } = input;
   const { setup = false, given = [], rowSize, refreshDays = REFRESH_DAYS_DEFAULT } = input;
-  const posters = answers.posters ?? "shortlist";
+  const posters = answers.posters ?? SETUP_DEFAULTS.posters;
   const who = answers.who ?? defaultWho(facts);
   const removed = new Set(answers.removed ?? []);
   const plan: RowPlan = { who, ticks: [], rows: [], notSuggested: [] };
@@ -325,7 +328,11 @@ export function planRows(input: PlanInput): RowPlan {
     const adopted =
       setup && existing !== null && (given.includes(existing.id) || (id === "picked" && takesSetupDefaults(existing)));
     const size = (existing?.slug === DEFAULT_ROW_SLUG ? rowSize : undefined) ?? existing?.size ?? body?.size ?? ROW_SIZE_DEFAULT;
-    const days = (existing ?? body)?.refresh_days ?? (adopted ? 1 : refreshDays);
+    const input = existing ? toInput(existing) : body;
+    // Only its own name or its turns are read here: the default row is never a "Because you watched" one.
+    const afterAWatch =
+      id === "because-you-watched" && input !== null && followsAWatch(input, { isDefault: false, defaultRowName: "" });
+    const days = (existing ?? body)?.refresh_days ?? (adopted ? SETUP_DEFAULTS.refreshDays : refreshDays);
     const chosen = posters === "shortlist" ? "text" : undefined;
     const worn = adopted ? chosen : (existing ?? body)?.poster?.mode;
     const template =
@@ -334,7 +341,7 @@ export function planRows(input: PlanInput): RowPlan {
       id,
       title: resolveRowName(template, { user: "their name" }),
       why: reasonFor(id, facts, today, existing),
-      gets: getsLine(id, size, days),
+      gets: getsLine(id, size, days, afterAWatch),
       poster: worn === "text" ? { person: (existing ?? body)?.build !== "shared" } : null,
       existing,
       body,

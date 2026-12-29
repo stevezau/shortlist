@@ -125,7 +125,7 @@ export function ChatGptCard({ bare }: { bare?: { selected: boolean; onBegin: () 
 }
 
 /** The server names the address ChatGPT sends the owner to inside the link it made. */
-const callbackIn = (url: string) => new URLSearchParams(url.split("?")[1]).get("redirect_uri");
+const callbackIn = (url: string) => new URL(url).searchParams.get("redirect_uri");
 
 /**
  * Open ChatGPT, then take back the address it lands on: that page is on the browser's own computer, where nothing
