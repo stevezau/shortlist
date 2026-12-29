@@ -57,6 +57,7 @@ SETTING_VALUES = {
     "recommendations.dislike_threshold": 3.0,
     "privacy.hide_shared_from_disabled": False,
     "privacy.group_labels": "off",
+    "users.auto_enable": True,
     "requests.enabled": True,
     "requests.target": "overseerr",
     "requests.watchlist_mode": "wait",

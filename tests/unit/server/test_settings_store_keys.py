@@ -56,6 +56,7 @@ _SHIPPED = {
     "plex.url",
     "plextv.throttle_s",
     "privacy.group_labels",
+    "users.auto_enable",
     "privacy.hide_shared_from_disabled",
     "privacy.sync_cron",
     "recommendations.blocked_shared_seeds",

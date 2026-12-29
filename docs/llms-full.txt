@@ -542,8 +542,8 @@ The Users page in Shortlist, turning people on, off and paused, per-person setti
 A person's page in Shortlist: sarah, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick
 Open a person on the Users page for their history, their picks and their settings.
 
-Everyone the server is shared with, plus you (marked **Owner**). Anyone with their own Plex profile picture
-shows it beside their name; the others show their initials.
+Everyone on your Plex friends list and in your Plex Home, plus you (marked **Owner**). Anyone with their own
+Plex profile picture shows it beside their name; the others show their initials.
 
 Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. Privacy
 problems are written under a person's name, such as a missing share filter or "Not checked". If plex.tv or
@@ -580,6 +580,19 @@ shortlistgroup_0_1
 - A shared row limited to certain people is not covered. It can show until the next **Privacy sync**.
 - If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
   nothing until Shortlist corrects it.
+
+### Turn new people on automatically
+
+Someone new starts switched off. To give each new person rows without doing it by hand, turn on **Turn new people
+on automatically** on the **Users** page.
+
+- It covers people who join after you turn it on. Anyone already listed on the **Users** page stays as they are,
+  including someone who left and came back.
+- A Plex friend you haven't shared this server with is listed too, and stays off when you share it.
+- [Accounts Plex restricts](#accounts-plex-restricts) stay off.
+- Their rows appear after the next run.
+- If **Who gets it** for the picks email is **Everyone**, they get it too.
+- If Watchlist requests are on, titles they add to their Watchlist count as requests.
 
 ## Turning people on and off
 
@@ -3700,6 +3713,12 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
 
+### People
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `users.auto_enable` | `false` | **Turn new people on automatically**, on the Users page. When on, someone who joins your Plex server afterwards is switched on, unless Plex restricts their account. People already listed are not changed. See [Turn new people on automatically](https://shortlistapp.dev/guides/people-and-sharing/#turn-new-people-on-automatically). |
+
 ### Privacy
 
 | Key | Default | Notes |
@@ -3800,7 +3819,7 @@ settings but not change them.
 | --- | --- | --- |
 | `notify.webhook.enabled` | `false` | Send alerts to a webhook. |
 | `notify.webhook.url` | none | The webhook address. Secret: encrypted at rest, shown as dots. |
-| `notify.webhook.events` | `["run.partial", "run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available`. See [Outgoing notifications](https://shortlistapp.dev/reference/api/#outgoing-notifications). |
+| `notify.webhook.events` | `["run.partial", "run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `person.joined`, `requests.waiting`, `update.available`. See [Outgoing notifications](https://shortlistapp.dev/reference/api/#outgoing-notifications). |
 | `notify.webhook.auth_header_name` | `Authorization` | The header the value below is sent in. Blank sends no header. |
 | `notify.webhook.auth_header_value` | none | Optional key sent with every webhook POST, for example `Bearer …`. Secret: encrypted at rest, shown as dots. |
 
@@ -4796,12 +4815,13 @@ Set up in Settings → Connections → Webhook (`notify.webhook.url`, `notify.we
 
 Each event in `notify.webhook.events` POSTs JSON `{source, version, id, severity, title, message, event, path, sent_at}` to one webhook, plus `content` and `text` carrying "title\nmessage" for Discord and Slack.
 
-- Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.partial", "run.failed", "privacy.exposure"]`. An unknown name is a 422.
+- Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `person.joined`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.partial", "run.failed", "privacy.exposure"]`. An unknown name is a 422.
 - `run.failed` is a run that recorded an error of its own, or in which nothing succeeded. `run.partial` is a run where some people or shared rows failed and others succeeded.
 - Dry runs and dry-run jobs send nothing.
 - `job.started` and `job.finished` skip routine jobs (`watch.reconcile`) and retries. A scheduled `privacy.sync` never sends `job.started`, and one that changed nothing never sends `job.finished`.
 - `job.failed` means out of retries. `job.skipped` is a scheduled job that did not run: APScheduler dropped it for starting too late, or Shortlist could not start it. `notify.send` never reports on itself.
 - `privacy.exposure` is a count of accounts, never names, repeated at most once a day while true.
+- `person.joined` is sent after a run, a `privacy.sync` or a `sync.users` job that finds new accounts on this server. It counts them and how many are on. An account with a Plex restriction profile, or one this server isn't shared with, isn't counted.
 - `requests.waiting` is sent after a run when more titles wait than last time. `update.available` is sent once per version.
 - No message carries a person's name, a job's detail, or a job's error.
 - Delivery uses the job queue, so it is retried with backoff.

@@ -11,8 +11,8 @@ updated: 2026-12-27
   <figcaption>Open a person on the <strong>Users</strong> page for their history, their picks and their settings.</figcaption>
 </figure>
 
-Everyone the server is shared with, plus you (marked **Owner**). Anyone with their own Plex profile picture
-shows it beside their name; the others show their initials.
+Everyone on your Plex friends list and in your Plex Home, plus you (marked **Owner**). Anyone with their own
+Plex profile picture shows it beside their name; the others show their initials.
 
 Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. Privacy
 problems are written under a person's name, such as a missing share filter or "Not checked". If plex.tv or
@@ -49,6 +49,19 @@ shortlistgroup_0_1
 - A shared row limited to certain people is not covered. It can show until the next **Privacy sync**.
 - If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
   nothing until Shortlist corrects it.
+
+### Turn new people on automatically
+
+Someone new starts switched off. To give each new person rows without doing it by hand, turn on **Turn new people
+on automatically** on the **Users** page.
+
+- It covers people who join after you turn it on. Anyone already listed on the **Users** page stays as they are,
+  including someone who left and came back.
+- A Plex friend you haven't shared this server with is listed too, and stays off when you share it.
+- [Accounts Plex restricts](#accounts-plex-restricts) stay off.
+- Their rows appear after the next run.
+- If **Who gets it** for the picks email is **Everyone**, they get it too.
+- If Watchlist requests are on, titles they add to their Watchlist count as requests.
 
 ## Turning people on and off
 

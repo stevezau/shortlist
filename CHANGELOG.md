@@ -23,6 +23,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **Turn new people on automatically**, a switch on the Users page, and a webhook alert when someone joins your Plex server. ([#382](https://github.com/stevezau/shortlist/issues/382))
 - **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account. OpenRouter charges by use. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - After setup, **Good things to do next** and a **Get more from Shortlist** list on the Dashboard show what is left to set up. Hide any item, or the whole list. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - **AI plan**: sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI in setup or under Settings → Connections, no API key. It covers **Ask Shortlist**, ideas for rows and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person needs OpenRouter, an API key or your own AI server. ([#376](https://github.com/stevezau/shortlist/pull/376))

@@ -62,6 +62,8 @@ class DbSnapshotStore:
             )
 
     def save(self, snapshot: FilterSnapshot) -> None:
+        from shortlist.server.services.people.new_person import add_new_person
+
         with self._sessions() as session:
             user = session.query(User).filter_by(plex_account_id=snapshot.plex_account_id).one_or_none()
             if user is None:
@@ -69,17 +71,15 @@ class DbSnapshotStore:
                 # owner invited to Plex since the last time the Users page was opened. We still
                 # have to write their share filter (a row is visible to anyone whose filter does
                 # not exclude it), and rule 2 says we cannot write it without a snapshot first.
-                # So record them: disabled (we build no row for them) but restorable, because
+                # So record them, switched on or off as `users.auto_enable` says, and restorable, because
                 # uninstall reaches snapshots through this table.
-                user = User(
+                user = add_new_person(
+                    session,
                     plex_account_id=snapshot.plex_account_id,
                     username=snapshot.username,
-                    slug=unique_slug(session, snapshot.username),
+                    can_have_rows=snapshot.can_have_rows,
                     user_type=UserType.SHARED.value,
-                    enabled=False,
                 )
-                session.add(user)
-                session.flush()
                 logger.info("{}: first seen during a run — recorded so their filters can be restored", user.username)
             session.add(
                 RestrictionSnapshotRow(

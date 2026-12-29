@@ -78,6 +78,20 @@ class PlexTvUser:
     # it is both necessary and harmless; a profile-less managed account is an ordinary user that has
     # simply never been given its excludes.
     restriction_profile: str = ""
+    # Whether this server is shared with them. `/api/users` lists every friend of the account, including one who was
+    # given another of the owner's servers, or none. An invite not accepted yet counts: the owner sent it.
+    on_server: bool = False
+
+
+def can_have_rows(user: PlexTvUser, *, profile_known: bool) -> bool:
+    """Whether a row could reach this account: it is on the server, and Plex accepts a share filter for it.
+
+    Args:
+        user: The account as plex.tv lists it.
+        profile_known: `PlexTvClient.home_profile_known` for it. A child's account whose profile could not be read
+            counts as having one.
+    """
+    return user.on_server and not (user.restricted and (user.restriction_profile or not profile_known))
 
 
 @dataclass(frozen=True)
@@ -263,6 +277,7 @@ class PlexTvClient:
                         f: el.get(f) or ""
                         for f in ("filterAll", "filterMovies", "filterTelevision", "filterMusic", "filterPhotos")
                     },
+                    on_server=any(share.get("machineIdentifier") == self._machine_id for share in el.iter("Server")),
                 )
             )
         return users

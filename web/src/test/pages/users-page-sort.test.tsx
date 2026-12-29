@@ -23,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
           person(3, "Blair", 50, "2026-07-03T00:00:00Z"),
         ]),
       getPrivacyStatus: () => new Promise(() => {}),
+      getSettings: () => new Promise(() => {}),
       listCollections: () => Promise.resolve([]),
       getRequestRowSources: () => new Promise(() => {}),
     },

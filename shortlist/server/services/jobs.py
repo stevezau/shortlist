@@ -569,6 +569,8 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
             add_audit(session, "job.failed", "error", job_id=job.id, kind=job.kind, error=error, attempts=job.attempts)
         status = job.status
         measured = status == "done" and "privacy" in job.result
+        # The two jobs that can save a new account outside a run.
+        saves_people = status == "done" and job.kind in ("privacy.sync", "sync.users")
         session.commit()
     _let_go(sessions, job_id)
     # After the commit, so the webhook's own job is queued behind a settled row. A retry is not news.
@@ -578,6 +580,8 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
         notify.enqueue_job_event(sessions, job_id, "job.finished" if status == "done" else "job.failed")
         if measured:
             notify.after_privacy_sync(sessions)
+        if saves_people:
+            notify.after_people_saved(sessions)
 
 
 def _plex_busy(state) -> bool:

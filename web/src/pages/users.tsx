@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/fields/segmented";
 import { UserAvatar } from "@/components/user-avatar";
+import { AutoEnableCard } from "@/components/users/auto-enable-card";
 import { NOBODY_CHECKED, seesRows, storedNotApplied } from "@/lib/privacy/privacy-words";
 import {
   ColdStartBadge,
@@ -879,6 +880,9 @@ export function UsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Outside the list's read: the setting applies with nobody on the list too. */}
+      <AutoEnableCard />
 
       <QueryBoundary
         query={usersQuery}
