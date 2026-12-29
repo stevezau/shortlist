@@ -907,7 +907,10 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     }
     delete_themes(session, own_themes)
     # Ideas for rows belong to nobody, but can rest on what one person watched.
-    session.query(AgentRun).filter(AgentRun.cause == IDEAS).delete(synchronize_session=False)
+    # One still running stays: it holds nothing yet, and SQLite would give its id to the next run.
+    session.query(AgentRun).filter(AgentRun.cause == IDEAS, AgentRun.status != "running").delete(
+        synchronize_session=False
+    )
     for model in (WatchEvent, WatchSession):
         session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
     session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)

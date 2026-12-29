@@ -35,6 +35,7 @@ export function RowsSuggestedPage() {
         }
         className="mb-0"
       />
+      {status && !withAi && <RowIdeasOffer to={AI_ITEM.to} />}
       {withAi && (
         <>
           <RowIdeas status={status} />
@@ -46,7 +47,6 @@ export function RowsSuggestedPage() {
         onAnswers={setAnswers}
         onDone={(runId) => void navigate(runId === null ? "/rows" : `/runs/${runId}`)}
       />
-      {status && !withAi && <RowIdeasOffer to={AI_ITEM.to} />}
     </div>
   );
 }

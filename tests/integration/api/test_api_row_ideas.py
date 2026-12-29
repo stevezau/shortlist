@@ -126,6 +126,47 @@ def test_the_ai_is_sent_counts_and_rows_and_nobodys_name(client: TestClient, mon
     assert "marguerite" not in sent.lower() and "bartholomew" not in sent.lower()
 
 
+@pytest.mark.parametrize(
+    ("watched", "row_sees_counts", "said_of_titles"),
+    [
+        ({"ann": [3], "ben": [3]}, True, True),
+        ({"ann": [3], "ben": [4]}, False, True),
+        ({"ann": [], "ben": []}, False, False),
+    ],
+)
+def test_the_ai_is_told_what_is_known_about_watching(
+    client: TestClient, monkeypatch, table, watched, row_sees_counts, said_of_titles
+):
+    with client.app.state.sessions() as session:
+        for n, (name, films) in enumerate(watched.items()):
+            person = User(plex_account_id=900 + n, username=name, slug=name, enabled=True)
+            session.add(person)
+            session.flush()
+            for film in films:
+                session.add(
+                    WatchedTitle(
+                        user_id=person.id,
+                        section_key="1",
+                        rating_key=1000 + film,
+                        tmdb_id=film,
+                        media_type="movie",
+                        viewed_at=datetime.now(UTC) - timedelta(days=200),
+                    )
+                )
+        session.commit()
+    curator = provide(monkeypatch, search(), IDEAS)
+
+    client.post("/api/row-ideas")
+
+    system, conversation = curator.seen[-1]
+    assert ("It sees how many people here have watched each title" in system) is row_sees_counts
+    assert ("It can't see what has been watched" in system) is not row_sees_counts
+    [looked_up] = conversation[-1]
+    assert ("few or none here have watched it" in looked_up.text) is said_of_titles
+    # An AI row made from the idea is offered the same counts.
+    assert client.get("/api/agent-rows/status").json()["popular_available"] is row_sees_counts
+
+
 def test_new_ideas_are_told_the_old_ones(client: TestClient, monkeypatch, table):
     provide(monkeypatch, search(), IDEAS)
     client.post("/api/row-ideas")
@@ -207,9 +248,16 @@ def test_removing_a_person_takes_the_ideas_with_them(client: TestClient, monkeyp
         session.commit()
         user_id = gone.id
 
-    assert client.delete(f"/api/users/{user_id}").status_code == 200
+        running = records.claim(session, collection_id=None, user_id=None, cause=records.IDEAS)
 
-    assert client.get("/api/row-ideas").json() == {"run": None, "ideas": [], "found_at": None}
+    try:
+        assert client.delete(f"/api/users/{user_id}").status_code == 200
+
+        # The search under way keeps its record, or its id would go to the next AI run.
+        left = client.get("/api/row-ideas").json()
+        assert (left["run"]["id"], left["run"]["status"], left["ideas"]) == (running, "running", [])
+    finally:
+        records.release(running)
 
 
 def test_without_an_ai_or_a_library_there_is_a_sentence(client: TestClient, monkeypatch, tmp_path):

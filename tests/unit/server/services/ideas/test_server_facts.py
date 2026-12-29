@@ -65,9 +65,13 @@ def test_what_only_one_of_several_watched_lately_is_not_summed_up():
 
 def test_with_one_person_what_they_do_is_told():
     library = films(range(1, 21), genres="Heist", directors="Ann Heist") + films(range(21, 201), genres="Drama")
+    library += films(range(201, 207), imdb=8.5)
     watched = {1: {(MOVIE, n): days_ago(n, plays=2) for n in range(1, 21)}}
 
     text = said(server(library, watched))
+
+    # Others may use the server without getting rows, and what they watched is not read.
+    assert "6 films rated 8 or more on IMDb have never been watched by anyone who gets rows, such as" in text
 
     assert "Rows are built for 1 person. 1 person watched something in the last 30 days." in text
     assert "but 100% of the films watched in the last 120 days, by 1 person." in text
@@ -129,6 +133,18 @@ def test_new_titles_are_news_only_in_a_library_that_is_not_all_new(new, told):
     text = said(server([*library, title(900)], {1: {(MOVIE, 900): days_ago(400)}, 2: {}}))
 
     assert (f"{new} films were added in the last 60 days, and {new} of them have never been" in text) is told
+
+
+@pytest.mark.parametrize(("watchers", "told"), [(1, False), (2, True)])
+def test_how_far_one_person_among_several_got_through_the_new_titles_is_not_told(watchers, told):
+    lately = int((NOW - timedelta(days=10)).timestamp())
+    library = films(range(1, 13), added_at=lately) + films(range(13, 101), added_at=0)
+    watched = {n: {(MOVIE, key): days_ago(1) for key in range(1, 13)} if n <= watchers else {} for n in range(1, 5)}
+
+    text = said(server(library, watched))
+
+    assert "12 films were added in the last 60 days" in text
+    assert ("all of them have been watched" in text) is told
 
 
 def test_shows_finished_and_shows_left():

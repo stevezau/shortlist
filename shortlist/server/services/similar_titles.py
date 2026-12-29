@@ -84,7 +84,7 @@ def watcher_counts(sessions: sessionmaker[Session], fewest: int = _MIN_WATCHERS)
 
 
 def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
-    """Titles two or more enabled people watched in the last 30 days, most watchers first."""
+    """Titles two or more of the people who get rows watched in the last 30 days, most watchers first."""
     query = (
         watched_recently(
             _MIN_WATCHERS,
@@ -97,6 +97,7 @@ def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
         .limit(_POPULAR_LIMIT)
     )
     with sessions() as session:
+        theirs = query.where(WatchedTitle.user_id.in_([user.id for user in people_with_rows(session)]))
         return [
-            Popular(tmdb_id, MediaType(media), title, year) for tmdb_id, media, title, year in session.execute(query)
+            Popular(tmdb_id, MediaType(media), title, year) for tmdb_id, media, title, year in session.execute(theirs)
         ]

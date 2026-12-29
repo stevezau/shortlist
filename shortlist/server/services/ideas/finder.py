@@ -85,7 +85,8 @@ def _find(state, run_id: int, curator: Curator) -> AgentResult:
         media=[media for media, held in server.by_media.items() if held],
         trending=False,
         similar_titles=state.run_service.similar_titles(),
-        watched_by=watched_by,
+        # With nothing known yet, no title is called unwatched.
+        watched_by=watched_by if server.opened else None,
         finish=ideas_tool(),
     )
     result = run_agent(

@@ -60,6 +60,7 @@ def test_watchers_are_counted_over_all_time_and_only_where_there_are_two(session
             _watch(session, other, 11, 2)
         session.commit()
 
+    assert [p.tmdb_id for p in popular_recent(sessions)] == []
     assert watcher_counts(sessions) == {(MediaType.MOVIE, 10): 2}
     assert watcher_counts(sessions, fewest=1) == {(MediaType.MOVIE, 10): 2, (MediaType.MOVIE, 11): 1}
 

@@ -31,6 +31,8 @@ _YEAR = 365
 #: Fewer watches than this say nothing about what people here lean towards.
 _WATCHES_MIN = 20
 _NAMED = 8
+#: Shortlist reads nobody else's history, so it can't say "by anyone".
+_NEVER = "never been watched by anyone who gets rows"
 _WORDS = {MediaType.MOVIE: ("film", "films"), MediaType.SHOW: ("show", "shows")}
 #: Age ratings of titles made for children or for the whole family.
 _FAMILY_RATINGS = {"G", "PG", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "au/G", "au/PG", "ca/G", "ca/PG", "gb/U", "gb/PG"}
@@ -92,10 +94,6 @@ class Server:
     def opened(self) -> frozenset[Key]:
         """What anybody who gets rows has watched. Empty means nothing is known yet, not that nobody watched."""
         return frozenset(key for seen in self.watched.values() for key in seen)
-
-    @property
-    def never(self) -> str:
-        return "never been watched" + (" by anyone who gets rows" if len(self.people) > 1 else "")
 
 
 def read_server(session: Session, table: LibraryTable, now: datetime | None = None) -> Server:
@@ -303,15 +301,15 @@ def _makers(server: Server) -> Iterator[str]:
         ]
         for n, unseen, (media, name) in sorted(found, key=lambda f: (-f[0], -f[1], f[2][1]))[:5]:
             each = "1 person has" if n == 1 else f"{n} people have each"
-            left = f", and {_unseen(unseen, server)}" if unseen else ""
+            left = f", and {_unseen(unseen)}" if unseen else ""
             yield (
                 f"{each} watched 3 or more {_WORDS[media][1]} {words} {name}. "
                 f"{len(held[(media, name)])} are here{left}."
             )
 
 
-def _unseen(number: int, server: Server) -> str:
-    return f"{number:,} of them {'has' if number == 1 else 'have'} {server.never}"
+def _unseen(number: int) -> str:
+    return f"{number:,} of them {'has' if number == 1 else 'have'} {_NEVER}"
 
 
 def _praise(row: TitleRow) -> float:
@@ -327,7 +325,7 @@ def _unwatched(server: Server) -> Iterator[str]:
         if len(good) >= 6:
             best = sorted(good, key=lambda key: -_praise(server.titles[key]))[:_NAMED]
             what = f"{count_of(len(good), one, plural)} rated 8 or more on IMDb"
-            said = f"{what} have {server.never}" if server.opened else f"The libraries hold {what}"
+            said = f"{what} have {_NEVER}" if server.opened else f"The libraries hold {what}"
             yield f"{said}, such as {_titles(best, server)}."
         since = server.since(_NEW).timestamp()
         new = [key for key in held if (server.titles[key].added_at or 0) >= since]
@@ -336,8 +334,10 @@ def _unwatched(server: Server) -> Iterator[str]:
             left = [key for key in new if key not in server.opened]
             best = sorted(left, key=lambda key: -_praise(server.titles[key]))[:_NAMED]
             said = f"{count_of(len(new), one, plural)} were added in the last {_NEW} days"
-            if server.opened:
-                said += f", and {_unseen(len(left), server) if left else 'all of them have been watched'}"
+            seen_by = {person for person, seen in server.watched.items() if not seen.keys().isdisjoint(new)}
+            # What one person among several has got through is not told, not even as what is left.
+            if server.opened and (not seen_by or len(seen_by) >= server.fewest):
+                said += f", and {_unseen(len(left)) if left else 'all of them have been watched'}"
             yield f"{said}{f', such as {_titles(best, server)}' if best else ''}."
 
 
