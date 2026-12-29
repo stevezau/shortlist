@@ -81,6 +81,7 @@ export function PlanSignIn({
             replaces={plan && planOf(plan.id) !== choice.id ? plan.title : undefined}
             starting={start.isPending}
             onContinue={() => begin(choice.id)}
+            onOtherWay={otherWay && (() => begin(otherWay.id))}
           />
         ))}
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start the sign-in. Try again." />}
@@ -93,11 +94,14 @@ function Offer({
   replaces,
   starting,
   onContinue,
+  onOtherWay,
 }: {
   choice: PlanChoice;
   replaces?: string;
   starting: boolean;
   onContinue: () => void;
+  /** Starts the plan's second way to sign in, if it has one. */
+  onOtherWay?: () => void;
 }) {
   const words = planWords(choice);
   return (
@@ -115,10 +119,15 @@ function Offer({
         </Button>
         {choice.download_mb > 0 && (
           <span className="text-muted-foreground">
-            Downloads {words.program ?? "its program"} first ({choice.download_mb} MB).
+            Downloads {words.programAbout ?? words.program ?? "its program"} first ({choice.download_mb} MB).
           </span>
         )}
       </div>
+      {onOtherWay && (
+        <Button type="button" variant="ghost" size="sm" disabled={starting} onClick={onOtherWay}>
+          Sign in another way, with no download
+        </Button>
+      )}
       {replaces && <p className="text-muted-foreground">This replaces {replaces}.</p>}
     </div>
   );
@@ -213,7 +222,7 @@ function UnderWay({
       {(signIn.phase === "checking" || signIn.phase === "done") && <Busy>Checking it works</Busy>}
       {signInUnderWay(signIn) && signIn.phase !== "checking" && (
         <div className="flex flex-wrap gap-2">
-          {signIn.phase === "waiting" && otherWay}
+          {otherWay}
           <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
             Cancel
           </Button>

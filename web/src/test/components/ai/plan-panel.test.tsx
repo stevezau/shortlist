@@ -104,7 +104,7 @@ describe("PlanPanel: choosing a plan", () => {
   });
 
   it.each([
-    ["ChatGPT", "OpenAI", null, "Downloads Codex first (130 MB)."],
+    ["ChatGPT", "OpenAI", null, "Downloads Codex, OpenAI’s own program, first (130 MB)."],
     ["Claude", "Anthropic", /Anthropic hasn’t approved using a Claude plan/, "Downloads Claude Code first (210 MB)."],
     ["GitHub Copilot", "GitHub", /Copilot plans include Claude, GPT and Gemini/, "Downloads Copilot CLI first (120 MB)."],
     ["Grok", "xAI", /For SuperGrok and X Premium/, "Downloads Grok CLI first (90 MB)."],
@@ -324,6 +324,9 @@ describe("PlanPanel: ChatGPT's two ways to sign in", () => {
   });
 
   it.each([
+    ["not started", null],
+    ["downloading", signIn("codex", "downloading", { percent: 5 })],
+    ["opening", signIn("codex", "opening")],
     ["waiting", waiting("codex", { code: "WXYZ-98765" })],
     ["failed", signIn("codex", "failed", { message: "ChatGPT said no." })],
   ])("offers the other way while the code sign-in is %s", async (_, underWay) => {
@@ -334,13 +337,14 @@ describe("PlanPanel: ChatGPT's two ways to sign in", () => {
       return waiting(id);
     });
     renderWithProviders(<PlanPanel />);
+    if (!underWay) await pick(user, "ChatGPT");
 
-    await user.click(await screen.findByRole("button", { name: "Sign in another way" }));
+    await user.click(await screen.findByRole("button", { name: /^Sign in another way/ }));
 
     expect(await screen.findByRole("textbox", { name: /Paste the address here/ })).toBeInTheDocument();
     expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("chatgpt");
     expect(within(await picker()).getByRole("button", { name: "ChatGPT" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("button", { name: "Sign in another way" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Sign in another way/ })).not.toBeInTheDocument();
   });
 
   it("offers no other way for a plan that has one way", async () => {
@@ -348,7 +352,7 @@ describe("PlanPanel: ChatGPT's two ways to sign in", () => {
     renderWithProviders(<PlanPanel />);
 
     await screen.findByText("WXYZ-1234");
-    expect(screen.queryByRole("button", { name: "Sign in another way" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Sign in another way/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open security settings" })).not.toBeInTheDocument();
   });
 

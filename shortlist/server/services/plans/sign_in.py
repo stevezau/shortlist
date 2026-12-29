@@ -128,15 +128,13 @@ def paste(state, code: str) -> None:
 
 
 def _finish_chatgpt(state, sign_in: SignIn, address: str) -> None:
+    before = connection.load(state)
+    # As in `_keep`: ask again before a paid API key takes over the scheduled rows.
+    undecided = before is not None and before.program is CODEX and (before.background or before.undecided)
     try:
-        tokens.finish_sign_in(state, address)
+        tokens.finish_sign_in(state, address, undecided=undecided)
     except oauth.SignInError as error:
         raise PlanError(str(error)) from None
-    before = connection.load(state)
-    if before is not None and before.program is CODEX and (before.background or before.undecided):
-        with state.sessions() as session:
-            # As in `_keep`: ask again before a paid API key takes over the scheduled rows.
-            SettingsStore(session, state.secrets).set(tokens.CONSENT_KEY, {"background": False, "undecided": True})
     connection.sign_out(state)  # The owner has one plan at a time.
     sign_in.phase = "done"
 

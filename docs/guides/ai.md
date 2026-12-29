@@ -174,7 +174,8 @@ For ChatGPT:
 3. Click **Open ChatGPT**, sign in, enter the code within 15 minutes and allow access. ChatGPT asks about Codex, the
    program Shortlist signs in with. There is nothing to bring back to Shortlist.
 
-If that doesn't work for you, click **Sign in another way**. It downloads nothing:
+If that doesn't work for you, click **Sign in another way**. It downloads nothing. On a server that can't run Codex,
+Shortlist shows these steps straight away:
 
 1. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
 2. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10

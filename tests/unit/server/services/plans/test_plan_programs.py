@@ -180,6 +180,7 @@ def test_its_settings_name_only_shortlists_server_and_deny_the_rest(program, pla
         }
         assert settings["features"] == {"code_mode": {"direct_only_tool_namespaces": ["mcp__shortlist"]}}
         assert (settings["approval_policy"], settings["analytics"]) == ("never", {"enabled": False})
+        assert settings["skills"] == {"include_instructions": False, "bundled": {"enabled": False}}
         assert (settings["history"], settings["feedback"]) == ({"persistence": "none"}, {"enabled": False})
     elif program.id == "claude":
         assert json.loads((place.tmp / "tools.json").read_text()) == {
@@ -338,7 +339,9 @@ def test_whose_sign_in_it_holds(program_id, code, printed, said, account, comman
     [
         (
             "codex",
-            'WARNING: a note\n{"models": [{"slug": "a", "visibility": "list"}, {"slug": "b", "visibility": "hide"}]}\n',
+            'WARNING: a note\n{"models": [{"slug": "a", "visibility": "list", "tool_mode": "code_mode_only"}, '
+            '{"slug": "b", "visibility": "hide", "tool_mode": "code_mode_only"}, '
+            '{"slug": "changes-files", "visibility": "list", "tool_mode": null}]}\n',
             ["a"],
         ),
         ("codex", "no list", []),

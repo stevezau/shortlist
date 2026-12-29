@@ -173,7 +173,7 @@ def status() -> None:
 def models() -> None:
     if PROGRAM == "codex":
         listed = [("gpt-made-up", "list"), ("codex-hidden", "hide")]
-        emit({"models": [{"slug": slug, "visibility": seen} for slug, seen in listed]})
+        emit({"models": [{"slug": slug, "visibility": seen, "tool_mode": "code_mode_only"} for slug, seen in listed]})
     elif PROGRAM == "copilot":
         print('  `model`: AI model to use.\n    - "gpt-made-up"\n    - "claude-made-up"\n\n  `theme`: colours.')
     elif PROGRAM == "grok":
@@ -209,6 +209,8 @@ def tool_server() -> tuple[str, str, str]:
         settings = tomllib.loads((HOME / ".codex" / "config.toml").read_text())
         if settings["approval_policy"] != "never":
             refuse("it would wait for somebody to say yes")
+        if settings["skills"]["bundled"]["enabled"]:
+            refuse("$ in a message would load one of its skills")
         servers = settings.get("mcp_servers", {})
         system = Path(settings["model_instructions_file"]).read_text()
         return servers.get("shortlist", {}).get("url", ""), system, sys.stdin.read()

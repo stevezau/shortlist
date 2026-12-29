@@ -47,6 +47,7 @@ _OFF = (
     "daemon_auto_start",
 )
 
+#: With its bundled skills on, "$" and a skill's name in somebody's text would add that skill to the prompt.
 _SETTINGS = """\
 cli_auth_credentials_store = "file"
 check_for_update_on_startup = false
@@ -67,6 +68,9 @@ enabled = false
 
 [skills]
 include_instructions = false
+
+[skills.bundled]
+enabled = false
 """
 #: Without the first of these, most models would have to write a script to call a tool.
 _TOOLS = """
@@ -115,7 +119,9 @@ class CodexProgram(Program):
         if code != 0 or "{" not in printed:
             return []
         listed, _end = json.JSONDecoder().raw_decode(printed[printed.index("{") :])
-        return [str(model["slug"]) for model in listed["models"] if model.get("visibility") == "list"]
+        # The others are offered a tool of its own that changes files. It is refused, but nothing turns it off.
+        safe = [model for model in listed["models"] if model.get("tool_mode") == "code_mode_only"]
+        return [str(model["slug"]) for model in safe if model.get("visibility") == "list"]
 
     def launch(self, place: Place, job: Job) -> Launch:
         system = place.write("system.txt", job.system)
