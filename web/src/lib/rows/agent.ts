@@ -292,33 +292,42 @@ export function lookUps(steps: AgentStep[]): AgentStep[] {
   return steps.filter((step) => step.tool !== "build_row");
 }
 
-/** One look-up in words: what was asked, and what came back. */
-export function stepWords(step: AgentStep): { title: string; detail: string } {
+/** One look-up in words: what was asked, what came back, and what it did apart from what was asked. */
+export function stepWords(step: AgentStep): { title: string; detail: string; did: string } {
   const { tool, asked, found, order } = step;
   switch (tool) {
     case "search_library":
       return {
+        did: "Searched your library",
         title: asked ? `Your library: “${asked}”` : order ? `Your library, ${order}` : "Your library",
         detail: plural(found, "title"),
       };
     case "trending":
-      return { title: `Trending ${asked}`.trim(), detail: onServer(step) };
+      return { did: "Looked at what’s trending", title: `Trending ${asked}`.trim(), detail: onServer(step) };
     case "web_search":
-      return { title: `Web search: “${asked}”`, detail: plural(found, "result") };
+      return { did: "Searched the web", title: `Web search: “${asked}”`, detail: plural(found, "result") };
     case "check_titles":
-      return { title: `Checked ${asked}`.trim(), detail: onServer(step) };
+      return { did: "Checked titles by name", title: `Checked ${asked}`.trim(), detail: onServer(step) };
     case "popular_here":
-      return { title: "What people here watch", detail: plural(found, "title") };
+      return {
+        did: "Looked at what people here watch",
+        title: "What people here watch",
+        detail: plural(found, "title"),
+      };
     case "similar_titles":
-      return { title: asked ? `Titles like “${asked}”` : "Similar titles", detail: plural(found, "title") };
+      return {
+        did: "Looked for similar titles",
+        title: asked ? `Titles like “${asked}”` : "Similar titles",
+        detail: plural(found, "title"),
+      };
     case "their_watchlist":
-      return { title: "Their Watchlist", detail: plural(found, "title") };
+      return { did: "Read their Watchlist", title: "Their Watchlist", detail: plural(found, "title") };
     case "person_taste":
-      return { title: "What they watched", detail: plural(found, "title") };
+      return { did: "Read what they watched", title: "What they watched", detail: plural(found, "title") };
     case "build_row":
-      return { title: `Built the list “${asked}”`, detail: plural(found, "title") };
+      return { did: "Built the list", title: `Built the list “${asked}”`, detail: plural(found, "title") };
     default:
-      return { title: asked || tool, detail: plural(found, "result") };
+      return { did: tool, title: asked || tool, detail: plural(found, "result") };
   }
 }
 

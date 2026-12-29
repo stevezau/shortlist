@@ -333,7 +333,7 @@ describe("Let AI pick on the Library page", () => {
       held: null,
       order: null,
       names: ["Heat (1995)"],
-      keys: [1, 2, 3, 4, 5, 6, 7, 8],
+      rating_keys: [1, 2, 3, 4, 5, 6],
       seen: 41,
     };
     api.getAgentRun.mockResolvedValue(run({ status: "running", steps: [step], picks: [], finished_at: null }));

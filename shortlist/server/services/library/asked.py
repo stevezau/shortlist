@@ -36,32 +36,26 @@ _AFTER = re.compile(
     re.IGNORECASE,
 )
 _YEAR = re.compile(r"\s+\(?((?:18|19|20)\d\d)\)?$")
+_SHOW_ME = re.compile(r"\b(?:show|give|find|get)\s+(?:me|us)\b\s*", re.IGNORECASE)
+_UNREAD = re.compile(r"(?:\b(?:but|and)\s+)?\b(?:not|no|without)\b[^,]*", re.IGNORECASE)
+_FILM_WORDS = re.compile(r"\b(?:films?|movies?)\b", re.IGNORECASE)
+#: "show" alone is mostly a verb, or part of "talk show".
+_SHOW_WORDS = re.compile(r"\b(?:tv\s+shows?|shows|(?:a|an|any|another)\s+show|(?:tv\s+)?series|tv)\b", re.IGNORECASE)
 _ARTICLE = re.compile(r"^(?:the|a|an) ")
-_FILMS, _SHOWS = frozenset({"film", "films", "movie", "movies"}), frozenset({"show", "shows", "series", "tv"})
-_THINGS = _FILMS | _SHOWS | {"something", "anything", "things", "stuff", "title", "titles", "one", "ones"}
-_FILLER = _THINGS | {
-    *(
-        "a",
-        "an",
-        "the",
-        "and",
-        "or",
-        "but",
-        "i",
-        "im",
-        "m",
-        "we",
-        "want",
-        "would",
-        "to",
-        "watch",
-        "see",
-        "find",
-        "show",
-    ),
-    *("me", "some", "any", "good", "great", "best", "more", "that", "are", "is", "please", "in", "on", "my", "library"),
-    *("with", "of", "similar"),
-}
+_THINGS = frozenset(
+    {
+        *("film", "films", "movie", "movies", "show", "shows", "series", "tv", "something"),
+        *("anything", "things", "stuff", "title", "titles", "one", "ones"),
+    }
+)
+_FILLER = _THINGS | frozenset(
+    {
+        *("a", "an", "the", "and", "or", "but", "i", "im", "m"),
+        *("we", "want", "would", "to", "watch", "see", "find", "me", "some"),
+        *("any", "good", "great", "best", "more", "that", "are", "is", "please"),
+        *("in", "on", "my", "library", "with", "of", "similar"),
+    }
+)
 #: Fewest letters in a name that may be a title spelled wrong.
 _SPELLED_MIN = 5
 #: What says how long, old or good, and never what a story is about: "no longer than 2 hours", "but not too long".
@@ -71,14 +65,15 @@ _LIMITS = frozenset(
         *("long", "short", "old", "new", "good", "bad", "boring", "very", "so", "that", "really", "in", "on", "from"),
     }
 )
-#: Other names for a genre.
-_GENRE_ALIASES = {
-    "sci fi": {"science fiction", "sci fi fantasy"},
-    "scifi": {"sci fi", "science fiction", "sci fi fantasy"},
-    "science fiction": {"sci fi", "sci fi fantasy"},
-    "cartoons": {"animation"},
-    "documentaries": {"documentary"},
-}
+#: Other names for a genre, and the names a server may list it under. The search box reads filters out of the same words
+#: with `ALIASES` in web/src/lib/library-query.ts; a test keeps the two the same.
+GENRE_ALIASES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("sci-fi", "scifi", "sci fi", "science fiction"), ("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi")),
+    (("docs", "documentaries"), ("Documentary",)),
+    (("kids", "children", "children's", "family"), ("Family", "Children", "Kids")),
+    (("animated", "cartoons"), ("Animation",)),
+    (("romantic",), ("Romance",)),
+)
 
 
 @dataclass(frozen=True)
@@ -146,10 +141,19 @@ def _titles(table: LibraryTable, name: str, *, series: bool) -> list[TitleRow]:
     return [*exact, *(row for row in begins if row not in exact)]
 
 
-def _genres(table: LibraryTable, name: str) -> list[str]:
-    typed = title_words(name)
-    wanted = {typed, *_GENRE_ALIASES.get(typed, ())}
-    return [genre for genre in table.genre_names() if title_words(genre) in wanted]
+def _genre_names(table: LibraryTable) -> dict[str, set[str]]:
+    """Every way of typing a genre this library has, as its words, and the genres it means."""
+    genres = table.genre_names()
+    names: dict[str, set[str]] = {}
+    for typed, listed in GENRE_ALIASES:
+        if meant := set(listed) & set(genres):
+            for name in typed:
+                names.setdefault(title_words(name), set()).update(meant)
+    for genre in genres:
+        name = title_words(genre)
+        for typed_name in (name, f"{name[:-1]}ies" if name.endswith("y") else f"{name}s"):
+            names.setdefault(typed_name, set()).add(genre)
+    return names
 
 
 def _names(text: str) -> list[str]:
@@ -163,6 +167,7 @@ def _names(text: str) -> list[str]:
 class _Reader:
     def __init__(self, table: LibraryTable, text: str):
         self.table, self.text = table, text
+        self.genres = _genre_names(table)
         self.asked = Asked(text)
 
     def read(self) -> Asked:
@@ -173,7 +178,8 @@ class _Reader:
             starts = bool(mark["break"] and mark["break"].strip().lower() != "and")
             follows = opened and not before.strip()
             sure = starts or follows or (mark["like"] and mark["like"].lower().startswith("similar"))
-            end = self._part(mark) if sure or self._ends_in_a_kind(before) else None
+            alone = not self.asked.parts and not before.strip()
+            end = self._part(mark, alone) if sure or self._ends_in_a_kind(before) else None
             if end is None:
                 search_from = mark.end()
                 continue
@@ -191,18 +197,23 @@ class _Reader:
         last = words.rsplit(" ", 1)[-1]
         if last in _THINGS:
             return True
-        genres = [title_words(genre) for genre in self.table.genre_names()]
-        endings = [*genres, *_GENRE_ALIASES, *(f"{g}s" for g in genres), *(f"{g[:-1]}ies" for g in genres)]
-        return any(words == ending or words.endswith(f" {ending}") for ending in endings)
+        return any(words == ending or words.endswith(f" {ending}") for ending in self.genres)
 
-    def _part(self, mark: re.Match[str]) -> int | None:
-        """Read what follows ``mark``, and any names joined to it. Returns where it ends, or None if it says nothing."""
+    def _part(self, mark: re.Match[str], alone: bool) -> int | None:
+        """Read what follows ``mark``, and any names joined to it. Returns where it ends, or None if it says nothing.
+
+        ``alone`` is that nothing was said before it: "no escape" is then a title the library lacks, not a thing to
+        leave out.
+        """
         at, end = mark.end(), None
         # "no zombies" names a thing in a story. "not scary" is only sure to be one after "but" or a comma.
-        words = _ABOUT_WORDS if not (mark["without"] or "").lower().startswith("not") else 1 if mark["break"] else 0
+        mark_word = (mark["without"] or "").lower()
+        about = _ABOUT_WORDS if not mark_word.startswith("not") else 1 if mark["break"] else 0
+        if alone:
+            about = 0
         while True:
             left = self.text[at:]
-            length = self._like(left) if mark["like"] else self._without(left, words)
+            length = self._like(left) if mark["like"] else self._without(left, about, bare=mark_word == "no")
             if length is None:
                 break
             end = at + length
@@ -229,11 +240,12 @@ class _Reader:
         self._add("like", rows, name)
         return len(name)
 
-    def _without(self, text: str, about: int) -> int | None:
-        """``about`` is the most words that may name a thing in a story and not a title, genre or person."""
+    def _without(self, text: str, about: int, *, bare: bool) -> int | None:
+        """``about`` is the most words that may name a thing in a story and not a title, genre or person.
+        ``bare`` is a plain "no": "no zombies" means zombies, also when a title is called that."""
         names = _names(text)
         for name in names:
-            if genres := _genres(self.table, name):
+            if genres := sorted(self.genres.get(_plain(name), ())):
                 every, rest = self.table.passing(), self.table.passing(without_genres=genres)
                 self.asked.rating_keys |= every - rest
                 self._add("without", genres[0], name)
@@ -242,6 +254,8 @@ class _Reader:
             # "no wizards" is about wizards, though one title starts "Wizards:".
             if rows and (" " in name or not about or any(_plain(row.title) == _plain(name) for row in rows)):
                 self.asked.titles |= {(row.media, row.tmdb_id) for row in rows}
+                if bare and about and " " not in name:
+                    self.asked.rating_keys |= self.table.with_phrase(name)
                 self._add("without", rows, name)
                 return len(name)
             if " " in name and (keys := self.table.with_phrase(name, people=True)):
@@ -249,8 +263,12 @@ class _Reader:
                 self._add("without", name, name)
                 return len(name)
         for name in names:
-            words = title_words(name).split()
-            if 0 < len(words) <= about and words[0] not in _LIMITS and (keys := self.table.with_phrase(name)):
+            words = _plain(name).split()
+            if (
+                0 < len(words) <= about
+                and words[0] not in _LIMITS
+                and (keys := self.table.with_phrase(" ".join(words)))
+            ):
                 self.asked.rating_keys |= keys
                 self._add("without", name, name)
                 return len(name)
@@ -268,12 +286,15 @@ class _Reader:
         """Keep the words that say something, and "films" or "shows" as a part of their own."""
         ends = re.compile(r"^(?:(?:but|and|or)\b|[\s,.;!?])+|(?:\b(?:but|and|or)|[\s,.;!?])+$", re.IGNORECASE)
         words = " ".join(filter(None, (ends.sub("", " ".join(piece.split())) for piece in pieces)))
-        said = title_words(words).split()
-        films, shows = bool(_FILMS & set(said)), bool(_SHOWS & set(said))
-        if films is not shows:
+        words = _SHOW_ME.sub("", words)
+        if self.asked.like:
+            # "but not as scary", unread: searching for it would find what is scary.
+            words = _UNREAD.sub("", words).strip(" ,")
+        films, shows = _FILM_WORDS.search(words), _SHOW_WORDS.search(words)
+        if bool(films) is not bool(shows):
             self.asked.media = MediaType.MOVIE if films else MediaType.SHOW
             self.asked.parts.append(Part("media", *(("Films", "films") if films else ("Shows", "shows"))))
-            words = " ".join(w for w in words.split() if title_words(w) not in (_FILMS if films else _SHOWS))
+            words = " ".join((_FILM_WORDS if films else _SHOW_WORDS).sub(" ", words).split())
         self.asked.words = "" if all(word in _FILLER for word in title_words(words).split()) else words
 
 

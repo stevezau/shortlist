@@ -766,14 +766,6 @@
             "description": "For check_titles: how many names the libraries hold, usable in the row or not.",
             "title": "Held"
           },
-          "keys": {
-            "description": "Plex keys of the first 12 titles in `names`, in the same order. Empty for web pages.",
-            "items": {
-              "type": "integer"
-            },
-            "title": "Keys",
-            "type": "array"
-          },
           "names": {
             "description": "The first 40 titles or web pages found. Empty for the finished list and for older runs.",
             "items": {
@@ -793,6 +785,14 @@
             ],
             "description": "For a search given only a sort order: that order.",
             "title": "Order"
+          },
+          "rating_keys": {
+            "description": "Plex keys of the first 6 titles in `names`, in the same order. Empty for web pages.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rating Keys",
+            "type": "array"
           },
           "seen": {
             "anyOf": [

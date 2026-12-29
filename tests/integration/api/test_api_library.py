@@ -9,10 +9,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.library.meaning import text_key, title_text
+from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Job
 from shortlist.server.services.library import find
+from tests.unit.engine.library.meaning_support import vector
 
 
 def test_status_counts_the_titles_held(client: TestClient, monkeypatch):
@@ -327,3 +330,39 @@ def test_like_a_title_goes_by_shared_words_while_titles_cannot_be_compared(clien
 
     assert ([t["title"] for t in found["found"]], found["how"]) == (["Harbour"], "alike")
     assert [part["name"] for part in found["understood"]["parts"]] == ["The Matrix", "Inception", "Films"]
+
+
+def test_a_title_held_twice_is_counted_once_when_something_else_is_left_out(client: TestClient):
+    table = client.app.state.run_service.library_table
+    table.replace_section("1", "sig", [_title(1, "The Matrix"), _title(2, "Harbour")])
+    table.replace_section("2", "sig", [replace(_title(2, "Harbour"), section_key="2", rating_key=22)])
+
+    found = client.get("/api/library/search", params={"words": "not the matrix"}).json()
+
+    assert (len(found["found"]), found["total"]) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("words", "names"),
+    [
+        ("like the matrix", ["Harbour", "Rain", "Orchard"]),
+        ("like the matrix, without rain", ["Harbour", "Orchard"]),
+        # No model here to read "farmers", so the word itself is looked for.
+        ("farmers, like the matrix", ["Rain", "Orchard"]),
+    ],
+)
+def test_likeness_from_the_titles_own_vectors(client: TestClient, monkeypatch, words, names):
+    rows = {
+        _title(1, "The Matrix", "A hacker."): vector(1, 0, 0),
+        _title(2, "Harbour", "A storm."): vector(0.9, 0.1, 0),
+        _title(3, "Rain", "Two farmers wait."): vector(0.5, 0.5, 0),
+        _title(4, "Orchard", "The farmers plant."): vector(0, 0, 1),
+    }
+    _hold(client, *rows)
+    service = client.app.state.run_service
+    service.library_table.save_vectors([(text_key(title_text(row)), v) for row, v in rows.items()])
+    monkeypatch.setattr(service, "similar_titles", lambda: SimilarTitles(service.library_table, None))
+
+    found = client.get("/api/library/search", params={"words": words}).json()
+
+    assert [t["title"] for t in found["found"]] == names

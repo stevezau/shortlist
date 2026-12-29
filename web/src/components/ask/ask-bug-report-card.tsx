@@ -26,7 +26,7 @@ export function AskBugReportCard({ report }: { report: AskBugReport }) {
   return (
     <Card>
       <CardHeader className="space-y-2 p-4">
-        <h3 className="text-xs font-medium text-muted-foreground">Bug report, ready to send</h3>
+        <h3 className="text-xs font-medium text-muted-foreground">Bug report, ready to check</h3>
         <p className="text-sm font-semibold [overflow-wrap:anywhere]">{written.title}</p>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
@@ -57,7 +57,7 @@ export function AskBugReportCard({ report }: { report: AskBugReport }) {
         ) : (
           <p className="text-sm text-muted-foreground">
             It says what happened, what you expected and your version{written.error && ", with the error"}. Names,
-            addresses and keys are taken out. GitHub shows it to everyone, so read it first.
+            addresses and keys are taken out. GitHub shows it to everyone, so read it before you open it there.
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -77,7 +77,7 @@ export function AskBugReportCard({ report }: { report: AskBugReport }) {
             </a>
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Nothing is sent until you press Submit on GitHub.</p>
+        <p className="text-xs text-muted-foreground">Nothing is posted until you press Submit on GitHub.</p>
       </CardContent>
     </Card>
   );

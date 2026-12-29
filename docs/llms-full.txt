@@ -1445,9 +1445,9 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
-- Say "like" and a title to find ones close to it, and "not" or "without" to leave something out: a title, a genre, a
-  person, or a thing in the story. "Films like The Matrix but not Inception" and "small towns without zombies" both
-  work. What it understood shows as tags above the results. Click a tag to take that part off.
+- Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
+  a comma or "but", then "without" or "not". "Films like The Matrix but not Inception" and "small towns, without
+  zombies" both work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
@@ -1485,7 +1485,7 @@ titles and you want older ones too, say "any year" in your request.
    what the AI asked for and what came back.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
-click a count such as **31 titles** for everything that look-up found. **Make an AI row from this** opens a new
+click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
@@ -1724,7 +1724,7 @@ A new row is for everyone, in every library that suits it, and switched on, unle
 
 If something fails and neither your settings nor these docs explain it, Ask Shortlist writes a bug report. Read it and
 change what you like, look for one that is already there, then press **Open on GitHub**. Names, addresses and keys are
-taken out, but GitHub shows the report to everyone, so read it first. Nothing is sent until you submit it there.
+taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
@@ -4417,7 +4417,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
-- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
+- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order, seen, names, terms, rating_keys}], tokens, error, started_at, finished_at}`. In a step, `names` are the first 40 titles or pages found, `rating_keys` the Plex keys of the first 6 titles, `terms` what was asked in its parts, and `seen` how many titles it could choose from by then. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 

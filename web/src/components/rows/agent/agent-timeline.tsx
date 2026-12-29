@@ -7,18 +7,15 @@ import { plural } from "@/lib/format";
 import { lookUps, stepWords } from "@/lib/rows/agent";
 import type { AgentStep } from "@/lib/types";
 
-/** The posters shown for a look-up. The rest are counted. */
-const POSTERS = 6;
-
-const TOOLS: Record<string, { icon: LucideIcon; did: string }> = {
-  search_library: { icon: Library, did: "Searched your library" },
-  trending: { icon: TrendingUp, did: "Looked at what’s trending" },
-  web_search: { icon: Search, did: "Searched the web" },
-  check_titles: { icon: Library, did: "Checked titles by name" },
-  popular_here: { icon: Users, did: "Looked at what people here watch" },
-  similar_titles: { icon: Shapes, did: "Looked for similar titles" },
-  their_watchlist: { icon: Heart, did: "Read their Watchlist" },
-  person_taste: { icon: Clock, did: "Read what they watched" },
+const ICONS: Record<string, LucideIcon> = {
+  search_library: Library,
+  trending: TrendingUp,
+  web_search: Search,
+  check_titles: Library,
+  popular_here: Users,
+  similar_titles: Shapes,
+  their_watchlist: Heart,
+  person_taste: Clock,
 };
 
 /** What an AI did, step by step: what it asked for and what came back. While it works, the last line says what it is
@@ -74,13 +71,13 @@ function Line({
 }
 
 function Look({ step, last }: { step: AgentStep; last: boolean }) {
-  const { icon, did } = TOOLS[step.tool] ?? { icon: Wrench, did: step.tool };
+  const { did, detail } = stepWords(step);
   // A run from before its parts were kept has the whole request in one piece.
   const terms = step.terms?.length ? step.terms : [step.asked, step.order ?? ""].filter(Boolean);
-  const keys = (step.keys ?? []).slice(0, POSTERS);
+  const keys = step.rating_keys ?? [];
   const more = step.found - keys.length;
   return (
-    <Line icon={icon} last={last}>
+    <Line icon={ICONS[step.tool] ?? Wrench} last={last}>
       <p className="font-medium">{did}</p>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[5.5rem_minmax(0,1fr)] sm:gap-y-2">
         {terms.length > 0 && (
@@ -99,7 +96,7 @@ function Look({ step, last }: { step: AgentStep; last: boolean }) {
         )}
         <dt className="mt-1 text-muted-foreground sm:mt-0">Got back</dt>
         <dd className="space-y-2">
-          <Found names={step.names ?? []} detail={stepWords(step).detail} total={step.found} />
+          <Found names={step.names ?? []} detail={detail} total={step.found} />
           {keys.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {keys.map((key) => (

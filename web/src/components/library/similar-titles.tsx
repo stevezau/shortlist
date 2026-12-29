@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
-import { Titles } from "@/components/library/library-titles";
+import { Titles, TitlesLoading } from "@/components/library/library-titles";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { parseLike, withYear } from "@/lib/library-titles";
 import { queryKeys } from "@/lib/queries";
@@ -82,6 +82,14 @@ export function SimilarTitles() {
     pressed.current = false;
   }, [at]);
 
+  const missing = names.data !== undefined && !to && offered.length === 0;
+  // Said only when there are titles to look at: the empty states speak for themselves.
+  const outcome =
+    !to && offered.length > 1
+      ? `${offered.length} titles have that name. Choose one.`
+      : to && alike.data?.found.length
+        ? `${plural(alike.data.found.length, "title")} closest to ${toName}`
+        : "";
   const busy = names.isFetching || alike.isFetching;
   return (
     <div className="space-y-5">
@@ -103,8 +111,12 @@ export function SimilarTitles() {
         options={MEDIA_OPTIONS}
         onChange={(next) => change({ media: next === "both" ? "" : next })}
       />
+      {/* Always mounted: screen readers miss a live region that arrives with its text. */}
+      <p role="status" className="sr-only">
+        {outcome}
+      </p>
       {names.isError && <ErrorState error={names.error} onRetry={() => void names.refetch()} />}
-      {names.data && !to && offered.length === 0 && (
+      {missing && (
         <EmptyState icon={SearchX} title={`You have no title called “${name}”.`} hint="Name one that is in your libraries." />
       )}
       {!to && offered.length > 1 && <WhichOne titles={offered} onPick={pick} />}
@@ -118,27 +130,21 @@ export function SimilarTitles() {
             Closest to {toName}
           </h2>
           {alike.isPending ? (
-            <Loading />
+            <TitlesLoading />
           ) : alike.data === undefined ? (
             <ErrorState error={alike.error} onRetry={() => void alike.refetch()} />
           ) : alike.data.found.length === 0 ? (
-            <EmptyState icon={SearchX} title="Nothing in your library is like it." hint="Try films and shows together." />
+            <EmptyState
+              icon={SearchX}
+              title="Nothing in your library is like it."
+              hint={only ? "Try films and shows together." : "Try another title."}
+            />
           ) : (
             <Titles heading={null} titles={alike.data.found} onMoreLike={pick} />
           )}
         </div>
       )}
-      {name && names.isPending && !to && <Loading />}
-    </div>
-  );
-}
-
-function Loading() {
-  return (
-    <div role="status" aria-label="Searching" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-      {[0, 1, 2, 3].map((n) => (
-        <Skeleton key={n} className="h-36 w-full" />
-      ))}
+      {name && names.isPending && !to && <TitlesLoading />}
     </div>
   );
 }

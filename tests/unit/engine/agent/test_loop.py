@@ -85,7 +85,7 @@ def test_a_step_keeps_the_parts_asked_for_and_the_titles_own_keys(tmp_path, monk
     first, second, _built = result.steps
     assert first["terms"] == ["Drama", "from 2001", "up to 200 minutes"]
     held = {row.rating_key: f"{row.title} ({row.year})" for row in library_table(tmp_path).titles()}
-    assert [held[key] for key in second["keys"]] == second["names"][:2]
+    assert [held[key] for key in second["rating_keys"]] == second["names"][:2]
     assert (first["seen"], second["seen"]) == (first["found"], 12), "titles found twice are counted once"
 
 

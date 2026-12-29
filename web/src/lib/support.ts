@@ -90,7 +90,11 @@ export function newBugReportUrl(
   return `${GITHUB_REPO}/issues/new?${params.toString()}`;
 }
 
-/** A "new issue" URL with a written report in it: what Ask Shortlist drafted and the owner has read. */
+/** GitHub answers a longer address with an error page. Letters outside English take up to nine characters each. */
+const REPORT_URL_MAX = 7500;
+
+/** A "new issue" URL with a written report in it: what Ask Shortlist drafted and the owner has read. A long report is
+ *  cut to fit, the error first. */
 export function writtenBugReportUrl(
   report: { title: string; what_happened: string; expected: string; error: string },
   info?: Parameters<typeof newBugReportUrl>[0],
@@ -105,7 +109,13 @@ export function writtenBugReportUrl(
   ]
     .filter(Boolean)
     .join("\n\n");
-  return `${GITHUB_REPO}/issues/new?${new URLSearchParams({ labels: "bug", title: report.title, body }).toString()}`;
+  const url = `${GITHUB_REPO}/issues/new?${new URLSearchParams({ labels: "bug", title: report.title, body }).toString()}`;
+  if (url.length <= REPORT_URL_MAX) return url;
+  const longest = (["error", "expected", "what_happened"] as const).find((part) => report[part].length > 100);
+  if (!longest) return url;
+  // By letters, so none is cut in half.
+  const kept = [...report[longest].replace(/…$/, "")];
+  return writtenBugReportUrl({ ...report, [longest]: `${kept.slice(0, Math.floor(kept.length * 0.8)).join("")}…` }, info);
 }
 
 /** The reports, open and closed, that share words with a title. */

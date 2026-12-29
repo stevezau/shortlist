@@ -55,6 +55,16 @@ describe("writtenBugReportUrl", () => {
   });
 });
 
+describe("writtenBugReportUrl, too long for GitHub", () => {
+  it("is cut to fit, the error before what happened", () => {
+    const report = { title: "遅い", what_happened: "遅".repeat(400), expected: "", error: "誤".repeat(800) };
+    const url = writtenBugReportUrl(report, null);
+
+    expect(url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(url).searchParams.get("body")).toContain("遅".repeat(400));
+  });
+});
+
 describe("similarReportsUrl", () => {
   it.each([
     ["Runs", "is:issue Runs"],

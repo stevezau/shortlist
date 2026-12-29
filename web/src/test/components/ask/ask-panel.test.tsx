@@ -312,8 +312,8 @@ describe("Ask Shortlist", () => {
     answer({ ...done("This looks like a bug."), bug_report: report } as AskEvent);
     await askQuestion("Why does it fail?");
 
-    expect(await screen.findByText("Bug report, ready to send")).toBeInTheDocument();
-    expect(screen.getByText("Nothing is sent until you press Submit on GitHub.")).toBeInTheDocument();
+    expect(await screen.findByText("Bug report, ready to check")).toBeInTheDocument();
+    expect(screen.getByText("Nothing is posted until you press Submit on GitHub.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Read and edit" }));
     await userEvent.type(screen.getByRole("textbox", { name: "What happened" }), " Every night.");
 

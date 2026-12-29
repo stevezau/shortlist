@@ -45,6 +45,8 @@ LINES = 25
 #: How far back a pick that is no longer in its row is looked for.
 PICK_DAYS = 30
 PROBLEM_DAYS = 7
+#: The Library page's own limit on a search.
+WORDS_MAX = 300
 ERRORS_SHOWN = 10
 MAX_ERROR_CHARS = 400
 #: A number long enough to be a plex.tv account id.
@@ -427,7 +429,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
         age_rating=_one_of("age rating", filters.age_rating, options.age_ratings),
         country=_one_of("country", filters.country, options.countries),
     )
-    words = words.strip()
+    words = words.strip()[:WORDS_MAX]
     if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
     found = find.search(state, words, kind, filters, sort)
@@ -435,11 +437,15 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
     counts = (
         {"note": "These are only the closest matches and nobody counted the rest, so give the owner no number."}
-        if words
+        if found["how"] != "filters"
         else {"titles_that_fit": found["total"], "shown": len(titles)}
     )
+    understood = found.get("understood")
+    # Said, because "no zombies" leaves titles out and the owner should hear that it did.
+    read = {} if understood is None else {"read_as": [f"{p['kind']}: {p['name']}" for p in understood["parts"]]}
     return {
         **counts,
+        **read,
         "titles": [
             {
                 "title": title["title"],

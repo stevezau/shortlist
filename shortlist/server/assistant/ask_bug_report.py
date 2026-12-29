@@ -66,8 +66,9 @@ def write(session: Session, secrets, *, title: str, what_happened: str, expected
     def shown(text: str, limit: int) -> str:
         # Cut first: the masking reads every character. Cut again, because a placeholder can be longer.
         safe = redact(text.strip()[: limit * 2])
-        # Names before addresses, which would leave "name@(hidden)" for one that is an e-mail address.
-        safe = redact_all(safe if names is None else names.sub(_PERSON, safe), known)
+        # Addresses before names: a server can be called after someone, and the rest of its address would stay.
+        safe = redact_all(safe, known)
+        safe = safe if names is None else names.sub(_PERSON, safe)
         safe = _PLACEHOLDER.sub(r"(\1)", _ACCOUNT_ID.sub("(account)", safe))
         # GitHub tells the person behind every @name that they were mentioned.
         return safe.replace("@", "")[:limit].strip()

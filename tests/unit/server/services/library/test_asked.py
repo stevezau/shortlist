@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType
-from shortlist.server.services.library.asked import read
+from shortlist.server.services.library.asked import GENRE_ALIASES, read
 
 FILM, SHOW = MediaType.MOVIE, MediaType.SHOW
 
@@ -48,6 +52,7 @@ def table(tmp_path) -> LibraryTable:
             _row(14, "Step Up", genres="Drama"),
             _row(15, "Wizards: Tales of Arcadia", genres="Animation"),
             _row(16, "The Old Tower", summary="Two wizards fall out."),
+            _row(17, "The Orchard", summary="The last humans plant a tree."),
         ],
     )
     return held
@@ -80,6 +85,14 @@ def _read(table: LibraryTable, words: str) -> tuple[str, list[tuple[str, str]]]:
         ("small towns, no zombies", "small towns", [("without", "zombies")]),
         ("small towns, no wizards", "small towns", [("without", "wizards")]),
         ("small towns, but not overrun", "small towns", [("without", "overrun")]),
+        ("films, no cartoons", "", [("without", "Animation"), ("media", "Films")]),
+        ("films like up without the horror", "", [("like", "Up"), ("without", "Horror"), ("media", "Films")]),
+        ("like the matrix but not as scary", "", [("like", "The Matrix")]),
+        ("like the matrix but not as scary, set in space", "set in space", [("like", "The Matrix")]),
+        ("show me something like the matrix", "", [("like", "The Matrix")]),
+        ("show me horror without zombies", "horror", [("without", "zombies")]),
+        ("a show like humans", "", [("like", "Humans"), ("media", "Shows")]),
+        ("talk show comedies like home alone", "talk show comedies", [("like", "Home Alone")]),
         ("like the matrx", "", [("like", "The Matrix")]),
     ],
 )
@@ -100,6 +113,7 @@ def test_what_is_read_out_of_a_search(table, words, left, parts):
         "small towns not overrun",
         "films, no longer than 2 hours",
         "without a trace",
+        "no zombies",  # As "no escape" is: a title they don't have, more likely than a whole library but for one.
         "heist",
         "like",
         "not ",
@@ -117,6 +131,11 @@ def test_the_title_named_is_not_an_answer_to_what_is_like_it(table):
 
     assert [row.title for row in asked.like] == ["The Matrix"]
     assert (FILM, 1) in asked.titles
+
+
+def test_a_plain_no_leaves_out_the_thing_as_well_as_the_title_called_that(table):
+    asked = read(table, "small towns, no humans")
+    assert asked.titles == {(SHOW, 6)} and asked.rating_keys == {6, 17}
 
 
 def test_a_thing_ruled_out_goes_by_what_titles_say_and_not_by_one_titles_name(table):
@@ -144,3 +163,12 @@ def test_taking_a_part_off_leaves_a_search_that_reads_the_same_way(table):
 
 def test_taking_off_the_only_part_leaves_nothing(table):
     assert read(table, "not the matrix").view()["parts"][0]["rest"] == ""
+
+
+def test_a_genre_has_the_same_other_names_here_and_in_the_search_box():
+    source = (Path(__file__).parents[5] / "web/src/lib/library-query.ts").read_text(encoding="utf-8")
+    listed = re.search(r"const ALIASES: .*? = (\[.*?\n\]);", source, re.DOTALL)
+    assert listed is not None
+    theirs = json.loads(re.sub(r",(\s*\])", r"\1", listed[1]))
+
+    assert theirs == [[list(typed), list(names)] for typed, names in GENRE_ALIASES]

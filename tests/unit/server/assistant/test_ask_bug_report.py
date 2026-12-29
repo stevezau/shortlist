@@ -44,6 +44,16 @@ def test_no_part_names_a_person_or_the_server(state, part):
     assert not [word for word in private if word in text]
 
 
+def test_an_address_with_someones_name_in_it_goes_whole(state):
+    with state.sessions() as session:
+        session.query(Server).one().url = "https://plex.oldguest.example.org"
+        session.commit()
+
+    report = _write(state, what_happened="No plex.oldguest.example.org, and nobody@oldguest.example.org neither.")
+
+    assert report.what_happened == "No (host), and (email) neither."
+
+
 def test_ordinary_words_that_look_like_part_of_a_name_stay(state):
     assert _write(state, what_happened="The count rose, then it started.").what_happened == (
         "The count rose, then it started."

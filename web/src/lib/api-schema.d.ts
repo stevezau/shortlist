@@ -4700,11 +4700,6 @@ export interface components {
              */
             held?: number | null;
             /**
-             * Keys
-             * @description Plex keys of the first 12 titles in `names`, in the same order. Empty for web pages.
-             */
-            keys?: number[];
-            /**
              * Names
              * @description The first 40 titles or web pages found. Empty for the finished list and for older runs.
              */
@@ -4714,6 +4709,11 @@ export interface components {
              * @description For a search given only a sort order: that order.
              */
             order?: string | null;
+            /**
+             * Rating Keys
+             * @description Plex keys of the first 6 titles in `names`, in the same order. Empty for web pages.
+             */
+            rating_keys?: number[];
             /**
              * Seen
              * @description How many titles it could choose from after this look-up.

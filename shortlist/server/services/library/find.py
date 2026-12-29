@@ -141,6 +141,8 @@ def _most_like(
     if similar is not None:
         keep = _keep(table, media, filters, asked)
         pool = similar.matching(asked.words, media=media, limit=_WORDS_POOL, keep=keep) if asked.words else None
+        if pool is None and asked.words:  # Descriptions can't be read just now, so go by the words themselves.
+            pool = table.search(asked.words, media=media, limit=_WORDS_POOL, keep=keep)
         among = None if pool is None else {row.rating_key for row in pool}
         found = similar.nearest(asked.like, media=media, limit=FOUND_LIMIT, among=among, keep=keep)
         if found is not None:
@@ -164,7 +166,7 @@ def _by_words(
         rows = table.search(
             media=media, limit=FILTERED_LIMIT, sort=_TABLE_SORTS.get(sort, ""), keep=asked.passes, **narrowed
         )
-        total = table.count(media=media, **narrowed) - _left_out(table, asked, media, narrowed)
+        total = _count(table, asked, media, narrowed)
         return {"named": [], "close": [], "found": _distinct(rows, set()), "how": "filters", "total": total}
     typed = title_words(words)
     by_name = [row for row in table.by_name(words, media, FOUND_LIMIT, **narrowed) if asked.passes(row)]
@@ -183,13 +185,12 @@ def _by_words(
     return {"named": named, "close": close, "found": _distinct(_sorted(found, sort), taken), "how": how}
 
 
-def _left_out(table: LibraryTable, asked: Asked, media: MediaType | None, narrowed: dict[str, Any]) -> int:
-    """How many titles that fit the filters were left out by name, genre or person."""
+def _count(table: LibraryTable, asked: Asked, media: MediaType | None, narrowed: dict[str, Any]) -> int:
+    """How many titles fit the filters and were not left out."""
     if not asked.titles and not asked.rating_keys:
-        return 0
-    keys = {row.rating_key for kind, tmdb_id in asked.titles for row in table.by_tmdb(kind, [tmdb_id])}
-    fitting = table.passing(media=media, **narrowed) & (keys | asked.rating_keys)
-    return len({(row.media, row.tmdb_id) for row in table.get(sorted(fitting))})
+        return table.count(media=media, **narrowed)
+    fitting = table.get(sorted(table.passing(media=media, **narrowed)))
+    return len({(row.media, row.tmdb_id) for row in fitting if asked.passes(row)})
 
 
 def alike(state, media: MediaType, tmdb_id: int, only: MediaType | None, filters: Filters, sort: Sort) -> dict | None:

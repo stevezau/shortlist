@@ -127,7 +127,7 @@ A new row is for everyone, in every library that suits it, and switched on, unle
 
 If something fails and neither your settings nor these docs explain it, Ask Shortlist writes a bug report. Read it and
 change what you like, look for one that is already there, then press **Open on GitHub**. Names, addresses and keys are
-taken out, but GitHub shows the report to everyone, so read it first. Nothing is sent until you submit it there.
+taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name

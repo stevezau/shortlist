@@ -189,7 +189,7 @@ def progress_view(run: AgentRun) -> dict:
         "status": status,
         "steps": [
             {k: step.get(k) for k in ("tool", "asked", "found", "held", "order", "seen")}
-            | {k: step.get(k) or [] for k in ("names", "terms", "keys")}
+            | {k: step.get(k) or [] for k in ("names", "terms", "rating_keys")}
             for step in run.steps or []
         ],
         "tokens": run.tokens or 0,

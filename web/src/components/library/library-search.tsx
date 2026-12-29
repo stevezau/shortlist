@@ -5,11 +5,10 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
 import { FilterBar, SortBy } from "@/components/library/library-filters";
-import { Titles } from "@/components/library/library-titles";
+import { Titles, TitlesLoading } from "@/components/library/library-titles";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { FILTER_KEYS, type FilterKey, filtersFrom, narrows } from "@/lib/library-filters";
@@ -171,11 +170,7 @@ export function LibrarySearch() {
       )}
       {asked &&
         (found.isPending ? (
-          <div role="status" aria-label="Searching" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-            {[0, 1, 2, 3].map((n) => (
-              <Skeleton key={n} className="h-36 w-full" />
-            ))}
-          </div>
+          <TitlesLoading />
         ) : found.data === undefined ? (
           <ErrorState error={found.error} onRetry={() => void found.refetch()} />
         ) : (
@@ -209,7 +204,7 @@ function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string)
   return (
     <div className="space-y-3 pt-2">
       <p className="text-sm text-muted-foreground">
-        Search in your own words. Say “like” or “without” and a title, a genre or a person to steer it. Try one of these:
+        Search in your own words. Say “like” and a title, or “but not” and a title, genre or person. Try one of these:
       </p>
       <ul className="flex flex-wrap gap-2">
         {examples.map((example) => (

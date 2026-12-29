@@ -2,6 +2,7 @@ import { useId, type ReactNode } from "react";
 
 import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { withYear } from "@/lib/library-titles";
 import type { LibraryMatch } from "@/lib/types";
 
@@ -20,6 +21,17 @@ function facts(title: LibraryMatch): string {
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+/** Where the titles will be, while they are looked for. */
+export function TitlesLoading() {
+  return (
+    <div role="status" aria-label="Searching" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+      {[0, 1, 2, 3].map((n) => (
+        <Skeleton key={n} className="h-36 w-full" />
+      ))}
+    </div>
+  );
 }
 
 /** Titles as cards, each a way on to the ones like it. */

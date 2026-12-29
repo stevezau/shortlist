@@ -124,9 +124,9 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
-- Say "like" and a title to find ones close to it, and "not" or "without" to leave something out: a title, a genre, a
-  person, or a thing in the story. "Films like The Matrix but not Inception" and "small towns without zombies" both
-  work. What it understood shows as tags above the results. Click a tag to take that part off.
+- Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
+  a comma or "but", then "without" or "not". "Films like The Matrix but not Inception" and "small towns, without
+  zombies" both work. What it understood shows as tags above the results. Click a tag to take that part off.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
@@ -164,7 +164,7 @@ titles and you want older ones too, say "any year" in your request.
    what the AI asked for and what came back.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
-click a count such as **31 titles** for everything that look-up found. **Make an AI row from this** opens a new
+click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
