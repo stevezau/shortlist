@@ -112,7 +112,7 @@ AI web search card in Settings shows "Last run: N web searches".
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| <span id="key-users-auto-enable"></span>`users.auto_enable` | `false` | **Turn new people on automatically**, on the Users page. When on, someone who joins your Plex server afterwards is switched on. People already listed are not changed. See [Turn new people on automatically](../guides/people-and-sharing.md#turn-new-people-on-automatically). |
+| <span id="key-users-auto-enable"></span>`users.auto_enable` | `false` | **Turn new people on automatically**, on the Users page. When on, someone who joins your Plex server afterwards is switched on, unless Plex restricts their account. People already listed are not changed. See [Turn new people on automatically](../guides/people-and-sharing.md#turn-new-people-on-automatically). |
 
 ### Privacy
 

@@ -6,6 +6,8 @@ mismatched request body passes both unit suites and dies here.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -52,7 +54,8 @@ class TestMutationContract:
 
         page.on("request", check)
         page.goto("/users")
-        expect(page.get_by_role("switch").first).to_be_visible(timeout=20_000)
+        person = page.get_by_role("switch", name=re.compile("^Shortlist row for ")).first
+        expect(person).to_be_visible(timeout=20_000)
         with page.expect_response(lambda r: "/api/users/" in r.url and r.request.method == "PATCH"):
-            page.get_by_role("switch").first.click()
+            person.click()
         assert not missing, f"SPA sent mutations without the CSRF header: {missing}"

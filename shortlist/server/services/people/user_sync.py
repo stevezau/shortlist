@@ -24,10 +24,11 @@ from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser, can_have_r
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.engine.rows import placeholders
-from shortlist.server.db.adapters import add_new_person, unique_slug
+from shortlist.server.db.adapters import unique_slug
 from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.people.new_person import add_new_person
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.setup.probe import plextv_account

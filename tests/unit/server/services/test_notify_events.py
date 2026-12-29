@@ -19,9 +19,9 @@ import pytest
 import respx
 
 from shortlist.engine.models import RunReport, UserRunReport
-from shortlist.server.db.adapters import add_new_person
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.services import job_catalog, jobs, notify
+from shortlist.server.services.people.new_person import add_new_person
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
 from tests.unit.server.services.notify_support import WEBHOOK, configure
 

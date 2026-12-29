@@ -398,7 +398,7 @@ UNINSTALLED_AT_KEY = "uninstall.started_at"
 #: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
 FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 
-#: ``{"on": n, "off": n}``: the new people `db.adapters.add_new_person` saved and no `person.joined` check has read.
+#: ``{"on": n, "off": n}``: the new people `services.people.new_person` saved and no `person.joined` check has read.
 PEOPLE_JOINED_KEY = "notify.webhook.people_joined"
 
 # Keys stored server-side but NEVER returned by all_public() and never writable via the generic

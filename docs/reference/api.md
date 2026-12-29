@@ -696,7 +696,7 @@ Each event in `notify.webhook.events` POSTs JSON `{source, version, id, severity
 - `job.started` and `job.finished` skip routine jobs (`watch.reconcile`) and retries. A scheduled `privacy.sync` never sends `job.started`, and one that changed nothing never sends `job.finished`.
 - `job.failed` means out of retries. `job.skipped` is a scheduled job that did not run: APScheduler dropped it for starting too late, or Shortlist could not start it. `notify.send` never reports on itself.
 - `privacy.exposure` is a count of accounts, never names, repeated at most once a day while true.
-- `person.joined` is sent after a run, a `privacy.sync` or a `sync.users` job that finds new accounts on this server. It counts them and how many are on. An account with a Plex restriction profile isn't counted.
+- `person.joined` is sent after a run, a `privacy.sync` or a `sync.users` job that finds new accounts on this server. It counts them and how many are on. An account with a Plex restriction profile, or one this server isn't shared with, isn't counted.
 - `requests.waiting` is sent after a run when more titles wait than last time. `update.available` is sent once per version.
 - No message carries a person's name, a job's detail, or a job's error.
 - Delivery uses the job queue, so it is retried with backoff.
