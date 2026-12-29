@@ -1,15 +1,10 @@
 <div align="center">
 
-[![Build][build-shield]][build-url]
 [![Release][release-shield]][release-url]
-[![Coverage][codecov-shield]][codecov-url]
 [![Docker Pulls][docker-shield]][docker-url]
-[![Image Size][size-shield]][size-url]
 [![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
 [![MIT License][license-shield]][license-url]
 [![AI-Assisted][ai-shield]][ai-url]
-[![Buy me a coffee][kofi-shield]][kofi-url]
 
 </div>
 
@@ -19,101 +14,99 @@
   <h1 align="center">Shortlist</h1>
 
   <p align="center">
-    Personal recommendation rows for everyone on your Plex server, built from each person's own
-    watch history and hidden from everyone else.
+    <strong>Help everyone on your Plex server find something to watch.</strong>
     <br />
-    One Docker container. AI optional.
+    <br />
+    Each person gets their own rows on their Plex Home screen, picked from your library using what
+    they've watched. People you share with don't see each other's rows.
+    <br />
+    <br />
+    Free, self-hosted, one Docker container. Works without AI.
     <br />
     <br />
     <a href="#quick-start">Quick start</a>
     &middot;
-    <a href="https://shortlistapp.dev/">Docs</a>
+    <a href="https://shortlistapp.dev/">Website</a>
     &middot;
     <a href="https://github.com/stevezau/shortlist/discussions/categories/q-a">Ask a question</a>
   </p>
 </div>
 
-![A "Movies Picked for You" row on Plex](docs/images/plex-picked-for-you.jpg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/two-homes-still.webp">
+  <img src="docs/images/two-homes.webp" width="100%" alt="Sarah's Home screen in Plex, then Mike's on the same server. Each has different rows, picked for that person.">
+</picture>
 
-<sub>A Picked for You row on a real server. Four watched ticks are painted out.</sub>
+<sub>Sarah and Mike use the same server. Pictures here are from a test library.</sub>
 
 ## What it does
 
-Shortlist builds rows for each person from their watch history and what's in your library: Picked for You,
-Because you watched, Watch it again, seasonal rows for Halloween or Christmas, Popular on this server,
-and themed rows like "slow-burn heist films". The rows appear on each person's Plex Home screen, and
-nobody sees anyone else's.
+- Builds rows such as Picked for You, Because you watched _Heat_, and Watch it again. Christmas and Halloween
+  rows [appear for the season](https://shortlistapp.dev/guides/rows/seasonal/) and hide afterwards.
+- Makes a [row from a sentence](https://shortlistapp.dev/guides/ai/#an-ai-row), like "slow-burn heist films under two
+  hours", if you connect an AI.
+- Finds a film for tonight. [Pick who's watching](https://shortlistapp.dev/guides/rows/#movie-night-together) and it
+  lists films none of them has seen.
+- Lets people ask for a film by [adding it to their Plex Watchlist](https://shortlistapp.dev/plex-watchlist-requests/).
+  You approve it, and Radarr, Sonarr or Overseerr gets it.
+- [Emails each person](https://shortlistapp.dev/guides/requests/#email-people-their-picks) a few titles they might like,
+  on the day you choose.
+- [Answers questions about your server](https://shortlistapp.dev/guides/ai/#ask-shortlist), such as "why did Sarah get
+  Whiplash?"
+- Shows you what people watched from their rows.
+- Lets an assistant such as Claude [manage it over MCP](https://shortlistapp.dev/guides/assistant-access/), with
+  sensitive changes approved by you.
 
-## What it supports
+Movie night, AI rows that make new lists, Watchlist requests, the email, questions about your server, and signing in with
+OpenRouter or an AI plan come with the next release. Until then they are in the
+[`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
 
-- **Plex:** Plex Media Server 1.43.2.10687 or newer, with Plex Pass on the admin account. Plex only.
-- **Runs on:** Docker (amd64 and arm64) and Unraid. No native installer.
-- **Required:** a free TMDB API key.
-- **AI (optional):** Claude, GPT, Gemini, or a local model through Ollama or LM Studio.
-- **Web search for AI (optional):** your provider's own search, Exa, SearXNG or Keenable.
-- **Requests (optional):** Radarr, Sonarr, Overseerr and Jellyseerr.
-- **More sources (optional):** Trakt for more candidates, MDBList for IMDb, Rotten Tomatoes, Metacritic and Trakt
-  ratings, Tautulli for display names.
-- **Works alongside:** Kometa and Agregarr.
+<img src="docs/images/movie-night.webp" alt="The Movie night page: two people picked, a box for the mood, and twelve films neither of them has seen" width="100%">
 
-## What it looks like
+<sub>Movie night: two people, and films neither has seen.</sub>
+
+<img src="docs/images/ask-shortlist.webp" alt="The Ask Shortlist panel beside sarah's picks. Asked why sarah got Whiplash, it answers that the film is in her Picked for You row because she watched GoodFellas." width="100%">
+
+<sub>Ask Shortlist, with an AI connected.</sub>
 
 <img src="docs/images/readme-picks.webp" alt="A person's picks, each with the reason it was chosen" width="100%">
 
 <sub>Each person's picks, with the reason for each.</sub>
 
-<img src="docs/images/readme-dashboard.webp" alt="The dashboard's Impact report" width="100%">
-
-<sub>What people watched from their rows.</sub>
-
 <img src="docs/images/readme-add-row.webp" alt="The Add a row page" width="100%">
 
 <sub>Pick a kind of row and see who gets it.</sub>
 
-<img src="docs/images/readme-rows.webp" alt="The Rows page" width="100%">
+## Before you install
 
-<sub>Every row, its audience and schedule.</sub>
-
-<sub>Screenshots are from a test library.</sub>
-
-## Features
-
-- Picked for You, seasonal, themed, movie night and other rows, each with its own audience and schedule.
-- Finds titles in your library that are like what someone watched, worked out on your own server.
-- AI rows: say what you want, and the AI writes a list from your library, once or every few days.
-- Ask Shortlist: ask what people watched, why a title was picked or whether anything is failing, or ask for a change.
-  It needs an AI provider, or a ChatGPT, Claude, GitHub Copilot, Grok or Google AI plan with no API key.
-- Works without AI. Sign in with OpenRouter or add an API key for themed rows you describe in a sentence, and
-  for [web search](https://shortlistapp.dev/guides/ai/) that finds new releases (OpenRouter needs Exa, SearXNG
-  or Keenable for it).
-- [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) for Halloween, Christmas and other holidays
-  you pick appear on their own and hide between seasons.
-- Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after
-  your OK.
-- Optional: people ask for a title by adding it to their Plex Watchlist. A row in Plex can suggest titles your
-  server doesn't have, and an email can hold those, titles from each person's own rows, or both.
-- A dashboard shows what people watched from their rows.
-- Rows go on the Home screen, the Recommended shelf, or both, with your own poster art.
-- Safe mode shows what a run would change without writing anything to Plex.
-- An AI assistant can view or manage Shortlist over [MCP](https://shortlistapp.dev/guides/assistant-access/),
-  with sensitive changes approved by you.
+- You need Docker, Plex Media Server 1.43.2.10687 or newer, Plex Pass on the server owner's account and a free TMDB
+  API key.
+- On Windows it [runs in Docker Desktop](https://shortlistapp.dev/getting-started/#install-on-windows). There is no
+  Windows installer.
+- Plex can't hide anything from the server owner. You see everyone's rows in each library's Collections tab and
+  Recommended shelf, but not on your own Home screen.
+- It works with Plex only, not Jellyfin or Emby.
+- You can connect Claude, GPT or Gemini with an API key, a plan you already have such as ChatGPT or Claude, OpenRouter,
+  or a model on your own server (Ollama, LM Studio).
+  [What works without one, and what each costs](https://shortlistapp.dev/guides/ai/).
+- It runs next to Kometa and Agregarr. [Everything it works with](https://shortlistapp.dev/integrations/).
 
 ## Privacy and safety
 
 - Every other account is told to hide a person's row before that row reaches the Home screen.
   [How it works](https://shortlistapp.dev/plex-per-user-collections/), and
   [how the filters stay short](https://shortlistapp.dev/reference/concepts/#group-labels) on a big server.
-- Plex can't hide rows from the server owner. The owner sees every row in each library's Collections
-  tab and Recommended shelf, though not on their own Home screen.
+- Plex won't hide rows from an account with a Younger Kid, Older Kid or Teen profile, so that account can see
+  other people's rows.
 - Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
   original filters first, and uninstall takes Shortlist's changes back out.
+- Safe mode shows what a run would change and writes nothing to Plex.
 - It only changes collections it created (labelled `shortlist_*`), so Kometa collections and your own
   stay as they are.
 
 ## Quick start
 
-You need Docker, Plex Media Server 1.43.2.10687+ with Plex Pass, and a free TMDB API key. Save this
-as `docker-compose.yml`:
+Save this as `docker-compose.yml`:
 
 ```yaml
 services:
@@ -160,11 +153,8 @@ Star the repo, or support it on [Ko-fi](https://ko-fi.com/stevezau).
 
 MIT © Steven Adams
 
-<!-- The build badge tracks master (the released code). The amber #a06a00 is the brand colour darkened so
-     the badges' white text passes WCAG AA. -->
+<!-- The amber #a06a00 is the brand colour darkened so the badges' white text passes WCAG AA. -->
 
-[build-shield]: https://img.shields.io/github/actions/workflow/status/stevezau/shortlist/ci.yml?branch=master&style=for-the-badge&label=build&labelColor=a06a00
-[build-url]: https://github.com/stevezau/shortlist/actions/workflows/ci.yml
 [release-shield]: https://img.shields.io/github/v/release/stevezau/shortlist?style=for-the-badge&label=release&color=a06a00
 [release-url]: https://github.com/stevezau/shortlist/releases
 [docker-shield]: https://img.shields.io/docker/pulls/stevezzau/shortlist?style=for-the-badge&color=a06a00
@@ -173,13 +163,5 @@ MIT © Steven Adams
 [license-url]: https://github.com/stevezau/shortlist/blob/master/LICENSE
 [ai-shield]: https://img.shields.io/badge/AI--Assisted-Claude%20Code-8A2BE2?style=for-the-badge&logo=anthropic&logoColor=white
 [ai-url]: https://claude.com/claude-code
-[codecov-shield]: https://img.shields.io/codecov/c/github/stevezau/shortlist?style=for-the-badge&labelColor=a06a00
-[codecov-url]: https://codecov.io/gh/stevezau/shortlist
-[size-shield]: https://img.shields.io/docker/image-size/stevezzau/shortlist/latest?style=for-the-badge&label=image&color=a06a00
-[size-url]: https://hub.docker.com/r/stevezzau/shortlist/tags
 [stars-shield]: https://img.shields.io/github/stars/stevezau/shortlist.svg?style=for-the-badge&color=a06a00
 [stars-url]: https://github.com/stevezau/shortlist/stargazers
-[issues-shield]: https://img.shields.io/github/issues/stevezau/shortlist.svg?style=for-the-badge&labelColor=a06a00
-[issues-url]: https://github.com/stevezau/shortlist/issues
-[kofi-shield]: https://img.shields.io/badge/Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white
-[kofi-url]: https://ko-fi.com/stevezau

@@ -52,6 +52,8 @@ them.
 
 ### OpenRouter
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 OpenRouter charges by use.
 
 1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
@@ -107,6 +109,8 @@ If a source fails during a run, such as an AI provider that stops answering, the
 
 ### Ask Shortlist
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
 Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
@@ -136,6 +140,8 @@ people. The conversation stays in your browser tab and is not saved on the serve
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
 ### Use an AI plan
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
 It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone,
@@ -345,6 +351,8 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 **Activity → Errors**.
 
 ### AI rows with a new list on a schedule
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your

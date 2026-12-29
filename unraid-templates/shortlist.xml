@@ -13,13 +13,13 @@
        unreleased template edit. Keep this file identical on dev and master. -->
   <TemplateURL>https://raw.githubusercontent.com/stevezau/shortlist/master/unraid-templates/shortlist.xml</TemplateURL>
   <Beta>false</Beta>
-  <Overview>Gives each person on your Plex server their own recommendation rows (Picked for You, Because you watched, Watch it again, seasonal picks, Your requests), built from their own watch history and hidden from everyone else. Every pick is a title in your library and has a reason. AI web search for current titles is optional. Optional Radarr/Sonarr requests for titles you are missing. Uninstall removes what Shortlist added to your share filters and keeps the rest. Website: https://shortlistapp.dev/ How it works: https://shortlistapp.dev/plex-per-user-collections/</Overview>
+  <Overview>Help everyone on your Plex server find something to watch. Each person gets their own rows on their Plex Home screen (Picked for You, Because you watched, Watch it again, Christmas and Halloween rows), picked from your library using what they've watched. People you share with don't see each other's rows. It works without AI. Titles you are missing can go to Radarr, Sonarr or Overseerr, after your OK or by themselves. Uninstall removes what Shortlist added to your share filters and keeps the rest. Website: https://shortlistapp.dev/ How the hiding works: https://shortlistapp.dev/plex-per-user-collections/</Overview>
   <Category>MediaServer:Other</Category>
   <WebUI>http://[IP]:[PORT:5959]</WebUI>
   <Icon>https://raw.githubusercontent.com/stevezau/shortlist/master/unraid-templates/shortlist-icon.png</Icon>
   <Screenshot>https://raw.githubusercontent.com/stevezau/shortlist/master/docs/images/plex-picked-for-you.jpg</Screenshot>
   <Requires>Plex Media Server 1.43.2.10687 or newer, Plex Pass on the admin account, and a free TMDB API key. Tautulli and an LLM API key are optional.</Requires>
-  <ExtraSearchTerms>plex recommendations picked for you personalized rows collections tautulli radarr sonarr</ExtraSearchTerms>
+  <ExtraSearchTerms>plex recommendations picked for you because you watched personalized rows collections watchlist requests seasonal christmas tautulli radarr sonarr overseerr</ExtraSearchTerms>
   <Config Name="WebUI Port" Target="5959" Default="5959" Mode="tcp" Description="Web UI port" Type="Port" Display="always" Required="true" Mask="false">5959</Config>
   <Config Name="Config" Target="/config" Default="/mnt/user/appdata/shortlist" Mode="rw" Description="Shortlist config, database and logs" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/shortlist</Config>
   <Config Name="PUID" Target="PUID" Default="99" Description="User ID" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>

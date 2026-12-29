@@ -1,8 +1,9 @@
 # Shortlist
 
-Shortlist gives each person on your Plex server their own recommendation rows, built from their own
-watch history and hidden from everyone else. It runs as one Docker container, and an AI key is
-optional. It runs nightly on a 40-user server.
+Help everyone on your Plex server find something to watch.
+
+Each person gets their own rows on their Plex Home screen, picked from your library using what they've
+watched. People you share with don't see each other's rows. It is one Docker container and works without AI.
 
 [Website](https://shortlistapp.dev/) ·
 [Source on GitHub](https://github.com/stevezau/shortlist) ·
@@ -59,17 +60,17 @@ Multi-arch: `linux/amd64` and `linux/arm64`.
 
 ## Features
 
-- Every pick is a title in your library, with a reason. Ranking is computed in code, so no AI key is
-  needed. An optional AI provider adds web search for current titles that TMDB and Trakt miss.
-- Finds titles in your library that are like what someone watched, worked out on your own server.
-- Row kinds: Picked for You, Because you watched, Watch it again, Popular on this server (shared),
-  Seasonal, Your requests, From your watchlist, AI row, Weekly films, Movie night together and Titles to ask for.
-  Each row has its own sources, size, libraries, schedule and audience.
-- Seasonal rows follow the calendar: Halloween, Christmas, Valentine's Day, twenty ready-made
-  holidays, film days and spotlights, or your own dates.
-- Optional Radarr/Sonarr or Overseerr requests for strong picks that aren't in your library, with an
-  approval inbox.
-- A Your requests row shows what each person asked for once it is on Plex, until they watch it.
+- Builds rows such as Picked for You, Because you watched, Watch it again and Popular on this server. Every pick is a
+  title in your library, with a reason.
+- Shows Halloween, Christmas and Valentine's Day rows for the season and hides them afterwards. Twenty other holidays,
+  film days and spotlights are ready to add, or set your own dates.
+- Makes a row from a sentence, like "slow-burn heist films under two hours", if you connect an AI.
+- Finds a film for tonight that none of the people watching has seen. (`dev` until the next release)
+- Lets people ask for a film by adding it to their Plex Watchlist. You approve it, and Radarr, Sonarr or Overseerr
+  gets it. (`dev` until the next release)
+- Emails each person a few titles they might like. (`dev` until the next release)
+- Answers questions about your server, such as why someone got a title. (`dev` until the next release)
+- Shows you what people watched from their rows.
 - Only collections Shortlist created are modified. Uninstall takes Shortlist's changes back out of your
   share filters.
 

@@ -150,6 +150,8 @@ are closest to it. If several have that name, it asks which one you mean.
 
 ### Let AI pick
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 Use the **Let AI pick** tab on the **Library** page when a search isn't enough, or to try out your AI, such as "new films from 2024 to 2026
 they would like". It needs an AI provider. An [AI plan](ai.md#use-an-ai-plan) works too when you pick
 for anyone.
@@ -167,6 +169,12 @@ You get titles from your library with a reason for each. Open **How it got here*
 click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
+
+<figure class="shot">
+  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1012" loading="lazy"
+       alt="Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
+  <figcaption><strong>Library → Let AI pick</strong>, after a request for anyone.</figcaption>
+</figure>
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is sent.

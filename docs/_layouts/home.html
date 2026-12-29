@@ -5,8 +5,9 @@ layout: default
 The landing page. The first screen says what Shortlist does and why in words (headline, one short
 paragraph, two buttons), then shows it: two people on the same server, two different rows, neither
 visible to the other, at a size that confirms the words without burying them (owner, 2026-12-02).
-Then how it picks, the row kinds, how the privacy works, the install, what it writes and how to undo
-it, and the questions that disqualify a reader (an AI key, Jellyfin) answered in the open.
+Then three other things it does, how it picks, the row kinds, how the privacy works, the install, what it
+writes and how to undo it, and the questions that disqualify a reader (an AI key, Jellyfin) answered in the
+open.
 
 House style: plain words, almost no em dashes, plain H2s with no kicker above them. Anything every
 self-hosted app already has (a dark UI, a healthcheck, multi-arch images) is not a selling point and
@@ -21,11 +22,10 @@ in several places and pushed the proof (the two Homes) below the fold.
   <section class="home-hero">
     <div class="home-wide">
       <div class="home-hero__head">
-        <h1>Every person on your Plex server gets their own recommendations</h1>
+        <h1>Help everyone on your Plex server find something to watch</h1>
         <p class="home-hero__def">
-          On a big library, people scroll for ages before they pick something. Shortlist reads what
-          each person watched and fills their Plex Home screen with titles from your library they
-          haven&rsquo;t seen yet. Nobody sees anyone else&rsquo;s rows.
+          Plex has no rows picked from what each person watches. Shortlist adds them, using films and
+          shows from your own library. People you share with don&rsquo;t see each other&rsquo;s rows.
         </p>
         <div class="home-hero__cta">
           <a class="btn btn--primary btn--lg" href="#install">Install with Docker</a>
@@ -63,12 +63,45 @@ in several places and pushed the proof (the two Homes) below the fold.
       </figure>
 
       <ul class="home-facts" role="list" aria-label="Project status">
-        <li><a href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a></li>
-        <li>released {{ site.stable_released | date: "%-d %b %Y" }}</li>
-        <li>MIT</li>
-        <li><a href="{{ '/getting-started/#requirements' | relative_url }}">needs Plex Pass</a></li>
-        <li class="home-live">running nightly on a 40-user server</li>
+        <li>Free and open source</li>
+        <li><a href="{{ '/getting-started/#requirements' | relative_url }}">Needs Plex Pass and Docker</a></li>
+        <li><a href="{{ '/guides/ai/' | relative_url }}">Works without AI</a></li>
+        <li><a href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a>, {{ site.stable_released | date: "%-d %b %Y" }}</li>
       </ul>
+    </div>
+  </section>
+
+  <section class="section" id="more">
+    <div class="home-wide">
+      <h2>What else it does</h2>
+      {%- comment -%}
+      Crops of the captures in docs/images (tests/e2e/test_screenshots.py): the part of each screen that shows
+      the result, so the titles stay readable at a third of the page's width.
+      {%- endcomment -%}
+      <ul class="home-more-cards" role="list">
+        <li>
+          <img src="{{ '/images/card-movie-night.webp' | relative_url }}" width="800" height="500" loading="lazy" decoding="async"
+               alt="The Movie night page. mike and sarah are picked, and below them are films neither has seen.">
+          <h3><a href="{{ '/guides/rows/#movie-night-together' | relative_url }}">Movie night</a></h3>
+          <p>Pick who&rsquo;s watching. You get films none of them has seen, in a row that goes away afterwards.</p>
+        </li>
+        <li>
+          <img src="{{ '/images/card-ai-row.webp' | relative_url }}" width="800" height="500" loading="lazy" decoding="async"
+               alt="An AI row being tried, with the request above four films it found in the library.">
+          <h3><a href="{{ '/guides/ai/#an-ai-row' | relative_url }}">A row from a sentence</a></h3>
+          <p>Type &ldquo;The best rated films we own, for a quiet weekend&rdquo;. An AI you connect picks them from your library.</p>
+        </li>
+        <li>
+          <img src="{{ '/images/card-email.webp' | relative_url }}" width="800" height="500" loading="lazy" decoding="async"
+               alt="An email to sarah. It says three titles are ready to play and one can be requested. Fight Club is first, with a Watch on Plex button.">
+          <h3><a href="{{ '/plex-watchlist-requests/' | relative_url }}">Ask for what&rsquo;s missing</a></h3>
+          <p>People add a title to their Plex Watchlist, from an email or on their own. Once you approve it, Radarr, Sonarr or Overseerr gets it.</p>
+        </li>
+      </ul>
+      <p class="home-more-cards__note">
+        Movie night, AI rows that make a new list, the email and Watchlist requests come with the next release. Until then they are in the
+        <a href="{{ '/getting-started/#release-channels' | relative_url }}"><code class="home-ic">:dev</code> image</a>.
+      </p>
     </div>
   </section>
 

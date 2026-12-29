@@ -1,13 +1,14 @@
 <?xml version="1.0"?>
 <CommunityApplications>
   <Profile>
-    Shortlist gives each person on your Plex server their own recommendation rows (Picked for You,
-    Because you watched, seasonal picks and more), built from their watch history and visible only
-    to them.
+    Help everyone on your Plex server find something to watch.
 
-    It runs as one Docker container with a web UI and a setup wizard that takes about ten minutes.
-    Every pick is a title in your library. AI is optional (Claude, OpenAI, Gemini or local Ollama).
-    Radarr/Sonarr requests for missing titles are optional too.
+    Each person gets their own rows on their Plex Home screen (Picked for You, Because you watched,
+    Christmas and Halloween rows), picked from your library using what they've watched. People you share
+    with don't see each other's rows.
+
+    It has a web UI and a setup wizard that takes about ten minutes. It works without AI. You can connect
+    Claude, OpenAI, Gemini or Ollama. Missing titles can go to Radarr, Sonarr or Overseerr.
 
     Requires Plex Media Server 1.43.2.10687+, Plex Pass on the admin account, and a free TMDB key.
 

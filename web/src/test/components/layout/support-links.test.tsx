@@ -18,11 +18,13 @@ import { api } from "@/lib/api";
 const dismissNotification = vi.spyOn(api, "dismissNotification");
 
 function renderLinks() {
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <SupportLinks />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("SupportLinks", () => {
@@ -59,12 +61,14 @@ describe("SupportLinks", () => {
 });
 
 describe("following the star link", () => {
+  let client: QueryClient;
+
   beforeEach(() => {
     dismissNotification.mockReset().mockResolvedValue({ ok: true });
   });
 
   function star() {
-    renderLinks();
+    client = renderLinks();
     const link = screen.getByRole("link", { name: "Star on GitHub" });
     // jsdom would try to navigate.
     link.addEventListener("click", (event) => event.preventDefault());
@@ -82,8 +86,8 @@ describe("following the star link", () => {
     const error = vi.spyOn(toast, "error");
     await userEvent.click(star());
 
-    await waitFor(() => expect(dismissNotification.mock.settledResults[0]?.type).toBe("rejected"));
-    await Promise.resolve();
+    // "error" is set after the hook's onError has run, so a message would be there by now.
+    await waitFor(() => expect(client.getMutationCache().getAll()[0]?.state.status).toBe("error"));
     expect(error).not.toHaveBeenCalled();
   });
 

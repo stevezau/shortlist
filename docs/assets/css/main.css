@@ -825,19 +825,47 @@ hr {
   text-decoration: none;
 }
 
-.home-facts .home-live {
+/* What else it does: three captures, each over its name and one or two sentences. */
+.home-more-cards {
+  list-style: none;
+  margin: 1.4rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2rem clamp(1rem, 0.6rem + 1vw, 1.5rem);
+}
+
+@media (min-width: 800px) {
+  .home-more-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.home-more-cards img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.home-more-cards h3 {
+  margin: 0.9rem 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.home-more-cards h3 a {
+  color: var(--text);
+}
+
+.home-more-cards p {
+  margin: 0;
   color: var(--text-soft);
 }
 
-.home-facts .home-live::after {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 0.45rem;
-  border-radius: 50%;
-  background: var(--good);
-  vertical-align: 0.08em;
+.home-more-cards__note {
+  margin: 1.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
 }
 
 .home-split {

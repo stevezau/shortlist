@@ -119,6 +119,8 @@ with 20 titles watched by at least three people.
 
 ## Movie night together
 
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
 One row for the people watching together, hidden from everyone else.
 
 1. On **Rows**, add a row and pick **Movie night together**.
