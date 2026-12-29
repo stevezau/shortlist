@@ -52,7 +52,7 @@ const FOR_ONE = [
 function blocked(status: AgentStatus, person: User | undefined, gone: boolean): string | null {
   if (gone) return "The person this was for is turned off or gone. Choose who to pick for.";
   if (person && needsApiKey(status, "person")) {
-    return "Picking for one person needs an API key. Your AI plan can pick for anyone.";
+    return "Picking for one person needs an API key or OpenRouter. Your AI plan can pick for anyone.";
   }
   if (!status.library_indexed) return "Shortlist hasn’t read your libraries yet. Press Check now first.";
   return null;

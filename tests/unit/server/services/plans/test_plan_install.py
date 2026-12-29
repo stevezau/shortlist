@@ -203,7 +203,7 @@ def test_a_disk_that_cannot_take_it_is_said(place, monkeypatch):
     with captured_messages() as logged, pytest.raises(install.InstallError) as error:
         install.install(PROGRAMS["claude"], place)
 
-    assert str(error.value) == ("Shortlist couldn't save Claude's program. Check that its config folder has 1 GB free.")
+    assert str(error.value) == ("Shortlist couldn't save Claude's program. Check that the config folder has 1 GB free.")
     assert any("No space left on device" in line for line in logged)
     assert install.installed(place) is None
 

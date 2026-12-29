@@ -138,6 +138,11 @@ def start_sign_in(state) -> str:
     return url
 
 
+def cancel_sign_in(state) -> None:
+    """Stop waiting for the address."""
+    state.chatgpt_pending = None
+
+
 def finish_sign_in(state, address: str) -> None:
     """Save the sign-in the pasted address completes.
 

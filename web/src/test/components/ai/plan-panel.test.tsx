@@ -226,7 +226,6 @@ describe("PlanPanel: a sign-in under way", () => {
     renderWithProviders(<PlanPanel />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Claude refused that code.");
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Start again" }));
 
     expect(api.startPlanSignIn.mock.calls[0]?.[0]).toBe("claude");
@@ -535,6 +534,20 @@ describe("PlanPanel: signed in", () => {
     expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
   });
 
+  it("keeps the tick once it is saved, before the plans are read again", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    renderWithProviders(<PlanPanel />);
+    await tickBox();
+    api.savePlan.mockResolvedValue(plans({ plan: plan("claude", { background: true }) }));
+    api.getPlans.mockReturnValue(new Promise(() => undefined));
+
+    await user.click(await tickBox());
+
+    await waitFor(async () => expect(await tickBox()).toBeEnabled());
+    expect(await tickBox()).toBeChecked();
+  });
+
   it.each([
     ["chatgpt", "https://chatgpt.com/settings/usage"],
     ["claude", "https://claude.ai/settings/usage"],
@@ -583,6 +596,21 @@ describe("PlanPanel: signed in", () => {
 
     await user.click(change);
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+  });
+
+  it("goes back to the plan in use when a failed change is cancelled", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude"), sign_in: signIn("grok", "failed", { message: "Grok said no." }) });
+    renderWithProviders(<PlanPanel />);
+    expect(await screen.findByText("Grok said no.")).toBeInTheDocument();
+
+    serve({ plan: plan("claude") });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByText("Grok said no.")).not.toBeInTheDocument());
+    expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+    expect(await tickBox()).toBeInTheDocument();
   });
 
   it("closes Change plan by itself once another plan is connected", async () => {

@@ -54,8 +54,8 @@ NOT_INDEXED = "Shortlist hasn't read your libraries yet. Press Check now on the 
 NO_HISTORY = "Shortlist couldn't read their watch history. Check the Plex connection."
 _UNEXPECTED = "Something went wrong while making the list. The log has the details."
 _CHANGED = "The row changed while the list was being made, so it was not saved."
-NEEDS_KEY_PERSON = "A list for each person needs an AI API key. Add one in Settings."
-NEEDS_KEY = "This list needs an AI API key, because your AI plan can't be used for it. Add one in Settings."
+NEEDS_KEY_PERSON = "A list for each person needs an API key or OpenRouter. Connect one in Settings."
+NEEDS_KEY = "Your AI plan can't make this list. Connect an API key or OpenRouter in Settings."
 NEEDS_CONSENT = "Scheduled rows can't use your AI plan yet. Allow it in Settings, Connections."
 
 

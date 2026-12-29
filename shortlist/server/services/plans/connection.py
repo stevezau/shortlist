@@ -44,6 +44,11 @@ def read(store: SettingsStore) -> Connection | None:
     return Connection(**saved) if saved and saved.get("id") in PROGRAMS else None
 
 
+def load(state) -> Connection | None:
+    with state.sessions() as session:
+        return read(SettingsStore(session, state.secrets))
+
+
 def save(state, connection: Connection) -> None:
     with state.sessions() as session:
         SettingsStore(session, state.secrets).set(KEY, asdict(connection))
@@ -59,8 +64,7 @@ def allow_background(connection: Connection, allowed: bool) -> Connection:
 
 def mark_ended(state, program: Program) -> None:
     """Remember that the company ended ``program``'s sign-in, unless the owner has moved on since."""
-    with state.sessions() as session:
-        now = read(SettingsStore(session, state.secrets))
+    now = load(state)
     if now is not None and now.id == program.id and not now.ended:
         logger.warning("plans: {} ended the sign-in", program.id)
         save(state, replace(now, ended=True))

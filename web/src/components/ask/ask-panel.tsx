@@ -21,9 +21,14 @@ const SUGGESTIONS = [
   "Set up a Christmas row",
 ];
 
+/** ``provider`` is a saved provider's id, or "plan:" and a plan's id: both have a "google". */
 function providerName(provider: string): string {
   if (provider === "openai_compatible") return "your local or OpenAI-compatible server";
-  return findProvider(provider)?.label ?? planWords({ id: provider, title: provider }).company;
+  if (provider.startsWith("plan:")) {
+    const id = provider.slice("plan:".length);
+    return planWords({ id, title: id }).company;
+  }
+  return findProvider(provider)?.label ?? provider;
 }
 
 function acceptedProvider(): string | null {
@@ -124,7 +129,7 @@ export function AskPanel({
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
                 Ask Shortlist needs an AI to answer you. Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, or
-                connect an API key or your own AI server.
+                connect OpenRouter, an API key or your own AI server.
               </p>
               <Button id="ask-first" size="sm" asChild>
                 <Link to="/settings/connections#connections-ai" onClick={onClose}>

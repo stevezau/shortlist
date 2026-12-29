@@ -72,7 +72,7 @@ def install(program: Program, place: Place, on_percent: Callable[[int], None] = 
     except OSError as error:
         logger.warning("plans: could not save the {} program ({})", program.id, error.strerror or type(error).__name__)
         raise InstallError(
-            f"Shortlist couldn't save {program.title}'s program. Check that its config folder has 1 GB free."
+            f"Shortlist couldn't save {program.title}'s program. Check that the config folder has 1 GB free."
         ) from None
 
 

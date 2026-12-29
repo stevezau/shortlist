@@ -212,12 +212,12 @@ ChatGPT, which needs no program, or an [API key](ai.md#connect-an-ai).
 You signed in, but Shortlist says "GitHub Copilot refused the request". Open
 [your Copilot settings](https://github.com/settings/copilot) and check that you have a Copilot plan and that Copilot
 CLI is turned on. If your Copilot comes from an organisation, its owner decides whether Copilot CLI is allowed. Then
-click **Test** under **Settings → Connections → AI plan**.
+open **Settings → Connections** and click **Test** on the plan's card.
 
 ### An AI plan signed you out
 
-Open **Settings → Connections → AI plan** and sign in again. Rows that use the plan don't switch to an API key in
-the meantime.
+Open **Settings → Connections** and sign in again on the plan's card. Rows that use the plan don't switch to an API
+key in the meantime.
 
 ### Everything broke, get me out
 

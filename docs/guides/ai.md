@@ -152,7 +152,8 @@ Grok sign-in is for SuperGrok and X Premium.
 #### Sign in to your plan
 
 Open **Settings → Connections → AI plan**, or choose **AI plan** under **Connect an AI** during setup. Pick your
-plan and click **Continue with** its name. Then follow the steps for it.
+plan and click **Continue with** its name. If you already use a plan, click **Change plan** on its card first. Then
+follow the steps for it.
 
 For ChatGPT:
 
@@ -191,7 +192,7 @@ program keeps your sign-in, and Shortlist never reads it.
 You need:
 
 - about 1 GB free in the config folder
-- 64-bit Intel, AMD or ARM Linux (the Docker image works)
+- 64-bit Intel, AMD or ARM Linux with glibc, so not Alpine (the Docker image works)
 - a config folder that allows programs to run, so not one mounted `noexec`
 
 #### What the plan is used for
@@ -204,9 +205,10 @@ out, Shortlist says so. It never switches to a paid API key by itself.
 The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
 about them.
 
-**Sign out** disconnects the plan from Shortlist and deletes the downloaded program and its sign-in. If Shortlist
-says the company may still list it, which is always the case for GitHub Copilot, remove it in your account settings
-there. It is listed under the program's name.
+**Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
+Shortlist says the company may still list it, which is always the case for GitHub Copilot, remove it in your account
+settings there. Look for the program's name, or for Shortlist if the plan is ChatGPT.
+
 **Manage usage**, shown for ChatGPT, Claude and GitHub Copilot, opens your usage on the company's site.
 
 ### Ollama: raise the context window

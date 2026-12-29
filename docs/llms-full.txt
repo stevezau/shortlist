@@ -89,8 +89,9 @@ Requirements, Docker install, first login and the setup wizard that connects you
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
 - An AI: a sign-in to your [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
-  or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Except with a plan alone, it adds a live web search for what to watch next,
-  and can write [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row). An OpenAI or Gemini key also draws
+  or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
+  [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
+  also search the web for what to watch next. An OpenAI or Gemini key also draws
   [row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
@@ -718,8 +719,8 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
 - _AI row_: say what the row should be, then choose whether it [keeps the same list](https://shortlistapp.dev/guides/ai/#an-ai-row) or gets
-  [a new one every few days](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider you choose
-  the genres and titles of a kept list yourself.
+  [a new one every few days](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider or an AI
+  plan you choose the genres and titles of a kept list yourself.
 
 The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.
 Rows → Add a row: the kinds, the templates and the preview.
@@ -1719,7 +1720,8 @@ Grok sign-in is for SuperGrok and X Premium.
 #### Sign in to your plan
 
 Open **Settings → Connections → AI plan**, or choose **AI plan** under **Connect an AI** during setup. Pick your
-plan and click **Continue with** its name. Then follow the steps for it.
+plan and click **Continue with** its name. If you already use a plan, click **Change plan** on its card first. Then
+follow the steps for it.
 
 For ChatGPT:
 
@@ -1758,7 +1760,7 @@ program keeps your sign-in, and Shortlist never reads it.
 You need:
 
 - about 1 GB free in the config folder
-- 64-bit Intel, AMD or ARM Linux (the Docker image works)
+- 64-bit Intel, AMD or ARM Linux with glibc, so not Alpine (the Docker image works)
 - a config folder that allows programs to run, so not one mounted `noexec`
 
 #### What the plan is used for
@@ -1771,9 +1773,10 @@ out, Shortlist says so. It never switches to a paid API key by itself.
 The plan's company gets titles, plots and your requests, plus people's names and what they watched when you ask
 about them.
 
-**Sign out** disconnects the plan from Shortlist and deletes the downloaded program and its sign-in. If Shortlist
-says the company may still list it, which is always the case for GitHub Copilot, remove it in your account settings
-there. It is listed under the program's name.
+**Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
+Shortlist says the company may still list it, which is always the case for GitHub Copilot, remove it in your account
+settings there. Look for the program's name, or for Shortlist if the plan is ChatGPT.
+
 **Manage usage**, shown for ChatGPT, Claude and GitHub Copilot, opens your usage on the company's site.
 
 ### Ollama: raise the context window
@@ -2759,12 +2762,12 @@ ChatGPT, which needs no program, or an [API key](https://shortlistapp.dev/guides
 You signed in, but Shortlist says "GitHub Copilot refused the request". Open
 [your Copilot settings](https://github.com/settings/copilot) and check that you have a Copilot plan and that Copilot
 CLI is turned on. If your Copilot comes from an organisation, its owner decides whether Copilot CLI is allowed. Then
-click **Test** under **Settings → Connections → AI plan**.
+open **Settings → Connections** and click **Test** on the plan's card.
 
 ### An AI plan signed you out
 
-Open **Settings → Connections → AI plan** and sign in again. Rows that use the plan don't switch to an API key in
-the meantime.
+Open **Settings → Connections** and sign in again on the plan's card. Rows that use the plan don't switch to an API
+key in the meantime.
 
 ### Everything broke, get me out
 

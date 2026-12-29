@@ -1,4 +1,4 @@
-"""What may use the owner's AI plan, and the only place a client for one is built.
+"""What may use the owner's AI plan, and the only place a client for one is built, except to try a new sign-in.
 
 A plan is what a person already pays a company for, such as ChatGPT Plus or Claude Max, used by signing in instead of
 with an API key. One person's plan must not serve another person's requests, and nobody else's activity may start one
@@ -65,10 +65,18 @@ class Plan:
     background: bool
 
 
+def chosen_id(store: SettingsStore) -> str:
+    """Which plan the owner signed in to, or "". Reads no secret, so an assistant's store can ask too."""
+    if store.has_secret(tokens.CONNECTION_KEY):
+        return CHATGPT
+    program = connection.read(store)
+    return "" if program is None else program.id
+
+
 def saved_plan(store: SettingsStore) -> Plan | None:
     """The plan the owner signed in to, or None. Reads no token."""
-    status = tokens.connection_status(store)
-    if status != tokens.SIGNED_OUT:
+    if chosen_id(store) == CHATGPT:
+        status = tokens.connection_status(store)
         return Plan(
             CHATGPT,
             "ChatGPT",
@@ -112,7 +120,7 @@ def makes_scheduled_lists(store: SettingsStore) -> bool:
     The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true once the company ends the sign-in: those
     lists then stop until the owner signs in again.
     """
-    if store.has_secret(tokens.CONNECTION_KEY):  # Not `saved_plan`: an assistant's store can't read secrets.
+    if chosen_id(store) == CHATGPT:  # Not `saved_plan`: an assistant's store can't read secrets.
         return bool((store.get(tokens.CONSENT_KEY) or {}).get("background"))
     program = connection.read(store)
     return program is not None and program.background

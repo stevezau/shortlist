@@ -98,7 +98,7 @@ def cancel(state) -> None:
     if sign_in is not None and sign_in.under_way:
         sign_in.cancelled = True
         if sign_in.program is None:
-            state.chatgpt_pending = None
+            tokens.cancel_sign_in(state)
         elif sign_in.process is not None:
             process.stop(sign_in.process, place_of(state, sign_in.program))
 
@@ -242,28 +242,32 @@ def _try_it(state, program: Program) -> str:
 def _give_up(state, sign_in: SignIn, why: str) -> None:
     """End the sign-in with the reason, and at the company too if it went through there."""
     try:
-        newer = current(state)
-        wanted_again = newer is not None and newer is not sign_in and newer.id == sign_in.id
-        if sign_in.accepted and not wanted_again and not _is_saved(state, sign_in.program):
+        if sign_in.accepted and not _is_wanted(state, sign_in.program, besides=sign_in):
             connection.remove(state, sign_in.program)
     finally:
         sign_in.message, sign_in.phase = why, "failed"
 
 
 def _is_saved(state, program: Program) -> bool:
-    with state.sessions() as session:
-        saved = connection.read(SettingsStore(session, state.secrets))
+    saved = connection.load(state)
     return saved is not None and saved.id == program.id
+
+
+def _is_wanted(state, program: Program, besides: SignIn | None = None) -> bool:
+    """Whether it is the owner's plan, or they are signing in to it now in some other sign-in than ``besides``."""
+    now = current(state)
+    return _is_saved(state, program) or (now is not None and now is not besides and now.id == program.id)
 
 
 def clear_leftovers(state) -> None:
     """Sign out of every program that isn't the owner's plan, on a thread of its own: a restart or a restored backup
-    can leave one signed in. Called as the app starts, before anyone can sign in."""
+    can leave one signed in."""
     left = [p for p in PROGRAMS.values() if place_of(state, p).root.exists() and not _is_saved(state, p)]
 
     def clear() -> None:
         for program in left:
-            connection.remove(state, program)
+            if not _is_wanted(state, program):  # Each takes a while, and the owner may have signed in since.
+                connection.remove(state, program)
 
     if left:
         threading.Thread(target=clear, name="plan-leftovers", daemon=True).start()
@@ -277,7 +281,7 @@ def _keep(state, program: Program, account: str) -> None:
         chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
     same = before is not None and before.id == program.id
     kept = replace(before, ended=False) if same else Connection(program.id, account)
-    if kept.account != account:  # What one account's owner allowed is not allowed for another.
+    if not account or kept.account != account:  # It may be another account, whose owner allowed nothing yet.
         kept = replace(kept, account=account, background=False, background_at="")
     connection.save(state, kept)
     if before is not None and not same:

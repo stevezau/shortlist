@@ -1,6 +1,6 @@
 """The owner's plan at a company whose program Shortlist runs, in the shape every AI provider has here.
 
-Not a ``curator.provider`` value: only `plan.plan_curator` builds it.
+Not a ``curator.provider`` value: only `plan.plan_curator` builds it, and `sign_in` to try a new sign-in.
 """
 
 from __future__ import annotations

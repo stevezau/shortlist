@@ -110,9 +110,9 @@ describe("Ask Shortlist", () => {
     ["claude", "Anthropic"],
     ["copilot", "GitHub"],
     ["grok", "xAI"],
-    ["google", "Gemini"],
-  ])("names who gets the questions on a %s plan", async (provider, company) => {
-    getAsk.mockResolvedValue({ available: true, provider });
+    ["google", "Google"],
+  ])("names who gets the questions on a %s plan", async (plan, company) => {
+    getAsk.mockResolvedValue({ available: true, provider: `plan:${plan}` });
     renderShell();
     await openPanel();
 

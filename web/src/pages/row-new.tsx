@@ -225,7 +225,7 @@ function CadenceChoice({
         </p>
         {planOnly && (
           <p className="text-sm text-muted-foreground">
-            With your AI plan it is one list for everyone. A list for each person needs an API key.
+            With your AI plan it is one list for everyone. A list for each person needs an API key or OpenRouter.
           </p>
         )}
         {needsConsent && isNewList && <PlanScheduleNote />}

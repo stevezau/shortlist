@@ -87,7 +87,7 @@ def test_an_ended_chatgpt_sign_in_is_not_replaced_by_the_api_key(client, monkeyp
 
     refused = client.post("/api/assistant/ask", json=QUESTION)
 
-    assert client.get("/api/assistant/ask").json() == {"available": True, "provider": "chatgpt"}
+    assert client.get("/api/assistant/ask").json() == {"available": True, "provider": "plan:chatgpt"}
     assert (refused.status_code, refused.json()["detail"]) == (409, SIGN_IN_AGAIN)
     assert curator.seen == []
 

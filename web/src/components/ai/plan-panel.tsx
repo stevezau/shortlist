@@ -11,7 +11,7 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { planWords, signInUnderWay } from "@/lib/plans";
-import { usePlanModels, usePlans, usePlansChanged, usePlanSignIn } from "@/lib/queries";
+import { usePlanModels, usePlans, usePlansChanged, usePlanSignIn, useSavePlan } from "@/lib/queries";
 import type { Plan, PlanSignIn as SignIn } from "@/lib/types";
 
 import { PlanSignIn } from "./plan-sign-in";
@@ -82,6 +82,7 @@ export function PlanPanel({ onBegin }: { onBegin?: () => void }) {
             setUnconfirmed("");
             onBegin?.();
           }}
+          onCancel={() => setLeaving("")}
         />
       )}
     </div>
@@ -103,10 +104,9 @@ function Connected({
   onChange: () => void;
 }) {
   const modelId = useId();
-  const changed = usePlansChanged();
   const { cancel } = usePlanSignIn();
-  const models = usePlanModels(plan.id);
-  const save = useMutation({ mutationFn: api.savePlan, onSettled: changed });
+  const models = usePlanModels(plan);
+  const save = useSavePlan();
   const test = useMutation({ mutationFn: api.testPlan });
   const listed = models.data ?? [];
   // A saved model the list doesn't have still shows, so the box never names another one.

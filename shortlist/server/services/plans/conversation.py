@@ -115,7 +115,7 @@ def signed_out(program: Program) -> SignedOut:
 def could_not_run(program: Program, error: OSError) -> PlanError:
     logger.warning("plans: could not run the {} program ({})", program.id, error.strerror or type(error).__name__)
     return PlanError(
-        f"Shortlist couldn't run {program.title}'s program. Its config folder may not allow programs to run."
+        f"Shortlist couldn't run {program.title}'s program. The config folder may not allow programs to run."
     )
 
 

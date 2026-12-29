@@ -82,7 +82,8 @@ def ask_status(request: Request) -> dict:
     state = request.app.state
     # An ended sign-in still answers here: the question then says to sign in again, and nothing uses the API key.
     if (plan := plan_of(state)) is not None:
-        return {"available": True, "provider": plan.id}
+        # Marked, because Google's plan and its API key would both be "google".
+        return {"available": True, "provider": f"plan:{plan.id}"}
     with state.sessions() as session:
         provider = str(SettingsStore(session, state.secrets).get("curator.provider") or "")
     return {"available": provider_configured(provider), "provider": provider}

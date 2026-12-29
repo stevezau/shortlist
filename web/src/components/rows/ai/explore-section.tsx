@@ -37,7 +37,7 @@ const DEFAULT_MIN_TITLES = 5;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
-const NEEDS_KEY_REASON = "Each person’s own theme needs an API key.";
+const NEEDS_KEY_REASON = "Each person’s own theme needs an API key or OpenRouter.";
 const MUTED_REASON = "They muted this row, so it isn’t built for them.";
 
 /**

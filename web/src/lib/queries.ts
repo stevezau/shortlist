@@ -18,6 +18,7 @@ import { signInUnderWay } from "./plans";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
+  Plan,
   Plans,
   PlanSignIn,
   LibraryFilters,
@@ -134,7 +135,7 @@ export const queryKeys = {
   themeCapabilities: ["theme-capabilities"] as const,
   plans: ["plans"] as const,
   // Not under `plans`, which is read every second or so during a sign-in.
-  planModels: (planId: string) => ["plan-models", planId] as const,
+  planModels: (plan: Plan) => ["plan-models", plan.id, plan.account] as const,
   themePrompts: ["theme-prompts"] as const,
   theme: (id: number) => ["themes", id] as const,
   themeRotation: (collectionId: number) => ["theme-rotation", collectionId] as const,
@@ -249,8 +250,8 @@ export function usePlans() {
   });
 }
 
-export function usePlanModels(planId: string) {
-  return useQuery({ queryKey: queryKeys.planModels(planId), queryFn: api.getPlanModels, staleTime: 5 * 60_000 });
+export function usePlanModels(plan: Plan) {
+  return useQuery({ queryKey: queryKeys.planModels(plan), queryFn: api.getPlanModels, staleTime: 5 * 60_000 });
 }
 
 /** The steps of a sign-in. Each answers with how it stands, shown at once rather than on the next read. */
@@ -273,6 +274,17 @@ export function usePlansChanged() {
       void queryClient.invalidateQueries({ queryKey });
     }
   }, [queryClient]);
+}
+
+/** Saves the plan's model or its scheduled-rows tick. The answer is shown at once, or the old value would come back
+ *  until the next read. */
+export function useSavePlan() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.savePlan,
+    onSuccess: (plans) => queryClient.setQueryData<Plans>(queryKeys.plans, plans),
+    onSettled: usePlansChanged(),
+  });
 }
 
 export function useSession() {

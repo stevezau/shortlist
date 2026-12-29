@@ -13,7 +13,15 @@ import type { PlanChoice, Plans, PlanSignIn as SignIn } from "@/lib/types";
 import { PasteBackForm } from "./paste-back-form";
 
 /** Choosing one of the plans and signing in to it. The server runs the sign-in, so leaving the page loses nothing. */
-export function PlanSignIn({ plans, onBegin }: { plans: Plans; onBegin?: () => void }) {
+export function PlanSignIn({
+  plans,
+  onBegin,
+  onCancel,
+}: {
+  plans: Plans;
+  onBegin: () => void;
+  onCancel: () => void;
+}) {
   const { choices, plan } = plans;
   // One that made the plan on show is over.
   const signIn = plans.sign_in?.phase === "done" && plans.sign_in.id === plan?.id ? null : plans.sign_in;
@@ -26,7 +34,7 @@ export function PlanSignIn({ plans, onBegin }: { plans: Plans; onBegin?: () => v
   const mine = signIn && signIn.id === shown ? signIn : null;
   const begin = (planId: string) => {
     setPicked(planId);
-    onBegin?.();
+    onBegin();
     paste.reset();
     start.mutate(planId);
   };
@@ -46,7 +54,7 @@ export function PlanSignIn({ plans, onBegin }: { plans: Plans; onBegin?: () => v
           }))}
         onChange={(id) => {
           setPicked(id);
-          onBegin?.();
+          onBegin();
           start.reset();
         }}
       />
@@ -60,6 +68,7 @@ export function PlanSignIn({ plans, onBegin }: { plans: Plans; onBegin?: () => v
             onCancel={() => {
               paste.reset();
               cancel.mutate();
+              onCancel();
             }}
           />
         ) : (
@@ -132,9 +141,14 @@ function UnderWay({
         <p role="alert" className="max-w-prose text-sm text-destructive-text">
           {signIn.message}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onRestart}>
-          Start again
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={onRestart}>
+            Start again
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
       </div>
     );
   }
