@@ -84,7 +84,7 @@ The wizard has 7 steps:
    closed optional section.
 4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
    - **ChatGPT plan**: [sign in](guides/ai.md#use-your-chatgpt-plan), no key.
-   - **OpenRouter**: [sign in](guides/ai.md#openrouter) and pay for what you use.
+   - **OpenRouter**: [sign in](guides/ai.md#openrouter), billed by use.
    - **API key**: Claude, OpenAI or Gemini.
    - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
 
