@@ -99,11 +99,8 @@ describe("goals that can't work", () => {
 
 describe("row reasons", () => {
   it("uses the facts, and plain words without them", () => {
-    expect(row("popular-here")?.why).toBe("91 titles were watched by more than one person in the last 30 days.");
-    expect(row("popular-here", { facts: wizardFacts({ watched_by_two: null }) })?.why).toBe(
-      "What several people here are watching.",
-    );
-    const saved = { answers: { ticks: { saved: true } } };
+    const saved = { rows: [DEFAULT_ROW], answers: { ticks: { saved: true } } };
+    expect(row("popular-here")?.why).toBe("What several people watched this month.");
     expect(row("from-your-watchlist", saved)?.why).toBe("43 people have a Plex Watchlist.");
     expect(row("from-your-watchlist", { ...saved, facts: wizardFacts({ watchlists: null }) })?.why).toBe(
       "Titles on each person’s Plex Watchlist that you already have.",
@@ -280,5 +277,69 @@ describe("the preview", () => {
       state: "note",
       note: "Plex is down.",
     });
+  });
+});
+
+describe("what a new row is given", () => {
+  const poster = (id: string, over: Partial<PlanInput> = {}) => row(id, { rows: [], ...over })?.body?.poster;
+
+  it("wears a text poster of its own name, with the person's name when each has their own", () => {
+    expect(poster("picked")).toEqual({
+      mode: "text",
+      title: "✨ {library_name} Picked for You",
+      subtitle: "{user}",
+      style: "",
+    });
+    expect(poster("popular-here")).toMatchObject({ mode: "text", subtitle: "" });
+  });
+
+  it("keeps the poster title within the server's limit", () => {
+    expect(poster("picked", { pickedName: "x".repeat(200) })?.title).toBe("x".repeat(120));
+  });
+
+  it("leaves the artwork to Plex when that is chosen", () => {
+    const made = row("popular-here", { answers: { posters: "plex" } });
+    expect(made?.body?.poster?.mode ?? "").toBe("");
+    expect(made?.poster).toBeNull();
+  });
+
+  it("changes every night unless its template says otherwise", () => {
+    const made = plan({ answers: { ticks: { old: true } } });
+    const days = Object.fromEntries(made.rows.map((one) => [one.id, one.body?.refresh_days]));
+    expect(days["popular-here"]).toBe(1);
+    expect(days["seen-it-already"]).toBe(11);
+  });
+
+  it("says how many titles it holds and how often they change", () => {
+    const made = plan({ rows: [], answers: { ticks: { old: true } } });
+    const gets = Object.fromEntries(made.rows.map((one) => [one.id, one.gets]));
+    expect(gets).toMatchObject({
+      picked: "15 titles, some new every night.",
+      "because-you-watched": "20 titles, new every night.",
+      "popular-here": "20 titles, some new every night.",
+      seasonal: "",
+      "seen-it-already": "15 titles, some new every 11 days.",
+    });
+  });
+});
+
+describe("setup and the Picked for You already there", () => {
+  const picked = (over: object, input: Partial<PlanInput> = {}) =>
+    plan({ rows: [{ ...DEFAULT_ROW, size: 15, ...over } as Collection], setup: true, ...input }).rows[0];
+
+  it("shows what it is about to be given, at the size being set", () => {
+    expect(picked({}, { rowSize: 25 })).toMatchObject({
+      gets: "25 titles, some new every night.",
+      poster: { person: true },
+    });
+  });
+
+  it("shows a row the owner has set up as it is", () => {
+    expect(picked({ refresh_days: 3 })).toMatchObject({ gets: "15 titles, some new every 3 days.", poster: null });
+    expect(picked({ poster: { mode: "upload" } })).toMatchObject({ gets: "15 titles, some new every 8 days.", poster: null });
+  });
+
+  it("is not about to change it anywhere but setup", () => {
+    expect(picked({}, { setup: false })).toMatchObject({ gets: "15 titles, some new every 8 days.", poster: null });
   });
 });

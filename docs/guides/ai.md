@@ -6,7 +6,7 @@ heading: AI and cost
 
 ## What AI does, and what it costs
 
-AI is off by default: the provider is **None** and the AI web-search source is off. You still get
+AI is off by default: no AI is connected and the AI web-search source is off. You still get
 private, per-person rows built from TMDB, Trakt and your own libraries, ranked by score, with "Because you watched..."
 reasons.
 
@@ -21,11 +21,10 @@ AI is used in these places, each optional:
 - A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
-
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
 
-With the provider set to **None**, these are off, except AI web search through Exa and what a
+With no AI connected, these are off, except AI web search through Exa and what a
 [ChatGPT plan](#use-your-chatgpt-plan) covers.
 
 Each row is built in four steps:
@@ -37,6 +36,32 @@ Each row is built in four steps:
 3. Each source gets a fair share, and the titles are scored.
 4. The top titles fill the row, each with a one-line "why", like "Because you watched Dune: more
    sci-fi".
+
+### Connect an AI
+
+Setup and **Settings → Connections**, under **AI**, offer the same choices:
+
+- [**ChatGPT plan**](#use-your-chatgpt-plan): sign in, no key.
+- [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models.
+- **API key**: Claude, OpenAI or Gemini.
+- **Your own AI server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
+
+OpenRouter, an API key and your own server replace each other. A ChatGPT plan can be connected beside any of
+them.
+
+### OpenRouter
+
+You pay OpenRouter for what you use.
+
+1. Press **Continue with OpenRouter**, then **Open OpenRouter**.
+2. Approve Shortlist and copy the code OpenRouter shows you.
+3. Paste it into Shortlist. If you typed it in, press **Finish sign-in**.
+
+Shortlist saves the key OpenRouter gives it. It starts on a cheap model, which you can change on the
+**OpenRouter** card in Settings. Signing in again keeps the models you chose.
+
+OpenRouter works like your own AI server: web search needs Exa, SearXNG or Keenable, and it can't draw AI
+posters.
 
 ### The source that uses AI
 
@@ -52,13 +77,13 @@ To give the AI guidance such as "prefer award-winning dramas" or "no horror", se
 default in **Settings → Defaults → Where picks come from**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](rows/how-a-row-is-filled.md#ai-instructions).
 
-Add your AI provider under **Settings → Connections → AI provider**. Choose the search backend in
+[Connect your AI](#connect-an-ai) under **Settings → Connections**. Choose the search backend in
 **Settings → Connections → AI web search**, where that backend's
 credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| Your provider's own web search      | Claude, GPT, Gemini only           | No extra signup, but unavailable on local models    |
+| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Not on OpenRouter or local models  |
 | [Exa](https://exa.ai) key           | Every provider, local included     | One extra free-tier signup; billed per search       |
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
@@ -84,7 +109,7 @@ If a source fails during a run, such as an AI provider that stops answering, the
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
 Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
 
-It needs an AI provider or a [ChatGPT plan](#use-your-chatgpt-plan), and the panel says how to connect one.
+It needs a [connected AI](#connect-an-ai), and the panel says how to connect one.
 The model must be able to use tools.
 
 It looks things up on your server and in these docs, which come with Shortlist, and links the page it used. You
@@ -109,8 +134,9 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
 [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
-**Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
-AI web search, AI names similar titles, the email, Movie night and posters.
+**Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
+topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
+OpenAI or Gemini key.
 
 1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
 2. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, which is expected.
@@ -138,7 +164,7 @@ Settings **Test** button warns below 16,384 when it can read the window. Set
 ### Exa, SearXNG or Keenable?
 
 - **Exa** returns page text, about 800 characters per result, so the model reads more about each
-  title. It also works with the provider set to **None**. The free tier covers about 1,000 searches a
+  title. It also works with no AI connected. The free tier covers about 1,000 searches a
   month, and it bills per search beyond that.
 - **SearXNG** returns short snippets and needs an AI provider to read them. There is no account or key,
   and it costs nothing.
@@ -212,8 +238,7 @@ In the editor, **Advanced: how the AI is instructed** shows what the AI is told 
 guidance. Below it are the tokens the row has used. **Pause AI for this row** stops the spend, and the
 row keeps filling from its saved theme.
 
-Writing the list needs an AI provider (**Settings → Connections → AI provider**) or a
-[ChatGPT plan](#use-your-chatgpt-plan). With neither, you can still edit its tags,
+Writing the list needs a [connected AI](#connect-an-ai). Without one, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
 
 ### Naming an AI row
@@ -305,7 +330,7 @@ works at once, unless the row's AI is paused. A scheduled run doesn't build a ro
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
 To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
-**Settings → Connections → AI provider**.
+the OpenRouter, API key or own server card under **Settings → Connections**.
 
 #### What the AI can look at
 

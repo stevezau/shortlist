@@ -62,8 +62,8 @@ beforeEach(() => {
 });
 
 it.each([
-  ["Add more rows", "/rows/new"],
-  ["Set up requests", "/settings#requests"],
+  ["Open Rows", "/rows"],
+  ["Set up requests", "/settings/requests#requests"],
   ["Go to dashboard", "/"],
 ])("%s lands on %s", async (button, path) => {
   openFinishedWizard();
@@ -78,7 +78,7 @@ it("stays in the wizard and says why when the server refuses to finish setup", a
   vi.mocked(api.putSetupState).mockRejectedValue(new ApiError(409, "No people are synced yet."));
   openFinishedWizard();
 
-  await userEvent.click(await screen.findByRole("button", { name: "Add more rows" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Open Rows" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("No people are synced yet.");
   expect(where()).toBe("/setup");

@@ -33,8 +33,6 @@ export interface CuratorProviderInfo {
   urlPlaceholder?: string;
   /** Where the owner gets an API key (the wizard links to its host). */
   keyUrl?: string;
-  /** One-line cost/what-it-is blurb for the wizard's provider cards. */
-  cost: string;
 }
 
 export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
@@ -48,7 +46,6 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://console.anthropic.com/settings/keys",
-    cost: "Costs more than OpenAI or Gemini. Needs your API key.",
   },
   {
     id: "openai",
@@ -62,7 +59,6 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://platform.openai.com/api-keys",
-    cost: "Among the cheaper hosted options. Needs your API key.",
   },
   {
     id: "google",
@@ -74,7 +70,6 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://aistudio.google.com/apikey",
-    cost: "Among the cheaper hosted options. Needs your API key.",
   },
   {
     // ONE entry for every self-hosted runtime: Ollama, llama.cpp, LM Studio, vLLM, LocalAI — and
@@ -87,12 +82,11 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: false,
     optionalKey: true,
     keyHint:
-      "Only needed for a hosted gateway like ollama.com or OpenRouter. Leave blank for a server on your own network.",
+      "Only needed for a hosted gateway like ollama.com. Leave blank for a server on your own network.",
     needsUrl: true,
     urlKey: "curator.openai_base_url",
     urlLabel: "Server URL",
     urlPlaceholder: "http://localhost:11434",
-    cost: "Any OpenAI-compatible server (Ollama, LM Studio, vLLM, OpenRouter). Needs its URL.",
   },
   {
     id: "none",
@@ -101,9 +95,55 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     defaultModel: "",
     needsKey: false,
     needsUrl: false,
-    cost: "Free. Ranks by how often, how well rated and how recently each title was watched.",
   },
 ];
+
+/** How the AI beside the ChatGPT plan is connected, which is what setup and Settings offer. */
+export type AiKind = "none" | "key" | "openrouter" | "server";
+
+function isOpenRouter(url: string): boolean {
+  try {
+    const { hostname } = new URL(url.includes("://") ? url : `https://${url}`);
+    return hostname === "openrouter.ai" || hostname.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+}
+
+export function aiKind(settings: Settings): AiKind {
+  const provider = settingString(settings, "curator.provider");
+  if (provider === "openai_compatible")
+    return isOpenRouter(settingString(settings, "curator.openai_base_url")) ? "openrouter" : "server";
+  return findProvider(provider)?.needsKey ? "key" : "none";
+}
+
+/** The choices setup and Settings both offer: one name each, and each screen's line about it. */
+export const AI_CHOICES = {
+  chatgpt: {
+    title: "ChatGPT plan",
+    setup: "Use the plan you already pay for. It covers Ask Shortlist and AI rows that are the same for everyone.",
+    settings: "Used for Ask Shortlist and AI rows that are the same for everyone.",
+  },
+  openrouter: {
+    title: "OpenRouter",
+    setup: "One sign-in for Claude, GPT, Gemini and Grok models. You pay OpenRouter for what you use.",
+    settings: "One sign-in for Claude, GPT, Gemini and Grok models. Adds a list for each person. You pay for what you use.",
+  },
+  key: {
+    title: "API key",
+    setup: "From Claude, OpenAI or Gemini. It covers the most, and you pay them for what you use.",
+    settings: "From Claude, OpenAI or Gemini. Adds a list for each person and AI web search. OpenAI and Gemini also draw AI posters.",
+  },
+  server: {
+    title: "Your own AI server",
+    setup: "Ollama, LM Studio or vLLM. Needs its address.",
+    settings: "Used instead of OpenRouter or an API key.",
+  },
+  none: {
+    title: "No AI for now",
+    setup: "Everyone still gets their own rows. You can connect one later in Settings.",
+  },
+} as const;
 
 /** Look a provider up by its stored `curator.provider` id. */
 export function findProvider(id: string): CuratorProviderInfo | undefined {

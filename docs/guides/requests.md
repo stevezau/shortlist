@@ -12,7 +12,8 @@ doesn't have, then requests the best few.
 
 Set it up under **Settings → Requests**:
 
-1. Turn on **Find missing titles**.
+1. Turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
+   **Switch on requests**.
 2. Under **Where requests go**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -20,9 +21,10 @@ Set it up under **Settings → Requests**:
    under _Settings → General_), then press **Test** and save. Radarr v3+ and Sonarr v4+ work, and each
    must be reachable from the Shortlist container.
 4. Back on **Requests**, pick a **Quality** profile and a **Save to** folder for each.
-5. Under **Approval**, **Send the strongest titles automatically** is on: titles that clear both the
-   demand and rating minimums are sent, and the rest wait in your **Requests** inbox. Turn it off to
-   approve everything yourself. **Most to send automatically in one run** caps both apps together.
+5. Under **Approval**, **Send the strongest titles automatically** is on if you chose **Send them for me**:
+   titles that clear both the demand and rating minimums are sent, and the rest wait in your **Requests**
+   inbox. Off, you approve everything yourself. **Most to send automatically in one run** caps both apps
+   together.
 6. Set **Rules for every request**, the minimum a title must clear to be requested at all: the rating source,
    minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
    judged by its first-air year). IMDb, Rotten Tomatoes, Metacritic and Trakt scores come from

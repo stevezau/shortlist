@@ -50,10 +50,15 @@ To stop the weekly check, turn off **Weekly suggestions** under **Settings → S
 **Rows → Suggest rows** suggests rows for your server. Setup shows the same screen.
 
 1. Say who uses your server and what they would like to find. Both are already answered for you.
-2. **Remove** any row you don't want, then press **Show me real titles**. Shortlist does a dry run and shows one
-   person's rows. Pick someone else from **Person**.
-3. Press **Put these rows on Plex**. In setup the button is **Use these rows**, and they go on Plex at the
+2. Under **Posters**, keep **Shortlist’s** text posters or pick **Plex’s own**.
+3. **Remove** any row you don't want. Each row says how many titles it holds and how often they change.
+4. Press **Show me real titles**. Shortlist does a dry run and shows one person's rows. Pick someone else from
+   **Person**.
+5. Press **Put these rows on Plex**. In setup the button is **Use these rows**, and they go on Plex at the
    first run.
+
+In setup you can skip the preview: press **Use the suggested rows**, or **Use these rows** once you change
+something.
 
 The preview leaves out an AI row's titles: the AI makes its list when the row is first built. **Show me now**
 makes one straight away, and uses AI tokens.

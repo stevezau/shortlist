@@ -8,6 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 **Upgrade notes.**
 
+- Each text poster is drawn again on its row's next run. A row whose title the poster font can't draw keeps the picture it has: to get Plex's own back, set **Poster** to **Plex default**.
 - Weekly row suggestions are on after the upgrade, and so is the **Similar titles in your library** source unless you saved your own list of where picks come from.
 - The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the clips for a **Titles to ask for** row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
@@ -22,6 +23,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account, paying for what you use.
+- After setup, **Good things to do next** and a **Get more from Shortlist** list on the Dashboard show what is left to set up. Hide any item, or the whole list.
 - **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person still needs an API key.
 - **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country, year and length, sorts the results, and shows each title’s length and its IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7” or “films under 90 minutes”.
@@ -75,7 +78,9 @@ All notable changes to this project are documented here. This project follows
 - The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.
 - Under Settings → Defaults, **Title sources** is now **Where picks come from** and the sources have plainer names, such as **Similar titles (TMDB)** and **AI names similar titles**.
 - **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
-- The AI provider has its own card under **Settings → Connections**, apart from AI web search.
+- AI has its own group under **Settings → Connections**, with the same choices as setup: ChatGPT plan, OpenRouter, API key, your own AI server or none.
+- Choosing rows in setup takes one press with **Use the suggested rows**. Choose Shortlist's posters or Plex's own, and see how many titles each row holds and how often they change. Rows made there change some titles every night unless the row says otherwise.
+- Switching on **Find missing titles** asks whether to **Ask me first** or **Send them for me**.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
 - The **Movie night** row template is now called **Weekly films**. Rows you already made keep their name.
@@ -204,6 +209,8 @@ All notable changes to this project are documented here. This project follows
 - A failed webhook test says what to check instead of showing a Python error.
 - A schedule that can never run, such as 31 February, is refused.
 - Emoji in the title of a text poster no longer come out as empty boxes.
+- A text poster no longer shows empty boxes for letters its font can't draw, such as Chinese or Arabic: the subtitle is left out, or the row gets no poster.
+- The bar above a text poster's title is centred.
 
 ### Security
 

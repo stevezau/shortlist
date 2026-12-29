@@ -53,7 +53,9 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absu
 _OPENAI_SIZE = "1024x1536"
 _GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
-_TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: drawn in Noto Sans.
+# 2: a word wider than the poster is broken. 3: drawn in Noto Sans. 4: the bar is centred, and a line the font can't
+# draw is left out.
+_TEXT_RENDERER_VERSION = 4
 # Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
 # and Cyrillic.
 _FONT_PATH = Path(__file__).resolve().parent.parent.parent / "fonts" / "NotoSans-Regular.ttf"
@@ -342,12 +344,33 @@ def poster_font(size: int):
     return ImageFont.truetype(str(_FONT_PATH), size)
 
 
+def _font_can_draw(text: str) -> bool:
+    """Whether the poster font has a glyph for every character of ``text``."""
+    font = poster_font(48)
+
+    def drawn(char: str) -> tuple[tuple[int, int], bytes]:
+        mask = font.getmask(char)
+        return mask.size, bytes(mask)
+
+    # Pillow draws a character the font lacks as the font's "missing" box, which is what U+FFFF gives.
+    missing = drawn("\uffff")
+    return all(drawn(char) != missing for char in set(text) if not char.isspace())
+
+
+def title_unreadable(title: str) -> bool:
+    """Whether a row's text poster can't be drawn because of its title, with the preview's sample values filled in."""
+    return not _font_can_draw(without_emoji(_sample_text(title)))
+
+
 def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:
     """Draw title and subtitle over a gradient, or over ``artwork``, with Pillow.
 
     A gradient's colours are derived deterministically from the text + style, so a given poster looks the same
     every time and different posters look different. Over artwork, a blank title draws nothing in its place.
-    Returns PNG bytes, or None if Pillow is absent.
+    A line with a character the font lacks is left out.
+
+    Returns:
+        PNG bytes, or None if Pillow is absent, or if the title can't be drawn and there is no artwork.
     """
     try:
         from PIL import ImageDraw
@@ -356,6 +379,15 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
         return None
 
     title, subtitle = without_emoji(title), without_emoji(subtitle)
+    if not _font_can_draw(subtitle):
+        logger.info("the poster font can't draw this subtitle, so the poster goes without it")
+        subtitle = ""
+    if not _font_can_draw(title):
+        if not artwork:
+            logger.info("the poster font can't draw this title, so the row keeps Plex's own picture")
+            return None
+        logger.info("the poster font can't draw this title, so the artwork goes without it")
+        title = ""
     if not artwork:
         title = title or "Picked for You"
     if artwork:
@@ -380,7 +412,8 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
     y = int(_POSTER_H * 0.62) - block_h // 2  # sit the text in the lower-middle, like a movie poster
 
     if title_lines or subtitle_lines:  # a subtle accent bar above the title
-        draw.rectangle([margin, y - 34, margin + 120, y - 26], fill=(255, 255, 255))
+        left = (_POSTER_W - 120) // 2
+        draw.rectangle([left, y - 34, left + 119, y - 26], fill=(255, 255, 255))
     for line in title_lines:
         _centered_line(draw, line, title_font, y, _POSTER_W, (245, 245, 250))
         y += title_h

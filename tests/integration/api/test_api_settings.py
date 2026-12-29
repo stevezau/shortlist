@@ -13,10 +13,10 @@ from fastapi.testclient import TestClient
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
-from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import Job, Setting, User
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES
+from shortlist.server.services.settings.connection_results import TESTED_SERVICE
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
 from tests.log_support import captured_messages
@@ -1222,10 +1222,10 @@ class TestAFailedTestIsAFinishedSentence:
 
     def test_a_cut_off_body_full_of_backslashes_is_read_at_once(self):
         """Sixty thousand of them: a pattern that backtracks would hold up every request for minutes."""
-        from shortlist.server.api.settings import _without_body
+        from shortlist.server.services.settings.connection_results import without_body
 
         started = time.monotonic()
-        assert _without_body('Tautulli: {"message": "' + "dir\\\\" * 15_000) == "Tautulli"
+        assert without_body('Tautulli: {"message": "' + "dir\\\\" * 15_000) == "Tautulli"
         assert time.monotonic() - started < 2
 
     def test_a_refused_address_is_named_in_words_not_by_setting_key(self, client: TestClient):
@@ -1235,7 +1235,7 @@ class TestAFailedTestIsAFinishedSentence:
         assert response.json()["detail"] == "The Tautulli address must start with http:// or https://"
 
     def test_every_testable_service_has_a_name(self):
-        assert set(_TESTED_SERVICE) == TESTABLE_SERVICES
+        assert set(TESTED_SERVICE) == TESTABLE_SERVICES
 
 
 class TestSettingsThatDoRealWork:
@@ -1402,9 +1402,19 @@ def test_ai_instructions_setting_accepts_text_up_to_2000_characters(client: Test
     ],
 )
 def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, expected: str):
-    from shortlist.server.api.settings import _test_failure
+    from shortlist.server.services.settings.connection_results import failure_sentence
 
     error = RuntimeError("Error code: 404")
     error.status_code = 404
 
-    assert _test_failure("llm", "", error, provider) == expected
+    assert failure_sentence("llm", "", error, provider) == expected
+
+
+def test_the_dashboard_items_the_owner_hid_are_saved_and_bounded(client):
+    assert client.get("/api/settings").json()["dashboard.guide_hidden"] == []
+
+    saved = client.put("/api/settings", json={"values": {"dashboard.guide_hidden": ["ai", "email"]}})
+
+    assert saved.json()["dashboard.guide_hidden"] == ["ai", "email"]
+    refused = client.put("/api/settings", json={"values": {"dashboard.guide_hidden": ["a"] * 21}})
+    assert refused.status_code == 422

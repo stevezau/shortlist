@@ -31,7 +31,7 @@ def test_curator_model_field_is_a_real_dropdown(page: Page, app: ShortlistApp, m
     _stub_models(monkeypatch)
 
     page.goto("/settings")
-    card = page.get_by_test_id("connection-llm")
+    card = page.get_by_test_id("connection-ai-key")
     expect(card).to_be_visible(timeout=LOAD)
     card.get_by_role("button", name="Edit").click()
 
@@ -55,7 +55,7 @@ def test_switching_provider_relists_models_from_the_entered_key(page: Page, app:
     _stub_models(monkeypatch)
 
     page.goto("/settings")
-    card = page.get_by_test_id("connection-llm")
+    card = page.get_by_test_id("connection-ai-key")
     card.get_by_role("button", name="Edit").click()
     select = card.get_by_label("Model (blank")
     expect(select.get_by_role("option", name="claude-sonnet-5")).to_have_count(1, timeout=LOAD)

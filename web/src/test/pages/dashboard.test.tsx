@@ -693,3 +693,37 @@ describe("the dashboard while a run of everything is going", () => {
     expect(screen.queryByRole("link", { name: "See the run" })).toBeNull();
   });
 });
+
+vi.mock("@/components/guide/guide-card", () => ({ GuideCard: () => <p>guide card</p> }));
+
+describe("the guide card", () => {
+  beforeEach(() => {
+    getRuns.mockResolvedValue([]);
+    getSchedule.mockResolvedValue({ jobs: [] });
+    getPrivacyStatus.mockResolvedValue(privacy());
+    getUsers.mockResolvedValue([]);
+    listCollections.mockResolvedValue([]);
+  });
+
+  const page = () =>
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+  it("shows once there has been a run", async () => {
+    getReport.mockResolvedValue(report());
+    page();
+    expect(await screen.findByText("guide card")).toBeInTheDocument();
+  });
+
+  it("waits for the first run", async () => {
+    getReport.mockResolvedValue(NO_RUN);
+    page();
+    expect(await screen.findByRole("heading", { name: "Build everyone’s rows for the first time" })).toBeInTheDocument();
+    expect(screen.queryByText("guide card")).not.toBeInTheDocument();
+  });
+});

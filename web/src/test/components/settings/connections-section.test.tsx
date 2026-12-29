@@ -9,7 +9,9 @@ import { findProvider } from "@/lib/providers";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, resetSettings, testConnection, getRuns } = vi.hoisted(() => ({
+const { putSettings, resetSettings, testConnection, getRuns, getCuratorModels, finishOpenRouter } = vi.hoisted(() => ({
+  getCuratorModels: vi.fn((_body: unknown) => Promise.resolve({ provider: "openai_compatible", models: [] as string[] })),
+  finishOpenRouter: vi.fn((_code: string) => Promise.resolve({ ok: true, message: "ok" })),
   resetSettings: vi.fn((_keys: string[]) => Promise.resolve({} as Settings)),
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
   testConnection: vi.fn((_service: string) =>
@@ -25,6 +27,9 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     resetSettings: (keys: string[]) => resetSettings(keys),
     testConnection: (service: string) => testConnection(service),
     getRuns: () => getRuns(),
+    getCuratorModels: (body: unknown) => getCuratorModels(body),
+    startOpenRouterSignIn: () => Promise.resolve({ url: "https://openrouter.ai/auth" }),
+    finishOpenRouterSignIn: (code: string) => finishOpenRouter(code),
     getChatGpt: () => Promise.resolve({ status: "signed_out", email: "", model: "", background: false }),
   },
 }));
@@ -53,25 +58,122 @@ describe("ConnectionsSection", () => {
     getRuns.mockResolvedValue([]);
   });
 
-  it("lists Ask Shortlist among what uses AI", async () => {
+  it("says the AI choices are setup's, and that the ChatGPT plan goes alongside", async () => {
     renderSection({ "curator.provider": "none" });
     await act(async () => {});
 
     expect(
-      screen.getByText("Optional. Ask Shortlist, AI rows, AI posters, AI web search and AI names similar titles use it."),
+      screen.getByText("The same choices as setup. You can use your ChatGPT plan together with one of the others."),
     ).toBeInTheDocument();
   });
 
-  it("says Not set up for the AI card when the provider is None, never a green Connected", async () => {
+  it("offers each way of connecting and tests none while no AI is connected", async () => {
     renderSection({ "curator.provider": "none" });
-    const card = screen.getByTestId("connection-llm");
+    const card = within(screen.getByTestId("connection-llm"));
     await act(async () => {});
 
-    expect(within(card).getByText("Not set up")).toBeInTheDocument();
-    expect(within(card).queryByText("Connected")).not.toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: /^Test$/ })).not.toBeInTheDocument();
+    expect(card.getByText("Not connected")).toBeInTheDocument();
+    expect(card.getAllByText("Not added")).toHaveLength(2);
+    for (const name of ["Continue with OpenRouter", "Add a key", "Add a server"]) {
+      expect(card.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(card.queryByRole("button", { name: /^Test$/ })).not.toBeInTheDocument();
+    expect(card.queryByText(/This replaces/)).not.toBeInTheDocument();
     expect(testConnection).not.toHaveBeenCalledWith("llm");
-    expect(testConnection).not.toHaveBeenCalledWith("exa");
+  });
+
+  describe("one AI connection at a time", () => {
+    const openRouter = {
+      "curator.provider": "openai_compatible",
+      "curator.openai_base_url": "https://openrouter.ai/api/v1",
+      "curator.api_key": "•••••",
+      "curator.model": "~openai/gpt-luna-latest",
+    };
+
+    beforeEach(() => getCuratorModels.mockClear());
+
+    it("shows OpenRouter in use, and says beside the others that they replace it", async () => {
+      renderSection(openRouter);
+      const inUse = within(screen.getByTestId("connection-openrouter"));
+
+      expect(await inUse.findByText("Connected")).toBeInTheDocument();
+      expect(inUse.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(inUse.getByRole("button", { name: "Remove OpenRouter connection" })).toBeInTheDocument();
+      for (const id of ["connection-ai-key", "connection-ai-server"]) {
+        expect(within(screen.getByTestId(id)).getByText("This replaces OpenRouter.")).toBeInTheDocument();
+      }
+    });
+
+    it("removes everything the connection saved", async () => {
+      renderSection(openRouter);
+      await userEvent.click(screen.getByRole("button", { name: "Remove OpenRouter connection" }));
+      await userEvent.click(screen.getByRole("button", { name: /^Remove$/ }));
+
+      await waitFor(() =>
+        expect(resetSettings).toHaveBeenCalledWith([
+          "curator.provider",
+          "curator.model",
+          "curator.agent_model",
+          "curator.api_key",
+          "curator.openai_base_url",
+        ]),
+      );
+    });
+
+    it("never gives a newly added server the saved key, to list models or on Save", async () => {
+      renderSection(openRouter);
+      const card = within(screen.getByTestId("connection-ai-server"));
+      await userEvent.click(card.getByRole("button", { name: "Add a server" }));
+      expect(card.getByText("This replaces OpenRouter.")).toBeInTheDocument();
+      expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(card.getByLabelText("API key (optional)")).toHaveValue("");
+      expect(card.queryByText(/server address changed/)).not.toBeInTheDocument();
+
+      await userEvent.type(card.getByLabelText("Server URL"), "http://box:11434");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      });
+      expect(getCuratorModels).not.toHaveBeenCalled();
+      await userEvent.click(card.getByRole("button", { name: "Save" }));
+
+      expect(putSettings).toHaveBeenCalledWith({
+        "curator.provider": "openai_compatible",
+        "curator.openai_base_url": "http://box:11434",
+        "curator.api_key": "",
+        "curator.model": "",
+        "curator.agent_model": "",
+      });
+    });
+
+    it("needs a key before an API key connection can take over", async () => {
+      renderSection(openRouter);
+      const card = within(screen.getByTestId("connection-ai-key"));
+      await userEvent.click(card.getByRole("button", { name: "Add a key" }));
+      await userEvent.click(card.getByRole("button", { name: "OpenAI" }));
+      expect(card.getByRole("button", { name: "Save" })).toBeDisabled();
+
+      await userEvent.type(card.getByLabelText("API key"), "sk-new");
+      await userEvent.click(card.getByRole("button", { name: "Save" }));
+
+      expect(putSettings).toHaveBeenCalledWith({
+        "curator.provider": "openai",
+        "curator.api_key": "sk-new",
+        "curator.model": "",
+        "curator.agent_model": "",
+      });
+    });
+
+    it("signs in to OpenRouter from Settings, saying what it replaces first", async () => {
+      renderSection({ "curator.provider": "anthropic", "curator.api_key": "•••••" });
+      const card = within(screen.getByTestId("connection-openrouter"));
+      expect(card.getByText("This replaces Claude.")).toBeInTheDocument();
+
+      await userEvent.click(card.getByRole("button", { name: "Continue with OpenRouter" }));
+      await userEvent.click(await card.findByLabelText("Paste the code OpenRouter shows you"));
+      await userEvent.paste("the-code");
+
+      await waitFor(() => expect(finishOpenRouter).toHaveBeenCalledWith("the-code"));
+    });
   });
 
   describe("the Webhook card", () => {
@@ -407,8 +509,8 @@ describe("ConnectionsSection", () => {
       async (backend) => {
         renderSection({ "llm_web.search_provider": backend });
         const ai = screen.getByTestId("connection-llm");
-        await userEvent.click(within(ai).getByRole("button", { name: /set up/i }));
-        for (const name of ["None", "Claude", "OpenAI", "Gemini", /Local/i]) {
+        await userEvent.click(within(ai).getByRole("button", { name: "Add a key" }));
+        for (const name of ["Claude", "OpenAI", "Gemini"]) {
           expect(within(ai).getByRole("button", { name })).not.toHaveAttribute("aria-disabled", "true");
         }
       },
@@ -417,7 +519,7 @@ describe("ConnectionsSection", () => {
     it("keeps the provider out of the web search card, and the search backend out of the provider's", async () => {
       renderSection({});
       const ai = screen.getByTestId("connection-llm");
-      await userEvent.click(within(ai).getByRole("button", { name: /set up/i }));
+      await userEvent.click(within(ai).getByRole("button", { name: "Add a key" }));
       expect(within(ai).getByRole("group", { name: "AI provider" })).toBeInTheDocument();
       expect(within(ai).queryByRole("group", { name: "Where to search" })).not.toBeInTheDocument();
       const web = screen.getByTestId("connection-web");

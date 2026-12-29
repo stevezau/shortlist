@@ -1329,6 +1329,11 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
         logger.warning("poster preview failed (mode {!r}, {})", mode, type(exc).__name__)
         reason = missing_model if poster_service.is_missing_model(exc) else f"({type(exc).__name__})"
         raise HTTPException(status_code=502, detail=f"couldn't generate a preview. {reason}") from exc
+    if not image and poster_service.preview_engine(mode) == "text" and poster_service.title_unreadable(body.title):
+        raise HTTPException(
+            status_code=422,
+            detail="The poster font can't draw some letters in this title, so the row keeps Plex's own picture.",
+        )
     if not image:
         raise HTTPException(status_code=502, detail="couldn't produce a poster image")
     return Response(image, media_type="image/png")

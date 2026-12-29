@@ -1361,6 +1361,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(_effect(Effect.LOCAL_STATE, EffectTiming.IMMEDIATE, "Changes only the owner's local alert state."),),
     ),
     _setting(
+        "dashboard.guide_hidden",
+        "Hidden Dashboard suggestions",
+        "Internal IDs of the Get more from Shortlist items the owner hid.",
+        SettingGroup.SYSTEM,
+        assistant_writable=False,
+        effects=(_effect(Effect.LOCAL_STATE, EffectTiming.IMMEDIATE, "Changes only what the Dashboard lists."),),
+    ),
+    _setting(
         "runs.retention",
         "Run-history retention",
         "Months of detailed run and per-person trace history to retain; zero keeps it forever.",

@@ -4,7 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, apiErrorMessage } from "@/lib/api";
 import { queryKeys, useRefreshRowsAndSettings, useRun } from "@/lib/queries";
 import { toInput } from "@/lib/rows/collections";
-import { previewIds, type PlannedRow, type PreparedRow, type RowId } from "@/lib/rows/row-wizard";
+import {
+  previewIds,
+  shortlistPoster,
+  takesSetupDefaults,
+  type PlannedRow,
+  type PreparedRow,
+  type RowId,
+} from "@/lib/rows/row-wizard";
 import type { Collection, CollectionBody, RunRequest, User } from "@/lib/types";
 
 export function useWizardFacts() {
@@ -31,6 +38,27 @@ async function drop(id: number): Promise<void> {
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
+}
+
+export interface SetupDefaults {
+  /** Picked for You's name template, as just saved. */
+  pickedName: string;
+  posters: boolean;
+}
+
+/**
+ * Gives the Picked for You every server starts with what a new row gets. Read again first: its name may have
+ * just been saved, and a row the owner has set up is left alone.
+ */
+async function withSetupDefaults(row: Collection, { pickedName, posters }: SetupDefaults): Promise<Collection> {
+  const now = (await api.listCollections()).find((one) => one.id === row.id);
+  if (!now) return row;
+  if (!takesSetupDefaults(now)) return now;
+  return api.updateCollection(now.id, {
+    name: now.name,
+    refresh_days: 1,
+    ...(posters ? { poster: shortlistPoster(pickedName, now.build === "shared") } : {}),
+  });
 }
 
 /**
@@ -149,10 +177,26 @@ export function useRowWizard() {
   });
 
   const confirm = useMutation({
-    mutationFn: async ({ prepared, run }: { prepared: PreparedRow[]; run: boolean }) => {
+    mutationFn: async ({
+      prepared,
+      run,
+      setupDefaults,
+    }: {
+      prepared: PreparedRow[];
+      run: boolean;
+      /** Sent by setup only: nowhere else is a row that already exists changed. */
+      setupDefaults?: SetupDefaults;
+    }) => {
       confirming.current = true;
       try {
         for (const one of prepared) {
+          if (setupDefaults && one.row.id === "picked" && one.row.existing) {
+            try {
+              one.collection = await withSetupDefaults(one.collection, setupDefaults);
+            } catch (error) {
+              throw rowError("set up", one.row.title, error);
+            }
+          }
           if (one.collection.enabled) continue;
           try {
             one.collection = await api.updateCollection(one.collection.id, {

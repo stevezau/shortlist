@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { NextSteps } from "@/components/guide/next-steps";
 import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/runs/run-privacy";
@@ -300,7 +301,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             onlyTheOwner(usersQuery.data)
               ? "You see your rows on your Home screen next time you open Plex."
               : "Each person sees their rows on their Home screen next time they open Plex."
-          } Rows then update ${NIGHTLY}.${anySkipped ? " Skipped people are listed in the results." : ""}`
+          } Some titles change ${NIGHTLY.replace("every day", "every night")}.${anySkipped ? " Skipped people are listed in the results." : ""}`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
@@ -423,27 +424,8 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             <Button onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
               {failed ? "Finish setup anyway" : "Go to dashboard"}
             </Button>
-            {!failed && (
-              <>
-                <button
-                  type="button"
-                  className="text-sm text-muted-foreground hover:text-foreground"
-                  disabled={finish.isPending}
-                  onClick={() => finish.mutate("/rows/new")}
-                >
-                  Add more rows
-                </button>
-                <button
-                  type="button"
-                  className="text-sm text-muted-foreground hover:text-foreground"
-                  disabled={finish.isPending}
-                  onClick={() => finish.mutate("/settings#requests")}
-                >
-                  Set up requests
-                </button>
-              </>
-            )}
           </div>
+          {!failed && <NextSteps onGo={(to) => finish.mutate(to)} disabled={finish.isPending} />}
         </div>
       )}
 
@@ -463,7 +445,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   isTerminalStage(p.stage)
                 );
               });
-            return (
+            const results = (
               <div className="space-y-3">
                 {!finished && allUsersDone && (
                   <p
@@ -510,6 +492,17 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   </p>
                 )}
               </div>
+            );
+            if (!finished) return results;
+            // Folded once it went well: what to do next matters more than a list of who got what.
+            return (
+              <details open={failed || stopped} className="space-y-3">
+                <summary className="flex cursor-pointer flex-wrap justify-between gap-2 text-sm font-medium">
+                  <span>What each person got</span>
+                  <span className="text-muted-foreground">{people(enabled.length)}</span>
+                </summary>
+                <div className="pt-3">{results}</div>
+              </details>
             );
           }}
         </QueryBoundary>

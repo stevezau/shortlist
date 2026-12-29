@@ -27,6 +27,7 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
   const [choice, setChoice] = useState<TemplateChoice>("static");
   const [customTpl, setCustomTpl] = useState("✨ Fresh picks");
   const [rowSize, setRowSize] = useState(ROW_SIZE_DEFAULT);
+  const [changed, setChanged] = useState(false);
   const customId = useId();
 
   // Re-entering this step (Back/Next) remounts it — the wizard swaps the component per step — so
@@ -86,7 +87,10 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
               <button
                 key={option.id}
                 type="button"
-                onClick={() => setChoice(option.id)}
+                onClick={() => {
+                  setChoice(option.id);
+                  setChanged(true);
+                }}
                 aria-pressed={choice === option.id}
                 className={cn(
                   "flex min-h-18 items-start gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -113,7 +117,10 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
             <Input
               id={customId}
               value={customTpl}
-              onChange={(event) => setCustomTpl(event.target.value)}
+              onChange={(event) => {
+                setCustomTpl(event.target.value);
+                setChanged(true);
+              }}
               aria-invalid={nameMissing}
             />
             {nameMissing && <p className="text-xs text-destructive-text">Enter a name</p>}
@@ -125,7 +132,10 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
                   variant="outline"
                   size="sm"
                   aria-label={`Add ${emoji}`}
-                  onClick={() => setCustomTpl((current) => `${current}${emoji}`)}
+                  onClick={() => {
+                    setCustomTpl((current) => `${current}${emoji}`);
+                    setChanged(true);
+                  }}
                 >
                   {emoji}
                 </Button>
@@ -139,7 +149,14 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
           </div>
         )}
 
-        <RowSizeField value={rowSize} onChange={setRowSize} presets={[10, 15, 20]} />
+        <RowSizeField
+          value={rowSize}
+          onChange={(size) => {
+            setRowSize(size);
+            setChanged(true);
+          }}
+          presets={[10, 15, 20]}
+        />
 
         <section aria-label="Preview" className="overflow-hidden rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b px-5 py-4">
@@ -168,6 +185,8 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
       setup={{
         pickedName: template,
         save: saveChoices,
+        rowSize,
+        changed,
         blocked: nameMissing || settings.isFetching || settings.isError,
         extra: (
           <>

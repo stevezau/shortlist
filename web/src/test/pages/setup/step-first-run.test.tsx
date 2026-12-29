@@ -8,12 +8,14 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 import { testClient } from "@/test/support/render-app";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[], person: {} as object }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[], person: {} as object, settings: {} as object, chatgpt: "signed_out" }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: (body: unknown) => state.start(body), listCollections: async () => state.rows },
 }));
 vi.mock("@/lib/queries", () => ({
+  useSettings: () => ({ data: state.settings }),
+  useChatGpt: () => ({ data: { status: state.chatgpt } }),
   useUsers: () => ({ data: state.usersUnread ? undefined : [
     { id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true, ...state.person },
     ...(state.kid ? [{ id: 2, slug: "kid", username: "kid", display_name: "Kid", enabled: true, restricted: true, restriction_profile: "older_kid" }] : []),
@@ -32,7 +34,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.person = {}; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.person = {}; state.settings = {}; state.chatgpt = "signed_out"; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -92,7 +94,7 @@ it("shows why a failed run failed and still lets setup finish", () => {
   mount(42);
   expect(screen.getByText("Plex refused the write")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Finish setup anyway" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Add more rows" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open Rows" })).not.toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "The run needs attention" }));
 });
 it("says a stopped run stopped, without claiming who stopped it or that its rows are live", () => {
@@ -229,7 +231,7 @@ it("says why setup could not be finished, and stays on the step", async () => {
   const complete = vi.fn().mockRejectedValue(new Error("No people are synced yet."));
   render(<QueryClientProvider client={testClient()}><MemoryRouter initialEntries={["/setup"]}><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /><Location /></MemoryRouter></QueryClientProvider>);
 
-  await userEvent.click(screen.getByRole("button", { name: "Add more rows" }));
+  await userEvent.click(screen.getByRole("button", { name: "Open Rows" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish setup. Try again.");
   expect(screen.getByTestId("location")).toHaveTextContent("/setup");
@@ -311,4 +313,48 @@ it("offers no build when nobody is switched on", () => {
   expect(screen.getByText("No one is switched on yet")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Build my rows" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
+});
+
+const results = () => screen.getByText("What each person got").closest("details")!;
+
+it("offers what to do next, and each button finishes setup and goes there", async () => {
+  state.run = { id: 42, status: "ok", users: [] };
+  const complete = vi.fn().mockResolvedValue(undefined);
+  render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
+
+  expect(screen.getByRole("heading", { name: "Good things to do next" })).toBeInTheDocument();
+  for (const name of ["Open Rows", "Set up requests", "Connect an AI"]) {
+    await userEvent.click(screen.getByRole("button", { name }));
+  }
+  expect(complete.mock.calls.map(([to]) => to)).toEqual(["/rows", "/settings/requests#requests", "/settings/connections#connections-ai"]);
+});
+
+it.each([
+  ["a provider", { "curator.provider": "openai" }, "signed_out"],
+  ["a ChatGPT plan", {}, "connected"],
+])("does not suggest connecting an AI with %s already", (_, settings, chatgpt) => {
+  state.run = { id: 42, status: "ok", users: [] };
+  state.settings = settings;
+  state.chatgpt = chatgpt;
+  mount(42);
+  expect(screen.getByRole("button", { name: "Open Rows" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Connect an AI" })).not.toBeInTheDocument();
+});
+
+it.each([
+  ["ok", {}, false],
+  ["error", {}, true],
+  ["aborted", {}, true],
+  ["ok", { privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: [], unchecked: [], write_failed: ["sam"], left_alone: [] } }, false],
+])("folds what each person got after a run that ended %s %o: open %s", (status, extra, open) => {
+  state.run = { id: 42, status, users: [], ...extra };
+  mount(42);
+  expect(results().open).toBe(open);
+});
+
+it("folds nothing and suggests nothing while the run is going", () => {
+  state.run = { id: 42, status: "running", users: [] };
+  mount(42);
+  expect(screen.queryByText("What each person got")).not.toBeInTheDocument();
+  expect(screen.queryByText("Good things to do next")).not.toBeInTheDocument();
 });

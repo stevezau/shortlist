@@ -13,6 +13,7 @@ REFERENCE = Path(__file__).resolve().parents[4] / "docs" / "reference"
 
 # State Shortlist keeps about itself (wizard progress, dismissed alerts). No owner sets these.
 INTERNAL_SETTINGS = {
+    "dashboard.guide_hidden",
     "notifications.dismissed",
     "setup.completed",
     "setup.state",

@@ -1320,6 +1320,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/openrouter/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign In */
+        post: operations["sign_in_api_openrouter_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/openrouter/sign-in/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign In Finish */
+        post: operations["sign_in_finish_api_openrouter_sign_in_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/picks/{rating_key}/poster": {
         parameters: {
             query?: never;
@@ -7841,6 +7875,30 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** OpenRouterSignInFinishIn */
+        OpenRouterSignInFinishIn: {
+            /** Code */
+            code: string;
+        };
+        /**
+         * OpenRouterSignInFinishOut
+         * @description The saved sign-in was tested: ``message`` is the same sentence the AI Test button shows.
+         */
+        OpenRouterSignInFinishOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** OpenRouterSignInOut */
+        OpenRouterSignInOut: {
+            /** Url */
+            url: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * OverallOut
          * @description Headline counts for the window, with the change vs the previous equal period.
@@ -14006,6 +14064,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DismissedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_api_openrouter_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRouterSignInOut"];
+                };
+            };
+        };
+    };
+    sign_in_finish_api_openrouter_sign_in_finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenRouterSignInFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRouterSignInFinishOut"];
                 };
             };
             /** @description Validation Error */

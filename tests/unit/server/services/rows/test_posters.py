@@ -473,6 +473,32 @@ class TestRenderTextPoster:
 
         assert render_text_poster("A", "B", "c") == render_text_poster("A", "B", "c")
 
+    @pytest.mark.parametrize("subtitle", ["", "Sub"])
+    def test_the_bar_above_the_title_is_centred(self, subtitle: str):
+        with Image.open(io.BytesIO(render_text_poster("Picks", subtitle, ""))) as img:
+            white = [x for x in range(1000) for y in range(1500) if img.getpixel((x, y)) == (255, 255, 255)]
+
+        assert (min(white), max(white)) == (440, 559)
+
+    def test_a_subtitle_the_font_cannot_draw_is_left_out(self):
+        assert render_text_poster("Picks", "漢字", "") == render_text_poster("Picks", "", "")
+
+    def test_a_title_the_font_cannot_draw_keeps_plexs_picture(self):
+        assert render_text_poster("Picks for 漢字", "Sub", "") is None
+
+    def test_over_artwork_a_title_the_font_cannot_draw_is_left_out(self):
+        artwork = render_text_poster("Art", "", "")
+
+        drawn = render_text_poster("漢字", "Sub", "", artwork=artwork)
+
+        assert drawn == render_text_poster("", "Sub", "", artwork=artwork)
+
+    def test_accented_greek_and_cyrillic_titles_are_drawn(self):
+        assert render_text_poster("Zoë Ωμέγα Жизнь", "", "") is not None
+
+    def test_posters_cached_with_the_old_bar_are_drawn_again(self):
+        assert poster_seed("text", "Picks", "", "").startswith("text4|")
+
 
 class TestNormalizeUpload:
     def test_an_image_with_too_many_pixels_is_refused_before_it_is_decoded(self, monkeypatch):

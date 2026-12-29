@@ -8214,6 +8214,56 @@
         "title": "OnWatchlistOut",
         "type": "object"
       },
+      "OpenRouterSignInFinishIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "OpenRouterSignInFinishIn",
+        "type": "object"
+      },
+      "OpenRouterSignInFinishOut": {
+        "additionalProperties": true,
+        "description": "The saved sign-in was tested: ``message`` is the same sentence the AI Test button shows.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "OpenRouterSignInFinishOut",
+        "type": "object"
+      },
+      "OpenRouterSignInOut": {
+        "additionalProperties": true,
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "OpenRouterSignInOut",
+        "type": "object"
+      },
       "OverallOut": {
         "additionalProperties": true,
         "description": "Headline counts for the window, with the change vs the previous equal period.",
@@ -21351,6 +21401,68 @@
         "summary": "Whats New Seen",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/openrouter/sign-in": {
+      "post": {
+        "operationId": "sign_in_api_openrouter_sign_in_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenRouterSignInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sign In",
+        "tags": [
+          "openrouter"
+        ]
+      }
+    },
+    "/api/openrouter/sign-in/finish": {
+      "post": {
+        "operationId": "sign_in_finish_api_openrouter_sign_in_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRouterSignInFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenRouterSignInFinishOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign In Finish",
+        "tags": [
+          "openrouter"
         ]
       }
     },

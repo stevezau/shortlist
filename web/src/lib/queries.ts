@@ -726,6 +726,18 @@ export function useSaveSettings() {
   });
 }
 
+/** The sign-in saves the provider on the server, so it is read again as after any save. */
+export function useFinishOpenRouterSignIn(onSaved?: (result: { ok: boolean }) => void) {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: api.finishOpenRouterSignIn,
+    onSuccess: (result) => {
+      changed(["curator.provider", "curator.openai_base_url", "curator.api_key", "curator.model"]);
+      onSaved?.(result);
+    },
+  });
+}
+
 export function useResetSettings() {
   const changed = useSettingsChanged();
   return useMutation({

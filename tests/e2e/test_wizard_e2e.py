@@ -96,13 +96,10 @@ def _skip_history(page: Page) -> None:
 
 
 def _choose_no_curator(page: Page) -> None:
-    """Step 3: "None" is a first-class choice, not a degraded mode — the copy must say so."""
-    expect(page.get_by_role("heading", name="Add an AI provider (optional)")).to_be_visible()
-    none_card = page.get_by_role("button", name=re.compile(r"^None\b"))
-    expect(none_card).to_be_visible()
-    expect(none_card).to_contain_text("Free. Ranks by how often")
-    none_card.click()
-    expect(none_card).to_have_attribute("aria-pressed", "true")
+    """Step 3: "No AI for now" is already chosen, so nobody has to decide about AI to finish setup."""
+    expect(page.get_by_role("heading", name="Connect an AI (optional)")).to_be_visible()
+    expect(page.get_by_role("radio", name="No AI for now")).to_be_checked(timeout=LOAD)
+    expect(page.get_by_text("Everyone still gets their own rows.")).to_be_visible()
     expect(page.get_by_role("button", name="Next")).to_be_enabled(timeout=LOAD)
 
 
@@ -212,16 +209,20 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     expect(page.get_by_text("OK, 1 warning", exact=True)).to_be_visible()
     expect(page.get_by_test_id("first-run-privacy")).to_contain_text("kid can see everyone else\u2019s rows.")
 
-    # Everyone's result stays visible. Jess has watched nothing, so this row has no name for them: the page
+    # Folded, because what to do next matters more. Jess has watched nothing, so this row has no name for them: the page
     # says why, and the Plex assertions below require that only Sarah and Mike receive rows.
+    page.get_by_text("What each person got").click()
     for username in ("sarah", "mike", "jess"):
         expect(page.get_by_text(username, exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"^row built: \d+ picks"))).to_have_count(2)
     expect(page.get_by_text(re.compile(r"its name needs something they have watched"))).to_have_count(1)
     expect(page.get_by_text(re.compile(r"^row built from popular titles"))).to_have_count(0)
 
+    # What setup leaves for later is named here, and again on the Dashboard.
+    expect(page.get_by_role("heading", name="Good things to do next")).to_be_visible()
     page.get_by_role("button", name="Go to dashboard").click()
     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_role("list", name="Get more from Shortlist")).to_be_visible(timeout=LOAD)
 
     # The owner's Plex token is the keys to their server: the sign-in keeps it server-side, so nothing the
     # browser was sent on the way through may hold it.
@@ -347,7 +348,7 @@ def test_choosing_a_local_curator_saves_its_url(fresh_page: Page, fresh_app: Sho
     _connect_plex(page, pms_url)
     _skip_history(page)
 
-    page.get_by_role("button", name=re.compile(r"^Local")).click()
+    page.get_by_role("radio", name="Your own AI server").check()
     page.get_by_label("Server URL").fill("http://127.0.0.1:11434")
     page.get_by_role("button", name="Save & test").click()
 
@@ -367,16 +368,19 @@ def test_wizard_resumes_on_the_same_step_after_a_reload(fresh_page: Page, fresh_
     _skip_history(page)
     _choose_no_curator(page)
 
-    saved = fresh_app.api("GET", "/api/setup/state").json()
-    assert saved["step"] == 3
-    assert saved["state"]["curator_provider"] == "none"
-    assert saved["completed"] is False
+    def saved() -> dict:
+        return fresh_app.api("GET", "/api/setup/state").json()
+
+    # The choice is made for the owner as the step opens, so nothing on screen says when it has been saved.
+    fresh_app.wait_for(lambda: saved()["state"].get("curator_provider") == "none", lambda: f"never saved: {saved()}")
+    assert saved()["step"] == 3
+    assert saved()["completed"] is False
 
     page.reload()
 
     # Same step, same choices — and the link survives without re-authenticating with Plex.
-    expect(page.get_by_role("heading", name="Add an AI provider (optional)")).to_be_visible(timeout=LOAD)
-    expect(page.get_by_role("button", name=re.compile(r"^None\b"))).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("heading", name="Connect an AI (optional)")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_role("radio", name="No AI for now")).to_be_checked()
     page.get_by_role("button", name="Back").click()
     page.get_by_role("button", name="Back").click()
     expect(page.get_by_text(f"Linked to {FakePlexState.friendly_name}")).to_be_visible()

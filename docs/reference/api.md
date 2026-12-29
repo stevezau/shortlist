@@ -273,7 +273,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event with `queued: true` and the reason in `error`, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
-- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image.
+- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image. 422 for a text poster whose title the font can't draw.
 
 ### Seasons
 
@@ -402,6 +402,19 @@ These need the owner's browser session.
 - `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
 - `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
 - `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
+
+## OpenRouter
+
+```http
+POST /api/openrouter/sign-in
+POST /api/openrouter/sign-in/finish {code}
+```
+
+These need the owner's browser session.
+
+- `sign-in` -> `{url}`, the OpenRouter page to open. It lasts 10 minutes.
+- `sign-in/finish` takes the code OpenRouter shows, saves OpenRouter as the AI provider, tests it and returns
+  `{ok, message}`. 422 when the sign-in has expired, the code is refused or OpenRouter doesn't answer.
 
 ## Movie nights
 

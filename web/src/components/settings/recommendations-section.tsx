@@ -381,7 +381,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
           ))}
           {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses Similar titles (TMDB), Popular in their favourite genres (TMDB) and Similar titles in your library. Turn on a source to choose your own.</p>}
           <SettingDisclosure title="AI web search" value={webSearchOn ? "On" : "Off"} description="Finds titles beyond the usual sources." defaultOpen={webSearchOn}>
-            <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With the provider set to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>
+            <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With none added in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>
             <AiWebSearchCard settings={settings} enabled={webSearchOn} onToggle={() => toggle("llm_web")} />
             <AiInstructionsDefault value={aiInstructions} onChange={setAiInstructions} webSearchOn={webSearchOn} builtin={builtin} />
           </SettingDisclosure>

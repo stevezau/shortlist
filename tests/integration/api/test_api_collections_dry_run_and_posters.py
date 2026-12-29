@@ -165,3 +165,16 @@ def test_a_preview_names_the_image_model_the_provider_does_not_have(client: Test
     assert r.status_code == 502
     assert (poster_service.OPENAI_IMAGE_MODEL in r.json()["detail"]) is named
     assert "secret provider text" not in r.text
+
+
+def test_a_title_the_poster_font_cannot_draw_is_said_in_plain_words(client: TestClient):
+    row = client.post("/api/collections", json={"name": "Gems", "poster": {"mode": "text", "title": "漢字"}}).json()
+
+    preview = client.post(f"/api/collections/{row['id']}/poster/preview", json={"mode": "text", "title": "漢字"})
+
+    assert preview.status_code == 422
+    assert preview.json()["detail"] == (
+        "The poster font can't draw some letters in this title, so the row keeps Plex's own picture."
+    )
+    assert row["poster"]["has_image"] is False
+    assert client.get(f"/api/collections/{row['id']}/poster/image").status_code == 404

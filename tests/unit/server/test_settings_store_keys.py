@@ -42,6 +42,7 @@ _SHIPPED = {
     "log.level",
     "maintenance.prune_cron",
     "notifications.dismissed",
+    "dashboard.guide_hidden",
     "errors.cleared_through_id",
     "notify.webhook.auth_header_name",
     "notify.webhook.auth_header_value",

@@ -168,6 +168,8 @@ DEFAULTS: dict[str, Any] = {
     # Notification ids the owner dismissed. Each id encodes its state (run id / version), so the same
     # alert stays hidden but a new failure or a newer release surfaces again. Capped to the newest 100.
     "notifications.dismissed": [],
+    # Ids of the "Get more from Shortlist" items the owner hid on the Dashboard.
+    "dashboard.guide_hidden": [],
     # The newest error the owner cleared from Activity, Errors (services/audit.py). 0 = nothing cleared.
     ERRORS_CLEARED_KEY: 0,
     # Send the bell's alerts to a webhook as well. Opt-in, off by default: an unasked-for outbound

@@ -205,6 +205,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     ),
     "backup.max_keep": ([1, 100], [0, 101, "10"]),
     "notifications.dismissed": ([[], ["a"]], ["a", [1]]),
+    "dashboard.guide_hidden": ([[], ["a"], ["a" * 40] * 20], ["a", [1], ["a" * 41], ["a"] * 21]),
     "setup.state": ([{}, {"a": 1}], [[], "a"]),
     "setup.step": ([0, 100], [-1, 101]),
 }

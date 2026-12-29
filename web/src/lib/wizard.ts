@@ -38,6 +38,8 @@ interface WizardData {
    * run silently degrades to heuristic mode with a key the user believes is active.
    */
   curator_ready?: boolean;
+  /** Step 3's card, where `curator_provider` can't say it: the sign-ins, and a server of one's own. */
+  ai_choice?: "chatgpt" | "openrouter" | "server";
   customized?: boolean;
   /** What the owner changed in "Choose your rows". */
   rowAnswers?: WizardAnswers;
@@ -68,8 +70,8 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
     why: "Shortlist uses TMDB (The Movie Database) to find titles similar to what each person watches. The key is free.",
   },
   {
-    title: "Add an AI provider (optional)",
-    why: "Shortlist doesn’t come with an AI. Connect one to use Ask Shortlist, describe rows in your own words, and add extras such as AI web search and posters. Rows for each person work without it, and you can add it later.",
+    title: "Connect an AI (optional)",
+    why: "Ask Shortlist questions, describe a row in your own words, and let AI search the web for picks.",
   },
   {
     title: "Users",
@@ -77,7 +79,7 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   },
   {
     title: "Choose your rows",
-    why: "Choose the rows to start with. You can change them or add more later.",
+    why: "Choose the rows to start with.",
   },
   {
     title: "First run",
@@ -102,6 +104,8 @@ export function canLeaveStep(step: number, data: WizardData): boolean {
     // key/URL provider must have been saved AND passed its test — picking the card alone must not
     // open the gate, or the run silently degrades to heuristic mode with a key that was never saved.
     case 3:
+      // A sign-in saves no provider until it finishes, so one saved earlier must not open the gate.
+      if (data.ai_choice === "chatgpt" || data.ai_choice === "openrouter") return data.curator_ready === true;
       return data.curator_provider === "none" || data.curator_ready === true;
     default:
       return true;

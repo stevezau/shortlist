@@ -45,6 +45,7 @@ def test_a_run_plan_is_prepared_however_many_themes_are_saved(run_env):
         "report.watch_synced_at",
         "sync.history_cursor",
         "notifications.dismissed",
+        "dashboard.guide_hidden",
         "setup.step",
         "setup.state",
     ],

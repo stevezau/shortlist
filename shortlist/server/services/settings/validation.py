@@ -252,6 +252,12 @@ def _text_list(value: object) -> str | None:
     return None
 
 
+def _short_ids(value: object) -> str | None:
+    if _text_list(value) or len(value) > 20 or any(len(item) > 40 for item in value):
+        return "must be a list of at most 20 ids of at most 40 characters"
+    return None
+
+
 def _is_object(value: object) -> str | None:
     return None if isinstance(value, dict) else "must be an object"
 
@@ -539,6 +545,7 @@ VALIDATORS = {
     # A stored value outside this range is ignored and the default kept (`services/backup.py`).
     "backup.max_keep": _bounded_int(1, MAX_BACKUPS_CEILING),
     "notifications.dismissed": _text_list,
+    "dashboard.guide_hidden": _short_ids,
     "notify.webhook.enabled": _is_bool,
     "privacy.hide_shared_from_disabled": _is_bool,
     "requests.auto_user_tag": _is_bool,

@@ -90,14 +90,18 @@ between runs.
 
 Pick one under **Row editor → Name & look → Poster**:
 
-- **Plex default** (default): Plex's own artwork. Switching back to it restores that artwork when you save.
+- **Plex default**: Plex's own artwork. Switching back to it restores that artwork when you save.
 - **Upload**: your image (2:3 looks best, up to 8 MB), applied on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient, no AI needed. `{user}`, `{library_name}` and
-  `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic;
-  Chinese, Japanese, Korean, Arabic and Hebrew show as boxes, and emoji are left out.
+  `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic. A title
+  it can't draw, such as Chinese, Japanese or Arabic, gets no poster and the row keeps the picture it has. A
+  subtitle it can't draw is left out, and so are emoji.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
   provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.
+
+A row starts on **Plex default**. Rows made by [Choose your rows](../rows.md#choose-your-rows) start on
+**Text** unless you pick **Plex’s own** there.
 
 **Preview** shows a sample. A poster that can't be made never stops a row building. Old generated posters are
 [cleared out](../interface.md#how-long-history-is-kept); uploads are kept.

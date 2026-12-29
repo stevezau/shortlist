@@ -1,15 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
-import type { CuratorProvider } from "@/lib/wizard";
+import { canLeaveStep, type CuratorProvider } from "@/lib/wizard";
 import { StepCurator } from "@/pages/setup/step-curator";
+import type { StepProps } from "@/pages/setup/step-props";
 
-const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt } =
+const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt, startOpenRouter, finishOpenRouter } =
   vi.hoisted(() => ({
     getSettings: vi.fn(() => Promise.resolve({} as Settings)),
     putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
@@ -20,6 +23,8 @@ const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt }
       Promise.resolve({ provider: "openai_compatible", models: [], availability: "available" }),
     ),
     getChatGpt: vi.fn(() => Promise.resolve({ status: "signed_out", email: "", model: "", background: false })),
+    startOpenRouter: vi.fn(() => Promise.resolve({ url: "https://openrouter.ai/auth?code_challenge=x" })),
+    finishOpenRouter: vi.fn((_code: string) => Promise.resolve({ ok: true, message: "Connected to OpenRouter." })),
   }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -31,6 +36,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getCuratorModels: (body: unknown) => getCuratorModels(body),
     getChatGpt: () => getChatGpt(),
     getChatGptModels: () => Promise.resolve([]),
+    startOpenRouterSignIn: () => startOpenRouter(),
+    finishOpenRouterSignIn: (code: string) => finishOpenRouter(code),
   },
 }));
 
@@ -60,19 +67,23 @@ describe("StepCurator", () => {
     testConnection.mockClear();
   });
 
-  it("says what None leaves out, and offers the ChatGPT plan", async () => {
+  it("offers every way of connecting an AI as one radio choice", async () => {
     renderStep("none");
 
-    expect(await screen.findByText(/With no AI connected, Ask Shortlist can’t answer/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue with ChatGPT" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "No AI for now" })).toBeChecked();
+    for (const name of ["ChatGPT plan", "OpenRouter", "API key", "Your own AI server"]) {
+      expect(screen.getByRole("radio", { name })).not.toBeChecked();
+    }
+    expect(await screen.findByRole("button", { name: "Continue with ChatGPT" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with OpenRouter" })).toBeInTheDocument();
   });
 
-  it("does not say None leaves anything out once a ChatGPT plan is connected", async () => {
-    getChatGpt.mockResolvedValueOnce({ status: "connected", email: "", model: "", background: false });
-    renderStep("none");
+  it("keeps the sign-in buttons off the cards once another way is chosen", async () => {
+    renderStep("anthropic");
 
-    expect(await screen.findByText("Using ChatGPT plan")).toBeInTheDocument();
-    expect(screen.queryByText(/With no AI connected/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Save & test" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with ChatGPT" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue with OpenRouter" })).not.toBeInTheDocument();
   });
 
   it("offers an API key field for a local/OpenAI-compatible server", async () => {
@@ -161,7 +172,7 @@ describe("StepCurator", () => {
   it("leaves an already-saved provider alone", async () => {
     getSettings.mockResolvedValueOnce({ "curator.provider": "anthropic" } as Settings);
     const { update, client } = renderStep(undefined);
-    await screen.findByRole("button", { name: /None/ });
+    await screen.findByRole("radio", { name: "No AI for now" });
     // The settings have arrived, so the effect that would (wrongly) overwrite the saved provider
     // has had its data; the flush lets it run before the absence is checked.
     await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
@@ -262,11 +273,11 @@ describe("StepCurator — what is saved and what stays open", () => {
   it("drops the saved key's mask when another provider is picked", async () => {
     stored({ "curator.provider": "anthropic", "curator.api_key": "•••••" } as Settings);
     renderStep("anthropic");
-    await waitFor(() => expect(screen.getByLabelText(/API key/i)).toHaveValue("•••••"));
+    await waitFor(() => expect(screen.getByLabelText("Claude API key")).toHaveValue("•••••"));
 
-    await userEvent.click(screen.getByText("OpenAI", { exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "OpenAI" }));
 
-    expect(screen.getByLabelText(/API key/i)).toHaveValue("");
+    expect(screen.getByLabelText("Claude API key")).toHaveValue("");
     expect(screen.getByRole("button", { name: /Save & test/i })).toBeDisabled();
   });
 
@@ -399,9 +410,195 @@ describe("StepCurator — None", () => {
   it("saves it without printing a second copy of what its card says", async () => {
     putSettings.mockClear();
     renderStep("openai_compatible");
-    await userEvent.click(await screen.findByRole("button", { name: /^None/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "No AI for now" }));
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "curator.provider": "none" }));
     await act(async () => {});
     expect(screen.queryByText(/Built-in picker ready/)).not.toBeInTheDocument();
+  });
+});
+
+/** The step with the wizard's own data, so a choice moves on as it does in setup. */
+function renderFlow(initial: StepProps["data"] = {}) {
+  let latest = initial;
+  function Flow() {
+    const [data, setData] = useState(initial);
+    latest = data;
+    return (
+      <StepCurator
+        data={data}
+        update={(patch) => setData((current) => ({ ...current, ...patch }))}
+        next={vi.fn()}
+        complete={vi.fn()}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Flow />
+    </QueryClientProvider>,
+  );
+  return { nextOpen: () => canLeaveStep(3, latest), data: () => latest };
+}
+
+const savedOpenRouter = {
+  "curator.provider": "openai_compatible",
+  "curator.openai_base_url": "https://openrouter.ai/api/v1",
+  "curator.api_key": "•••••",
+  "curator.model": "~openai/gpt-luna-latest",
+  "curator.agent_model": "some/model",
+} as Settings;
+
+describe("StepCurator — connecting", () => {
+  beforeEach(() => {
+    getSettings.mockReset().mockResolvedValue({} as Settings);
+    putSettings.mockClear();
+    testConnection.mockClear();
+    getChatGpt.mockReset().mockResolvedValue({ status: "signed_out", email: "", model: "", background: false });
+    startOpenRouter.mockClear();
+    finishOpenRouter.mockReset().mockResolvedValue({ ok: true, message: "Connected to OpenRouter." });
+  });
+
+  async function openRouterCode() {
+    await userEvent.click(await screen.findByRole("button", { name: "Continue with OpenRouter" }));
+    return screen.findByRole("textbox", { name: "Paste the code OpenRouter shows you" });
+  }
+
+  it("holds Next until ChatGPT is signed in, and saves no provider for it", async () => {
+    const flow = renderFlow();
+    await waitFor(() => expect(flow.data().curator_provider).toBe("none"));
+    putSettings.mockClear();
+
+    await userEvent.click(screen.getByRole("radio", { name: "ChatGPT plan" }));
+
+    expect(flow.nextOpen()).toBe(false);
+    expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("opens Next when the ChatGPT plan is already connected", async () => {
+    getChatGpt.mockResolvedValue({ status: "connected", email: "", model: "", background: false });
+    const flow = renderFlow();
+    await waitFor(() => expect(flow.data().curator_provider).toBe("none"));
+
+    await userEvent.click(screen.getByRole("radio", { name: "ChatGPT plan" }));
+
+    await waitFor(() => expect(flow.nextOpen()).toBe(true));
+  });
+
+  it("picks the ChatGPT card when its button is pressed", async () => {
+    renderFlow();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+
+    expect(screen.getByRole("radio", { name: "ChatGPT plan" })).toBeChecked();
+  });
+
+  it("signs in with the pasted OpenRouter code and opens Next", async () => {
+    const flow = renderFlow();
+    const box = await openRouterCode();
+    expect(screen.getByRole("radio", { name: "OpenRouter" })).toBeChecked();
+    expect(screen.getByRole("link", { name: "Open OpenRouter" })).toHaveAttribute("target", "_blank");
+    expect(flow.nextOpen()).toBe(false);
+
+    await userEvent.click(box);
+    await userEvent.paste(" the-code\n");
+
+    expect(await screen.findByText("Connected to OpenRouter.")).toBeInTheDocument();
+    expect(finishOpenRouter).toHaveBeenCalledWith("the-code");
+    expect(flow.nextOpen()).toBe(true);
+  });
+
+  it("keeps Next closed when the OpenRouter connection doesn't test, after a typed code", async () => {
+    finishOpenRouter.mockResolvedValue({ ok: false, message: "OpenRouter has no credit." });
+    const flow = renderFlow();
+    await userEvent.type(await openRouterCode(), "the-code");
+    expect(finishOpenRouter).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+    expect(await screen.findByText("OpenRouter has no credit.")).toBeInTheDocument();
+    expect(flow.nextOpen()).toBe(false);
+  });
+
+  it("offers to continue again when the code is refused", async () => {
+    finishOpenRouter.mockRejectedValue(new ApiError(422, "That sign-in has expired."));
+    renderFlow();
+    await userEvent.type(await openRouterCode(), "old");
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+    expect(await screen.findByText("That sign-in has expired.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with OpenRouter" })).toBeInTheDocument();
+  });
+
+  it("does not open Next for another card when the OpenRouter answer arrives late", async () => {
+    let answer: (result: { ok: boolean; message: string }) => void = () => {};
+    finishOpenRouter.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const flow = renderFlow();
+    await userEvent.type(await openRouterCode(), "the-code");
+    await userEvent.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+    await userEvent.click(screen.getByRole("radio", { name: "API key" }));
+    await act(async () => answer({ ok: true, message: "ok" }));
+
+    expect(flow.nextOpen()).toBe(false);
+  });
+
+  it("saves and tests a key as soon as it is pasted", async () => {
+    const flow = renderFlow();
+    await userEvent.click(await screen.findByRole("radio", { name: "API key" }));
+    await userEvent.click(screen.getByLabelText("Claude API key"));
+
+    await userEvent.paste("sk-pasted ");
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ "curator.provider": "anthropic", "curator.api_key": "sk-pasted" }),
+      ),
+    );
+    await waitFor(() => expect(flow.nextOpen()).toBe(true));
+  });
+
+  it("sends the owner to the chosen company's key page, with the credits note for Claude only", async () => {
+    renderFlow();
+    await userEvent.click(await screen.findByRole("radio", { name: "API key" }));
+    expect(screen.getByRole("link", { name: "Claim them first" })).toHaveAttribute(
+      "href",
+      "https://claude.ai/settings/billing",
+    );
+    expect(screen.getByRole("link", { name: "Open Claude’s key page" })).toHaveAttribute(
+      "href",
+      "https://console.anthropic.com/settings/keys",
+    );
+    expect(screen.getByText("Choose a model").closest("details")).not.toHaveAttribute("open");
+
+    await userEvent.click(screen.getByRole("button", { name: "Gemini" }));
+
+    expect(screen.queryByRole("link", { name: "Claim them first" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Gemini’s key page" })).toHaveAttribute(
+      "href",
+      "https://aistudio.google.com/apikey",
+    );
+  });
+
+  it("starts your own server blank when OpenRouter is what is saved", async () => {
+    getSettings.mockResolvedValue(savedOpenRouter);
+    renderFlow();
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    await act(async () => {});
+
+    await userEvent.click(screen.getByRole("radio", { name: "Your own AI server" }));
+
+    expect(screen.getByLabelText("Server URL")).toHaveValue("http://localhost:11434");
+    expect(screen.getByLabelText("API key (optional)")).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "Save & test" }));
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith({
+        "curator.provider": "openai_compatible",
+        "curator.api_key": "",
+        "curator.openai_base_url": "http://localhost:11434",
+        "curator.model": "",
+        "curator.agent_model": "",
+      }),
+    );
   });
 });
