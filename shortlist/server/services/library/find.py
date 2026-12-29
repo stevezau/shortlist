@@ -13,6 +13,8 @@ from shortlist.engine.picking.ai_similar import telling_words
 from shortlist.engine.picking.title_match import title_words
 from shortlist.server.services.library.asked import Asked, read
 
+#: The most letters in a search.
+WORDS_MAX = 300
 FOUND_LIMIT = 24
 #: With filters and no words there is nothing else to show, so more of them.
 FILTERED_LIMIT = 48

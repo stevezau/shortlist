@@ -125,7 +125,7 @@ Narrowed = Annotated[find.Filters, Depends(_filters)]
 def search_library(
     request: Request,
     filters: Narrowed,
-    words: Annotated[str, Query(max_length=300)] = "",
+    words: Annotated[str, Query(max_length=find.WORDS_MAX)] = "",
     media: Media = None,
     sort: find.Sort = "best",
 ) -> dict:

@@ -68,6 +68,14 @@ describe("Similar titles on the Library page", () => {
     expect(screen.getByText("1 title closest to The Matrix (1999)")).toHaveAttribute("role", "status");
   });
 
+  it("asks for shows only, and says to widen it when there are none", async () => {
+    api.getAlikeTitles.mockResolvedValue({ named: [], close: [], found: [], how: "alike" });
+    renderAt("/library?tab=similar&title=The+Matrix&to=movie-603&as=The+Matrix+(1999)&media=show");
+
+    expect(await screen.findByText("Try films and shows together.")).toBeInTheDocument();
+    expect(api.getAlikeTitles).toHaveBeenCalledWith("movie", 603, "show", {});
+  });
+
   it("takes the name as typed before one that only adds a The", async () => {
     api.searchLibraryTitles.mockResolvedValue({ named: [title(1, "The Heat", 2013), title(2, "Heat", 1995)], close: [], found: [], how: "words" });
     renderAt();

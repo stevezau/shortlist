@@ -327,7 +327,7 @@ export function stepWords(step: AgentStep): { title: string; detail: string; did
     case "build_row":
       return { did: "Built the list", title: `Built the list “${asked}”`, detail: plural(found, "title") };
     default:
-      return { did: tool, title: asked || tool, detail: plural(found, "result") };
+      return { did: "Looked something up", title: asked || tool, detail: plural(found, "result") };
   }
 }
 

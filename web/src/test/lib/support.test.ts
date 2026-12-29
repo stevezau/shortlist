@@ -56,12 +56,20 @@ describe("writtenBugReportUrl", () => {
 });
 
 describe("writtenBugReportUrl, too long for GitHub", () => {
-  it("is cut to fit, the error before what happened", () => {
+  it("is cut to fit, its longest part first", () => {
     const report = { title: "遅い", what_happened: "遅".repeat(400), expected: "", error: "誤".repeat(800) };
     const url = writtenBugReportUrl(report, null);
 
     expect(url.length).toBeLessThanOrEqual(7500);
     expect(new URL(url).searchParams.get("body")).toContain("遅".repeat(400));
+  });
+
+  it("keeps a short error whole when what happened is the long part", () => {
+    const report = { title: "遅い", what_happened: "遅".repeat(1200), expected: "", error: "誤".repeat(150) };
+    const url = writtenBugReportUrl(report, null);
+
+    expect(url.length).toBeLessThanOrEqual(7500);
+    expect(new URL(url).searchParams.get("body")).toContain("誤".repeat(150));
   });
 });
 

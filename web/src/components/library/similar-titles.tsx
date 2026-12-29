@@ -86,7 +86,7 @@ export function SimilarTitles() {
   // Said only when there are titles to look at: the empty states speak for themselves.
   const outcome =
     !to && offered.length > 1
-      ? `${offered.length} titles have that name. Choose one.`
+      ? `${offered.length} titles match. Choose one.`
       : to && alike.data?.found.length
         ? `${plural(alike.data.found.length, "title")} closest to ${toName}`
         : "";

@@ -97,7 +97,7 @@ export function newBugReportUrl(
 const REPORT_URL_MAX = 7500;
 
 /** A "new issue" URL with a written report in it: what Ask Shortlist drafted and the owner has read. A long report is
- *  cut to fit, the error first. */
+ *  cut to fit, its longest part first. */
 export function writtenBugReportUrl(
   report: { title: string; what_happened: string; expected: string; error: string },
   info?: Parameters<typeof newBugReportUrl>[0],
@@ -114,8 +114,9 @@ export function writtenBugReportUrl(
     .join("\n\n");
   const url = `${GITHUB_REPO}/issues/new?${new URLSearchParams({ labels: "bug", title: report.title, body }).toString()}`;
   if (url.length <= REPORT_URL_MAX) return url;
-  const longest = (["error", "expected", "what_happened"] as const).find((part) => report[part].length > 100);
-  if (!longest) return url;
+  const parts = ["error", "expected", "what_happened"] as const;
+  const longest = parts.reduce((most, part) => (report[part].length > report[most].length ? part : most));
+  if (report[longest].length <= 100) return url;
   // By letters, so none is cut in half.
   const kept = [...report[longest].replace(/…$/, "")];
   return writtenBugReportUrl({ ...report, [longest]: `${kept.slice(0, Math.floor(kept.length * 0.8)).join("")}…` }, info);

@@ -33,6 +33,10 @@ HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 EMAIL = "<email>"
 HIDDEN_DOMAIN = "@(hidden)"
+ACCOUNT = "<account>"
+
+#: A number long enough to be a plex.tv account id.
+_ACCOUNT_ID = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 #: A word with an `@` in it, plain or URL-encoded. Tried once per word: from every letter of a very long one it
 #: would hold the whole app up for minutes.
@@ -170,6 +174,11 @@ def _hide_address(word: re.Match[str]) -> str:
 def hide_address_domains(s: str) -> str:
     """Leaves only the name part of each e-mail address, for text where the address is what someone is called."""
     return _AT_DOMAIN.sub(HIDDEN_DOMAIN, s)
+
+
+def hide_account_ids(s: str) -> str:
+    """For what an AI reads and what is posted in public. The owner's own support report keeps them."""
+    return _ACCOUNT_ID.sub(ACCOUNT, s)
 
 
 def redact_all(s: str, literals: Mapping[str, str]) -> str:

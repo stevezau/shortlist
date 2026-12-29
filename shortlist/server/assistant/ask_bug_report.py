@@ -16,15 +16,13 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server.db.models import User
-from shortlist.server.services.redaction import hide_address_domains, known_identifiers, redact_all
+from shortlist.server.services.redaction import hide_account_ids, hide_address_domains, known_identifiers, redact_all
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 
 TITLE_MAX = 120
 TEXT_MAX = 1200
 ERROR_MAX = 800
 _PERSON = "(person)"
-#: A number long enough to be a plex.tv account id.
-_ACCOUNT_ID = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 #: GitHub hides `<host>` as if it were HTML.
 _PLACEHOLDER = re.compile(r"<([a-z][a-z-]*)>")
 #: A long word with a letter and a number in it, as a Plex token pasted on its own is.
@@ -99,7 +97,7 @@ def write(session: Session, secrets, *, title: str, what_happened: str, expected
         # Addresses before names: a server can be called after someone, and the rest of its address would stay.
         safe = _KEY.sub("(key)", redact_all(safe, known))
         safe = safe if names is None else names.sub(_PERSON, safe)
-        safe = _PLACEHOLDER.sub(r"(\1)", _ACCOUNT_ID.sub("(account)", safe))
+        safe = _PLACEHOLDER.sub(r"(\1)", hide_account_ids(safe))
         # GitHub tells the person behind every @name that they were mentioned.
         return safe.replace("@", "")[:limit].strip()
 
