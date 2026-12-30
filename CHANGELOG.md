@@ -215,7 +215,7 @@ All notable changes to this project are documented here. This project follows
 - Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
 - A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
 - Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
-- The dashboard opens faster on a server with a long history, and switching between 7, 30, 90 days and all time shows the figures straight away. ([#PR](https://github.com/stevezau/shortlist/pull/PR))
+- The dashboard opens faster on a server with a long history, and switching between 7, 30, 90 days and all time shows the figures straight away. ([#400](https://github.com/stevezau/shortlist/pull/400))
 - A first run for a lot of people finishes much sooner.
 - If Shortlist stops in the middle of a run, everyone's share filters are put right as soon as it starts again.
 - Setup offers the Plex sign-in again when your server refuses the one you used.
