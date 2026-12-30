@@ -158,6 +158,37 @@ class TestUsers:
         )
         assert app.users_by_name()["sarah"]["enabled"] == before["sarah"]["enabled"]
 
+    def test_selecting_and_searching_never_move_the_controls(self, page: Page, app: ShortlistApp):
+        """The controls sit beside the filters only while they fit. Anything that widens them at a window size
+        where they just fit drops them onto a line of their own, under the button being clicked."""
+        page.goto("/users")
+        controls = page.get_by_role("group", name="User list controls")
+        select = controls.get_by_role("button", name="Select people", exact=True)
+        done = controls.get_by_role("button", name="Done selecting", exact=True)
+        search = page.get_by_label("Search users")
+        expect(select).to_be_visible(timeout=LOAD)
+        expect(page.get_by_text(re.compile("^Checking "))).to_have_count(0, timeout=LOAD)
+
+        moved = {}
+        for width in range(1024, 1601, 32):  # crosses the width where they start to fit, whatever the font
+            page.set_viewport_size({"width": width, "height": 1000})
+            before = controls.bounding_box()
+            select.click()
+            expect(done).to_be_visible()
+            selecting = controls.bounding_box()
+            table = page.get_by_role("table").bounding_box()
+            page.get_by_role("checkbox", name="Select sarah", exact=True).check()
+            ticked = page.get_by_role("table").bounding_box()
+            done.click()
+            search.fill("sarah")
+            expect(page.get_by_role("link", name="mike", exact=True)).to_have_count(0)
+            searching = controls.bounding_box()
+            search.fill("")
+            expect(page.get_by_role("link", name="mike", exact=True)).to_be_visible()
+            if not (before == selecting == searching and table["y"] == ticked["y"]):
+                moved[width] = (before, selecting, searching, table, ticked)
+        assert not moved, f"the Users controls or list moved at these widths: {moved}"
+
     def test_disabling_a_user_persists_and_leaves_the_others_alone(self, page: Page, app: ShortlistApp):
         page.goto("/users")
         jess = page.get_by_role("switch", name="Shortlist row for jess")
