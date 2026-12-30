@@ -421,8 +421,7 @@ def _collect(
                 why = "Plex already has the title"
             elif any(other != file for other in ctx.plex.clip_files(item)):
                 why = "Plex already has a trailer in its place"
-            else:
-                _note_item(state, clip, found.rating_key)
+            _note_item(state, clip, None if why else found.rating_key)
             if found.tmdb_id != clip.tmdb_id:
                 why = "Plex matched it to a different title"
             if why:
@@ -454,9 +453,9 @@ def _collect(
         _give_up(state, setup, media, clip, why, "later", outcome)
 
 
-def _note_item(state: State, clip: _Written, rating_key: int) -> None:
+def _note_item(state: State, clip: _Written, rating_key: int | None) -> None:
     """Store which item a clip is, before it is edited or its file goes: one nobody has on record reads as a title the
-    server holds. Never an item with a real title in it, which would then read as a clip."""
+    server holds. None for an item that holds something else too, which would then read as a clip."""
     with state.sessions() as session:
         session.get(TrailerFile, clip.record_id).rating_key = rating_key
         session.commit()

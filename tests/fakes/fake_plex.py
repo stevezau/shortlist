@@ -1146,6 +1146,8 @@ def _movie_xml(
     edits = state.item_edits.get(movie.rating_key, {})
     if edits.get("titleSort.locked") == "1":  # left out when it is the title's own (pms_clip_merged_item.xml.txt)
         element.set("titleSort", edits["titleSort.value"])
+    if released := edits.get("originallyAvailableAt.value"):
+        element.set("originallyAvailableAt", released)
     # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
     if movie.media_type in ("movie", "show"):
         element.set("guid", movie.guid or f"plex://{movie.media_type}/{movie.rating_key:024x}")
@@ -1499,6 +1501,9 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
 
     @app.put("/library/metadata/{rating_key}/refresh")
     def refresh_item(rating_key: int) -> Response:
+        edits = state.item_edits.get(rating_key, {})
+        if edits.get("originallyAvailableAt.locked") == "0":  # an unlocked field keeps its value until a refresh
+            edits.pop("originallyAvailableAt.value", None)
         return Response(status_code=200)
 
     @app.get("/library/sections/{section_id}/all")

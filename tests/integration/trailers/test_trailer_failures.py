@@ -338,17 +338,45 @@ def test_a_show_whose_edit_stopped_part_way_is_finished_next_time(app, monkeypat
     assert app.server.item(stopped).labels == [plex_clips.PLACEHOLDER_LABEL]
 
 
-def test_a_clip_whose_sort_title_was_changed_still_gives_the_real_film_its_fields_back(app):
+@pytest.mark.parametrize("refresh_lost", [False, True])
+def test_a_clip_whose_sort_title_was_changed_still_gives_the_real_film_its_fields_back(app, monkeypatch, refresh_lost):
     app.prepare()
     key = app.records()[FILM].rating_key
-    app.server.item_edits[key]["titleSort.value"] = "Far Away"
+    app.server.item_edits[key]["titleSort.value"] = "Far Away, The"
     app.arrives(FILMS, "Far Away", FILM)
 
+    if refresh_lost:
+        real = PlexClient._write_clips
+
+        def write(self, path, params):
+            if path.endswith("/refresh"):
+                _busy()
+            real(self, path, params)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(PlexClient, "_write_clips", write)
+            app.prepare()
+        assert app.records()[FILM].state == "leaving"
     app.prepare()
 
     assert app.records()[FILM].state == "gone"
-    assert app.server.item_edits[key]["originallyAvailableAt.locked"] == "0"
+    edits = app.server.item_edits[key]
+    assert (edits["originallyAvailableAt.locked"], edits["titleSort.locked"]) == ("0", "1")
     assert plex_clips.PLACEHOLDER_LABEL not in app.server.item(key).labels
+
+
+def test_a_trailer_of_another_tool_that_joined_a_stopped_clip_is_not_taken_for_ours(app, monkeypatch):
+    with monkeypatch.context() as patched:
+        patched.setattr(prepare, "_finish", _busy)
+        with pytest.raises(requests.ReadTimeout):
+            app.prepare()
+    key = app.records()[FILM].rating_key
+    app.server.item(key).more_files = ("/plexmedia/Movies/Far Away (2024) {edition-Trailer}/Far Away.mp4",)
+
+    app.prepare()
+
+    assert (app.records()[FILM].state, app.records()[FILM].rating_key) == ("failed", None)
+    assert key not in app.context().plex.clips()
 
 
 def test_a_clip_that_went_before_its_item_was_stored_is_no_title_until_plex_drops_it(app, monkeypatch):
@@ -373,6 +401,25 @@ def test_a_clip_that_went_before_its_item_was_stored_is_no_title_until_plex_drop
     app.prepare()
 
     assert app.records()[FILM].state == "gone" and FILM not in _picked(app)
+
+
+def test_a_library_plex_cannot_list_holds_up_no_other_library(app, monkeypatch):
+    """One clip has no item on record, so only its library's list says whether it is gone."""
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(TrailerFile).filter_by(tmdb_id=SHOW).one().rating_key = None
+        session.commit()
+    app.arrives(FILMS, "Far Away", FILM)
+    app.turn_off()
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "files_added_since", _busy)
+        app.prepare()
+
+    assert {key: record.state for key, record in app.records().items()} == {FILM: "gone", SHOW: "leaving"}
+
+    app.prepare()
+
+    assert app.records()[SHOW].state == "gone"
 
 
 def test_one_title_plex_will_not_release_holds_no_other_back(app, monkeypatch):

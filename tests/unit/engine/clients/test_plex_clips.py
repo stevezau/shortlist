@@ -121,6 +121,17 @@ def test_agregarrs_trailer_in_a_show_clips_episode_is_seen_beside_ours(plex):
 
 
 @respx.mock
+def test_a_show_plex_has_just_dropped_has_no_files_and_any_other_failure_is_raised(plex):
+    shows = respx.get(url__startswith=f"{_PMS}/library/metadata/")
+    shows.mock(return_value=httpx.Response(404))
+    assert plex.files_of(MediaType.SHOW, [158]) == []
+
+    shows.mock(return_value=httpx.Response(403))
+    with pytest.raises(httpx.HTTPStatusError):
+        plex.files_of(MediaType.SHOW, [158])
+
+
+@respx.mock
 def test_items_plex_has_none_of_are_an_empty_answer(plex):
     respx.get(f"{_PMS}/library/metadata/5").mock(return_value=httpx.Response(404))
 
