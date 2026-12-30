@@ -189,6 +189,37 @@ class TestUsers:
                 moved[width] = (before, selecting, searching, table, ticked)
         assert not moved, f"the Users controls or list moved at these widths: {moved}"
 
+    def test_the_checking_note_is_readable_and_the_list_stays_put_when_it_goes(self, page: Page, app: ShortlistApp):
+        """The note sits in the gap above the controls, so it must fit there: in a smaller gap the card covers it."""
+        held = []
+        page.route(re.compile(r"/api/(privacy/status|requests/row-sources)"), held.append)
+        page.goto("/users")
+        note = page.get_by_text(re.compile("^Checking who can see whose row and request sources"))
+        expect(note).to_be_visible(timeout=LOAD)
+        # The switch's own card, whose bottom edge is what the note has to clear.
+        card = page.get_by_text("Turn new people on automatically", exact=True).locator(
+            "xpath=ancestor::*[contains(concat(' ', @class, ' '), ' border ')][1]"
+        )
+        search = page.get_by_label("Search users")
+        wrong = {}
+        for width in (320, 390, 768, 1024, 1440, 1920):
+            page.set_viewport_size({"width": width, "height": 1000})
+            box, above, below = note.bounding_box(), card.bounding_box(), search.bounding_box()
+            clear_above = box["y"] - (above["y"] + above["height"])
+            clear_below = below["y"] - (box["y"] + box["height"])
+            cut = note.evaluate("(el) => el.scrollWidth > el.clientWidth")
+            if clear_above < 4 or clear_below < 4 or cut:
+                wrong[width] = {"clear above": clear_above, "clear below": clear_below, "cut short": cut}
+        assert not wrong, f"the checking note is covered or cut short at these widths: {wrong}"
+
+        before = search.bounding_box()
+        for route in held:
+            if "/api/privacy/status" in route.request.url:
+                route.continue_()
+        # One read finished: the note shortens, and nothing under it moves.
+        expect(page.get_by_text("Checking request sources…", exact=True)).to_be_visible(timeout=LOAD)
+        assert search.bounding_box() == before
+
     def test_disabling_a_user_persists_and_leaves_the_others_alone(self, page: Page, app: ShortlistApp):
         page.goto("/users")
         jess = page.get_by_role("switch", name="Shortlist row for jess")

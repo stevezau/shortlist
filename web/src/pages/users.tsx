@@ -233,13 +233,13 @@ function ReadNotes({
   );
 }
 
-/** The reads still in flight, on one line. Positioned in the gap above the toolbar, so the list does not
- *  move when it goes. */
+/** The reads still in flight, on one line. Centred in the 32px gap above the toolbar (its own `pt-4` and the
+ *  16px before it), so the list does not move when it goes. */
 function LoadingNote({ privacy, sources }: { privacy: boolean; sources: boolean }) {
   if (!privacy && !sources) return null;
   const what = [privacy && "who can see whose row", sources && "request sources"].filter(Boolean).join(" and ");
   return (
-    <p role="status" className="absolute inset-x-0 -top-5 truncate text-xs leading-4 text-muted-foreground">
+    <p role="status" className="absolute inset-x-0 -top-2 truncate text-xs leading-4 text-muted-foreground">
       Checking {what}…
     </p>
   );
@@ -934,7 +934,7 @@ export function UsersPage() {
                 </span>
               </p>
             )}
-            <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2 pt-4">
             <LoadingNote privacy={privacy.isPending} sources={requestSources.isPending} />
             <div role="group" aria-label="Filter and sort users" className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
               <div className="relative w-full sm:w-44" role="search" aria-label="Find a user">
