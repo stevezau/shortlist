@@ -70,7 +70,8 @@ function guideItems(
 
 /**
  * "Get more from Shortlist" on the Dashboard. Nothing until every read it works from has answered, so an item
- * never shows as undone and then ticks itself, and a failed read shows no card.
+ * never shows as undone and then ticks itself. A failed read shows no card, except the AI app's state: that leaves
+ * out only its own item.
  */
 export function GuideCard() {
   const settings = useSettings();
