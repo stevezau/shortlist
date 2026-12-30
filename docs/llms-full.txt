@@ -33,7 +33,7 @@ In the `:dev` image until the next release:
 - An email with a few titles for each person.
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
-- Library search by title, person or description, such as "films like The Matrix but not Inception". Nothing leaves your
+- Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
   server.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI), and single sign-on for the owner.
@@ -372,7 +372,7 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Search your own library by title, person or description, and turn a search into an AI row. See
+Search your own library by title, person, genre or description, and turn a search into an AI row. See
 [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library).
 
 ## Runs
@@ -511,15 +511,17 @@ A watch is credited only when the title was in one of that person's rows at the 
 before they watched it doesn't count. Once credited, a pick stays credited, and finishing a series later
 upgrades it from started to finished.
 
-- **Watched from rows** is picks started in the window, with the number delivered beside it. The two don't
-  form a fraction: a pick delivered last month and watched this week counts as watched this week.
+- **Watched from rows** is picks started in the window. Under it is the share of everything enabled people
+  watched in Plex that had been in one of their rows, then the change in picks started on the period before.
 - **Finished** is picks seen out: a film played, or a series with every episode watched. A series counts as
   watched from its first finished episode, so read the two together.
 - Under Finished, "gave up part-way" counts films started and left for 24 hours, and "still going" counts
   picks in progress. A series is never counted as given up. Only plays Shortlist saw live count, so this
   starts empty.
-- **People watching** is how many enabled people watched at least one pick.
-- **Average time to watch** is the average days from a title first being recommended to first watched.
+- **People watching from rows** is how many enabled people watched at least one title from a row.
+- **Typical time to watch** is the days from a title joining someone's row to them first watching it. Half of the
+  titles took longer and half took less. A title that left the row and came back counts from its return. Rows that
+  are the same for everyone aren't included.
 
 People with no picks yet aren't counted, and viewing from before someone had a row is left out. The
 dashboard can't show that a row caused a watch.
@@ -533,7 +535,7 @@ for 90 days, and weeks or months for all time. Days start at midnight in the ser
 when someone finishes a series.
 
 **Most watched from your rows** is the titles the most people watched in the window, with the row or rows each
-came from. **Recently watched** is titles watched from a row, newest first by that person's latest play. A
+came from. A long window changes slowly, because a new title has to catch up with weeks of watching. **Recently watched** is titles watched from a row, newest first by that person's latest play. A
 series started months ago moves back to the top when they play another episode.
 
 ---
@@ -1514,9 +1516,11 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
 last checked them. **Check now** reads your libraries again.
 
-- Type a title, a person, or a description such as "people stranded in space", and press **Search**.
+- Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+- Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
+  you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
@@ -1525,7 +1529,8 @@ last checked them. **Check now** reads your libraries again.
   filters go in as words too, such as "released 2001 or later".
 - When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
-Under the search box you can filter by IMDb score, genre, age rating, country, year and length, and sort the results.
+Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
+also sort the results.
 With a filter set you can search without typing anything. Typing something like "sci-fi rated above 7", "films from
 the last 2 years" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. Your next search
 clears the ones you typed and keeps the ones you picked from a menu.
@@ -1536,23 +1541,18 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
-### Similar titles
-
-On the **Similar titles** tab, type a film or show you own and press **Find similar**. You get the titles you own that
-are closest to it. If several have that name, it asks which one you mean.
-
 ### Let AI pick
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
 they would like", or to try out your AI. It needs an AI provider. An [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) works too when you pick
 for anyone.
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
 titles and you want older ones too, say "any year" in your request.
 
-1. Say what you are looking for, and choose films, shows or both.
+1. Say what you are looking for in the search box, click **Let AI pick**, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
 3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
@@ -4651,8 +4651,9 @@ Owner browser session only: an API token is refused, because a search can use th
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
 - `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, how, total, understood}`. Owner only. No AI and no Plex call.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, alike, alike_to, how, total, understood}`. Owner only. No AI and no Plex call.
   - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words`, `alike` or `filters`.
+  - When `words` are exactly the name of a title held (ignoring case, accents and punctuation) and titles can be compared, `alike` holds up to 12 titles most like it, through the same filters, `media` and `sort`, and `alike_to` is its `{title, year}`. A title in `named` is not repeated in `alike`, and one in `alike` is not repeated in `found`. Otherwise `alike` is empty and `alike_to` is null.
   - "like" and a title, and "not", "no", "without" or "except" and a title, genre, person or thing, are read out of `words` when the meaning is clear. A thing is read only after other words, so `no zombies` on its own is searched as typed. `understood` is then `{words, parts: [{kind, name, rest}]}`, else null: `words` are the ones left, `kind` is `like`, `without` or `media`, and `rest` is the search without that part. With no words left and no `like`, it answers as it does for filters alone.
   - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty, `found` holds up to 48 titles and `total` is how many fit. With words, `total` is null.
   - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200. `max_minutes` (1 to 600) is the longest film or usual episode of a show, and leaves out titles with no length.
@@ -4909,6 +4910,7 @@ Saving a different `curator.provider` or server address without a new `curator.a
 - Each `top_titles` entry has `rows`, the names of the rows it was watched from.
 - Each `recent` entry's `watched_at` is that person's latest play of the title. A title is listed when a row was credited with it at any time and the latest play is in the window.
 - `overall.viewing_share` is `{watched, from_rows, rate}`: the share of titles enabled people watched in the window that a row of theirs was showing.
+- `overall.median_days_to_watch` is the middle value of the days from a title joining a person's row to their first watch of it, over titles first watched in the window. A title that left the row and came back counts from its return. Null when there are none.
 - `first_pick` is the oldest pick on record (null when there are none). `watched_prev`, `watchers_prev` and every `*_delta` are null unless the previous period is one Shortlist was installed for its whole length.
 - `requests.watched_after_sent` counts titles watched after they were sent.
 - `requests.old_unwatched` counts titles sent at least 30 days ago that nobody has watched since. It uses the same shifted window as `landing`.
@@ -4923,7 +4925,7 @@ Shared rows count here too. A title on both a personal and a shared row counts o
 - A shared-row credit needs a play of a title that person could see in the row at the time. Plex's watched flag alone never credits one.
 - Un-watching in Plex withdraws a credit only when Plex's flag was the sole evidence. It is gone on the next sync. Credits backed by observed playback, and those older than 30 days, are kept. Nothing is withdrawn for someone whose read came back empty or couldn't be proven complete (an unreadable library that night leaves their credits untouched).
 - Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play. Only `recent` goes by the latest play.
-- Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `avg_days_to_watch` do not.
+- Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `median_days_to_watch` do not.
 
 Other report endpoints:
 

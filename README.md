@@ -53,8 +53,8 @@
   on the day you choose.
 - [Answers questions about your server](https://shortlistapp.dev/guides/ai/#ask-shortlist), such as "why did Sarah get
   Whiplash?"
-- [Searches your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) by title, person or
-  description, such as "films like The Matrix but not Inception".
+- [Searches your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) by title, person, genre
+  or description, such as "films like The Matrix but not Inception".
 - Shows you what people watched from their rows.
 - Lets an assistant such as Claude [manage it over MCP](https://shortlistapp.dev/guides/assistant-access/), with
   sensitive changes approved by you.

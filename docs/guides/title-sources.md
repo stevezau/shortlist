@@ -126,9 +126,11 @@ In the [`:dev` image](../getting-started.md#release-channels) until the next rel
 The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
 last checked them. **Check now** reads your libraries again.
 
-- Type a title, a person, or a description such as "people stranded in space", and press **Search**.
+- Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+- Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
+  you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
@@ -137,7 +139,8 @@ last checked them. **Check now** reads your libraries again.
   filters go in as words too, such as "released 2001 or later".
 - When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
-Under the search box you can filter by IMDb score, genre, age rating, country, year and length, and sort the results.
+Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
+also sort the results.
 With a filter set you can search without typing anything. Typing something like "sci-fi rated above 7", "films from
 the last 2 years" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. Your next search
 clears the ones you typed and keeps the ones you picked from a menu.
@@ -148,23 +151,18 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
-### Similar titles
-
-On the **Similar titles** tab, type a film or show you own and press **Find similar**. You get the titles you own that
-are closest to it. If several have that name, it asks which one you mean.
-
 ### Let AI pick
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
 they would like", or to try out your AI. It needs an AI provider. An [AI plan](ai.md#use-an-ai-plan) works too when you pick
 for anyone.
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
 titles and you want older ones too, say "any year" in your request.
 
-1. Say what you are looking for, and choose films, shows or both.
+1. Say what you are looking for in the search box, click **Let AI pick**, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
 3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
@@ -176,7 +174,7 @@ click a count such as **31 titles** to see up to 40 of them. **Make an AI row fr
 for one person, the row is for them only.
 
 <figure class="shot">
-  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1012" loading="lazy"
+  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1230" loading="lazy"
        alt="Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
   <figcaption><strong>Library → Let AI pick</strong>, after a request for anyone.</figcaption>
 </figure>

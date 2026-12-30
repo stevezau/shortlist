@@ -6987,6 +6987,32 @@
         "title": "LanguageFacet",
         "type": "object"
       },
+      "LibraryAlikeToOut": {
+        "additionalProperties": true,
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year"
+        ],
+        "title": "LibraryAlikeToOut",
+        "type": "object"
+      },
       "LibraryAskedPartOut": {
         "additionalProperties": true,
         "properties": {
@@ -7104,6 +7130,25 @@
       "LibraryFoundOut": {
         "additionalProperties": true,
         "properties": {
+          "alike": {
+            "description": "When the words are exactly the name of a title held: up to 12 titles like it.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Alike",
+            "type": "array"
+          },
+          "alike_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryAlikeToOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title `alike` is like, else null."
+          },
           "close": {
             "description": "When no name has them: titles spelled almost like the words.",
             "items": {
@@ -8355,31 +8400,6 @@
         "additionalProperties": true,
         "description": "Headline counts for the window, with the change vs the previous equal period.",
         "properties": {
-          "avg_days_to_watch": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Days To Watch"
-          },
-          "avg_days_to_watch_delta": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Days To Watch Delta"
-          },
           "bounced": {
             "title": "Bounced",
             "type": "integer"
@@ -8398,6 +8418,17 @@
           },
           "landing": {
             "$ref": "#/components/schemas/LandingOut"
+          },
+          "median_days_to_watch": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Days To Watch"
           },
           "viewing_share": {
             "$ref": "#/components/schemas/ViewingShareOut"
@@ -8440,8 +8471,7 @@
           "finished",
           "bounced",
           "dropped",
-          "avg_days_to_watch",
-          "avg_days_to_watch_delta",
+          "median_days_to_watch",
           "landing",
           "viewing_share"
         ],

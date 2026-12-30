@@ -7360,6 +7360,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryAlikeToOut */
+        LibraryAlikeToOut: {
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** LibraryAskedPartOut */
         LibraryAskedPartOut: {
             /**
@@ -7415,6 +7424,13 @@ export interface components {
         };
         /** LibraryFoundOut */
         LibraryFoundOut: {
+            /**
+             * Alike
+             * @description When the words are exactly the name of a title held: up to 12 titles like it.
+             */
+            alike?: components["schemas"]["LibraryMatchOut"][];
+            /** @description The title `alike` is like, else null. */
+            alike_to?: components["schemas"]["LibraryAlikeToOut"] | null;
             /**
              * Close
              * @description When no name has them: titles spelled almost like the words.
@@ -8005,10 +8021,6 @@ export interface components {
          * @description Headline counts for the window, with the change vs the previous equal period.
          */
         OverallOut: {
-            /** Avg Days To Watch */
-            avg_days_to_watch: number | null;
-            /** Avg Days To Watch Delta */
-            avg_days_to_watch_delta: number | null;
             /** Bounced */
             bounced: number;
             /** Delivered */
@@ -8018,6 +8030,8 @@ export interface components {
             /** Finished */
             finished: number;
             landing: components["schemas"]["LandingOut"];
+            /** Median Days To Watch */
+            median_days_to_watch: number | null;
             viewing_share: components["schemas"]["ViewingShareOut"];
             /** Watched */
             watched: number;

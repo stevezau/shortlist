@@ -19,7 +19,7 @@ All notable changes to this project are documented here. This project follows
   5. Only then start the old version.
 - A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you.
 - If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies.
-- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned, and the report's `avg_days_to_watch` is now `median_days_to_watch`, and `avg_days_to_watch_delta` is gone. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 
@@ -29,12 +29,12 @@ All notable changes to this project are documented here. This project follows
 - **AI plan**: sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI in setup or under Settings → Connections, no API key. It covers **Ask Shortlist**, ideas for rows and AI rows that are the same for everyone, scheduled ones included. A list for each person needs OpenRouter, an API key or your own AI server. ChatGPT, GitHub Copilot and Grok show a short code to enter on their page; for ChatGPT you first turn on one switch in its security settings. ([#376](https://github.com/stevezau/shortlist/pull/376), [#386](https://github.com/stevezau/shortlist/pull/386))
 - **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. If it finds a bug in Shortlist, it writes a report for you to check and post on GitHub, and it points a privacy problem to the private report. It needs an AI provider or an AI plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country, year and length, sorts the results, and shows each title’s length and its IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7” or “films under 90 minutes”.
-- Library search understands “like”, “not” and “without”, as in “films like The Matrix but not Inception”. A **Similar titles** tab finds what you own that is closest to a title. ([#381](https://github.com/stevezau/shortlist/pull/381))
-- **Let AI pick**, a tab on the **Library** page. Say what you are looking for, for anyone or for one person, and an AI picks titles you own with a reason for each. You can watch each look-up as it happens, with what it asked for and what came back, and turn the answer into an AI row. It needs an AI provider, or an AI plan when it isn't for one person.
+- Library search understands “like”, “not” and “without”, as in “films like The Matrix but not Inception”. A title typed by its exact name also lists what you own that is most like it. ([#381](https://github.com/stevezau/shortlist/pull/381))
+- **Let AI pick**, a button on the **Library** page. Say what you are looking for, for anyone or for one person, and an AI picks titles you own with a reason for each. You can watch each look-up as it happens, with what it asked for and what came back, and turn the answer into an AI row. It needs an AI provider, or an AI plan when it isn't for one person.
 - An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Library page.** Search your own library by title (small misspellings are fine), person or description, and turn a search into an AI row. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Library page.** Search your own library from one box, by title (small misspellings are fine), person, genre or description, and turn a search into an AI row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Requests from people**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles they'd like**: some from their own rows with a **Watch on Plex** button, some your server doesn't have, or both. They request one on their Plex Watchlist or in Overseerr. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -72,6 +72,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- Every card under Settings → **Connections** says what the service is for, connected or not.
+- On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.
 - **Have an issue?** opens on the common problems and switches its checks on when you use one. With an AI connected, you can describe the problem there and **Ask Shortlist** looks for the cause.
 - Opening GitHub from the star icon in the sidebar counts as your answer, so the bell never asks for a star afterwards. A middle click on the icon or on a link in the bell counts too.
 - An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
@@ -81,6 +83,7 @@ All notable changes to this project are documented here. This project follows
 - When someone starts or stops playing something, Shortlist checks only that person's plays instead of everyone's, which is less work on a server with a long history.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
+- The dashboard shows how much of what people watched came from their rows, instead of how many titles were delivered. **Typical time to watch** counts from when a title joined the row, and **Most watched** names the range it covers. ([#392](https://github.com/stevezau/shortlist/pull/392))
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.
 - **Most watched** is now **Most watched from your rows** and names the row each title came from.
 - The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.

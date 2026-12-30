@@ -482,6 +482,30 @@ class TestSearchLibrary:
         assert not {"titles_that_fit", "shown"} & found.keys()
         assert "no number" in found["note"]
 
+    def test_titles_like_the_one_named_are_passed_on_apart(self, state, monkeypatch):
+        table = state.run_service.library_table
+        similar = SimpleNamespace(nearest=lambda to, **_: table.by_title(["Heat"]), matching=lambda words, **_: [])
+        monkeypatch.setattr(state.run_service, "similar_titles", lambda: similar)
+
+        found = ask_lookups.search_library(state, "dune", "both", Filters(), "best")
+
+        assert [title["title"] for title in found["titles"]] == ["Dune"]
+        like = found["titles_like"]
+        assert (like["title"], like["year"], [title["title"] for title in like["titles"]]) == ("Dune", 2021, ["Heat"])
+
+    def test_titles_like_one_take_no_line_from_the_matches(self, state, monkeypatch):
+        table = state.run_service.library_table
+        similar = SimpleNamespace(
+            nearest=lambda to, **_: table.by_title(["Heat"]), matching=lambda words, **_: table.by_title(["Clueless"])
+        )
+        monkeypatch.setattr(state.run_service, "similar_titles", lambda: similar)
+        monkeypatch.setattr(ask_lookups, "LINES", 2)
+
+        found = ask_lookups.search_library(state, "dune", "both", Filters(), "best")
+
+        assert [title["title"] for title in found["titles"]] == ["Dune", "Clueless"]
+        assert [title["title"] for title in found["titles_like"]["titles"]] == ["Heat"]
+
     def test_a_genre_is_matched_whatever_its_case(self, state):
         found = ask_lookups.search_library(state, "", "both", Filters(genre="science fiction"), "best")
 
@@ -514,6 +538,8 @@ def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state
         ("Sarah", "Heat", "Hidden Gems")
     ]
     assert "shortlist_person_watches" in report["newest_watches_note"]
+    # The figures the dashboard shows, so an answer about "33%" or "2 days" can match the page.
+    assert {"viewing_share", "median_days_to_watch"} <= {k for k, v in report["overall"].items() if v is not None}
 
 
 def test_the_ai_is_told_what_a_search_was_read_as_and_how_many_fit(state):

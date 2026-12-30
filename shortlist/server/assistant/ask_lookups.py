@@ -97,7 +97,14 @@ def watch_report(state, days: str) -> dict:
         "days": days,
         "first_pick": report.get("first_pick"),
         "overall": keep(
-            report.get("overall", {}), "delivered", "watched", "finished", "bounced", "dropped", "avg_days_to_watch"
+            report.get("overall", {}),
+            "delivered",
+            "watched",
+            "finished",
+            "bounced",
+            "dropped",
+            "viewing_share",
+            "median_days_to_watch",
         ),
         "people": keep(report.get("coverage", {}), "users_enabled", "users_watched"),
         "rows": [
@@ -439,22 +446,28 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     understood = found.get("understood")
     # Said, because "no zombies" leaves titles out and the owner should hear that it did.
     read = {} if understood is None else {"read_as": [f"{p['kind']}: {p['name']}" for p in understood["parts"]]}
+    # Apart from `titles`, and not counted against its lines: these were not matched by the words.
+    like = found.get("alike_to")
+    likeness = {} if like is None else {"titles_like": {**like, "titles": [_line(title) for title in found["alike"]]}}
     return {
         **counts,
         **read,
-        "titles": [
-            {
-                "title": title["title"],
-                "year": title["year"],
-                "kind": _kind(title["media"]),
-                "imdb": title["imdb"],
-                "genres": title["genres"],
-                "age_rating": title["content_rating"],
-                "minutes": title["minutes"],
-            }
-            for title in titles
-        ],
+        "titles": [_line(title) for title in titles],
+        **likeness,
         "titles_with_an_imdb_rating": options.rated,
+    }
+
+
+def _line(title: dict) -> dict:
+    """One title of a library search, as the AI reads it."""
+    return {
+        "title": title["title"],
+        "year": title["year"],
+        "kind": _kind(title["media"]),
+        "imdb": title["imdb"],
+        "genres": title["genres"],
+        "age_rating": title["content_rating"],
+        "minutes": title["minutes"],
     }
 
 
