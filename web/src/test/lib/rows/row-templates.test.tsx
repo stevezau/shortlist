@@ -370,6 +370,14 @@ describe("RowEditor seeded from a template", () => {
     expect(screen.getByText(/🌱 Fresh finds/)).toBeInTheDocument();
   });
 
+  it("doesn't say how often an AI row's list is new, as the example chosen may have set another number", () => {
+    renderEditor("ai-agent");
+
+    expect(screen.getByText(/Started from/)).toHaveTextContent(
+      "Change anything you like: the AI looks things up for each list.",
+    );
+  });
+
   it("says nothing about templates when editing from scratch", () => {
     renderRowEditor({ collection: null, expand: false });
 
