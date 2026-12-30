@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
 import type { EmailDraft, Settings } from "@/lib/types";
 
-import { emailLacks, emailShows, withHtml } from "./email-preview-support";
+import { emailLacks, emailShows, openTab, withHtml } from "./email-preview-support";
 
 const getEmailPreview = vi.fn();
 const putSettings = vi.fn();
@@ -135,14 +135,14 @@ describe("Settings, Email: what each email holds", () => {
 
   it("previews the style and the button colour before they are saved", async () => {
     show();
-    await userEvent.click(await screen.findByText("Change the design"));
+    await openTab("Look");
     await pick("Style", "Dark");
-    fireEvent.input(screen.getByLabelText("Button colour"), { target: { value: "#d92b40" } });
+    fireEvent.input(screen.getByLabelText("Watch button"), { target: { value: "#d92b40" } });
 
     await waitFor(() =>
       expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining({ style: "dark", button_color: "#d92b40" })),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Button colour: use the standard colour" }));
+    await userEvent.click(screen.getByRole("button", { name: "Watch button: use the standard colour" }));
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.style": "dark" });
   });
@@ -160,27 +160,29 @@ describe("Settings, Email: what each email holds", () => {
 
     expect(await theSwitch()).toBeEnabled();
     expect(screen.queryByRole("group", { name: "How they request one" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByText("Change the wording"));
+    await openTab("Words");
     expect(screen.queryByLabelText("How to ask")).not.toBeInTheDocument();
   });
 
   it("previews movies only or shows only before the choice is saved, and saves it", async () => {
     show();
-    expect(await screen.findByText(/has a movie and a show when the person has both/)).toBeVisible();
+    expect(await screen.findByRole("switch", { name: "At least one of each" })).not.toBeChecked();
 
     await pick("Movies or shows", "Shows");
 
     await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining({ media: "show" })));
-    expect(screen.queryByText(/has a movie and a show/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "At least one of each" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.media": "show" });
   });
 
   it("offers the owner's own words over titles ready to watch once the email holds some", async () => {
     show();
-    await userEvent.click(await screen.findByText("Change the wording"));
+    await openTab("Words");
     expect(screen.queryByRole("textbox", { name: "How to watch" })).not.toBeInTheDocument();
+    await openTab("What’s in it");
     await pick("Titles ready to watch", "2");
+    await openTab("Words");
 
     const box = await screen.findByRole("textbox", { name: "How to watch" });
     await waitFor(() => expect(box).toHaveAttribute("placeholder", "Press play any time."));
@@ -196,7 +198,7 @@ describe("Settings, Email: what each email holds", () => {
 
   it("leaves the standard words out once switched off, and promises none in the empty boxes", async () => {
     show({ "email.ready_count": 2 });
-    await userEvent.click(await screen.findByText("Change the wording"));
+    await openTab("Words");
     const watch = await screen.findByRole("textbox", { name: "How to watch" });
     const ask = screen.getByRole("textbox", { name: "How to ask" });
     await waitFor(() => expect(watch).toHaveAttribute("placeholder", "Press play any time."));
@@ -204,23 +206,31 @@ describe("Settings, Email: what each email holds", () => {
 
     await userEvent.click(screen.getByRole("switch", { name: "Use standard words for empty boxes" }));
 
-    expect(watch).not.toHaveAttribute("placeholder");
-    expect(ask).not.toHaveAttribute("placeholder");
+    expect(watch).toHaveAttribute("placeholder", "Left out");
+    expect(ask).toHaveAttribute("placeholder", "Left out");
     expect(screen.queryByRole("button", { name: "Edit these words" })).not.toBeInTheDocument();
     await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining({ standard_words: false })));
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.standard_words": false });
   });
 
-  it("previews the request button colour and no IMDb links before they are saved, and saves them", async () => {
+  it("previews the request button colour and what is on each title before they are saved, and saves them", async () => {
     show();
-    await userEvent.click(await screen.findByText("Change the design"));
-    fireEvent.input(screen.getByLabelText("Request button colour"), { target: { value: "#4f46e5" } });
-    await userEvent.click(screen.getByRole("switch", { name: "Link each title to IMDb" }));
-    await userEvent.click(screen.getByRole("switch", { name: "Label movies and shows" }));
-    await userEvent.click(screen.getByRole("switch", { name: "Say what each title is about" }));
+    await openTab("Look");
+    fireEvent.input(screen.getByLabelText("Request button"), { target: { value: "#4f46e5" } });
+    await openTab("What’s in it");
+    for (const name of ["Link to IMDb", "Movie or Show label", "What it’s about", "Why it was picked", "Genres"]) {
+      await userEvent.click(screen.getByRole("switch", { name }));
+    }
 
-    const chosen = { request_button_color: "#4f46e5", imdb_links: false, kind_labels: true, descriptions: true };
+    const chosen = {
+      request_button_color: "#4f46e5",
+      imdb_links: false,
+      kind_labels: true,
+      descriptions: true,
+      reasons: false,
+      genres: false,
+    };
     await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining(chosen)));
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({
@@ -228,7 +238,18 @@ describe("Settings, Email: what each email holds", () => {
       "email.imdb_links": false,
       "email.kind_labels": true,
       "email.descriptions": true,
+      "email.reasons": false,
+      "email.genres": false,
     });
+  });
+
+  it("previews at least one of each once asked for, and saves it", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("switch", { name: "At least one of each" }));
+
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining({ one_of_each: true })));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.one_of_each": true });
   });
 
   it("cannot be switched on with no titles at all", async () => {
@@ -256,6 +277,26 @@ describe("Settings, Email: what each email holds", () => {
       "email.overseerr_url": "https://requests.example.com/login",
     });
     await waitFor(() => expect(address).toHaveValue("https://requests.example.com"));
+  });
+
+  it("takes the owner's own section titles and buttons, previews them and saves them", async () => {
+    show({ "email.ready_count": 2 });
+    await openTab("Words");
+    const ready = "Titles ready to watch";
+    await userEvent.type(screen.getByRole("textbox", { name: `Section title ${ready}` }), "Tonight");
+    await userEvent.type(screen.getByRole("textbox", { name: `Button ${ready}` }), "Play it");
+    await userEvent.type(screen.getByRole("textbox", { name: "Section title Titles to request" }), "Ask for");
+    await userEvent.type(screen.getByRole("textbox", { name: "Button Titles to request" }), "Want it");
+
+    const typed = { ready_heading: "Tonight", ready_button: "Play it", ask_heading: "Ask for", ask_button: "Want it" };
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining(typed)));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+    expect(putSettings).toHaveBeenCalledWith({
+      "email.ready_heading": "Tonight",
+      "email.ready_button": "Play it",
+      "email.ask_heading": "Ask for",
+      "email.ask_button": "Want it",
+    });
   });
 
   it("calls a refused Overseerr address by its name on the page", async () => {

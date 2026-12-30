@@ -52,3 +52,14 @@ export function longDateTime(iso: string, withTime = true): string {
     ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
   });
 }
+
+/**
+ * A server's own date and time, "2027-01-01T07:00" with no zone, as "Friday 1 January at 7:00 AM". Read and written
+ * as UTC, so this browser's zone never moves it.
+ */
+export function wallClock(local: string): string {
+  const date = new Date(`${local}Z`);
+  const day = date.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  return `${day} at ${time}`;
+}

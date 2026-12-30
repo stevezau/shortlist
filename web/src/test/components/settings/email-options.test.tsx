@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
 import type { EmailDraft } from "@/lib/types";
 
-import { emailLacks, emailShows, withHtml } from "./email-preview-support";
+import { emailLacks, emailShows, openTab, withHtml } from "./email-preview-support";
 
 const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
@@ -44,7 +44,7 @@ function show() {
   );
 }
 
-const openWording = async () => userEvent.click(await screen.findByText("Change the wording"));
+const openWording = () => openTab("Words");
 
 beforeEach(() => {
   getEmailStatus.mockReset().mockResolvedValue({
@@ -84,6 +84,7 @@ beforeEach(() => {
 describe("Settings, Email: the owner's own words and schedule", () => {
   it("saves the time of day as the job's own schedule", async () => {
     show();
+    await openTab("Sending");
     fireEvent.change(await screen.findByLabelText("Time"), { target: { value: "18:30" } });
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.send_cron": "30 18 * * *" });
@@ -91,7 +92,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("starts Custom from the chosen day and takes plain words for it", async () => {
     show();
-    await screen.findByLabelText("Time");
+    await openTab("Sending");
     await userEvent.click(screen.getByRole("button", { name: "Custom" }));
     const box = screen.getByLabelText("Schedule");
     expect(box).toHaveValue("0 6 * * 5");
@@ -142,7 +143,8 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     );
     show();
     await openWording();
-    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/\{user\} is each person’s name/);
+    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/Each person gets their own/);
+    expect(screen.getByRole("button", { name: "{user} their name" })).toBeVisible();
 
     await userEvent.click(await screen.findByRole("textbox", { name: "Subject" }));
     await userEvent.paste("{user}, new films");
@@ -185,6 +187,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("offers every 2 weeks, which still has a day, and saves this Shortlist's address", async () => {
     show();
+    await openTab("Sending");
     await userEvent.click(await screen.findByRole("button", { name: "Every 2 weeks" }));
     expect(screen.getByRole("combobox", { name: "Day" })).toBeVisible();
 
@@ -211,6 +214,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
   it("calls a refused address by its name on the page", async () => {
     putSettings.mockRejectedValue(new ApiError(422, "email.public_url: must be an http or https address"));
     show();
+    await openTab("Sending");
     await userEvent.type(await screen.findByLabelText("Web address of Shortlist (optional)"), "shortlist.example.com");
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
@@ -219,6 +223,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("says who stopped the email themselves, until the owner ticks them again", async () => {
     show();
+    await openTab("Sending");
     const kim = await screen.findByRole("checkbox", { name: /Kim/ });
     expect(screen.getByText("Stopped it themselves")).toBeVisible();
 
@@ -229,6 +234,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("shows which address each person's email goes to", async () => {
     show();
+    await openTab("Sending");
 
     const alex = (await screen.findByRole("checkbox", { name: /Alex/ })).closest("li")!;
     expect(alex).toHaveTextContent("a***@example.com");
@@ -236,6 +242,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("links someone with no address to their page", async () => {
     show();
+    await openTab("Sending");
 
     expect(await screen.findByRole("link", { name: "No email address" })).toHaveAttribute("href", "/users/2");
   });
@@ -243,12 +250,14 @@ describe("Settings, Email: the owner's own words and schedule", () => {
   it("shows the address as the server kept it after a save", async () => {
     putSettings.mockResolvedValue({ "email.public_url": "https://shortlist.example.com" });
     show();
+    await openTab("Sending");
     const field = await screen.findByLabelText("Web address of Shortlist (optional)");
     await userEvent.type(field, "https://shortlist.example.com/settings/email");
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
     await waitFor(() => expect(field).toHaveValue("https://shortlist.example.com"));
-    expect(screen.getByRole("button", { name: "Save email" })).toBeDisabled();
+    // Nothing is left to save, so the save bar has gone.
+    expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument();
   });
 
   it("shows an age limit before a missing address", async () => {
@@ -258,6 +267,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
       people: [{ user_id: 2, name: "Sam", chosen: null, restricted: true, address: null, stopped: false }],
     });
     show();
+    await openTab("Sending");
 
     expect(await screen.findByText("Age limit on Plex")).toBeVisible();
     expect(screen.queryByRole("link", { name: "No email address" })).not.toBeInTheDocument();

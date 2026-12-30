@@ -2,13 +2,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
+import { Field } from "@/components/settings/email-account";
+import type { Form } from "@/components/settings/email-form";
+import type { usePreview } from "@/components/settings/use-email-preview";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
 import { queryKeys, useRecentRuns, useSchedule, useStartRun } from "@/lib/queries";
-import type { SetupStep } from "@/lib/requests/watchlist-setup";
-import type { EmailPreview } from "@/lib/types";
+import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
+import type { EmailPreview, EmailStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
+
+/** How wide the preview draws the email. */
+type Width = "computer" | "phone";
 
 /** The email itself, drawn by the same code that sends it. It runs no script and takes no click or key. */
 function EmailFrame({ html, title }: { html: string; title: string }) {
@@ -48,13 +58,15 @@ export function PreviewCard({
   preview,
   sender,
   address,
+  width,
 }: {
   preview: EmailPreview;
   sender: string;
   address: string | null;
+  width: Width;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
+    <div className={cn("overflow-hidden rounded-xl border bg-card", width === "phone" && "mx-auto max-w-[360px]")}>
       <div className="space-y-1 break-words border-b p-4 sm:px-5">
         <p className="font-semibold">{preview.subject}</p>
         {preview.inbox_line && <p className="text-sm">{preview.inbox_line}</p>}
@@ -116,5 +128,98 @@ export function NoTitlesYet({ children, needs }: { children: string; needs: Requ
       )}
       {startRun.isError && <MutationAlert error={startRun.error} fallback="Couldn’t start the run. Try again." />}
     </div>
+  );
+}
+
+/** The kinds of title chosen for the email that this person has none of, in words, or null. */
+function missingTitles(name: string, form: Form, held: { ask: number; ready: number }): string | null {
+  if (held.ask + held.ready === 0) return `There is nothing to suggest to ${name} yet, so they would get no email.`;
+  if (form.count !== "0" && held.ask === 0)
+    return `There is nothing for ${name} to request yet, so the email leaves that part out.`;
+  if (form.readyCount !== "0" && held.ready === 0)
+    return `Nothing in ${name}’s rows is ready for the email yet, so it leaves that part out.`;
+  return null;
+}
+
+/** Settings, Email, beside the form: whose email is shown, how wide, and the email. */
+export function Preview({
+  status,
+  form,
+  shown,
+  findMissing,
+  leftOut,
+}: {
+  status: EmailStatus;
+  form: Form;
+  shown: ReturnType<typeof usePreview>;
+  /** What must be switched on before a run looks for titles the server lacks. */
+  findMissing: ReturnType<typeof findMissingSetup>;
+  /** What must be switched on before the titles to request go too, while the email goes without them. */
+  leftOut: SetupStep | null;
+}) {
+  const [width, setWidth] = useState<Width>("computer");
+  const { candidates, person, preview, choose } = shown;
+  // Spaces collapsed as the message's own header has them.
+  const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
+  if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
+  const wantsAsk = form.count !== "0";
+  const wantsReady = form.readyCount !== "0";
+  const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
+  const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
+  const choice = candidates.length > 1;
+  return (
+    <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
+      {/* With somebody to choose between, the box below already names them. */}
+      <h3 id="email-preview-heading" className={choice ? "sr-only" : "font-semibold tracking-tight"}>
+        What {person.name} gets
+      </h3>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {choice && (
+          <Field id="email-preview-person" label="Preview for">
+            <Select
+              id="email-preview-person"
+              value={person.user_id}
+              onChange={(event) => choose(Number(event.target.value))}
+            >
+              {candidates.map((entry) => (
+                <option key={entry.user_id} value={entry.user_id}>
+                  {entry.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Segmented<Width>
+          ariaLabel="Preview width"
+          value={width}
+          options={[
+            { value: "computer", label: "Computer" },
+            { value: "phone", label: "Phone" },
+          ]}
+          onChange={setWidth}
+        />
+      </div>
+      {preview.isLoading && <Skeleton className="h-64 w-full" />}
+      {preview.data && held && held.ask + held.ready > 0 && (
+        <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} width={width} />
+      )}
+      {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
+      {leftOut?.to && (
+        <p className="text-sm">
+          The titles to request are left out for now.{" "}
+          <Link to={leftOut.to} className="underline underline-offset-4">
+            {leftOut.text}
+          </Link>
+          .
+        </p>
+      )}
+      {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
+      {wantsAsk && (
+        <p className="text-sm text-muted-foreground">
+          With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched
+          lately, never who they are.
+        </p>
+      )}
+    </section>
   );
 }

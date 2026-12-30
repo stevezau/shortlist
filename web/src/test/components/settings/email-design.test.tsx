@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EmailDesign } from "@/components/settings/email-design";
+import { type Form, formFrom } from "@/components/settings/email-form";
 import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
@@ -26,32 +28,31 @@ vi.mock("@/lib/api", async (importOriginal) => {
 function show(imageVersion: string | null = null, buttonColor = "") {
   const client = new QueryClient();
   const refetched = vi.spyOn(client, "invalidateQueries");
-  const onButtonColor = vi.fn();
-  const onImagePosition = vi.fn();
+  const onImageChanged = vi.fn();
+  const changed = vi.fn();
+  function Look() {
+    const [form, setForm] = useState<Form>(() => ({
+      ...formFrom({ "email.image_url": "https://example.com/old.jpg" }),
+      buttonColor,
+    }));
+    return (
+      <EmailDesign
+        form={form}
+        set={(key, value) => {
+          changed(key, value);
+          setForm((current) => ({ ...current, [key]: value }));
+        }}
+        imageVersion={imageVersion}
+        onImageChanged={onImageChanged}
+      />
+    );
+  }
   render(
     <QueryClientProvider client={client}>
-      <EmailDesign
-        style="light"
-        buttonColor={buttonColor}
-        imageVersion={imageVersion}
-        imagePosition="full"
-        imageUrl=""
-        requestButtonColor=""
-        imdbLinks
-        kindLabels={false}
-        descriptions={false}
-        onDescriptions={vi.fn()}
-        onKindLabels={vi.fn()}
-        onRequestButtonColor={vi.fn()}
-        onImdbLinks={vi.fn()}
-        onStyle={vi.fn()}
-        onButtonColor={onButtonColor}
-        onImagePosition={onImagePosition}
-        onImageUrl={vi.fn()}
-      />
+      <Look />
     </QueryClientProvider>,
   );
-  return { refetched, onButtonColor, onImagePosition };
+  return { refetched, changed, onImageChanged };
 }
 
 const picture = new File(["x"], "logo.png", { type: "image/png" });
@@ -63,7 +64,7 @@ beforeEach(() => {
 
 describe("Settings, Email: the design", () => {
   it("uploads a chosen image at once and reads the email again", async () => {
-    const { refetched } = show();
+    const { refetched, onImageChanged } = show();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Where the image sits" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
@@ -72,16 +73,18 @@ describe("Settings, Email: the design", () => {
 
     expect(uploadEmailImage).toHaveBeenCalledWith(picture);
     expect(refetched).toHaveBeenCalledWith({ queryKey: queryKeys.email });
+    expect(onImageChanged).toHaveBeenCalled();
   });
 
   it("makes the saved image a banner or a logo on one side", async () => {
-    const { onImagePosition } = show("7");
+    const { changed } = show("7");
     const where = screen.getByRole("group", { name: "Where the image sits" });
     expect(within(where).getByRole("button", { name: "Full width" })).toHaveAttribute("aria-pressed", "true");
 
     await userEvent.click(within(where).getByRole("button", { name: "Centre" }));
 
-    expect(onImagePosition).toHaveBeenCalledWith("center");
+    expect(changed).toHaveBeenCalledWith("imagePosition", "center");
+    expect(within(where).getByRole("button", { name: "Centre" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows the saved image, and replaces or removes it", async () => {
@@ -93,6 +96,8 @@ describe("Settings, Email: the design", () => {
 
     expect(deleteEmailImage).toHaveBeenCalled();
     expect(refetched).toHaveBeenCalledWith({ queryKey: queryKeys.email });
+    // Remove goes with the image in the app, so the keyboard is left on the button that stays.
+    expect(screen.getByRole("button", { name: "Replace image" })).toHaveFocus();
   });
 
   it("says why an image was refused", async () => {
@@ -104,12 +109,13 @@ describe("Settings, Email: the design", () => {
 
   it("offers the way back to the standard button colour only once one is chosen", async () => {
     show();
-    expect(screen.queryByRole("button", { name: "Button colour: use the standard colour" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Watch button: use the standard colour" })).not.toBeInTheDocument();
     cleanup();
 
-    const { onButtonColor } = show(null, "#d92b40");
-    expect(screen.getByLabelText("Button colour")).toHaveValue("#d92b40");
-    await userEvent.click(screen.getByRole("button", { name: "Button colour: use the standard colour" }));
-    expect(onButtonColor).toHaveBeenCalledWith("");
+    const { changed } = show(null, "#d92b40");
+    expect(screen.getByLabelText("Watch button")).toHaveValue("#d92b40");
+    await userEvent.click(screen.getByRole("button", { name: "Watch button: use the standard colour" }));
+    expect(changed).toHaveBeenCalledWith("buttonColor", "");
+    expect(screen.getByLabelText("Watch button")).toHaveFocus();
   });
 });

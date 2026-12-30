@@ -345,6 +345,14 @@ describe("api — a reverse proxy's own error page", () => {
       standard_words: true,
       kind_labels: false,
       descriptions: false,
+      one_of_each: true,
+      reasons: false,
+      genres: false,
+      ready_heading: "Tonight",
+      ready_button: "Play it",
+      ask_heading: "Ask for",
+      ask_button: "Want it",
+      image_url: "",
     };
     await api.getEmailPreview(3, draft);
 

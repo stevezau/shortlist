@@ -1,12 +1,9 @@
-import { Check, Ellipsis, type LucideIcon } from "lucide-react";
+import { Ellipsis, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-/** Every item, whether it does something or is one of a choice. */
-const ITEMS = '[role^="menuitem"]';
 
 type OverflowMenuItem = {
   label: string;
@@ -19,8 +16,6 @@ type OverflowMenuItem = {
   danger?: boolean;
   /** Draw a rule above this item, fencing it off from the ones before. */
   separated?: boolean;
-  /** Set on every item of a menu that chooses one of them: this one is the choice now, or is not. */
-  checked?: boolean;
 };
 
 /**
@@ -35,17 +30,11 @@ export function OverflowMenu({
   label,
   items,
   variant = "ghost",
-  icon: TriggerIcon = Ellipsis,
-  onOpen,
 }: {
   label: string;
   items: OverflowMenuItem[];
   /** `outline` for a page header, where it sits among bordered buttons and must read as one. */
   variant?: "ghost" | "outline";
-  /** The button's icon, for a menu that is not "more actions". */
-  icon?: LucideIcon;
-  /** Called as the menu opens, for items that depend on what is true at that moment. */
-  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -54,7 +43,7 @@ export function OverflowMenu({
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>(ITEMS)?.focus();
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!menu.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false);
@@ -64,7 +53,7 @@ export function OverflowMenu({
   }, [open]);
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const entries = Array.from(menu.current?.querySelectorAll<HTMLElement>(ITEMS) ?? []);
+    const entries = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
     const at = entries.indexOf(document.activeElement as HTMLElement);
     const focusAt = (index: number) => entries[(index + entries.length) % entries.length]?.focus();
     switch (event.key) {
@@ -115,20 +104,15 @@ export function OverflowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={TriggerIcon === Ellipsis ? undefined : label}
-        onClick={() => {
-          if (!open) onOpen?.();
-          setOpen((was) => !was);
-        }}
+        onClick={() => setOpen((was) => !was)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
-            if (!open) onOpen?.();
             setOpen(true);
           }
         }}
       >
-        <TriggerIcon aria-hidden="true" />
+        <Ellipsis aria-hidden="true" />
       </Button>
       {open && (
         <div
@@ -162,8 +146,7 @@ export function OverflowMenu({
                   </Link>
                 ) : (
                   <button
-                    role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-                    aria-checked={item.checked}
+                    role="menuitem"
                     type="button"
                     tabIndex={-1}
                     className={itemClass(item)}
@@ -173,7 +156,6 @@ export function OverflowMenu({
                     }}
                   >
                     {body}
-                    {item.checked && <Check aria-hidden="true" className="ml-auto" />}
                   </button>
                 )}
               </Fragment>

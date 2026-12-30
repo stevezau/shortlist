@@ -46,65 +46,21 @@ describe("a text box with formatting buttons", () => {
     expect(box()).toHaveValue("- ");
   });
 
-  it("has a button for every line style, named for what it makes", async () => {
+  it("has these six buttons and no others", async () => {
     render(<Box start="Line" />);
-    for (const [name, written] of [
-      ["Heading", "## Line"],
-      ["Highlight box", "> ## Line"],
-      ["Divider", "> ## Line\n---"],
-    ] as const) {
-      await press(name);
-      expect(box()).toHaveValue(written);
-    }
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Bold",
+      "Italic",
+      "Link",
+      "List",
+      "Heading",
+      "Button",
+    ]);
+    await press("Heading");
+    expect(box()).toHaveValue("# Line");
     await userEvent.clear(box());
     await press("Button");
     expect(box()).toHaveValue("[Button](https://)");
-    await userEvent.clear(box());
-    await press("Picture");
-    expect(box()).toHaveValue("![What it shows](https://)");
-    await userEvent.clear(box());
-    await press("Table");
-    expect(box()).toHaveValue("| Name | What it is |\n| --- | --- |\n| First | A few words |");
-    // Ten that format, and the one that opens the Align menu.
-    expect(screen.getAllByRole("button")).toHaveLength(11);
-  });
-
-  it("has one Align menu that places the selected lines and shows where they sit", async () => {
-    render(<Box start={"One\nTwo"} />);
-    box().setSelectionRange(0, 7);
-
-    await press("Align");
-    const choices = () => screen.getAllByRole("menuitemradio");
-    expect(choices().map((choice) => choice.textContent)).toEqual(["Left", "Centre", "Right", "Justify"]);
-    expect(choices().map((choice) => choice.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
-    await userEvent.click(screen.getByRole("menuitemradio", { name: "Right" }));
-
-    expect(box()).toHaveValue("-> One ->\n-> Two ->");
-    expect(box()).toHaveFocus();
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-
-    // From the keyboard: open, see the one in use, move to another kind and choose it.
-    screen.getByRole("button", { name: "Align" }).focus();
-    await userEvent.keyboard("{Enter}");
-    expect(screen.getByRole("menuitemradio", { name: "Right" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("menuitemradio", { name: "Left" })).toHaveFocus();
-    await userEvent.keyboard("{ArrowDown}{Enter}");
-    expect(box()).toHaveValue("-> One <-\n-> Two <-");
-
-    await press("Align");
-    await userEvent.click(screen.getByRole("menuitemradio", { name: "Left" }));
-    expect(box()).toHaveValue("One\nTwo");
-  });
-
-  it("checks nothing in the Align menu when the selected lines sit in different places", async () => {
-    render(<Box start={"-> One <-\nTwo"} />);
-    box().setSelectionRange(0, 13);
-
-    await press("Align");
-
-    expect(screen.queryByRole("menuitemradio", { checked: true })).not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "Align" })).toHaveFocus();
   });
 
   it("leaves the words alone when the marks would not fit", async () => {
