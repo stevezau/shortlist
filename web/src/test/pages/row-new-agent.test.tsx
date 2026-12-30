@@ -226,6 +226,34 @@ describe("RowNewPage: the AI row examples", () => {
     });
   });
 
+  it("drops the example's settings when the box is emptied", async () => {
+    await openAi();
+    await userEvent.click(screen.getByRole("button", { name: "More examples" }));
+    await userEvent.click(example("Films and shows people are talking about"));
+    const line = "Same list for everyone, new every week, and titles to ask for";
+    expect(screen.getByText(line, { selector: "p" })).toBeInTheDocument();
+    const box = screen.getByRole("textbox", { name: "What should this row be?" });
+    await userEvent.type(box, " Films only.");
+    expect(screen.getByText(line, { selector: "p" })).toBeInTheDocument();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "Films about trains");
+    expect(screen.queryByText(line, { selector: "p" })).not.toBeInTheDocument();
+
+    const state = await arrived();
+    expect(state).toMatchObject({ agent_prompt: "Films about trains" });
+    for (const field of ["agent_scope", "build", "agent_tools", "agent_history", "agent_ask_missing"]) {
+      expect(state).not.toHaveProperty(field);
+    }
+  });
+
+  it("moves focus to the first newly shown example", async () => {
+    await openAi();
+    await userEvent.click(screen.getByRole("button", { name: "More examples" }));
+
+    expect(example("Films and shows this person would enjoy tonight")).toHaveFocus();
+  });
+
   it("asks before replacing typed words", async () => {
     await openAi();
     const box = screen.getByRole("textbox", { name: "What should this row be?" });

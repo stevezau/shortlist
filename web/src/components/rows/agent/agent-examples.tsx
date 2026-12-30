@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { DiscardDialog } from "@/components/discard-dialog";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,14 @@ export function AgentExamples({
   const groups = GROUPS.map((group) => ({ group, all: examples.filter((example) => example.group === group) }));
   const hidden = !more && limit !== undefined && groups.some(({ all }) => all.length > limit);
 
+  // "More examples" goes away when pressed, so focus moves to the first one it showed.
+  const firstNew =
+    limit === undefined ? undefined : groups.flatMap(({ all }) => all.slice(limit))[0]?.prompt;
+  const firstNewRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (more) firstNewRef.current?.focus();
+  }, [more]);
+
   return (
     <div className="space-y-3">
       {groups.map(
@@ -43,6 +51,7 @@ export function AgentExamples({
                 {all.slice(0, more ? undefined : limit).map((example) => (
                   <li key={example.prompt} className="min-w-0">
                     <button
+                      ref={example.prompt === firstNew ? firstNewRef : undefined}
                       type="button"
                       onClick={() => {
                         const loses = replaces(example);

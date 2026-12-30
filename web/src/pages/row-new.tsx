@@ -62,6 +62,7 @@ import {
   AGENT_DEFAULT_DAYS,
   agentExamplePatch,
   aiAccess,
+  exampleLine,
   isOwnWords,
   offeredExamples,
   useAgentStatus,
@@ -322,7 +323,7 @@ export function RowNewPage() {
   const [days, setDays] = useState(AGENT_DEFAULT_DAYS);
   const [audience, setAudience] = useState<CollectionInput["audience"]>("everyone");
   const [chosen, setChosen] = useState<number[]>([]);
-  // The example last pressed: its settings go with its words into the full editor.
+  // The example last pressed: its settings go with its words into the full editor, until the box is emptied.
   const [example, setExample] = useState<AgentExample | null>(null);
   const [kindPresses, setKindPresses] = useState(0);
   const questionRef = useRef<HTMLElement>(null);
@@ -366,8 +367,10 @@ export function RowNewPage() {
     setTypedName(null);
   };
 
+  // An example's settings apply only while the list changes the way the example's does.
+  const exampleInForce = asked && example && (example.cadence === "new") === isAgent ? example : null;
   const exampleFields =
-    isAgent && asked && example?.cadence === "new" && agent.data ? agentExamplePatch(example, agent.data) : {};
+    isAgent && exampleInForce && agent.data ? agentExamplePatch(exampleInForce, agent.data) : {};
 
   const input: CollectionInput = {
     ...blankInput(),
@@ -523,9 +526,16 @@ export function RowNewPage() {
                 rows={3}
                 maxLength={MAX_BRIEF}
                 value={question}
-                onChange={(event) => setQuestion(event.target.value)}
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                  // An empty box starts a new request, which the example's settings are no part of.
+                  if (event.target.value.trim() === "") setExample(null);
+                }}
                 placeholder="Say it in your own words, or start from an example"
               />
+              {exampleInForce && (
+                <p className="text-sm text-muted-foreground">{exampleLine({ ...exampleInForce, days })}</p>
+              )}
               {agent.data && (
                 <AgentExamples
                   examples={offeredExamples(agent.data)}

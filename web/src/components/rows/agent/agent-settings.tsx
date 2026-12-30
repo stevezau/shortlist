@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { NumberInput } from "@/components/fields/number-input";
@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { people, plural, settingString } from "@/lib/format";
 import { SETTINGS_LINK } from "@/components/requests/request-parts";
+import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import {
   AGENT_DAYS,
   AGENT_DEFAULT_DAYS,
@@ -61,29 +62,6 @@ function Source({
       </div>
       {below}
     </li>
-  );
-}
-
-/** A group folded to one line saying what is set. It opens by itself when something in it needs fixing. */
-function Folded({ summary, needsFixing, children }: { summary: string; needsFixing: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(needsFixing);
-  const [needed, setNeeded] = useState(needsFixing);
-  if (needsFixing !== needed) {
-    setNeeded(needsFixing);
-    // Never closed from here: that would shut it under the person fixing it.
-    if (needsFixing) setOpen(true);
-  }
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="group">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1 text-sm text-muted-foreground">{summary}</span>
-        <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
-          <span className="group-open:hidden">Change</span>
-          <span className="hidden group-open:inline">Close</span>
-        </span>
-      </summary>
-      <div className="pt-2">{children}</div>
-    </details>
   );
 }
 
@@ -201,9 +179,12 @@ export function AgentSettings({
         {planOnly && !perPerson && !status.plan_scheduled && <PlanScheduleNote />}
       </div>
 
-      <div>
-        <h3 className="text-base font-semibold">What it can look at</h3>
-        <Folded summary={lookingAt} needsFixing={tools.some((tool) => !toolAvailable(tool, status))}>
+      <div className="rounded-md border">
+        <SettingDisclosure
+          title="What it can look at"
+          value={lookingAt}
+          openWhen={tools.some((tool) => !toolAvailable(tool, status))}
+        >
           <ul className="divide-y">
             <Source id={`${id}-library`} name="Your library" hint="Only titles on your server can go in the row.">
               <span className="shrink-0 text-sm text-muted-foreground">Always on</span>
@@ -299,7 +280,7 @@ export function AgentSettings({
               {toolSwitch("web", "Web search")}
             </Source>
           </ul>
-        </Folded>
+        </SettingDisclosure>
       </div>
 
       <div className="flex items-start justify-between gap-4">
@@ -323,58 +304,56 @@ export function AgentSettings({
         />
       </div>
 
-      <fieldset className="space-y-2">
-        <legend className="text-base font-semibold">AI use</legend>
-        <Folded
-          summary={`Stops after ${input.agent_max_steps} replies or ${input.agent_max_tokens.toLocaleString()} tokens a list`}
+      <div className="rounded-md border">
+        <SettingDisclosure
+          title="AI use"
+          value={`Stops after ${input.agent_max_steps} replies or ${input.agent_max_tokens.toLocaleString()} tokens a list`}
           // A list that hit a limit is fixed by raising it.
-          needsFixing={runs?.[0]?.status === "capped"}
+          openWhen={runs?.[0]?.status === "capped"}
         >
-          <div className="space-y-3">
-          <div className="flex flex-wrap gap-x-6 gap-y-3">
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-steps`}>Stop after</Label>
-              <div className="flex items-center gap-2 text-sm">
-                <NumberInput
-                  id={`${id}-steps`}
-                  aria-describedby={`${id}-steps-unit ${id}-steps-hint`}
-                  value={input.agent_max_steps}
-                  min={AGENT_STEPS.min}
-                  max={AGENT_STEPS.max}
-                  onCommit={(agent_max_steps) => set({ agent_max_steps })}
-                  className="w-24"
-                />
-                <span id={`${id}-steps-unit`}>replies</span>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-tokens`}>Use at most</Label>
-              <div className="flex items-center gap-2 text-sm">
-                <NumberInput
-                  id={`${id}-tokens`}
-                  aria-describedby={`${id}-tokens-unit`}
-                  value={input.agent_max_tokens}
-                  min={AGENT_TOKENS.min}
-                  max={AGENT_TOKENS.max}
-                  onCommit={(agent_max_tokens) => set({ agent_max_tokens })}
-                  className="w-32"
-                />
-                <span id={`${id}-tokens-unit`}>tokens a list</span>
-              </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-3">
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-steps`}>Stop after</Label>
+            <div className="flex items-center gap-2 text-sm">
+              <NumberInput
+                id={`${id}-steps`}
+                aria-describedby={`${id}-steps-unit ${id}-steps-hint`}
+                value={input.agent_max_steps}
+                min={AGENT_STEPS.min}
+                max={AGENT_STEPS.max}
+                onCommit={(agent_max_steps) => set({ agent_max_steps })}
+                className="w-24"
+              />
+              <span id={`${id}-steps-unit`}>replies</span>
             </div>
           </div>
-          <p id={`${id}-steps-hint`} className="text-sm text-muted-foreground">
-            One reply can hold several look-ups.
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-tokens`}>Use at most</Label>
+            <div className="flex items-center gap-2 text-sm">
+              <NumberInput
+                id={`${id}-tokens`}
+                aria-describedby={`${id}-tokens-unit`}
+                value={input.agent_max_tokens}
+                min={AGENT_TOKENS.min}
+                max={AGENT_TOKENS.max}
+                onCommit={(agent_max_tokens) => set({ agent_max_tokens })}
+                className="w-32"
+              />
+              <span id={`${id}-tokens-unit`}>tokens a list</span>
+            </div>
+          </div>
+        </div>
+        <p id={`${id}-steps-hint`} className="text-sm text-muted-foreground">
+          One reply can hold several look-ups.
+        </p>
+        {lastList && (
+          <p className="text-sm text-muted-foreground">
+            The last list used {lastList.tokens.toLocaleString()} tokens. That is about{" "}
+            {monthlyTokens(lastList.tokens, days, perPerson ? reach : 1).toLocaleString()} a month.
           </p>
-          {lastList && (
-            <p className="text-sm text-muted-foreground">
-              The last list used {lastList.tokens.toLocaleString()} tokens. That is about{" "}
-              {monthlyTokens(lastList.tokens, days, perPerson ? reach : 1).toLocaleString()} a month.
-            </p>
-          )}
-          </div>
-        </Folded>
-      </fieldset>
+        )}
+        </SettingDisclosure>
+      </div>
 
       <AgentInstructions input={input} />
     </div>

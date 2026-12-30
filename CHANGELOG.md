@@ -42,7 +42,7 @@ All notable changes to this project are documented here. This project follows
 - **AI row**: say what the row should be, then keep the same list or have the AI look things up and make a new one every 1 to 90 days from titles your libraries hold. It can also name titles to ask for. The AI settings are the first section when you open the row. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - An AI row can take the name the AI picks for its list, or keep a name you type. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Add a row** scrolls to what to fill in next when you pick a kind of row.
-- **AI row** examples, simple and detailed, under the request box. Each one also sets who the list is for and how often it changes.
+- **AI row** examples, simple and detailed, under the request box. An example also sets whether the list changes, and if it does, how often and who it is for.
 - On an AI row with new lists, the row's limits are under **Rules for every list**, next to the request, and **What it can look at** and **AI use** fold to one line.
 - The AI can search your library by Rotten Tomatoes score when it makes a new list or answers in **Let AI pick**, as in “films critics hated and audiences loved”. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - AI rows that make new lists follow the row's years, running time, **Lowest rating** and newer titles settings, including a row for everyone.

@@ -382,7 +382,7 @@ libraries already hold. It needs an AI provider and a model that can use tools. 
 To make one:
 
 1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days
-   (an example under the box fills in both, with the settings that suit it), choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
+   (an example under the box can fill in both, with the settings that suit it), choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or press **Examples** and pick one,
    **Simple** or **Detailed**. An example fills in the request and the settings that go with it, and you can
    change any of them.
@@ -403,8 +403,8 @@ The settings:
   row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
   drops its list.
 - **New list every** is 1 to 90 days.
-- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press **Change**
-  to open it.
+- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press it to
+  open it.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](requests.md). **Find missing titles** has to be on.
 - **AI use**: **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
@@ -425,7 +425,8 @@ On a list for each person, their blocked titles and excluded genres are left out
 watched, unless the row's **Already-watched titles** setting allows some.
 
 The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
-is only offered titles inside the first three; a title TMDB has no rating for is kept. Newer titles is a
+is only offered library titles inside the first three; a title with no known year, length or rating is kept. Titles it
+asks for are only checked against the years. Newer titles is a
 preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
