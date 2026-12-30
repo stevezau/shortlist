@@ -19,7 +19,7 @@ All notable changes to this project are documented here. This project follows
   5. Only then start the old version.
 - A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you.
 - If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies.
-- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned, and the report's `avg_days_to_watch` is now `median_days_to_watch`, and `avg_days_to_watch_delta` is gone. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 
@@ -70,6 +70,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- Every card under Settings → **Connections** says what the service is for, connected or not.
+- On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.
 - **Have an issue?** opens on the common problems and switches its checks on when you use one. With an AI connected, you can describe the problem there and **Ask Shortlist** looks for the cause.
 - Opening GitHub from the star icon in the sidebar counts as your answer, so the bell never asks for a star afterwards. A middle click on the icon or on a link in the bell counts too.
 - An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
@@ -79,6 +81,7 @@ All notable changes to this project are documented here. This project follows
 - When someone starts or stops playing something, Shortlist checks only that person's plays instead of everyone's, which is less work on a server with a long history.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
+- The dashboard shows how much of what people watched came from their rows, instead of how many titles were delivered. **Typical time to watch** counts from when a title joined the row, and **Most watched** names the range it covers. ([#392](https://github.com/stevezau/shortlist/pull/392))
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.
 - **Most watched** is now **Most watched from your rows** and names the row each title came from.
 - The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.

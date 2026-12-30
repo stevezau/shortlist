@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { NumberField } from "@/components/fields/number-field";
 import { ROW_SIZE_MAX, ROW_SIZE_MIN } from "@/lib/constants";
 
@@ -9,6 +11,7 @@ export function RowSizeField({
   label = "How many titles",
   hint = `${ROW_SIZE_MIN} to ${max} titles.`,
   presets,
+  action,
 }: {
   value: number;
   onChange: (size: number) => void;
@@ -18,6 +21,8 @@ export function RowSizeField({
   hint?: string;
   /** Optional quick choices; the free number field always remains available. */
   presets?: readonly number[];
+  /** Sits at the end of the caption's line. */
+  action?: ReactNode;
 }) {
   return (
     <NumberField
@@ -30,6 +35,7 @@ export function RowSizeField({
       fallbackLabel={label}
       hint={hint}
       presets={presets}
+      action={action}
       presetLabel={(size) => `${size} titles`}
     />
   );

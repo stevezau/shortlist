@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import type { Modified } from "@/components/settings/modified-marks";
-import { ModifiedDefault } from "@/components/settings/modified";
+import { type Modified, settingContainer } from "@/components/settings/modified-marks";
+import { TitleLine } from "@/components/settings/modified";
 import {
   isSettingsTab,
   OLD_TABS,
@@ -204,20 +204,25 @@ export function SettingsSection({
   description,
   children,
   className,
+  modified,
 }: {
   id: string;
   title: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Set when the section's own setting differs from its default: offers the way back. */
+  modified?: Modified;
 }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className={cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className)}>
+    <section id={id} aria-labelledby={`${id}-title`} {...settingContainer(cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className))}>
       <div className="space-y-1">
-        {/* Focusable so a control that removes itself can hand the keyboard to the section it opens. */}
-        <h2 id={`${id}-title`} tabIndex={-1} className="rounded-sm text-lg font-semibold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {title}
-        </h2>
+        <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
+          {/* Focusable so a control that removes itself can hand the keyboard to the section it opens. */}
+          <h2 id={`${id}-title`} tabIndex={-1} className="rounded-sm text-lg font-semibold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {title}
+          </h2>
+        </TitleLine>
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}
@@ -249,14 +254,15 @@ export function SettingRow({
   modified?: Modified;
 }) {
   return (
-    <div id={id} className="scroll-mt-32 px-4 py-4 sm:px-5 md:scroll-mt-8">
+    <div id={id} {...settingContainer("scroll-mt-32 px-4 py-4 sm:px-5 md:scroll-mt-8")}>
       <div className="flex items-start justify-between gap-5">
         <div className="min-w-0 space-y-1">
-          <p className="text-sm font-medium">
-            {title}
-          </p>
+          <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
+            <p className="text-sm font-medium">
+              {title}
+            </p>
+          </TitleLine>
           {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
-          <ModifiedDefault modified={modified} name={typeof title === "string" ? title : "this setting"} />
         </div>
         {control && <div className="shrink-0">{control}</div>}
       </div>
@@ -281,19 +287,20 @@ export function SettingBlock({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-3 px-4 py-4 sm:px-5">
+    <div {...settingContainer("space-y-3 px-4 py-4 sm:px-5")}>
       <div className="space-y-1">
-        {htmlFor ? (
-          <label htmlFor={htmlFor} className="block text-sm font-medium">
-            {title}
-          </label>
-        ) : (
-          <p className="text-sm font-medium">
-            {title}
-          </p>
-        )}
+        <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="block text-sm font-medium">
+              {title}
+            </label>
+          ) : (
+            <p className="text-sm font-medium">
+              {title}
+            </p>
+          )}
+        </TitleLine>
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
-        <ModifiedDefault modified={modified} name={typeof title === "string" ? title : "this setting"} />
       </div>
       {children}
     </div>

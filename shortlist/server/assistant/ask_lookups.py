@@ -97,7 +97,14 @@ def watch_report(state, days: str) -> dict:
         "days": days,
         "first_pick": report.get("first_pick"),
         "overall": keep(
-            report.get("overall", {}), "delivered", "watched", "finished", "bounced", "dropped", "avg_days_to_watch"
+            report.get("overall", {}),
+            "delivered",
+            "watched",
+            "finished",
+            "bounced",
+            "dropped",
+            "viewing_share",
+            "median_days_to_watch",
         ),
         "people": keep(report.get("coverage", {}), "users_enabled", "users_watched"),
         "rows": [

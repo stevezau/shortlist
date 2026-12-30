@@ -1,4 +1,14 @@
 import { useSettingDefaults } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+
+/** Props for the element around one setting, which takes focus once its Reset button is gone. */
+export function settingContainer(className?: string) {
+  return {
+    "data-setting": true,
+    tabIndex: -1,
+    className: cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className),
+  };
+}
 
 /** A setting that differs from its built-in default: what the default is, and how to go back to it. */
 export type Modified = { defaultLabel: string; reset: () => void };
