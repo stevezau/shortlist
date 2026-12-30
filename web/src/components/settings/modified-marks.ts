@@ -1,11 +1,13 @@
 import { useSettingDefaults } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
-/** Props for the element around one setting, which takes focus once its Reset button is gone. */
+/**
+ * Props for the element around one setting, which takes focus once its Reset button is gone. It has no tabIndex until
+ * then: a browser focuses, and outlines, a focusable element whose id is in the address.
+ */
 export function settingContainer(className?: string) {
   return {
     "data-setting": true,
-    tabIndex: -1,
     className: cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", className),
   };
 }
