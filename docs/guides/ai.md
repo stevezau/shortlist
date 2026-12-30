@@ -49,9 +49,9 @@ same choices:
 
 Setup also offers **No AI for now**.
 
-Connecting an AI replaces the one you had, once the new one answers. Until then the old one stays in use. A key or
-server address is tested when you enter it. If the test fails, you see why, and **Save anyway** keeps it, for a server
-of your own that is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
+A key or server address is tested first, and replaces the AI you had once it answers. If the test fails, you see why
+and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for a server of your own
+that is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
 signed in: choose **AI plan**, then **Use this plan**.
 
 In Settings, use **Change**, **Test** and **Remove** on the **AI** card. **Remove** stops AI features.
@@ -175,7 +175,7 @@ Before you sign in:
 #### Sign in to your plan
 
 Open **Settings → Connections** and choose **AI plan** on the **AI** card, or choose it under **Connect an AI** during
-setup. If an AI is already connected, click **Change** first. Pick your plan and click **Continue with** its name.
+setup. If an AI is already connected in Settings, click **Change** on the card first. Pick your plan and click **Continue with** its name.
 Then follow the steps for it.
 
 For ChatGPT:

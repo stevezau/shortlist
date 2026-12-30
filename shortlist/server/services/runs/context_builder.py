@@ -96,6 +96,7 @@ from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, usable_override_values
 from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.plans.conversation import LOCKED_WAIT_S, QUEUED_S
 from shortlist.server.services.plans.plan import NOT_SIGNED_IN, UnusablePlan, plan_curator
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
@@ -176,6 +177,7 @@ def saved_curator(
     agent: bool = False,
     owner: bool = False,
     cancelled: Callable[[], bool] = lambda: False,
+    wait_s: float = QUEUED_S,
     call_guard: ProviderCallGuard | None = None,
 ) -> Curator | None:
     """The client for the saved AI, a provider or the owner's plan, or None when none is set up.
@@ -186,6 +188,7 @@ def saved_curator(
         agent: Use the model of AI agent rows (`curator_kwargs`). A plan has its own model.
         owner: The owner's own question or test, which goes ahead of background work for a plan.
         cancelled: Stops a plan's call that is still waiting for its turn.
+        wait_s: How long background work waits for a plan's program.
         call_guard: A bounded paid run's. A plan's program can't honour one, so there is then no AI for a plan.
 
     Raises:
@@ -200,7 +203,7 @@ def saved_curator(
         return make_curator(provider, **curator_kwargs(get, agent=agent, call_guard=call_guard))
     if call_guard is not None:
         return None
-    curator = plan_curator(state, owner=owner, cancelled=cancelled)
+    curator = plan_curator(state, owner=owner, cancelled=cancelled, wait_s=wait_s)
     if curator is None:
         raise PlanError(NOT_SIGNED_IN)
     return curator
@@ -627,7 +630,11 @@ class ContextBuilder:
             try:
                 # `ctx` is made below, and the run service hands it the run's cancel before anything is asked.
                 curator = saved_curator(
-                    self._app_state(), get=store.get, cancelled=lambda: ctx.cancelled(), call_guard=call_guard
+                    self._app_state(),
+                    get=store.get,
+                    cancelled=lambda: ctx.cancelled(),
+                    wait_s=LOCKED_WAIT_S,
+                    call_guard=call_guard,
                 )
             except PlanError as error:
                 curator = UnusablePlan(error)

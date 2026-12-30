@@ -36,7 +36,7 @@ In the `:dev` image until the next release:
 - Library search by title, person or description, such as "films like The Matrix but not Inception". Nothing leaves your
   server.
 - Similar titles found by comparing descriptions in your own library, on your server.
-- Sign-in with OpenRouter or an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI), and single sign-on for the owner.
+- Sign-in with OpenRouter or an AI plan (ChatGPT, Claude or GitHub Copilot), and single sign-on for the owner.
 
 ## Install
 

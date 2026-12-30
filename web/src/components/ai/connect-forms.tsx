@@ -61,15 +61,17 @@ function useTryAndSave({ onSaved, onEdit }: FormProps) {
         if (!result.ok) return { result, saved: false };
       }
       await save.mutateAsync(values);
-      return { result: result ?? (await api.testConnection("llm")), saved: true };
-    },
-    onSuccess: (done, values) => {
-      if (done?.saved) onSaved(done.result, values);
+      const tested = result ?? (await api.testConnection("llm"));
+      // Here and not in `onSuccess`, which an edit made while it saved would cancel.
+      onSaved(tested, values);
+      return { result: tested, saved: true };
     },
   });
   const anyway = useMutation({
-    mutationFn: (values: Settings) => save.mutateAsync(values),
-    onSuccess: (_saved, values) => onSaved(attempt.data!.result, values),
+    mutationFn: async ({ values, result }: { values: Settings; result: ConnectionTestResult }) => {
+      await save.mutateAsync(values);
+      onSaved(result, values);
+    },
   });
 
   const edited = () => {
@@ -104,7 +106,7 @@ function Outcome({ form, inUseName }: { form: ReturnType<typeof useTryAndSave>; 
             variant="outline"
             size="sm"
             loading={anyway.isPending}
-            onClick={() => anyway.mutate(attempt.variables!)}
+            onClick={() => anyway.mutate({ values: attempt.variables!, result: attempt.data!.result })}
           >
             Save anyway
           </Button>
@@ -159,12 +161,14 @@ export function KeyForm(props: FormProps) {
 }
 
 function KeyFields({ provider, ...props }: FormProps & { provider: CuratorProviderInfo }) {
-  const { settings, inUseName, replaces } = props;
+  const { settings, inUseName } = props;
   const keyId = useId();
   const modelId = useId();
   const hintId = useId();
   // The saved key and model belong to the saved provider.
   const same = settingString(settings, "curator.provider") === provider.id;
+  // One key takes another's place too.
+  const replaces = props.replaces ?? (inUseName && !same ? `This replaces ${inUseName}.` : undefined);
   const [typedKey, setKey] = useState<string>();
   const [typedModel, setModel] = useState<string>();
   const key = typedKey ?? (same ? settingString(settings, "curator.api_key") : "");

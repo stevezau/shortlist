@@ -18,12 +18,21 @@ from shortlist.engine.curator.base import (
     UserText,
 )
 from shortlist.engine.curator.base import Conversation as History
-from shortlist.server.services.plans.conversation import Conversation, SignedOut, Unexplained, run_alone, take_turn
+from shortlist.server.services.plans.conversation import (
+    QUEUED_S,
+    Conversation,
+    SignedOut,
+    Unexplained,
+    run_alone,
+    take_turn,
+)
 from shortlist.server.services.plans.install import InstallError, install, installed, is_fresh
 from shortlist.server.services.plans.programs.base import Place, Program
 
 #: How many times in a row a program may call a tool it can't use any more, and what it is told.
 _REFUSALS = 3
+#: A program that fails this often in a row is asked no more: each try can take minutes.
+_GIVE_UP_AFTER = 3
 _USED_UP = "That can't be used any more. Finish with what you have."
 
 
@@ -45,10 +54,12 @@ class ProgramCurator(ThreadLocalTokenCounts):
         *,
         owner: bool = False,
         cancelled: Callable[[], bool] = lambda: False,
+        wait_s: float = QUEUED_S,
     ):
         """``on_signed_out`` is told when the company no longer accepts the sign-in. ``still_wanted`` and
         ``cancelled`` are asked while it waits for the program. ``owner`` marks the owner's own question, test or
-        model list, which goes ahead of background work."""
+        model list, which goes ahead of background work. ``wait_s`` is how long background work
+        waits for the program."""
         self.name = program.id
         self._program = program
         self._place = place
@@ -57,6 +68,8 @@ class ProgramCurator(ThreadLocalTokenCounts):
         self._still_wanted = still_wanted
         self._background = not owner
         self._cancelled = cancelled
+        self._wait_s = wait_s
+        self._failed_in_a_row = 0
 
     def converse(
         self, system: str, conversation: History, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
@@ -69,28 +82,33 @@ class ProgramCurator(ThreadLocalTokenCounts):
         self._record_tokens()
         if self.stopped:
             raise PlanStopped(self.stopped)
+        try:
+            turn = self._answer(system, conversation, tools)
+        except PlanError as error:
+            self._failed_in_a_row += 1
+            if isinstance(error, PlanStopped) or self._failed_in_a_row >= _GIVE_UP_AFTER:
+                self.stopped = str(error)
+            if isinstance(error, SignedOut):
+                self._on_signed_out()
+            raise
+        self._failed_in_a_row = 0
+        return turn
+
+    def _answer(self, system: str, conversation: History, tools: Sequence[ToolSpec]) -> AgentTurn:
         turns = [at for at, entry in enumerate(conversation) if isinstance(entry, AgentTurn)]
         running = conversation[turns[-1]].raw if turns else None
+        if isinstance(running, Conversation) and running.waiting:
+            new = conversation[turns[-1] + 1 :]
+            results = [result for entry in new if isinstance(entry, list) for result in entry]
+            running.answer(results, " ".join(entry.text for entry in new if isinstance(entry, UserText)))
+            return self._next_turn(running, tools)
+        message = _as_text(conversation)
         try:
-            if isinstance(running, Conversation) and running.waiting:
-                new = conversation[turns[-1] + 1 :]
-                results = [result for entry in new if isinstance(entry, list) for result in entry]
-                running.answer(results, " ".join(entry.text for entry in new if isinstance(entry, UserText)))
-                return self._next_turn(running, tools)
-            message = _as_text(conversation)
-            try:
-                return self._next_turn(self._start(system, message, tools), tools)
-            except Unexplained:
-                if not self._updated():
-                    raise
-                return self._next_turn(self._start(system, message, tools), tools)
-        except SignedOut as error:
-            self.stopped = str(error)
-            self._on_signed_out()
-            raise
-        except PlanStopped as error:
-            self.stopped = str(error)
-            raise
+            return self._next_turn(self._start(system, message, tools), tools)
+        except Unexplained:
+            if not self._updated():
+                raise
+            return self._next_turn(self._start(system, message, tools), tools)
 
     def _start(self, system: str, message: str, tools: Sequence[ToolSpec]) -> Conversation:
         return Conversation(
@@ -101,6 +119,7 @@ class ProgramCurator(ThreadLocalTokenCounts):
             tools,
             self._model,
             background=self._background,
+            wait_s=self._wait_s,
             still_wanted=self._wanted,
             cancelled=self._cancelled,
         )
@@ -134,6 +153,7 @@ class ProgramCurator(ThreadLocalTokenCounts):
         turn = take_turn(
             self._program,
             background=self._background,
+            wait_s=self._wait_s,
             still_wanted=self._still_wanted,
             cancelled=self._cancelled,
         )

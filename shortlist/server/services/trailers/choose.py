@@ -25,6 +25,7 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.people.person_row_overrides import usable_override_values
 from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.plans.conversation import LOCKED_WAIT_S
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import handled_titles
 from shortlist.server.services.requests.watchlists import effective_mode
@@ -105,11 +106,18 @@ def choose(
     seen: set[tuple[int, int]] = set()
 
     requests_cfg, tmdb = state.run_service.build_requests_context()
-    curator, dry_run = None, outcome.dry_run
+    # The clock starts below, once the AI is about to be asked.
+    curator, dry_run, ask_until = None, outcome.dry_run, float("inf")
     if rows and ready and not dry_run:
         with state.sessions() as session:
             try:
-                curator = saved_curator(state, get=SettingsStore(session, state.secrets).get, agent=True)
+                curator = saved_curator(
+                    state,
+                    get=SettingsStore(session, state.secrets).get,
+                    agent=True,
+                    cancelled=lambda: ctx.clock() >= ask_until,
+                    wait_s=LOCKED_WAIT_S,
+                )
             except Exception as e:
                 logger.warning("trailers: the AI provider could not be set up ({})", type(e).__name__)
 

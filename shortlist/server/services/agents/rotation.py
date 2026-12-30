@@ -147,8 +147,7 @@ def attempt_list(
         only_missing: Leave a row that already has a list alone.
 
     Returns:
-        (outcome, error): "made", "not_needed", "no_ai", "backing_off", "unanswering" or "failed", with the reason
-        for "no_ai" and "failed".
+        (outcome, error): "made", "not_needed", "backing_off", "unanswering" or "failed", with the reason for "failed".
 
     Raises:
         records.Busy: an owner's list for this row and person is already being made.
@@ -248,7 +247,6 @@ def make_missing_lists(
                 "backing_off": NO_LIST_BACKING_OFF,
                 "unanswering": NO_LIST_UNANSWERING,
                 "failed": NO_LIST_MADE.format(error=error),
-                "no_ai": NO_LIST_MADE.format(error=error),
             }.get(outcome, "")
         if note:
             notes[(person, row_slug)] = note

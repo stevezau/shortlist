@@ -83,7 +83,7 @@ All notable changes to this project are documented here. This project follows
 - The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.
 - Under Settings → Defaults, **Title sources** is now **Where picks come from** and the sources have plainer names, such as **Similar titles (TMDB)** and **AI names similar titles**.
 - **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
-- AI has one card under **Settings → Connections**, with the same choices as setup: API key, OpenRouter, AI plan or your own server. One is in use at a time, and a new one replaces it once it answers. ([#375](https://github.com/stevezau/shortlist/pull/375))
+- AI has one card under **Settings → Connections**, with the same choices as setup: API key, OpenRouter, AI plan or your own server. One is in use at a time. A new one is tested before it replaces it. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Choosing rows in setup takes one press with **Use the suggested rows**. Choose Shortlist's posters or Plex's own, and see how many titles each row holds and how often they change. Rows made there change some titles every night unless the row says otherwise. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Switching on **Find missing titles** asks whether to **Ask me first** or **Send them for me**. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.

@@ -17,6 +17,7 @@ from shortlist.engine.curator.base import (
     Curator,
     CuratorError,
     PlanError,
+    PlanStopped,
     ToolCall,
     ToolResult,
     ToolsUnsupported,
@@ -152,7 +153,8 @@ def run_agent(
         except ToolsUnsupported as error:
             return fail(str(error))
         except PlanError as error:
-            # Not `provider_failed`: a plan limit must not stop rows that run on an API key.
+            # A stopped client fails at once and says why each time, so nothing else has to stop asking it.
+            result.provider_failed = not isinstance(error, PlanStopped)
             result.tokens += curator.last_tokens
             return fail(str(error))
         except CuratorError as error:

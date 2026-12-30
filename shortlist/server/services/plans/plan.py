@@ -19,7 +19,7 @@ from shortlist.engine.curator.base import Curator, PlanError, PlanStopped, Threa
 from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator, plan_models
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection
-from shortlist.server.services.plans.conversation import signed_out
+from shortlist.server.services.plans.conversation import QUEUED_S, signed_out
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore, put_plan_in_use
@@ -86,11 +86,14 @@ def ai_ready(state) -> bool:
         return plan is not None and plan.connected
 
 
-def plan_curator(state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False) -> Curator | None:
+def plan_curator(
+    state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False, wait_s: float = QUEUED_S
+) -> Curator | None:
     """A client for the owner's plan, or None when they never signed in. Touches no network.
 
     ``owner`` marks their own question, a test or a model list: it goes ahead of background work, and works for a
-    plan that is signed in but not in use. ``cancelled`` stops a call that is still waiting for its turn.
+    plan that is signed in but not in use. ``cancelled`` stops a call that is still waiting for its turn, and
+    ``wait_s`` is how long background work waits for one.
 
     Raises:
         PlanError: the company ended the sign-in. The caller says so, and must not use another AI instead: that
@@ -99,14 +102,6 @@ def plan_curator(state, *, owner: bool = False, cancelled: Callable[[], bool] = 
     plan = plan_of(state)
     if plan is None:
         return None
-    if plan.id == CHATGPT:
-        if not plan.connected:
-            raise PlanError(SIGN_IN_AGAIN)
-        return ChatGPTCurator(partial(tokens.access_token, state), plan.model)
-    program = PROGRAMS[plan.id]
-    if not plan.connected:
-        raise signed_out(program)
-    place = connection.place_of(state, program)
 
     def still_wanted() -> bool:
         now = plan_of(state)
@@ -114,8 +109,24 @@ def plan_curator(state, *, owner: bool = False, cancelled: Callable[[], bool] = 
             return False
         return owner or now.in_use
 
+    if plan.id == CHATGPT:
+        if not plan.connected:
+            raise PlanError(SIGN_IN_AGAIN)
+
+        def token() -> str:
+            if not still_wanted():
+                raise PlanStopped("You changed the AI while this was going, so the rest was not sent to ChatGPT.")
+            return tokens.access_token(state)
+
+        return ChatGPTCurator(token, plan.model)
+    program = PROGRAMS[plan.id]
+    if not plan.connected:
+        raise signed_out(program)
+    place = connection.place_of(state, program)
     ended = partial(connection.mark_ended, state, program)
-    return ProgramCurator(program, place, plan.model, ended, still_wanted, owner=owner, cancelled=cancelled)
+    return ProgramCurator(
+        program, place, plan.model, ended, still_wanted, owner=owner, cancelled=cancelled, wait_s=wait_s
+    )
 
 
 class UnusablePlan(ThreadLocalTokenCounts):

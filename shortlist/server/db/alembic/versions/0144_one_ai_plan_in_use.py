@@ -65,9 +65,11 @@ def upgrade() -> None:
         signed_in = program is not None and not program.get("undecided")
     if signed_in and str(_setting(conn, "curator.provider") or "").strip().lower() in ("", "none", "null"):
         _save(conn, "curator.provider", "plan")
-    if program is not None and any(field in program for field in _CONSENT_FIELDS):
+    # An undecided one keeps its mark, so that going back and upgrading again reads it the same way.
+    if program is not None and not program.get("undecided") and any(field in program for field in _CONSENT_FIELDS):
         _save(conn, "plans.program", {k: v for k, v in program.items() if k not in _CONSENT_FIELDS})
-    conn.execute(sa.text("DELETE FROM settings WHERE key = 'chatgpt.consent'"))
+    if not consent.get("undecided"):
+        conn.execute(sa.text("DELETE FROM settings WHERE key = 'chatgpt.consent'"))
 
 
 def downgrade() -> None:

@@ -91,7 +91,7 @@ def image_provider_status(store: SettingsStore) -> dict:
             "capable": False,
             "provider": provider,
             "reason": (
-                "Your AI plan can't create images. Switch your AI provider to OpenAI or Google in Settings → "
+                "Your AI plan can't create images. Connect an OpenAI or Gemini API key in Settings → "
                 "Connections to use AI artwork."
             ),
         }
@@ -101,8 +101,8 @@ def image_provider_status(store: SettingsStore) -> dict:
             "capable": False,
             "provider": provider,
             "reason": (
-                f"Your AI provider ({label}) can't create images. Switch your AI provider to OpenAI or "
-                "Google in Settings → Connections to use AI artwork."
+                f"Your AI provider ({label}) can't create images. Connect an OpenAI or Gemini "
+                "API key in Settings → Connections to use AI artwork."
             ),
         }
     if not store.get("curator.api_key"):

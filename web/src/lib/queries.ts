@@ -284,13 +284,19 @@ export function usePlansChanged() {
   }, [queryClient]);
 }
 
-/** Read again everything a finished sign-in changes. */
+/** How the AI in use last tested, by AI. */
+export const AI_CHECK = "ai-check";
+
+/** Read again everything a finished sign-in changes. An earlier test was of the old sign-in. */
 export function useSignInDone(signIn: PlanSignIn | null) {
+  const queryClient = useQueryClient();
   const changed = usePlansChanged();
   const done = signIn?.phase === "done";
   useEffect(() => {
-    if (done) changed();
-  }, [done, changed]);
+    if (!done) return;
+    void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });
+    changed();
+  }, [done, changed, queryClient]);
 }
 
 /** Saves the plan's model, or makes the signed-in plan the AI. The answer is shown at once, or the old value would
@@ -299,7 +305,10 @@ export function useSavePlan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.savePlan,
-    onSuccess: (plans) => queryClient.setQueryData<Plans>(queryKeys.plans, plans),
+    onSuccess: (plans) => {
+      queryClient.setQueryData<Plans>(queryKeys.plans, plans);
+      void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });  // Another model may answer differently.
+    },
     onSettled: usePlansChanged(),
   });
 }

@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import { settingString } from "@/lib/format";
 import { planWords, signInUnderWay } from "@/lib/plans";
 import { AI_CHOICES, aiKind, aiName, type AiChoice } from "@/lib/providers";
-import { usePlans, usePlansChanged, useResetSettings, useSignInDone } from "@/lib/queries";
+import { AI_CHECK, usePlans, usePlansChanged, useResetSettings, useSignInDone } from "@/lib/queries";
 import type { ConnectionTestResult, Plan, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -25,9 +25,6 @@ const AI_KEYS = [
   "curator.api_key",
   "curator.openai_base_url",
 ];
-
-/** How the AI in use last tested, by `checkKey`. */
-const CHECK = "ai-check";
 
 /** One result per provider, so none is shown for another. OpenRouter and a server share a provider id. */
 function checkKey(settings: Settings): string {
@@ -79,7 +76,7 @@ export function AiConnection({ settings }: { settings: Settings }) {
   // A plan's test runs its program and counts against the plan's limits, so only a press starts one.
   const test = useQuery({
     // A plan's result is its own: another plan must not be shown it.
-    queryKey: [CHECK, checkKey(settings), inUse === "plan" ? (plan?.id ?? "") : ""],
+    queryKey: [AI_CHECK, checkKey(settings), inUse === "plan" ? (plan?.id ?? "") : ""],
     queryFn: () => (inUse === "plan" ? api.testPlan() : api.testConnection("llm")),
     enabled: inUse !== "none" && inUse !== "plan",
     staleTime: 60_000,
@@ -90,7 +87,7 @@ export function AiConnection({ settings }: { settings: Settings }) {
 
   const saved = (result: ConnectionTestResult, values: Settings) => {
     // Just tested, so it isn't tested again.
-    queryClient.setQueryData([CHECK, checkKey({ ...settings, ...values }), ""], result);
+    queryClient.setQueryData([AI_CHECK, checkKey({ ...settings, ...values }), ""], result);
     close();
     setAskedFor(undefined);
     changed();
@@ -115,7 +112,7 @@ export function AiConnection({ settings }: { settings: Settings }) {
   });
   const remove = () => {
     close();
-    queryClient.removeQueries({ queryKey: [CHECK] });
+    queryClient.removeQueries({ queryKey: [AI_CHECK] });
     if (inUse === "plan" && plan) signOut.mutate(plan);
     else reset.mutate(AI_KEYS, { onSuccess: () => changed() });
   };
@@ -123,7 +120,7 @@ export function AiConnection({ settings }: { settings: Settings }) {
   const ended = inUse === "plan" && plan?.connected === false;
   const failed = ended || test.isError || test.data?.ok === false;
   const state = failed
-    ? { label: "connection failed", tone: "text-destructive-text" }
+    ? { label: ended ? "signed out" : "connection failed", tone: "text-destructive-text" }
     : test.data?.ok || (inUse === "plan" && plan?.connected)
       ? { label: "connected", tone: "text-success" }
       : { label: test.isFetching ? "checking…" : "not tested yet", tone: "text-muted-foreground" };
@@ -238,22 +235,22 @@ export function AiConnection({ settings }: { settings: Settings }) {
             <PlanPanel view="details" />
           ) : (
             <>
-                {inUse === "server" && (
-                  <p className="break-words text-sm text-muted-foreground">
-                    {settingString(settings, "curator.openai_base_url")}
-                  </p>
-                )}
-                <Models
-                  // A form reads its values once, so newly saved models need a new one.
-                  key={`${identity}/${settingString(settings, "curator.model")}/${settingString(settings, "curator.agent_model")}`}
-                  choice={inUse}
-                  settings={settings}
-                  onSaved={() => {
-                    void queryClient.invalidateQueries({ queryKey: [CHECK] });
-                    changed();
-                  }}
-                />
-              </>
+              {inUse === "server" && (
+                <p className="break-words text-sm text-muted-foreground">
+                  {settingString(settings, "curator.openai_base_url")}
+                </p>
+              )}
+              <Models
+                // A form reads its values once, so newly saved models need a new one.
+                key={`${identity}/${settingString(settings, "curator.model")}/${settingString(settings, "curator.agent_model")}`}
+                choice={inUse}
+                settings={settings}
+                onSaved={() => {
+                  void queryClient.invalidateQueries({ queryKey: [AI_CHECK] });
+                  changed();
+                }}
+              />
+            </>
           )}
           {!open &&
             (test.isError ? (
