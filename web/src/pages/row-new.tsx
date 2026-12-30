@@ -63,7 +63,7 @@ import {
   agentExamplePatch,
   aiAccess,
   exampleLine,
-  isOwnWords,
+  exampleReplaces,
   offeredExamples,
   useAgentStatus,
   type AgentExample,
@@ -370,7 +370,7 @@ export function RowNewPage() {
   // An example's settings apply only while the list changes the way the example's does.
   const exampleInForce = asked && example && (example.cadence === "new") === isAgent ? example : null;
   const exampleFields =
-    isAgent && exampleInForce && agent.data ? agentExamplePatch(exampleInForce, agent.data) : {};
+    exampleInForce?.cadence === "new" && agent.data ? agentExamplePatch(exampleInForce, agent.data) : {};
 
   const input: CollectionInput = {
     ...blankInput(),
@@ -534,16 +534,14 @@ export function RowNewPage() {
                 placeholder="Say it in your own words, or start from an example"
               />
               {exampleInForce && (
-                <p className="text-sm text-muted-foreground">{exampleLine({ ...exampleInForce, days })}</p>
+                <p className="text-sm text-muted-foreground">{exampleLine(exampleInForce.cadence === "new" ? { ...exampleInForce, days } : exampleInForce)}</p>
               )}
               {agent.data && (
                 <AgentExamples
                   examples={offeredExamples(agent.data)}
                   limit={3}
                   grid
-                  replaces={() =>
-                    isOwnWords(question) ? "It replaces your request and the settings that go with it." : null
-                  }
+                  replaces={() => exampleReplaces(question)}
                   onUse={applyExample}
                 />
               )}

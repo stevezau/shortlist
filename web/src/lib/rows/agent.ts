@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 import type { KindChange } from "@/lib/rows/row-kinds";
-import { findRowTemplate } from "@/lib/rows/row-templates";
+import { AGENT_STARTER_PROMPT } from "@/lib/rows/row-templates";
 import type { AgentRun, AgentStatus, AgentStep, AgentTryInput, Collection, CollectionInput } from "@/lib/types";
 
 /** The API's limits on what a row is asked to do and what one list may cost. */
@@ -40,26 +40,34 @@ export function needsApiKey(
   return scope === "person" && aiAccess(status) === "plan";
 }
 
-/** A ready request with the settings that suit it. */
-export interface AgentExample {
+interface ExampleRequest {
   group: "Simple" | "Detailed";
   /** The request, which is also what the button says. */
   prompt: string;
-  /** One list the row keeps, or a new one every `days`. */
-  cadence: "kept" | "new";
   scope: CollectionInput["agent_scope"];
-  tools: AgentTool[];
-  days: number;
-  history: number;
-  askMissing: boolean;
   /** A tool the request is nothing without: the example is offered only where it works. */
   needs?: AgentTool;
 }
 
-/** A list the AI writes once. It has no look-ups or schedule to set. */
-function kept(prompt: string): AgentExample {
-  const none = { tools: [], days: AGENT_DEFAULT_DAYS, history: 50, askMissing: false };
-  return { group: "Simple", prompt, cadence: "kept", scope: "person", ...none };
+/** A list the AI writes once and the row keeps. It has no look-ups or schedule to set. */
+export interface KeptExample extends ExampleRequest {
+  cadence: "kept";
+}
+
+/** A new list every `days`, with the settings that suit the request. */
+export interface NewListExample extends ExampleRequest {
+  cadence: "new";
+  tools: AgentTool[];
+  days: number;
+  history: number;
+  askMissing: boolean;
+}
+
+/** A ready request. */
+export type AgentExample = KeptExample | NewListExample;
+
+function kept(prompt: string): KeptExample {
+  return { group: "Simple", prompt, cadence: "kept", scope: "person" };
 }
 
 export const AGENT_EXAMPLES: readonly AgentExample[] = [
@@ -152,8 +160,15 @@ export function exampleLine(example: AgentExample): string {
 /** Whether the request is the owner's own: neither an example's nor the one a new row starts with. */
 export function isOwnWords(request: string): boolean {
   const words = request.trim();
-  if (words === "" || words === findRowTemplate("ai-agent")?.values.agent_prompt) return false;
+  if (words === "" || words === AGENT_STARTER_PROMPT) return false;
   return !AGENT_EXAMPLES.some((example) => example.prompt === words);
+}
+
+/** What using an example would replace, or null when nothing of the owner's is lost.
+ *  `scopeChange` is what changing who a saved row's list is for would also do. */
+export function exampleReplaces(request: string, scopeChange: string[] = []): string | null {
+  if (scopeChange.length === 0 && !isOwnWords(request)) return null;
+  return ["It replaces your request and the settings that go with it.", ...scopeChange].join(" ");
 }
 
 /** Whether this install has what a tool needs. */
@@ -176,14 +191,14 @@ export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
 export function offeredExamples(status: AgentStatus): AgentExample[] {
   return AGENT_EXAMPLES.filter(
     (example) =>
-      (status.requests_on || !example.askMissing) &&
+      (status.requests_on || !(example.cadence === "new" && example.askMissing)) &&
       (!example.needs || toolAvailable(example.needs, status)) &&
       !(example.cadence === "new" && needsApiKey(status, example.scope)),
   );
 }
 
 /** Everything an example with new lists fills in. */
-export function agentExamplePatch(example: AgentExample, status: AgentStatus): Partial<CollectionInput> {
+export function agentExamplePatch(example: NewListExample, status: AgentStatus): Partial<CollectionInput> {
   const tools = example.tools.filter((tool) => toolAvailable(tool, status));
   return {
     agent_prompt: example.prompt,

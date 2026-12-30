@@ -75,7 +75,6 @@ import {
 import { requestReadiness } from "@/lib/requests/requests";
 import { effectiveSources } from "@/lib/rows/sources";
 import {
-  AI_ORDER_LABEL,
   aiRowSettings,
   applyRowKind,
   BASELINE_FIELDS,
@@ -97,6 +96,7 @@ import {
   namesASeed,
   needsPlexOrder,
   PICK_ORDER_OPTIONS,
+  pickOrderLabel,
   plexCanSort,
   renameProblem,
   rowKindOf,
@@ -836,7 +836,7 @@ export function RowEditor({
             onChange={(pick_order) => set({ pick_order })}
             options={PICK_ORDER_OPTIONS.map((option) => ({
               ...option,
-              ...(agentRow && option.value === "best" ? { label: AI_ORDER_LABEL } : {}),
+              label: pickOrderLabel({ theme_mode: input.theme_mode, pick_order: option.value }),
               disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
             }))}
           />

@@ -8,25 +8,25 @@ import { cn } from "@/lib/utils";
 const GROUPS = ["Simple", "Detailed"] as const;
 
 /** Ready requests in two groups. Pressing one asks first when `replaces` says what would be lost. */
-export function AgentExamples({
+export function AgentExamples<Example extends AgentExample>({
   examples,
   limit,
   grid = false,
   replaces,
   onUse,
 }: {
-  examples: AgentExample[];
+  examples: Example[];
   /** How many of each group show before "More examples"; all of them when unset. */
   limit?: number;
   /** Cards side by side where the screen has room; one column otherwise. */
   grid?: boolean;
   /** What using one would replace, or null to use it at once. */
-  replaces: (example: AgentExample) => string | null;
-  onUse: (example: AgentExample) => void;
+  replaces: (example: Example) => string | null;
+  onUse: (example: Example) => void;
 }) {
   const id = useId();
   const [more, setMore] = useState(false);
-  const [asked, setAsked] = useState<{ example: AgentExample; loses: string } | null>(null);
+  const [asked, setAsked] = useState<{ example: Example; loses: string } | null>(null);
   const groups = GROUPS.map((group) => ({ group, all: examples.filter((example) => example.group === group) }));
   const hidden = !more && limit !== undefined && groups.some(({ all }) => all.length > limit);
 

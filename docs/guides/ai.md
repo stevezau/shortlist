@@ -299,8 +299,8 @@ To make one:
 
 1. Click **Add a row** and pick **AI row**.
 2. Under **What should this row be?**, write what you want, for example "slow-burn heist films", or
-   start from an example. It is
-   not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
+   start from an example.
+   The request is not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
 3. Choose the [name](#naming-an-ai-row) and who gets the row, then click **Write the list**. The AI proposes a
    theme: a name, rules, TMDB tags and genres, and about 60 named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
@@ -414,8 +414,8 @@ The settings:
 
 **Rules for every list** holds the libraries, how many titles, the longest running time, release years, lowest
 rating and, on a list for each person, already-watched titles. The AI works inside these, and Shortlist refuses
-titles outside them. **Recent releases** there is only a preference, and your request wins if it says otherwise.
-**Order on Plex** sets who sorts the row and the order. **The AI's order** keeps the order the AI chose.
+titles outside them. **Recent releases** is only a preference: your request wins if it says otherwise.
+**Order on Plex** sets who sorts the row and the order. **The AI’s order** keeps the order the AI chose.
 
 Under **Change something**, say what to do differently. It applies from the next list, and the last 10
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'

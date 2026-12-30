@@ -9,9 +9,10 @@ import {
   AGENT_PROMPT_MIN,
   agentExamplePatch,
   describeScopeChange,
-  isOwnWords,
+  exampleReplaces,
   offeredExamples,
   type AgentExample,
+  type NewListExample,
 } from "@/lib/rows/agent";
 import type { AgentStatus, Collection, CollectionInput } from "@/lib/types";
 
@@ -36,11 +37,7 @@ export function AgentPrompt({
       collection && example.scope !== input.agent_scope && example.scope !== collection.agent_scope
         ? describeScopeChange(collection, example.scope)
         : null;
-    if (!scopeChange && !isOwnWords(input.agent_prompt)) return null;
-    return [
-      "It replaces your request and the settings that go with it.",
-      ...(scopeChange ? [...scopeChange.lines, scopeChange.plexNote] : []),
-    ].join(" ");
+    return exampleReplaces(input.agent_prompt, scopeChange ? [...scopeChange.lines, scopeChange.plexNote] : []);
   };
   return (
     <div className="space-y-2">
@@ -62,7 +59,7 @@ export function AgentPrompt({
         <SettingDisclosure title="Examples" defaultOpen={input.agent_prompt.trim() === ""}>
           <AgentExamples
             // This row makes new lists, so an example of a list to keep has nothing to set here.
-            examples={offeredExamples(status).filter((example) => example.cadence === "new")}
+            examples={offeredExamples(status).filter((example): example is NewListExample => example.cadence === "new")}
             replaces={replaces}
             onUse={(example) => set(agentExamplePatch(example, status))}
           />
