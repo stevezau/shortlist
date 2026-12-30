@@ -23,7 +23,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- **Settings → Requests** has its own menu, one page at a time, and opens with **How requests work**. **Don't request these automatically** is now **Always ask me about these**.
+- **Settings → Requests** has its own menu, one page at a time, and opens with **How it works**. **Don't request these automatically** is now **Always ask me about these**.
 - **Turn new people on automatically**, a switch on the Users page, and a webhook alert when someone joins your Plex server. ([#382](https://github.com/stevezau/shortlist/issues/382))
 - **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account. OpenRouter charges by use. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - After setup, **Good things to do next** and a **Get more from Shortlist** list on the Dashboard show what is left to set up. Hide any item, or the whole list. ([#375](https://github.com/stevezau/shortlist/pull/375))

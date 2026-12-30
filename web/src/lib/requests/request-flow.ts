@@ -55,7 +55,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
 
   // What goes without asking, ending at the per-run cap: the overflow waits whatever the bars say.
   const sentWithoutAsking = (destination: string) =>
-    `Titles that clear the higher numbers under Which titles ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait on the Requests page.`;
+    `Titles that clear the higher numbers on the Which titles page ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait on the Requests page.`;
 
   if (!viaSeerr) {
     // The Arr route has only ever had one gate, so there is nothing to disentangle.

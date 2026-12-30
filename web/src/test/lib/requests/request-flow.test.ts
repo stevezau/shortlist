@@ -155,7 +155,7 @@ describe("describeRequestFlow", () => {
     // "Titles that clear the higher numbers below GOES to Overseerr and IS approved" — one shared
     // phrase used after both a plural and a singular subject. Wrong in the commonest setup there is.
     const plural = seerr({ seerrApproves: "all" }).summary;
-    expect(plural).toMatch(/Titles that clear the higher numbers under Which titles go to/);
+    expect(plural).toMatch(/Titles that clear the higher numbers on the Which titles page go to/);
     expect(plural).not.toMatch(/Which titles goes|and is approved|so it starts/);
 
     const singular = seerr({ autoSend: false, seerrApproves: "all" }).summary;

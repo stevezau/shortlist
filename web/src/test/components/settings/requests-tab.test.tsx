@@ -161,6 +161,22 @@ describe("Settings, Requests", () => {
     await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("On"));
   });
 
+  it("says Off beside Email and Row in Plex while neither is on", async () => {
+    getTrailerStatus.mockResolvedValue({ rows: 0 });
+    show({}, "/settings/requests#requests");
+    expect(menu().getByRole("link", { name: /^Email/ })).toHaveTextContent("EmailOff");
+    await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("Row in PlexOff"));
+  });
+
+  it.each([true, false])("has somewhere to land for Always ask me about these, with auto-send %s", (autoSend) => {
+    show({ "requests.enabled": true, "requests.auto_send": autoSend }, "/settings/requests#request-genres");
+    expect(heading("Which titles")).toBeVisible();
+    const landing = document.querySelectorAll("#request-genres");
+    expect(landing).toHaveLength(1);
+    expect(landing[0]).toBeVisible();
+    if (!autoSend) expect(landing[0]).toHaveTextContent("“Always ask me about these” aren’t used");
+  });
+
   it("lists what can be turned on, with its state, and marks the intro read on Set up", async () => {
     show({ "requests.enabled": true, "requests.watchlist_mode": "wait" });
     const intro = within(screen.getByRole("region", { name: "How requests work" }));

@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { holdsSummary } from "@/lib/requests/request-holds";
 import { DISPLAY_LANGUAGES, displayLanguageLabel } from "@/lib/requests/request-language";
+import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
 const MAX_PER_RUN_LABEL = "Most in one run";
@@ -29,12 +30,13 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
   const autoDemandId = useId();
   const autoRatingId = useId();
 
+  // Search and links for "Always ask me about these" land here while it has nothing to do, so the note names it.
   if (!form.autoSend)
     return (
-      <div className="space-y-1 p-4 sm:px-5">
+      <div id="request-genres" className={cn(ANCHOR, "space-y-1 p-4 sm:px-5")}>
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          Not used while everything waits for your OK.{" "}
+          This and “Always ask me about these” aren&rsquo;t used while everything waits for your OK.{" "}
           <PageLink to="requests">Change that under Basics</PageLink>
         </p>
       </div>

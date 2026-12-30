@@ -2180,7 +2180,7 @@ Off by default. When on, each run collects the titles your people would like tha
 doesn't have, then requests the best few.
 
 Set it up under **Settings → Requests**. The tab has its own menu. **How it works** opens first, until you press
-**Got it, start with Basics**.
+**Got it, start with Basics** or one of its **Set up** buttons.
 
 1. On **Basics**, turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
    **Switch on requests**.
@@ -2195,7 +2195,7 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 5. On **Basics**, **When Shortlist finds a title** sets what needs you. With **Wait for my OK** you approve everything
    yourself. With **Request the strongest ones, and ask me about the rest**, titles that clear both numbers under
    **Which titles → What counts as strongest** are sent, and the rest wait in your **Requests** inbox. **Most in one
-   run** caps both apps together.
+   run**, beside those numbers, caps both apps together.
 6. Under **Which titles**, set **Rules for every request**, the minimum a title must clear to be requested at all: the
    rating source, minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
    judged by its first-air year). IMDb, Rotten Tomatoes, Metacritic and Trakt scores come from
@@ -2358,7 +2358,7 @@ To let some matches through, open **Send anyway if…** at the bottom of the pan
 - **Rated at least** lets through matches rated this high on your rating source.
 
 A title let through still has to clear the minimums for sending on its own. These filters apply only while
-**Request the strongest ones** is chosen on Basics. If TMDB can't be read during a run, the title waits.
+**Request the strongest ones, and ask me about the rest** is chosen on Basics. If TMDB can't be read during a run, the title waits.
 
 ## Limit non-English requests
 

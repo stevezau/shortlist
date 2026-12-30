@@ -167,8 +167,8 @@ export function DownloadsPage({ requests }: { requests: RequestsFormState }) {
                   <Label htmlFor={autoUserTagId}>Also tag by person</Label>
                   <p className="text-sm text-muted-foreground">
                     Adds the name of whoever a title was picked for as a
-                    second tag. Someone with their own tag keeps it. Rows can
-                    opt in or out in the row editor.
+                    second tag. If you gave a person their own tag, that one
+                    is used. Rows can opt in or out in the row editor.
                   </p>
                 </div>
                 <Switch

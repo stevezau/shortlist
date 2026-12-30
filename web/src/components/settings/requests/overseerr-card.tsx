@@ -86,7 +86,7 @@ export function OverseerrCard({
           {options.isError && (
             <p className="text-sm text-destructive-text">
               Couldn&rsquo;t reach Overseerr to load its accounts. Check its
-              address and API key on the Overseerr card in Connections, and
+              address and API key on the Overseerr / Jellyseerr card in Connections, and
               press Test there. You can still change this back to the server
               default in the meantime.
             </p>
