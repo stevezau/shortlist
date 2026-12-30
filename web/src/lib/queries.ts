@@ -1469,10 +1469,11 @@ export function useVersion() {
 
 const reportQuery = (window: ReportWindow) => ({
   queryKey: queryKeys.reportWindow(window),
-  queryFn: async () => {
+  queryFn: async ({ client }: { client: QueryClient }) => {
     const fresh = await api.getReport(window);
     // Written here, not on `data`, so placeholder data is never saved back as if it were fetched.
-    saveCachedReport(window, fresh);
+    // Signing out empties the client: a report still on its way then is owner data, and stays off the disk.
+    if (client.getQueryState(queryKeys.reportWindow(window))) saveCachedReport(window, fresh);
     return fresh;
   },
   staleTime: 60_000,
@@ -1491,8 +1492,8 @@ export function useReport(window: ReportWindow = "30") {
 /**
  * Load the report's other windows once the selected one is in, so switching to one shows its figures at once.
  *
- * One at a time: each is a few seconds of work for the server on a big history. A failure is left for the switch,
- * which asks again and shows it.
+ * One at a time, and only the ones with nothing to show yet: each is a few seconds of work for the server on a big
+ * history. An old one is refreshed by the switch, and so is one that failed to load.
  */
 export function usePrefetchReports(windows: readonly ReportWindow[], selectedIsIn: boolean) {
   const queryClient = useQueryClient();
@@ -1501,8 +1502,11 @@ export function usePrefetchReports(windows: readonly ReportWindow[], selectedIsI
     let stopped = false;
     void (async () => {
       for (const window of windows) {
-        if (stopped) return;
-        await queryClient.prefetchQuery(reportQuery(window));
+        const query = reportQuery(window);
+        if (queryClient.getQueryData(query.queryKey)) continue;
+        await queryClient.prefetchQuery(query);
+        // Gone from the client means signed out.
+        if (stopped || !queryClient.getQueryState(query.queryKey)) return;
       }
     })();
     return () => {

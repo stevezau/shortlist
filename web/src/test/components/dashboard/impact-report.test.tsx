@@ -9,6 +9,8 @@ import { bucketLabel } from "@/lib/format";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
 import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/support/report-builders";
+import { queryKeys } from "@/lib/queries";
+import { clearCachedReports } from "@/lib/report-cache";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 import { longDateTime } from "@/lib/when";
 
@@ -34,10 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function renderReport() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderReport(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -1376,6 +1375,62 @@ describe("ImpactReport — loading and updating", () => {
     await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90"]));
     land.get("90")!();
     await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90", "all"]));
+  });
+
+  it("holds the rest back while a window switched to is still loading", async () => {
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    renderReport();
+    const asked = () => getReport.mock.calls.map(([window]) => window);
+    await vi.waitFor(() => expect(asked()).toEqual(["30"]));
+    land.get("30")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7"]));
+
+    await userEvent.click(screen.getByRole("button", { name: "All time" }));
+    expect(asked()).toEqual(["30", "7", "all"]);
+    land.get("7")!();
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.7")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toEqual(["30", "7", "all"]);
+
+    land.get("all")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "all", "90"]));
+  });
+
+  it("refreshes only the window on screen when a watch comes in", async () => {
+    getReport.mockImplementation((window = "30") => Promise.resolve({ ...REPORT, window }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderReport(client);
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.all")).not.toBeNull());
+    getReport.mockClear();
+
+    await client.invalidateQueries({ queryKey: queryKeys.report });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(getReport.mock.calls).toEqual([["30"]]);
+  });
+
+  it("forgets a report still on its way at sign-out, and asks for no more", async () => {
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderReport(client);
+    await vi.waitFor(() => expect(land.has("30")).toBe(true));
+    land.get("30")!();
+    await vi.waitFor(() => expect(land.has("7")).toBe(true));
+
+    // What the sign-out button does.
+    clearCachedReports();
+    client.clear();
+    land.get("7")!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(localStorage).toHaveLength(0);
+    expect(getReport).toHaveBeenCalledTimes(2);
   });
 
   it("shows a window loaded ahead at once, with nothing left to update", async () => {

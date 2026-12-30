@@ -283,6 +283,9 @@ def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, sha
     week, and pinning it to its delivery period would hide it entirely. These are counts, never a
     ratio, so the mismatch is honest rather than misleading.
 
+    Picks are always counted once per person and title. `key_expr` and `shared_key` name that identity only where
+    shared-row credits are folded in, so they must be as fine as person and title within a group.
+
     `finished` is a subset of `watched`: the picks they saw out rather than sampled. The gap between
     the two is the whole point of the split — a TV row scores a `watched` on a single episode, so
     ranking rows on that number alone flatters television for a structural reason.

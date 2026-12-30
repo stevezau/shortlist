@@ -1239,7 +1239,7 @@ export function ImpactReport() {
   // from every reference inside this file and its children.
   const [reportWindow, setReportWindow] = useState<ReportWindow>("30");
   const report = useReport(reportWindow);
-  usePrefetchReports(ALL_WINDOWS, report.isSuccess && !report.isPlaceholderData);
+  usePrefetchReports(ALL_WINDOWS, report.isSuccess && !report.isFetching);
   return (
     <QueryBoundary
       query={report}
