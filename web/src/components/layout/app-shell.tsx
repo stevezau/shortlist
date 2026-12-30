@@ -263,7 +263,7 @@ export function NavBody({ collapsed = false, onAsk }: { collapsed?: boolean; onA
                 aria-label={collapsed ? (announced ?? label) : announced}
                 title={
                   dimmed
-                    ? "Requests are off. Turn them on in Settings → Requests."
+                    ? "Requests are off. Turn them on in Settings → Requests → Basics."
                     : collapsed
                       ? label
                       : undefined

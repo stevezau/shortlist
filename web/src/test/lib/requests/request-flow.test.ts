@@ -116,7 +116,7 @@ describe("describeRequestFlow", () => {
       const flow = seerr({ autoSend: false, seerrApproves: "none" });
       expect(flow.doubleApproval).toMatch(/twice/);
       // The bars are hidden while automatic sending is off, so the advice has to say to turn it on.
-      expect(flow.doubleApproval).toMatch(/Turn on automatic sending and match its numbers to your rules/);
+      expect(flow.doubleApproval).toMatch(/Choose to request the strongest ones and match those numbers to your rules/);
     });
 
     it("names it for the lower tier when only the strongest are sent", () => {
@@ -155,8 +155,8 @@ describe("describeRequestFlow", () => {
     // "Titles that clear the higher numbers below GOES to Overseerr and IS approved" — one shared
     // phrase used after both a plural and a singular subject. Wrong in the commonest setup there is.
     const plural = seerr({ seerrApproves: "all" }).summary;
-    expect(plural).toMatch(/Titles that clear the higher numbers below go to/);
-    expect(plural).not.toMatch(/below goes|and is approved|so it starts/);
+    expect(plural).toMatch(/Titles that clear the higher numbers under Which titles go to/);
+    expect(plural).not.toMatch(/Which titles goes|and is approved|so it starts/);
 
     const singular = seerr({ autoSend: false, seerrApproves: "all" }).summary;
     expect(singular).toMatch(/it goes to Overseerr, is approved/);

@@ -1,10 +1,12 @@
+import { plural } from "@/lib/format";
+import { TMDB_MOVIE_GENRES } from "@/lib/seasons/season-draft";
 import { readOptionalNumber } from "@/lib/requests/requests";
 import type { SeasonTag } from "@/lib/types";
 
 /** The server's own cap (`_MAX_HOLD_TAGS`), for tags and studios alike. */
 export const MAX_HOLD_TAGS = 50;
 
-/** Which panel of "Don't request these automatically": movies and shows are held on their own picks. */
+/** Which panel of "Always ask me about these": movies and shows are held on their own picks. */
 export type HoldMedia = "movie" | "show";
 
 /** A studio picked as an exception, stored by id with its name so the page needn't ask TMDB again. */
@@ -104,4 +106,25 @@ export function writeHolds(draft: HoldDraft, media: HoldMedia): Record<string, u
 /** How many exceptions a panel has, for its collapsed row. */
 export function exceptionCount(draft: HoldDraft): number {
   return draft.companies.length + (draft.minRating === null ? 0 : 1);
+}
+
+/** A media kind's picks by name, shortened to a count past three. */
+function pickedNames(draft: HoldDraft, genres: readonly { id: number; name: string }[]): string {
+  const names = [
+    ...draft.genres.map((id) => genres.find((genre) => genre.id === id)?.name ?? `Genre ${id}`),
+    ...draft.tags.map((tag) => tag.name),
+  ];
+  if (names.length === 0) return "none";
+  const picked = names.length > 3 ? `${names.length} picked` : names.join(", ");
+  // A title that meets an exception is still sent without asking, so the closed line has to say there are some.
+  const exceptions = exceptionCount(draft);
+  return exceptions ? `${picked} (${plural(exceptions, "exception")})` : picked;
+}
+
+/** The closed line over "Always ask me about these": what is picked for films and for shows. */
+export function holdsSummary(movies: HoldDraft, shows: HoldDraft): string {
+  const films = pickedNames(movies, TMDB_MOVIE_GENRES);
+  const series = pickedNames(shows, TMDB_SHOW_GENRES);
+  if (films === "none" && series === "none") return "No genres or tags picked";
+  return `Movies: ${films}. Shows: ${series}.`;
 }

@@ -48,7 +48,7 @@ function guideItems(
       title: "Email people their picks",
       text: "A weekly email with new titles for each person. Nobody gets one until you choose who.",
       action: "Set up email",
-      to: "/settings/ask#email",
+      to: "/settings/requests#email",
       done: settingBool(settings, "email.enabled"),
     },
   ];

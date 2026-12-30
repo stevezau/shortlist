@@ -62,7 +62,7 @@ const PANELS: Record<
 };
 
 /**
- * "Don't request these automatically": TMDB genres and tags whose titles wait in the inbox instead of
+ * "Always ask me about these": TMDB genres and tags whose titles wait in the inbox instead of
  * being sent on their own, picked for movies and shows apart. A title with ANY pick in its own panel is
  * held, unless it meets one of that panel's exceptions; the inbox's Send still sends it.
  */
@@ -82,7 +82,7 @@ export function RequestHoldsField({
 }) {
   return (
     <fieldset className="space-y-5">
-      <legend className="w-full border-t pt-5 font-medium">Don&rsquo;t request these automatically</legend>
+      <legend className="sr-only">Always ask me about these</legend>
       <p className="text-sm text-muted-foreground">
         A movie or show with <strong className="font-medium text-foreground">any</strong> genre or tag picked in its
         panel waits in your Requests inbox instead of being sent. You can still send it from there.

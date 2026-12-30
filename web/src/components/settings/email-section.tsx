@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
@@ -10,6 +10,7 @@ import { EmailPeople } from "@/components/settings/email-people";
 import { NoTitlesYet, PreviewCard } from "@/components/settings/email-preview";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
+import { resolveSettingsAnchor } from "@/components/settings/sections";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -199,15 +200,17 @@ function Preview({
   );
 }
 
-/** Settings, Requests from people, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
+/** Settings, Requests, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
 export function EmailSection({ settings }: { settings: Settings }) {
-  const { tab } = useParams();
+  const { pathname, hash } = useLocation();
   const [saved, setSavedForm] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);
   const [justSaved, setJustSaved] = useState(false);
   const save = useSaveSettings();
-  // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
-  const status = useEmailStatus(tab === "ask");
+  // Read only while this page is showing: it asks plex.tv for addresses, and every page stays mounted.
+  const status = useEmailStatus(
+    pathname.startsWith("/settings/requests") && resolveSettingsAnchor(hash.slice(1))?.page === "email",
+  );
   const needed = emailSetup(settings, {
     ask: Number(form.count),
     ready: Number(form.readyCount),

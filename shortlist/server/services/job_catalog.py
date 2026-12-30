@@ -281,7 +281,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Sends each chosen person a few titles from their rows, titles your libraries do not have, or both, when "
             "the email is on and due. Nothing on Plex changes, and in safe mode nothing is sent."
-            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Requests from people."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Requests, Email."
         ),
         manual=True,
         writes_plex=False,  # reads Plex and plex.tv; sends mail
@@ -384,14 +384,14 @@ CATALOG: tuple[JobKind, ...] = (
         label="Translate the request cards",
         description=(
             "Rewrites the title, description and poster of the requests already listed after you change "
-            "“Show titles in” in Settings → Requests. It reads TMDB and changes nothing on Plex. It waits for a "
-            "run in progress to finish."
+            "“Show titles in” in Settings → Requests → Which titles. It reads TMDB and changes nothing on Plex. "
+            "It waits for a run in progress to finish."
         ),
         manual=False,
         writes_plex=False,  # TMDB reads and the local database
         backoff_s=CARD_TEXT_BACKOFF_S,
         later_success_clears_failure=True,
-        trigger="Queued when you change “Show titles in” in Settings → Requests.",
+        trigger="Queued when you change “Show titles in” in Settings → Requests → Which titles.",
     ),
     JobKind(
         kind="themes.rotate",

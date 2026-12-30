@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useWatchlistForm } from "@/components/settings/requests/use-watchlist-form";
 import { WatchlistSection } from "@/components/settings/watchlist-section";
 import type * as Api from "@/lib/api";
 import type { Settings } from "@/lib/types";
@@ -17,11 +18,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const WEEKLY = "Most titles requested for one person per week";
 
+function Question({ settings }: { settings: Settings }) {
+  return <WatchlistSection watchlist={useWatchlistForm(settings)} />;
+}
+
 function show(settings: Settings = {}) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <WatchlistSection settings={settings} />
+        <Question settings={settings} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -31,7 +36,7 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Requests from people, Watchlist requests", () => {
+describe("Settings, Requests, Watchlist requests", () => {
   it("does nothing until the owner chooses, and saves the choice and the weekly limit", async () => {
     show();
     expect(screen.getByRole("radio", { name: "Do nothing" })).toBeChecked();

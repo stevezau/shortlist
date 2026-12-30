@@ -10,42 +10,44 @@ updated: 2026-12-29
 Off by default. When on, each run collects the titles your people would like that your library
 doesn't have, then requests the best few.
 
-Set it up under **Settings → Requests**:
+Set it up under **Settings → Requests**. The tab has its own menu. **How it works** opens first, until you press
+**Got it, start with Basics**.
 
-1. Turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
+1. On **Basics**, turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
    **Switch on requests**.
-2. Under **Where requests go**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
+2. Under **Where do requests go?**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
    `http://localhost:7878` for Radarr, `http://localhost:8989` for Sonarr) and API key (in the app
    under _Settings → General_), then press **Test** and save. Radarr v3+ and Sonarr v4+ work, and each
    must be reachable from the Shortlist container.
-4. Back on **Requests**, pick a **Quality** profile and a **Save to** folder for each.
-5. Under **Approval**, **Send the strongest titles automatically** is on if you chose **Send them for me**:
-   titles that clear both the demand and rating minimums are sent, and the rest wait in your **Requests**
-   inbox. Off, you approve everything yourself. **Most to send automatically in one run** caps both apps
-   together.
-6. Set **Rules for every request**, the minimum a title must clear to be requested at all: the rating source,
-   minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
+4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
+   sent to an app until both are chosen.
+5. On **Basics**, **When Shortlist finds a title** sets what needs you. With **Wait for my OK** you approve everything
+   yourself. With **Request the strongest ones, and ask me about the rest**, titles that clear both numbers under
+   **Which titles → What counts as strongest** are sent, and the rest wait in your **Requests** inbox. **Most in one
+   run** caps both apps together.
+6. Under **Which titles**, set **Rules for every request**, the minimum a title must clear to be requested at all: the
+   rating source, minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
    judged by its first-air year). IMDb, Rotten Tomatoes, Metacritic and Trakt scores come from
    **MDBList**, so add its free API key under Settings → Connections. Without it, TMDB scores are used.
-7. Optionally change **Tag added items** (default `shortlist`), the Radarr/Sonarr tag put on every title
-   Shortlist requests. Leave it blank for no tag.
+7. Optionally change **Tag added items** under **Download options** (default `shortlist`), the Radarr/Sonarr tag put
+   on every title Shortlist requests. Leave it blank for no tag.
 
 A requested title carries every tag that applies:
 
 | Layer      | Where you set it                                                            | Tags                                                                                                             |
 | ---------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Global     | Settings → Requests                                                         | Added to everything Shortlist requests.                                                                          |
+| Global     | Settings → Requests → Download options                                      | Added to everything Shortlist requests.                                                                          |
 | Per person | A person's page, **Tag Shortlist adds**                                     | Added to titles requested because that person wanted them (e.g. `sarah`), so you can route their picks.          |
 | Per row    | A per-person row's editor, **Request tag**                                  | Added to titles requested for anyone in that row's audience (e.g. `picked-for-family`).                          |
 
-**Also tag by person** (Settings → Requests) uses each person's name as their tag when you haven't set
+**Also tag by person** (Settings → Requests → Download options) uses each person's name as their tag when you haven't set
 one. Missing tags are created in Radarr/Sonarr on first use.
 
 ### How much of a show to grab
 
-This setting is below the Radarr and Sonarr cards in Settings → Requests, and applies to either route.
+This setting is under Settings → Requests → Download options, and applies to either route.
 
 - **Every season** (the default) takes the whole back catalogue.
 - **First seasons** or **Last seasons**, with **How many seasons**. _First seasons, 1_ is a taster you
@@ -66,8 +68,8 @@ with your users' requests and get the quality profile, folder and 4K routing you
 1. In Settings → **Connections**, fill in the **Overseerr / Jellyseerr** card with its address (e.g.
    `http://localhost:5055`) and an API key (in Overseerr under _Settings → General_), and press
    **Test**.
-2. In Settings → **Requests**, set **Where requests go** to **Overseerr / Jellyseerr**.
-3. Pick **Request as**.
+2. In Settings → **Requests** → **Basics**, set **Where do requests go?** to **Overseerr / Jellyseerr**.
+3. Under **Download options**, pick **Request as**.
 
 **Server default** is the API key's own account. That is usually an admin, whose requests are approved
 automatically. To review them in Overseerr first, create a user there (for example **Shortlist**) with
@@ -126,7 +128,7 @@ each run's requests.
 
 #### Show requests in your language
 
-**Settings → Requests → Requests page → Show titles in** sets the language of each card's title,
+**Settings → Requests → Which titles → Requests page → Show titles in** sets the language of each card's title,
 description and poster. Where TMDB has nothing in that language, from any region, you get English. A
 title TMDB lists there under its original name keeps that name. Cards already listed are rewritten in
 the background when you save, after any run in progress. The page's search finds the title shown. It
@@ -134,8 +136,8 @@ doesn't change what is requested or matched.
 
 ### Why is a title still waiting?
 
-To be sent on its own, a title has to clear both **Send automatically when wanted by** (3 people by
-default, counted within one row) and **Send automatically when rated** (8.0 by default). A 7.9 wanted
+To be sent on its own, a title has to clear both **Wanted by** (3 people by default, counted within one row) and
+**Rated** (8.0 by default), under **What counts as strongest**. A 7.9 wanted
 by twenty people still waits. Other reasons:
 
 - A past delete left it on an import-exclusion list in Radarr or Sonarr. Clear it there, then approve.
@@ -162,8 +164,7 @@ If full runs keep finishing with **0 requested** and the inbox stays empty, open
 - "MDBList couldn't be reached": titles not already rated were not requested. The next run tries again.
 - "nothing cleared the demand or year limits": loosen **Wanted by at least** and **Released on or
   after** in Rules for every request.
-- "rated 80 of 400, none good enough": the run ran out of rating lookups. Raise **Most to send
-  automatically in one run** (the lookups are four times that number, never fewer than 100) or lower
+- "rated 80 of 400, none good enough": the run ran out of rating lookups. Raise **Most in one run** (the lookups are four times that number, never fewer than 100) or lower
   the minimum rating. This applies only when **Judge titles by** is not TMDB. Ratings are reused free
   for a week.
 - "rated all 400, none cleared the rating limit": lower the minimum rating.
@@ -174,7 +175,7 @@ in your inbox show as "awaiting approval".
 ## Keeping concerts and other kinds out of auto-send
 
 Concert films, music documentaries and stand-up specials often carry inflated ratings, so they clear
-the auto-send minimums easily. Under **Settings → Requests**, find **Don't request these automatically** and
+the auto-send minimums easily. Under **Settings → Requests → Which titles**, open **Always ask me about these** and
 pick **Genres** or **TMDB tags** in the **Movies** and **Shows** panels. A tag is usually more precise
 than a genre: the _concert_ tag, for one, is also on _A Star Is Born_ and _Almost Famous_.
 
@@ -188,12 +189,12 @@ To let some matches through, open **Send anyway if…** at the bottom of the pan
 - **Rated at least** lets through matches rated this high on your rating source.
 
 A title let through still has to clear the minimums for sending on its own. These filters apply only while
-**Send the strongest titles automatically** is on. If TMDB can't be read during a run, the title waits.
+**Request the strongest ones** is chosen on Basics. If TMDB can't be read during a run, the title waits.
 
 ## Limit non-English requests
 
 If your library already holds the popular English titles, what's missing skews non-English, and TMDB
-rates anime and K-drama generously. **Settings → Requests → Rules for every request → Language** sets a rating per
+rates anime and K-drama generously. **Settings → Requests → Which titles → Language** sets a rating per
 language:
 
 - **Any language** (the default): one rating for everything.
@@ -361,7 +362,7 @@ failure makes their watchlist look empty, and their row is removed until the nex
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 A title someone adds to their Plex Watchlist can become a request. Choose what happens under
-**Settings → Requests from people → Watchlist requests**. It needs **Find missing titles** switched on.
+**Settings → Requests → Basics → When someone adds a title to their Plex Watchlist**. It needs **Find missing titles** switched on.
 
 | Choice | What a missing title does |
 | --- | --- |
@@ -412,7 +413,7 @@ only lists a title that has a video file, so Shortlist makes a small clip for ea
 libraries of their own, apart from real films and shows. With Plex Pass, a title's page also has the real trailer
 when Plex has one. Adding a title to their Plex Watchlist asks for it.
 
-Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first.
+Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first, both on **Basics**.
 
 1. Make two new Plex libraries, **Films to ask for** and **TV to ask for**, each with its own empty
    folder. Don't let Overseerr scan them, or it treats every clip as a title you already have.
@@ -422,7 +423,7 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
    a Plex restriction profile don't get the row.
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/clips:/clips`.
-4. Under **Settings → Requests from people → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
+4. Under **Settings → Requests → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
    sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
    `/data/clips/tv`).
    Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
@@ -459,7 +460,7 @@ Do it when nobody is watching.
 <figure class="shot">
   <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"
        alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">
-  <figcaption><strong>Settings → Requests from people → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
+  <figcaption><strong>Settings → Requests → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 
 ## Email people their picks
@@ -476,7 +477,7 @@ one out:
 
 Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
 
-1. Open **Settings → Requests from people → Email** and [connect the account](#connect-an-email-account) it sends from.
+1. Open **Settings → Requests → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles of each
    kind it holds.
 3. For titles to request, turn on **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
@@ -495,7 +496,7 @@ If the preview has no titles yet, your rows may not have run since you set this 
 <figure class="shot">
   <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1352" loading="lazy"
        alt="The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.">
-  <figcaption><strong>Settings → Requests from people → Email</strong>, with a preview for one person.</figcaption>
+  <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
 ### Connect an email account
@@ -539,7 +540,7 @@ What to know:
 ### Let people stop the emails themselves
 
 If Shortlist can be opened from outside your home, fill in **Web address of Shortlist** under **Settings → Requests
-from people → Email**, such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
+→ Email**, such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
 ends with a **Stop these emails** link. It opens a page with one button, and pressing it switches that person's email
 off. **Who gets it** then says **Stopped it themselves**, and you can tick them again. With an `https` address, mail
 apps can also offer their own unsubscribe button.

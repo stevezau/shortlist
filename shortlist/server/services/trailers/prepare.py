@@ -152,7 +152,7 @@ def run_prepare(state: State) -> dict:
         if not result.ok:
             outcome.problems.append(f"{_plural(media)}: {result.problem}")
     if not results:
-        outcome.problems.append("Set the clip folders under Settings, Requests from people")
+        outcome.problems.append("Set the clip folders under Settings, Requests, Row in Plex")
 
     with state.sessions() as session:
         keys = _keys_to_look_up(session)

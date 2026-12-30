@@ -29,6 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
       getAssistantStatus: () => Promise.resolve({ enabled: false, configuration_hint: "Configure the MCP URL." }),
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
+      getTrailerStatus: () => Promise.resolve({ rows: 0, films: 0, shows: 0, preparing: false }),
     },
   };
 });
@@ -121,23 +122,23 @@ describe("Settings addresses", () => {
   });
 
   it.each([
-    ["/settings/email", "/settings/ask#email", "email"],
-    ["/settings/requests#trailers", "/settings/ask#trailers", "trailers"],
-    ["/settings#watchlist-requests", "/settings/ask#watchlist-requests", "watchlist-requests"],
-  ])("lands %s on Requests from people, scrolled to its section", async (from, landed, id) => {
+    ["/settings/email", "/settings/requests#email", "email", "Email"],
+    ["/settings/ask", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],
+    ["/settings/ask#email", "/settings/requests#email", "email", "Email"],
+    ["/settings/ask#watchlist-requests", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],
+    ["/settings/ask#trailers", "/settings/requests#trailers", "trailers", "Row in Plex"],
+    ["/settings#requests", "/settings/requests#requests", "requests", "Basics"],
+    ["/settings#email", "/settings/requests#email", "email", "Email"],
+    ["/settings#watchlist-requests", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],
+  ])("lands %s on its Requests page, scrolled to it", async (from, landed, id, page) => {
+    getSettings.mockResolvedValue({ "requests.enabled": true });
     renderAt(from);
-    expect(await screen.findByRole("tab", { name: "Requests from people", selected: true })).toBeVisible();
+    expect(await screen.findByRole("tab", { name: "Requests", selected: true })).toBeVisible();
     await waitFor(() => expect(address()).toBe(landed));
+    expect(screen.getByRole("heading", { level: 2, name: page })).toBeVisible();
     await waitFor(() =>
       expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toContain(document.getElementById(id)),
     );
-  });
-
-  it("opens Requests by saying what it does, and links to Requests from people", async () => {
-    renderAt("/settings/requests");
-    expect(await screen.findByText(/This is where missing titles are found and sent/)).toBeVisible();
-    const [link] = screen.getAllByRole("link", { name: "Requests from people" });
-    expect(link).toHaveAttribute("href", "/settings/ask#watchlist-requests");
   });
 
   it("puts an unknown tab back on Connections", async () => {

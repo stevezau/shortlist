@@ -1535,13 +1535,19 @@ def _request_one(
         if title.media_type is MediaType.MOVIE:
             if radarr is None:
                 return _outcome(
-                    title, "skipped_no_target", "Choose Quality and Save to for Radarr in Settings, Requests"
+                    title,
+                    "skipped_no_target",
+                    "Choose Quality and Save to for Radarr in Settings, Requests, Download options",
                 )
             status, detail, slug = radarr.add_movie(title.tmdb_id, dry_run=dry_run, extra_tags=title.tags)
             return _outcome(title, status, detail, slug)
         # Sonarr keys on TVDB, so cross the namespace first.
         if sonarr is None:
-            return _outcome(title, "skipped_no_target", "Choose Quality and Save to for Sonarr in Settings, Requests")
+            return _outcome(
+                title,
+                "skipped_no_target",
+                "Choose Quality and Save to for Sonarr in Settings, Requests, Download options",
+            )
         tvdb_id = _tvdb_for_sonarr(title, tmdb)
         if isinstance(tvdb_id, RequestOutcome):
             return tvdb_id

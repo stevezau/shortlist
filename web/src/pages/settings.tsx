@@ -13,9 +13,8 @@ import { AssistantAccessCard } from "@/components/settings/assistant-access-card
 import { ConnectionsSection } from "@/components/settings/connections-section";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 import { DefaultsSection } from "@/components/settings/defaults-section";
-import { AskTab } from "@/components/settings/ask-tab";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
-import { RequestsSection } from "@/components/settings/requests-section";
+import { RequestsTab } from "@/components/settings/requests/requests-tab";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
 import { SaveBar, SaveBarProvider } from "@/components/settings/save-bar";
 import { SectionsWithJumps, SettingsTabs } from "@/components/settings/section-layout";
@@ -83,8 +82,8 @@ function LeaveGuard() {
 }
 
 /**
- * Settings: five tabs at `/settings/connections`, `/settings/defaults`, `/settings/requests`,
- * `/settings/ask` and `/settings/system`.
+ * Settings: four tabs at `/settings/connections`, `/settings/defaults`, `/settings/requests`
+ * and `/settings/system`.
  * `/settings` and single-page `/settings#section` links land on the tab that section lives on (see
  * `SettingsTabs`).
  */
@@ -117,8 +116,7 @@ export function SettingsPage() {
             content={{
               connections: <ConnectionsSection settings={settings} />,
               defaults: <DefaultsTab settings={settings} />,
-              requests: <RequestsSection settings={settings} />,
-              ask: <AskTab settings={settings} />,
+              requests: <RequestsTab settings={settings} />,
               system: <SystemTab settings={settings} />,
             }}
           />
