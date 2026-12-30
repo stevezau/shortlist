@@ -113,7 +113,7 @@ describe("PlanPanel: choosing a plan", () => {
     expect(screen.getByRole("button", { name: `Continue with ${title}` })).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests, how many people watched a title`))).toBeInTheDocument();
     // Signing in is the consent, so what it covers is said first.
-    expect(screen.getByText(/^Shortlist will use your plan for everything AI does here, including lists for each person/)).toBeInTheDocument();
+    expect(screen.getByText(/^Shortlist will use your plan for all its AI except poster images, including lists for each person/)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();
     if (download) expect(screen.getByText(download)).toBeInTheDocument();
     else expect(screen.queryByText(/^Downloads /)).not.toBeInTheDocument();

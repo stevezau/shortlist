@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlalchemy import select
 
-from shortlist.engine.breaker import Breaker
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.curator.base import PlanError, PlanStopped
 from shortlist.engine.curator.chatgpt import ChatGPTCurator
 from shortlist.engine.picking.candidates import WebSearchRequest, gather_candidates
@@ -223,6 +223,25 @@ def test_a_run_stops_sending_to_chatgpt_once_the_owner_changes_the_ai(state, mon
     with pytest.raises(PlanStopped, match="You changed the AI"):
         client._token(False)
     assert forced == [True]
+
+
+def test_a_list_a_plan_limit_stopped_says_so_and_is_not_an_outage(state, tmp_path):
+    row_id, _ = lists_support.seed(state.sessions)
+    limited = lists_support.good()
+    limited.script = [PlanStopped("You've reached a limit of your plan.")]
+    breaker = Breaker()
+    for _ in range(TRIP_AFTER - 1):
+        breaker.failed()
+
+    outcome = rotation.attempt_list(
+        lists_support.deps(state.sessions, tmp_path, limited), breaker, row_id, None, cause="event"
+    )
+
+    assert outcome == ("failed", "You've reached a limit of your plan.")
+    assert breaker.open is False
+    with state.sessions() as session:
+        [run] = session.scalars(select(AgentRun)).all()
+    assert (run.status, run.error) == ("failed", "You've reached a limit of your plan.")
 
 
 def test_an_ended_sign_in_makes_every_call_of_a_run_fail_with_the_reason():

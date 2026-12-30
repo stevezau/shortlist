@@ -50,8 +50,8 @@ same choices:
 Setup also offers **No AI for now**.
 
 A key or server address is tested first, and replaces the AI you had once it answers. If the test fails, you see why
-and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for a server of your own
-that is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
+and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for example when your own
+server is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
 signed in: choose **AI plan**, then **Use this plan**.
 
 In Settings, use **Change**, **Test** and **Remove** on the **AI** card. **Remove** stops AI features.

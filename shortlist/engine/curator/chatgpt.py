@@ -1,6 +1,6 @@
 """The owner's ChatGPT plan, over the Responses API with a signed-in access token instead of an API key.
 
-Not a ``curator.provider`` value: only `server/services/plans/plan.plan_curator` builds it. The plan's route
+Only `server/services/plans/plan.plan_curator` builds it, never `make_curator`. The plan's route
 takes a streamed, unstored Responses request with tools inside a namespace, and little else
 (https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 """

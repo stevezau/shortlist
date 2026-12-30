@@ -41,8 +41,8 @@ def trial_settings(state, values: Mapping[str, object]) -> TrialSettings:
     Raises:
         HTTPException: 422 for another key, a provider with nothing to try, or a key that is redacted or missing.
     """
-    if other := sorted(set(values) - _KEYS):
-        raise HTTPException(status_code=422, detail=f"Only the AI settings can be tested this way, not {other}.")
+    if set(values) - _KEYS:
+        raise HTTPException(status_code=422, detail="Only the AI settings can be tested before saving.")
     if values.get("curator.api_key") == REDACTED_PLACEHOLDER:
         raise HTTPException(status_code=422, detail="Paste the key again to test it.")
     with state.sessions() as session:

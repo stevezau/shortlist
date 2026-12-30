@@ -115,8 +115,8 @@ function Offer({
         it, and people’s names and what they watched when you ask about them.
       </p>
       <p>
-        Shortlist will use your plan for everything AI does here, including lists for each person. That counts towards
-        your plan’s limits, and the company can limit or suspend accounts it thinks are misused.
+        Shortlist will use your plan for all its AI except poster images, including lists for each person. That counts
+        towards your plan’s limits, and the company can limit or suspend accounts it thinks are misused.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" loading={starting} onClick={onContinue}>

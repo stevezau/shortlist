@@ -154,7 +154,7 @@ def _engine_run_logged(
     """
     with capture_warnings(run_id, log_sink):
         report = engine_run(ctx, profiles, report=report)
-    report.ai_stopped = ctx.curator.stopped
+    report.ai_stopped = getattr(getattr(ctx, "curator", None), "stopped", "")
     # The engine sees only a poster artist; the images the AI one paid for are counted by the studio itself.
     if isinstance(ctx.poster_artist, PosterStudio):
         report.ai_posters_made = ctx.poster_artist.images_generated

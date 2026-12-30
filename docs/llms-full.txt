@@ -1363,7 +1363,7 @@ Pick one under **Row editor → Name & look → Poster**:
   subtitle or a `{top_seed}` title it can't draw is left out, and so are emoji. When the title is the row's own
   name, renaming the row changes it too.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
-  provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
+  provider. Needs **OpenAI** or **Gemini**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.
 
 A row starts on **Plex default**. Rows made by [Choose your rows](https://shortlistapp.dev/guides/rows/#choose-your-rows) start on
@@ -1723,8 +1723,8 @@ same choices:
 Setup also offers **No AI for now**.
 
 A key or server address is tested first, and replaces the AI you had once it answers. If the test fails, you see why
-and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for a server of your own
-that is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
+and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for example when your own
+server is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
 signed in: choose **AI plan**, then **Use this plan**.
 
 In Settings, use **Change**, **Test** and **Remove** on the **AI** card. **Remove** stops AI features.
@@ -6374,7 +6374,7 @@ tool built for OpenAI can usually be pointed at one by changing the web address.
 search, a local model also needs [Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai).
 
 OpenRouter has its own sign-in: see [OpenRouter](https://shortlistapp.dev/guides/ai/#openrouter). For another hosted gateway, such
-as ollama.com's cloud, give **Your own AI server** the gateway's address and its key. A server on your own
+as ollama.com's cloud, give **Your own server** the gateway's address and its key. A server on your own
 network needs the address alone.
 
 ## What it costs on a cloud provider
