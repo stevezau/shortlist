@@ -321,6 +321,21 @@ def test_a_program_that_never_reads_the_request_still_ends_at_the_silence_limit(
     _free(program)
 
 
+def test_an_account_with_no_credits_is_not_told_to_wait(program):
+    # What Grok answers a free account with, 30 Dec 2026.
+    said = (
+        "API error (status 402 Payment Required): personal-team-blocked:spending-limit: You have run out of credits "
+        "or need a Grok subscription."
+    )
+
+    error = conversation.failure(program, said, 1)
+
+    assert str(error) == (
+        f"{program.title} says your account is out of credits or needs a paid plan. Check your plan on its site, "
+        "then try again."
+    )
+
+
 @pytest.mark.parametrize(
     "said",
     ["connect ETIMEDOUT 10.0.0.1:443 while signing in", "407 Proxy Authentication Required"],

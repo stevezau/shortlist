@@ -31,6 +31,8 @@ _BUSY_S = 90.0
 #: Calls made in one reply arrive moments apart, and are answered together.
 _TOGETHER_S = 0.3
 
+#: Waiting does not fix this one, unlike a limit.
+_OUT_OF_CREDITS = re.compile(r"out of credits|spending.?limit", re.IGNORECASE)
 _LIMIT = re.compile(
     r"usage limit|rate.?limit|limit (?:was |has been )?reached|hit your|quota|too many requests|\b429\b|out of .{0,20}"
     r"(?:credit|usage|request)|exceeded",
@@ -137,6 +139,11 @@ def failure(program: Program, said: str, exit_code: int | None) -> PlanError:
         return unreachable
     if _ENDED_FOR_SURE.search(said):
         return signed_out(program)
+    if _OUT_OF_CREDITS.search(said):
+        return PlanError(
+            f"{program.title} says your account is out of credits or needs a paid plan. Check your plan on its site, "
+            "then try again."
+        )
     if _LIMIT.search(said):
         return PlanError(f"You've reached a limit of your {program.plan}. Wait a while, then try again.")
     if _UNREACHABLE.search(said):
