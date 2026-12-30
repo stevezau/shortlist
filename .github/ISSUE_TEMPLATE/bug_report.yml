@@ -33,8 +33,8 @@ body:
     attributes:
       label: Diagnostics
       description: >-
-        In Shortlist, open Have an issue?, select Switch on the checks, then Copy the summary at the bottom. It
-        includes Plex usernames, so check it before posting.
+        In Shortlist, open Have an issue? and select Copy the summary at the bottom. If it isn't there, select Switch
+        on the checks first. It includes Plex usernames, so check it before posting.
       render: text
   - type: textarea
     id: logs

@@ -4982,6 +4982,11 @@ export interface components {
              * @default
              */
             page: string;
+            /**
+             * Private Report
+             * @default false
+             */
+            private_report: boolean;
         };
         /** AskMessage */
         AskMessage: {

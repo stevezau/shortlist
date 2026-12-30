@@ -58,8 +58,9 @@ MISSING_ASKS = {
     "version": "Your Shortlist version. It's at the bottom of the app's sidebar.",
     "plex_version": "Your Plex Media Server version.",
     "diagnostics": (
-        "The diagnostics report: in Shortlist, open **Have an issue?**, select **Switch on the checks**, then **Copy"
-        " the summary** at the bottom. It includes Plex usernames, so check it before posting."
+        "The diagnostics report: in Shortlist, open **Have an issue?** and select **Copy the summary** at the bottom."
+        " If it isn't there, select **Switch on the checks** first. It includes Plex usernames, so check it before"
+        " posting."
     ),
     "logs": (
         "The log from when it went wrong: open **Runs**, pick the run and select **Download log**. Tokens are removed,"
