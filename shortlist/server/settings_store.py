@@ -104,6 +104,8 @@ DEFAULTS: dict[str, Any] = {
     "email.heading": "",  # the owner's own headline, where {user} is the person's name; "" is the standard one
     "email.inbox_line": "",  # what an inbox shows after the subject; "" leaves it to the start of the email
     "email.closing": "",  # the owner's own last words, under the titles
+    "email.template_mode": "standard",  # standard | own: which look the email has
+    "email.template": "",  # the owner's own HTML template (`services/email/template.py`)
     # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
     "trailers.movie_path": "",
     "trailers.movie_plex_path": "",
@@ -414,6 +416,9 @@ TRAILERS_STATE_KEY = "trailers.state"
 #: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).
 EMAIL_STATE_KEY = "email.state"
 
+#: Earlier versions of ``email.template``, newest first, as ``{saved_at, template}``.
+EMAIL_TEMPLATE_VERSIONS_KEY = "email.template_versions"
+
 #: The names the owner gave the built-in seasons, by slug (`services/themes/season_catalogue.py`).
 SEASON_NAMES_KEY = "seasons.names"
 
@@ -435,6 +440,9 @@ PEOPLE_JOINED_KEY = "notify.webhook.people_joined"
 # NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
     EMAIL_STATE_KEY,
+    # Written by a save of `email.template`, read by `GET /api/email/template`. Ten templates would swamp every
+    # settings answer.
+    EMAIL_TEMPLATE_VERSIONS_KEY,
     # Only the Microsoft sign-in writes it (`api/email.py`).
     "email.microsoft",
     # The ChatGPT plan (`services/chatgpt`): consent and which account is signed in must never come from a

@@ -571,12 +571,15 @@ class _Read(HTMLParser):
     def __init__(self, page: str) -> None:
         super().__init__(convert_charrefs=True)
         self.links: set[str] = set()
+        #: The name of every attribute of every tag.
+        self.attributes: set[str] = set()
         self._text: list[str] = []
         self._hidden = ""
         self.feed(page)
         # Not `close()`: it would hand back an unclosed comment or tag as words on the page.
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.attributes.update(name for name, _ in attrs)
         if tag == "a":
             self.links.add(dict(attrs).get("href") or "")
         elif tag in ("style", "script", "title"):
@@ -777,6 +780,32 @@ def _sample(parts: str) -> dict[str, object]:
     )
 
 
+#: Put after a space in each made-up value. Inside a tag without quotes, what follows a space is an attribute of
+#: its own, so a title could add any attribute it liked.
+_UNQUOTED = "x-unquoted"
+_UNQUOTED_SAID = 'Put quotes around every value inside a tag, like alt="{{ t.title }}".'
+
+
+#: Never marked: none holds a space, and a template may compare them, as in `{% if t.kind == "Show" %}`.
+_ONE_WORD = ("kind", "month")
+
+
+def _spaced(values: Mapping[str, object]) -> dict[str, object]:
+    """The made-up values with `_UNQUOTED` in each piece of plain text that is not empty."""
+
+    def spaced(value: object) -> object:
+        if isinstance(value, list):
+            return [
+                {name: part if name in _ONE_WORD else spaced(part) for name, part in title.items()} for title in value
+            ]
+        # Not `isinstance`: the boxes are `Markup`, which is already drawn.
+        if type(value) is str and value:
+            return f"a {_UNQUOTED} {value}"
+        return value
+
+    return {name: value if name in (_INBOX_LINE, *_ONE_WORD) else spaced(value) for name, value in values.items()}
+
+
 def check(source: str) -> None:
     """Whether a template can be used: what it says is allowed, and it fills in for three made-up emails.
 
@@ -784,4 +813,8 @@ def check(source: str) -> None:
         TemplateProblem: What is wrong with it, and on which line.
     """
     for parts in ("both", "ready", "ask"):
-        render(source, _sample(parts))
+        sample = _sample(parts)
+        render(source, sample)
+        # Filled in a second time, as the marked values would not take a branch such as `{% if user == "Sam" %}`.
+        if _UNQUOTED in _Read(f"{render(source, _spaced(sample))}<br>").attributes:
+            raise TemplateProblem(_UNQUOTED_SAID)

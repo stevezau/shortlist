@@ -163,6 +163,8 @@ _SHIPPED = {
     "email.heading",
     "email.inbox_line",
     "email.closing",
+    "email.template_mode",
+    "email.template",
     "email.send_cron",
     "row.language",
     "row.name_template",

@@ -423,3 +423,30 @@ def _shape_of(title: str, name: str, reason: str) -> list[tuple[str, tuple[str, 
 @given(title=_HOSTILE, name=_HOSTILE, reason=_HOSTILE)
 def test_a_title_or_a_name_never_adds_markup(title, name, reason):
     assert _shape_of(title, name, reason) == _shape_of("word", "word", "word")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "{% for t in ready %}<img alt={{ t.title }}>{% endfor %}",
+        "{% for t in ask %}<span title={{ t.genres }}>x</span>{% endfor %}",
+        "<p class=a{{ headline }}>x</p>",
+        "<p {{ user }}>x</p>",
+        "<p title={{ date }}>x</p>",
+        '{% for t in ready %}{% if t.kind == "Show" %}<img alt={{ t.title }}>{% endif %}{% endfor %}',
+    ],
+)
+def test_a_value_inside_a_tag_without_quotes_is_refused(source):
+    assert refusal(source) == 'Put quotes around every value inside a tag, like alt="{{ t.title }}".'
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        '{% for t in ready %}<a href="https://example.com/?q={{ t.title }}">{{ t.title }}</a>{% endfor %}',
+        "{% for t in ready %}<img alt='{{ t.title }}' width=96>{% endfor %}",
+        '<p title="{{ headline }} on {{ date }}">{{ user }}</p>',
+    ],
+)
+def test_a_value_in_quotes_or_between_tags_passes(source):
+    check(source)

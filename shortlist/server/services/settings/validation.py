@@ -57,6 +57,8 @@ from shortlist.server.services.email.message import (
 )
 from shortlist.server.services.email.mix import KINDS as EMAIL_KINDS
 from shortlist.server.services.email.providers import PROVIDERS
+from shortlist.server.services.email.template import TemplateProblem
+from shortlist.server.services.email.template import check as check_template
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
@@ -83,6 +85,9 @@ def _audit_value(key: str, value: object) -> object:
     """One settings value as it may be written to the audit log."""
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
+    # Pages of the owner's HTML: the log says that it changed and how long it is.
+    if key == "email.template":
+        return f"{len(str(value or '')):,} characters"
     if key in FETCHED_URL_KEYS and isinstance(value, str):
         value = without_url_credentials(value)
     text = repr(value)
@@ -550,6 +555,18 @@ _TEXT_KEYS = (
 )
 
 
+def _email_template(value: object) -> str | None:
+    if not isinstance(value, str):
+        return "Enter the template as text."
+    if not value.strip():
+        return None
+    try:
+        check_template(value)
+    except TemplateProblem as problem:
+        return str(problem)
+    return None
+
+
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
 # reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
 # an earlier one.
@@ -633,6 +650,8 @@ VALIDATORS = {
     "email.heading": _one_line(MAX_SUBJECT_CHARS),
     "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
     "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
+    "email.template_mode": _one_of("standard", "own"),
+    "email.template": _email_template,
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
@@ -864,7 +883,13 @@ def check_settings_change(
     if set(values) & set(resets):
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
-    validate_values(dict(values), stored=stored)
+    others = dict(values)
+    # The page shows a template's problem as it is, so the key is not put before it.
+    if "email.template" in others:
+        source = others.pop("email.template")
+        if not _sent_back("email.template", source, stored) and (problem := _email_template(source)):
+            raise HTTPException(status_code=422, detail=problem)
+    validate_values(others, stored=stored)
     _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():

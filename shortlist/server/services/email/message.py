@@ -1122,6 +1122,7 @@ def build_message(
     from_address: str,
     stop_url: str = "",
     design: Design | None = None,
+    html_part: Callable[[str], str] | None = None,
 ) -> EmailMessage:
     """One message with a plain-text part and an HTML part. ``from_address`` is a single address. ``to`` is one too,
     or several the caller has checked, with commas between.
@@ -1129,6 +1130,9 @@ def build_message(
     ``titles`` and ``ready`` are the ones ``words`` was made for. ``stop_url`` is this person's own link that stops
     the emails, "" when there is none. ``design`` is how it looks, None for the light style. Its
     image travels inside the message, so no mail app has to fetch it from this server.
+
+    ``html_part`` draws the HTML in place of `html_for`, given where the image is read from ("" for none). The
+    plain-text part and the headers are the same either way.
     """
     message = EmailMessage(policy=_MailPolicy())
     message["Subject"] = _line(words.subject)
@@ -1147,19 +1151,22 @@ def build_message(
     image = design.image if design else None
     linked = design.image_url if image and design else ""
     picture = make_msgid(domain=domain) if image and not linked else ""
-    message.add_alternative(
-        html_for(
+    cid = f"cid:{picture[1:-1]}" if picture else ""
+    if html_part:
+        page = html_part(linked or cid)
+    else:
+        page = html_for(
             words,
             titles,
             ready,
             stop_url=stop_url,
             design=design,
-            image_src=linked or (f"cid:{picture[1:-1]}" if picture else ""),
+            image_src=linked or cid,
             image_alt=from_name,
-        ),
-        subtype="html",
-    )
-    if image and picture:
+        )
+    message.add_alternative(page, subtype="html")
+    # A template of the owner's own may leave the image out, and it must not travel as a loose attachment then.
+    if image and picture and cid in page:
         message.get_payload()[1].add_related(
             image.data, "image", image.subtype, cid=picture, disposition="inline", filename=f"image.{image.subtype}"
         )

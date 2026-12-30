@@ -188,6 +188,8 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | <span id="key-email-ready-text"></span>`email.ready_text` | `""` | **How to watch**: your own words above the titles ready to watch, up to 600 characters, with the same names and formatting. Empty uses the standard words. With no titles to request it follows the opening line. Left out of an email with no titles ready to watch. |
 | <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. It takes the same names and formatting. |
 | <span id="key-email-closing"></span>`email.closing` | `""` | **Closing line**: your own words under the titles, up to 1500 characters, with the same names and formatting. |
+| <span id="key-email-template-mode"></span>`email.template_mode` | `standard` | `standard` or `own`. `own` draws the email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
+| <span id="key-email-template"></span>`email.template` | `""` | Your own HTML template, up to 100,000 characters. A save is refused while it has a mistake. The last 10 templates you replaced are kept. |
 | <span id="key-email-style"></span>`email.style` | `light` | **Style**: `light` or `dark`. |
 | <span id="key-email-button-color"></span>`email.button_color` | `""` | **Watch button** colour, as `#rrggbb`, such as `#d92b40`. Empty uses the standard amber. |
 | <span id="key-email-request-button-color"></span>`email.request_button_color` | `""` | **Request button** colour, as `#rrggbb`, for the button on a title to request. Empty uses the standard one. |

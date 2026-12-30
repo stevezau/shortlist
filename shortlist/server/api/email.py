@@ -19,12 +19,24 @@ from loguru import logger
 from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
-from shortlist.server.auth import require_owner
+from shortlist.server.api.offload import off_loop
+from shortlist.server.auth import require_browser_owner, require_owner
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.agents.owner_ai import NoOwnerAI, owner_curator
 from shortlist.server.services.audit import actor_of, write_audit
-from shortlist.server.services.email import account, image, lookup, microsoft, providers, sender, stop
+from shortlist.server.services.email import (
+    account,
+    image,
+    lookup,
+    microsoft,
+    providers,
+    sender,
+    stop,
+    template_ai,
+    template_starter,
+)
 from shortlist.server.services.email.message import (
     MAX_MESSAGE_CHARS,
     MAX_NOTE_CHARS,
@@ -33,10 +45,11 @@ from shortlist.server.services.email.message import (
     STANDARD_READY_TEXT,
     MailTitle,
 )
+from shortlist.server.services.email.template import MAX_TEMPLATE_CHARS, TITLE_VALUES, VALUES
 from shortlist.server.services.jobs import AlreadyQueued, run_now
 from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
 from shortlist.server.services.runs.context_builder import local_now
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import EMAIL_TEMPLATE_VERSIONS_KEY, SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
 #: No sign-in: the link's signed token is the only credential. Nothing else belongs here.
@@ -116,6 +129,11 @@ class EmailTitleOut(PassthroughModel):
     )
 
 
+class EmailTemplateProblemOut(PassthroughModel):
+    line: int | None
+    message: str
+
+
 class EmailPreviewOut(PassthroughModel):
     subject: str
     inbox_line: str = Field(description='What an inbox shows after the subject. "" is the start of the email.')
@@ -129,7 +147,11 @@ class EmailPreviewOut(PassthroughModel):
     titles: list[EmailTitleOut] = Field(description="Titles the server lacks.")
     ready: list[EmailTitleOut] = Field(description="Titles from the person's own rows, ready to watch.")
     html: str = Field(
-        description="The email as it would be sent. Its image and library posters are read from this server."
+        description="The email as it would be sent. Its image and library posters are read from this server. "
+        '"" with a `template_problem`.'
+    )
+    template_problem: EmailTemplateProblemOut | None = Field(
+        description="What is wrong with your own template; null without a problem, and with the standard look."
     )
 
 
@@ -186,6 +208,9 @@ class EmailPreviewIn(StrictRequestModel):
     closing: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
     from_name: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
     public_url: str | None = Field(default=None, max_length=2000, description="Only whether there is one shows.")
+    template_mode: Literal["standard", "own"] | None = None
+    # Over the longest that can be saved, so one that is too long answers with its `template_problem`.
+    template: str | None = Field(default=None, max_length=2 * MAX_TEMPLATE_CHARS)
 
 
 class EmailLookupIn(StrictRequestModel):
@@ -324,6 +349,9 @@ async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
         "titles": [_title_out(title) for title in built.titles],
         "ready": [_title_out(title) for title in built.ready],
         "html": built.html,
+        "template_problem": (
+            {"line": problem.line, "message": problem.message} if (problem := built.template_problem) else None
+        ),
     }
 
 
@@ -393,9 +421,84 @@ async def delete_email_image(request: Request, auth: Annotated[dict, Depends(req
 
 
 @router.post("/test", response_model=EmailTestOut)
-async def email_test(request: Request) -> dict:
-    ok, message = await asyncio.to_thread(sender.send_test, request.app.state)
+async def email_test(request: Request, body: EmailPreviewIn | None = None) -> dict:
+    """Send one email to your own address. With a body, it shows what that person would be sent, with what you have
+    not saved. Its stop link is your own.
+    """
+    user_id = body.user_id if body else None
+    draft = body.model_dump(exclude_none=True, exclude={"user_id"}) if body else None
+    result = await asyncio.to_thread(sender.send_test, request.app.state, user_id=user_id, draft=draft)
+    if result is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    ok, message = result
     return {"ok": ok, "message": message}
+
+
+class EmailTemplateValueOut(PassthroughModel):
+    name: str
+    description: str
+
+
+class EmailTemplateVersionOut(PassthroughModel):
+    saved_at: str = Field(description="When it was replaced, in UTC.")
+    template: str
+
+
+class EmailTemplateOut(PassthroughModel):
+    starter: str = Field(description="A template to start from, with the saved colours and image position.")
+    values: list[EmailTemplateValueOut]
+    title_values: list[EmailTemplateValueOut] = Field(description="What each title in `ready` and `ask` has.")
+    versions: list[EmailTemplateVersionOut] = Field(description="Earlier saved templates, newest first.")
+
+
+@router.get("/template", response_model=EmailTemplateOut)
+async def email_template(request: Request) -> dict:
+    state = request.app.state
+
+    def read() -> dict:
+        with state.sessions() as session:
+            store = SettingsStore(session, state.secrets)
+            cfg = sender.saved_config(store)
+            versions = store.get(EMAIL_TEMPLATE_VERSIONS_KEY) or []
+        return {
+            "starter": template_starter.starter(sender.design_of(state, cfg)),
+            "values": [{"name": v.name, "description": v.description} for v in VALUES],
+            "title_values": [{"name": v.name, "description": v.description} for v in TITLE_VALUES],
+            "versions": versions,
+        }
+
+    return await asyncio.to_thread(read)
+
+
+class EmailTemplateAskIn(StrictRequestModel):
+    template: str = Field(max_length=MAX_TEMPLATE_CHARS)
+    change: str = Field(min_length=1, max_length=1000, description="What to change, in your own words.")
+
+
+class EmailTemplateAskOut(PassthroughModel):
+    template: str
+    said: str = Field(description="One sentence about what changed.")
+
+
+@router.post("/template/ask", response_model=EmailTemplateAskOut, dependencies=[Depends(require_browser_owner)])
+async def email_template_ask(request: Request, body: EmailTemplateAskIn) -> dict:
+    """Ask your AI to change a template. Nothing is saved. Owner browser session only, since it can spend your AI
+    plan.
+
+    409 without a working AI, 422 when its answer is not a template that works.
+    """
+    state = request.app.state
+
+    def ask() -> template_ai.Changed:
+        try:
+            return template_ai.change(owner_curator(state), body.template, body.change)
+        except NoOwnerAI as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        except template_ai.TemplateAIError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+
+    changed = await off_loop(ask, "changing the email template")
+    return {"template": changed.template, "said": changed.said}
 
 
 class EmailSendIn(StrictRequestModel):
