@@ -310,7 +310,7 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
                 on_record(state, "trailers.release", release, **details)
             with state.sessions() as session:
                 row = session.get(TrailerFile, record.id)
-                row.state, row.rating_key = "gone", None
+                row.state, row.rating_key, row.last_used_at = "gone", None, datetime.now(UTC)
                 session.commit()
     except Exception as e:  # the records stay "leaving", so the next pass finishes them
         logger.warning("trailers: Plex could not say which clips it dropped ({})", describe_error(e))

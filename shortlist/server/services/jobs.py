@@ -1355,11 +1355,12 @@ def _heard_if_asked_for(payload: dict, result: dict) -> dict:
 
 @handler("watchlists.read")
 def _read_watchlists(state, payload: dict) -> dict:
-    """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
+    """Read everyone's Plex Watchlist, or that of ``accounts`` only, and act on `requests.watchlist_mode`. Writes
+    nothing to Plex."""
     # Imported here: `watchlists` queues this job, so it imports this module.
     from shortlist.server.services.requests.watchlists import run_watchlists
 
-    return _heard_if_asked_for(payload, run_watchlists(state))
+    return _heard_if_asked_for(payload, run_watchlists(state, payload.get("accounts") or ()))
 
 
 @handler("trailers.prepare")

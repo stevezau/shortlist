@@ -606,6 +606,14 @@ describe("describeChange — the variants inside a scope", () => {
     expect(describeChange(reset)).toEqual({ who: "sarah", what: "Heat", change });
   });
 
+  it.each([
+    [false, "Overseerr counted its clip as a film you have, so it was put back to not available"],
+    [true, "Would be put back to not available: Overseerr counted its clip as a film you have"],
+  ])("names the film when a clip Overseerr counted is put right (dry run %s)", (dry_run, change) => {
+    const putRight = event("trailers.overseerr", { title: "Heat", tmdb_id: 949, dry_run });
+    expect(describeChange(putRight)).toEqual({ who: "Heat", what: "Overseerr", change });
+  });
+
   it("says so when Plex never confirmed a trailer's reset", () => {
     const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run: false, verified: false });
     expect(describeChange(reset).change).toBe("Tried to mark the clip unwatched, but Plex didn’t confirm it");

@@ -37,6 +37,7 @@ from shortlist.server.services.requests.actions import (
     settle_unfinished_claims,
     start_manual_request_dispatch,
 )
+from shortlist.server.services.trailers import overseerr
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
 #: from a configured app that could not be reached, and the UI has to say which.
@@ -328,6 +329,9 @@ def send_inbox_requests(
         dispatch_ids = {claim.candidate_id: claim.id for claim in claims}
         session.commit()
 
+    keys = {entry["candidate_id"]: (entry["title"]["media_type"], entry["title"]["tmdb_id"]) for entry in entries}
+    if not dry_run:
+        overseerr.put_right(state, only=keys.values())
     # Individual durable checkpoints share one invocation-local client cache and server clock.
     # No database transaction remains open during metadata reads or acquisition calls.
     batch = RequestBatch()
@@ -371,6 +375,7 @@ def send_inbox_requests(
                 actor=actor,
             )
             session.commit()
+    overseerr.drop_clips(state, [keys[o["id"]] for o in outcomes if o["status"] == "requested"])
     # A dry run the caller asked for counts what it would send. Safe mode was not asked for, and the inbox
     # adds `sent` up as titles asked for.
     counted = () if safe_mode else ("requested", "would_request")

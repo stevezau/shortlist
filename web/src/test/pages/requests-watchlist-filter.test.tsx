@@ -24,7 +24,7 @@ describe("Requests page Watchlist filter", () => {
     vi.spyOn(api, "getSettings").mockResolvedValue({ "requests.enabled": true });
     vi.spyOn(api, "getUsers").mockResolvedValue([]);
     vi.spyOn(api, "getArrStatus").mockResolvedValue({ statuses: {}, radarr: "off", sonarr: "off", overseerr: "off" });
-    vi.spyOn(api, "getWatchlistStatus").mockResolvedValue({ active: false, read_at: null, unread: [] });
+    vi.spyOn(api, "getWatchlistStatus").mockResolvedValue({ active: false, read_at: null, feed_checked_at: null, on_schedule_only: [], unread: [] });
     vi.spyOn(api, "listAcquisitionClaims").mockResolvedValue({ items: [], next_offset: null });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

@@ -10,10 +10,14 @@ import type * as Api from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
 const putSettings = vi.fn();
+const getWatchlistStatus = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
-  return { ...actual, api: { putSettings: (values: unknown) => putSettings(values) } };
+  return {
+    ...actual,
+    api: { putSettings: (values: unknown) => putSettings(values), getWatchlistStatus: () => getWatchlistStatus() },
+  };
 });
 
 const WEEKLY = "Most titles requested for one person per week";
@@ -22,18 +26,32 @@ function Question({ settings }: { settings: Settings }) {
   return <WatchlistSection watchlist={useWatchlistForm(settings)} />;
 }
 
-function show(settings: Settings = {}) {
+function show(settings: Settings = {}, path = "/settings/requests") {
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
         <Question settings={settings} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
+
+/** The status as the server sends it, the feeds having answered `secondsAgo` seconds ago. */
+const feed = (secondsAgo: number | null, on_schedule_only: string[] = []) => ({
+  active: true,
+  read_at: null,
+  unread: [],
+  feed_checked_at: secondsAgo === null ? null : new Date(Date.now() - secondsAgo * 1000).toISOString(),
+  on_schedule_only,
+});
+const ON: Settings = { "requests.watchlist_mode": "wait" };
+const CHECKED = /Watchlists checked/;
 
 beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
+  getWatchlistStatus.mockReset().mockResolvedValue(feed(null));
 });
 
 describe("Settings, Requests, Watchlist requests", () => {
@@ -57,5 +75,44 @@ describe("Settings, Requests, Watchlist requests", () => {
     show({ "requests.watchlist_mode": "wait" });
     expect(screen.getByRole("radio", { name: "Ask me first" })).toBeChecked();
     expect(screen.queryByLabelText(WEEKLY)).not.toBeInTheDocument();
+  });
+
+  it("says how long ago the Watchlists were checked", async () => {
+    getWatchlistStatus.mockResolvedValue(feed(6));
+    show(ON);
+    expect(await screen.findByText(/^Watchlists checked [67] seconds ago\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/scheduled read/)).not.toBeInTheDocument();
+  });
+
+  it("uses minutes once a check is older than a minute", async () => {
+    getWatchlistStatus.mockResolvedValue(feed(5 * 60 + 5));
+    show(ON);
+    expect(await screen.findByText("Watchlists checked 5m ago.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [["Sam"], "Sam is only checked at each scheduled read."],
+    [["Sam", "Alex"], "Sam and Alex are only checked at each scheduled read."],
+    [["A", "B", "C", "D", "E", "F", "G"], "A, B, C and 4 more are only checked at each scheduled read."],
+  ])("names who the feeds don't show: %j", async (names, sentence) => {
+    getWatchlistStatus.mockResolvedValue(feed(3, names));
+    show(ON);
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
+  it("says how often the lists are read while the feeds are not watched", async () => {
+    getWatchlistStatus.mockResolvedValue(feed(null, ["Sam"]));
+    show(ON);
+    expect(await screen.findByText("Watchlists are read on a schedule, every 30 minutes by default.")).toBeInTheDocument();
+    expect(screen.queryByText(CHECKED)).not.toBeInTheDocument();
+    expect(screen.queryByText(/scheduled read/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["requests from Watchlists are off", {}, "/settings/requests"],
+    ["another tab is showing", ON, "/settings/general"],
+  ])("does not ask while %s", (_why, settings, path) => {
+    show(settings, path);
+    expect(getWatchlistStatus).not.toHaveBeenCalled();
   });
 });

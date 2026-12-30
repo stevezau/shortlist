@@ -309,5 +309,7 @@ throwaway PMS 1.43.6; shapes in `tests/fixtures/pms_clip_*.xml.txt`, `pms_browse
 - Agregarr's trailer of the same title joins our clip's item in the same library, films and shows alike. When our file
   goes the item stays with theirs, so it gets its fields back and keeps the label (2026-12-31).
 - Plex keeps a deleted file's title without **Empty trash automatically**, so the row can't be turned on without it.
-- Overseerr marks a film in any library it scans as available, so the row can't use a film library it scans.
+- Overseerr marks a film in any library it scans as available, a clip's film included, and a request already waiting
+  there is closed by the same scan. `trailers/overseerr.py` sets those films back to unknown (never one a library
+  holds) before a send and at each Watchlist pass, and removes the clip of a title once it is asked for.
 - Not measured: a real Plex Pass server, and a row of clips on someone's Home screen.

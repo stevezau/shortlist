@@ -57,6 +57,7 @@ _STATUS_BY_CODE = {
     4: "queued",  # PARTIALLY_AVAILABLE — some of a show has landed; the rest is still wanted
     5: "downloaded",  # AVAILABLE
 }
+_AVAILABLE = 5
 
 #: What "downloading" is actually decided by. ``PROCESSING`` is not it: on a real server 76 rows were
 #: PROCESSING and exactly ONE was downloading — the rest are approved-but-unreleased films and airing
@@ -166,6 +167,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     # send, and every one of those walks fails for the same reason.
     _media_state: dict[TitleKey, str] | None = None
     _media_error: SeerrError | None = None
+    _available: dict[TitleKey, int]
     _blocklist: set[TitleKey] | None = None
     #: Why the blocklist could not be read, for the run to report; None when it was, or the app has none.
     blocklist_error: str | None = None
@@ -330,19 +332,6 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         # A row with no usable date cannot be placed, so it cannot be shown to be recent.
         return [r for r in rows if isinstance(r, dict) and parse_iso_utc(r.get("updatedAt")) is not None]
 
-    def scanned_libraries(self) -> list[dict]:
-        """The Plex libraries this app knows, each ``{"id": <section key>, "name", "enabled"}``. It scans the
-        enabled ones, and marks any film it finds there as available.
-
-        Never ``GET /settings/plex/library``: in every release up to Seerr 3.4 that GET saves, switching off each
-        library its ``enable`` parameter leaves out (``server/routes/settings/index.ts``).
-        """
-        body = self._get("/settings/plex", permission="Admin")
-        libraries = body.get("libraries") if isinstance(body, dict) else None
-        if not isinstance(libraries, list):
-            raise SeerrError(f"{self.app_name} answered its Plex libraries in a shape Shortlist can't read")
-        return libraries
-
     def user_identities(self) -> dict[int, dict]:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
 
@@ -428,8 +417,20 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                 raise
         return self._media_state
 
+    def available_id(self, title: TitleKey) -> int | None:
+        """This instance's own id for a title it counts as available, else None. From the same read as
+        `media_state`."""
+        self.media_state()
+        return self._available.get(title)
+
+    def mark_unknown(self, media_id: int) -> None:
+        """Put a title this instance counts as available back to "unknown", so it can be asked for again. Its requests
+        and history stay, which deleting the title would take along."""
+        self._post(f"/media/{media_id}/unknown", {"is4k": False})
+
     def _fetch_media_state(self) -> dict[TitleKey, str]:
         state: dict[TitleKey, str] = {}
+        self._available = {}
         rows = 0
         typed = 0
         for row in self._paged("/media"):
@@ -444,9 +445,12 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             if row.get("downloadStatus"):
                 state[TitleKey(tmdb_id, media_type)] = _DOWNLOADING
                 continue
-            status = _STATUS_BY_CODE.get(int_or_none(row.get("status")) or 0)
+            code = int_or_none(row.get("status")) or 0
+            status = _STATUS_BY_CODE.get(code)
             if status is not None:
                 state[TitleKey(tmdb_id, media_type)] = status
+            if code == _AVAILABLE and (media_id := int_or_none(row.get("id"))) is not None:
+                self._available[TitleKey(tmdb_id, media_type)] = media_id
         if typed < rows:
             # `mediaType` is on the live response but NOT in the published `MediaInfo` schema, so a
             # fork or a future version dropping it lands exactly here — and an unusable row is

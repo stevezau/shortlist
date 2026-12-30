@@ -7,6 +7,7 @@ import { SavedIndicator } from "@/components/saved-indicator";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { useReportUnsaved } from "@/components/settings/unsaved";
+import { WatchlistFeedStatus } from "@/components/settings/watchlist-feed-status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -210,7 +211,7 @@ function TurnOn({ active }: { active: boolean }) {
   const [given, setGiven] = useState("");
   const [picked, setPicked] = useState<Choice | null>(null);
   const [changing, setChanging] = useState(false);
-  const look = useTrailerLook(given, picked, active);
+  const look = useTrailerLook(given, active);
   const turnOn = useTurnTrailersOn();
 
   if (!look.data) {
@@ -246,10 +247,7 @@ function TurnOn({ active }: { active: boolean }) {
       <Warnings needs={found.needs} />
       {found.folder && (
         <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={submit}
-            disabled={look.isPlaceholderData || found.needs.length > 0 || names.length === 0 || turnOn.isPending}
-          >
+          <Button onClick={submit} disabled={found.needs.length > 0 || names.length === 0 || turnOn.isPending}>
             {turnOn.isPending ? "Turning on…" : "Turn on"}
           </Button>
           {found.needs.length > 0 && (
@@ -299,10 +297,9 @@ function ClipCount({ status }: { status: TrailerStatus }) {
 function OnLibraries({ status, active }: { status: TrailerStatus; active: boolean }) {
   const [changing, setChanging] = useState(false);
   const [picked, setPicked] = useState<Choice | null>(null);
-  const current = useTrailerLook("", null, active && changing);
-  const look = useTrailerLook("", picked, active && changing);
+  const look = useTrailerLook("", active && changing);
   const turnOn = useTurnTrailersOn();
-  const inUse = current.data ? suggested(current.data) : null;
+  const inUse = look.data ? suggested(look.data) : null;
   const choice = picked ?? inUse;
   const changed =
     changing && picked !== null && inUse !== null && (picked.films !== inUse.films || picked.shows !== inUse.shows);
@@ -329,13 +326,7 @@ function OnLibraries({ status, active }: { status: TrailerStatus; active: boolea
           <Warnings needs={look.data.needs} />
           <Button
             onClick={submit}
-            disabled={
-              !changed ||
-              look.isPlaceholderData ||
-              look.data.needs.length > 0 ||
-              (!choice.films && !choice.shows) ||
-              turnOn.isPending
-            }
+            disabled={!changed || look.data.needs.length > 0 || (!choice.films && !choice.shows) || turnOn.isPending}
           >
             Save
           </Button>
@@ -438,6 +429,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
           <>
             <div className="space-y-3 p-4 sm:px-5">
               <ClipCount status={data} />
+              <WatchlistFeedStatus />
               <OnLibraries status={data} active={active} />
               {data.no_access > 0 && (
                 <p className="text-sm text-warning">

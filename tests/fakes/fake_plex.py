@@ -2171,6 +2171,7 @@ def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     monkeypatch.setattr("shortlist.engine.clients.plextv.DISCOVER", url)
     monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.DISCOVER", url)
     monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.COMMUNITY", f"{url}/api")
+    monkeypatch.setattr("shortlist.engine.clients.plex_watchlist_feed.DISCOVER", url)
 
 
 def make_fake_plextv(state: FakePlexState) -> FastAPI:

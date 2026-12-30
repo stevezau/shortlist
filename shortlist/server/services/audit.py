@@ -134,6 +134,8 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "trailers.release",
         # A played stand-in marked unwatched again for the person who played it.
         "trailers.unwatch",
+        # A film Overseerr took a stand-in clip for, set back to not available there; the clip is why.
+        "trailers.overseerr",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",

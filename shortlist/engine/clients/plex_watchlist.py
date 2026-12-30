@@ -169,7 +169,7 @@ class PlexWatchlistClient:
         friends: dict[int, str] | None = None
         if any(not owner for _, owner in people):
             try:
-                friends = self._friends()
+                friends = self.friends()
             except PlexWatchlistError as e:
                 logger.warning("watchlists: the friend list could not be read ({})", e)
             except Exception as e:
@@ -323,7 +323,7 @@ class PlexWatchlistClient:
             raise PlexWatchlistError("plex.tv refused the query")
         return body.get("data") or {}
 
-    def _friends(self) -> dict[int, str]:
+    def friends(self) -> dict[int, str]:
         """Plex account id -> community id, for every friend of the owner."""
         rows = self._graphql(_FRIENDS, {}).get("allFriendsV2")
         if not isinstance(rows, list):

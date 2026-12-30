@@ -16,7 +16,7 @@ from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import UserType
 from shortlist.server import main
 from shortlist.server.db.models import Collection, Delivery, Job, RestrictionSnapshotRow, User
-from shortlist.server.services import jobs
+from shortlist.server.services import jobs, threads
 from shortlist.server.services.people import new_accounts
 from shortlist.server.services.people.new_accounts import NewAccountWatch
 
@@ -389,7 +389,7 @@ def test_a_stop_waits_for_the_thread_it_interrupts(world, busy):
 
 
 def test_a_stop_does_not_wait_for_ever_on_a_plex_that_never_answers(world, monkeypatch):
-    monkeypatch.setattr(new_accounts, "STOP_WAIT_S", 0.05)
+    monkeypatch.setattr(threads, "STOP_WAIT_S", 0.05)
     entered, release = threading.Event(), threading.Event()
 
     def never(**_):

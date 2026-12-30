@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ const getTrailerSetup = vi.fn();
 const turnTrailersOn = vi.fn();
 const turnTrailersOff = vi.fn();
 const putSettings = vi.fn();
+const getWatchlistStatus = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
@@ -21,10 +22,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getTrailerStatus: () => getTrailerStatus(),
-      getTrailerSetup: (folder: string, libraries: unknown) => getTrailerSetup(folder, libraries),
+      getTrailerSetup: (folder: string) => getTrailerSetup(folder),
       turnTrailersOn: (body: unknown) => turnTrailersOn(body),
       turnTrailersOff: () => turnTrailersOff(),
       putSettings: (values: unknown) => putSettings(values),
+      getWatchlistStatus: () => getWatchlistStatus(),
       trailerClipUrl: (heading: string, line: string) => `/clip.png?${heading}|${line}`,
     },
   };
@@ -85,6 +87,13 @@ beforeEach(() => {
   turnTrailersOn.mockReset().mockResolvedValue(status(ON));
   turnTrailersOff.mockReset().mockResolvedValue(status({ removing: true }));
   putSettings.mockReset().mockResolvedValue({});
+  getWatchlistStatus.mockReset().mockResolvedValue({
+    active: true,
+    read_at: null,
+    unread: [],
+    feed_checked_at: new Date().toISOString(),
+    on_schedule_only: ["Sam"],
+  });
 });
 
 describe("Row in Plex, off", () => {
@@ -130,41 +139,6 @@ describe("Row in Plex, off", () => {
     expect(button("Turn on")).toBeDisabled();
   });
 
-  it("checks the library picked, so one that is fine can be turned on", async () => {
-    const scanned = look({ needs: ["Overseerr scans Movies."] });
-    let answer: (found: TrailerLook) => void = () => {};
-    getTrailerSetup.mockImplementation((_folder: string, picked: { films: string } | null) =>
-      picked ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(scanned),
-    );
-    show();
-    expect(await screen.findByText("Overseerr scans Movies.")).toBeVisible();
-    await userEvent.click(button("Change"));
-    await userEvent.selectOptions(screen.getByLabelText("Films"), "3");
-    expect(getTrailerSetup).toHaveBeenLastCalledWith("", { films: "3", shows: "2" });
-    expect(button("Turn on")).toBeDisabled();
-
-    act(() => answer(look({ film_library: "3" })));
-    await waitFor(() => expect(button("Turn on")).toBeEnabled());
-    expect(screen.queryByText("Overseerr scans Movies.")).not.toBeInTheDocument();
-    await userEvent.click(button("Turn on"));
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: "2", folder: "" });
-  });
-
-  it("holds the button until the library picked has been checked", async () => {
-    let answer: (found: TrailerLook) => void = () => {};
-    getTrailerSetup.mockImplementation((_folder: string, picked: unknown) =>
-      picked ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(look()),
-    );
-    show();
-    await userEvent.click(await findButton("Change"));
-    expect(button("Turn on")).toBeEnabled();
-    await userEvent.selectOptions(screen.getByLabelText("Films"), "3");
-    expect(button("Turn on")).toBeDisabled();
-    act(() => answer(look({ film_library: "3", needs: ["Overseerr scans 4K Movies."] })));
-    expect(await screen.findByText("Overseerr scans 4K Movies.")).toBeVisible();
-    expect(button("Turn on")).toBeDisabled();
-  });
-
   it("gives the Docker line, then takes a folder typed under another name", async () => {
     getTrailerSetup.mockImplementation((folder: string) =>
       Promise.resolve(folder ? look() : look({ folder: "", to_share: "/data/media" })),
@@ -181,7 +155,7 @@ describe("Row in Plex, off", () => {
     await userEvent.click(screen.getByText("Shortlist can already open it under another name"));
     await userEvent.type(screen.getByLabelText("The folder as Shortlist sees it"), " /media ");
     await userEvent.click(await findButton("Use this folder"));
-    expect(getTrailerSetup).toHaveBeenLastCalledWith("/media", null);
+    expect(getTrailerSetup).toHaveBeenLastCalledWith("/media");
     await userEvent.click(await findButton("Turn on"));
     expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "/media" });
   });
@@ -245,9 +219,6 @@ describe("Row in Plex, on", () => {
 
   it("changes the libraries once Change is opened", async () => {
     getTrailerStatus.mockResolvedValue(status(ON));
-    getTrailerSetup.mockImplementation((_folder: string, picked: { films: string; shows: string } | null) =>
-      Promise.resolve(look(picked ? { film_library: picked.films, show_library: picked.shows } : {})),
-    );
     show();
     await userEvent.click(await findButton("Change"));
     const films = await screen.findByLabelText("Films");
@@ -255,7 +226,7 @@ describe("Row in Plex, on", () => {
     const save = () => within(films.closest("div.p-4") as HTMLElement).getByRole("button", { name: "Save" });
     expect(save()).toBeDisabled();
     await userEvent.selectOptions(films, "3");
-    await waitFor(() => expect(save()).toBeEnabled());
+    expect(save()).toBeEnabled();
     await userEvent.selectOptions(films, "1");
     expect(save()).toBeDisabled();
     await userEvent.selectOptions(films, "3");
@@ -330,5 +301,21 @@ describe("the trailer row’s note", () => {
     );
     expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", "/settings/requests#trailers");
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+});
+
+describe("Row in Plex and the Watchlist checks", () => {
+  it("says when the Watchlists were checked under the clip count while the row is on", async () => {
+    getTrailerStatus.mockResolvedValue(status({ ...ON, films: 2 }));
+    show();
+    expect(await screen.findByText(/^Watchlists checked \d+ seconds? ago\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Sam is only checked at each scheduled read.")).toBeInTheDocument();
+    expect(screen.getByText("2 clips in Plex")).toBeInTheDocument();
+  });
+
+  it("asks nothing about Watchlists while the row is off", async () => {
+    show();
+    expect(await findButton("Turn on")).toBeInTheDocument();
+    expect(getWatchlistStatus).not.toHaveBeenCalled();
   });
 });

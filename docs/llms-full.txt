@@ -2550,9 +2550,12 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.
 
-Other tools do this too, and faster: see [Plex Watchlist requests](https://shortlistapp.dev/plex-watchlist-requests/).
+Other tools do this too: see [Plex Watchlist requests](https://shortlistapp.dev/plex-watchlist-requests/).
 
-Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
+If your account has Plex Pass, Shortlist notices a title you or a Plex friend adds within seconds. It also reads
+every list every 30 minutes. People who aren't your Plex friends are only checked at each of those scheduled reads.
+
+It reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
@@ -2598,7 +2601,6 @@ the new row is built.
 - Safe mode is off. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
 - Plex empties its trash. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
   scan**.
-- Overseerr doesn't scan the film library you chose. If it did, it would take every clip for a film you have.
 
 ### If Shortlist finds no shared folder
 
@@ -4893,7 +4895,7 @@ GET  /api/requests/row-sources?pattern=&row_id=
 
 - `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`. An item's `waiting_reason` is set when a Watchlist title waits only for someone's weekly limit.
   - `watchlist=true` keeps only titles on someone's Plex Watchlist now, and `on_watchlist` counts them with every filter except that one. Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`. `since` is null for a title that was already on the list the first time Shortlist read it.
-- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}]}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one.
+- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}], feed_checked_at, on_schedule_only}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one. `feed_checked_at` is when Plex's Watchlist feeds last answered, or null while they are not watched. `on_schedule_only` names the people the feeds don't show, who are only checked at each scheduled read.
   - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
@@ -6286,7 +6288,7 @@ Home screen picked from what they've watched. It can also show people titles you
 email, and treat adding one to their Watchlist as asking for it.
 
 Turn on **Find missing titles**, then choose what happens under **Settings → Requests → Basics**.
-A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
+A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. With Plex Pass, Shortlist notices a new title from you or a Plex friend within seconds. Otherwise it checks every 30 minutes.
 [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) has the details.
 
 Watchlist requests come with the next release. Until then they are in the

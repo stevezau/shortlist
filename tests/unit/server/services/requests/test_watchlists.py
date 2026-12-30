@@ -22,9 +22,11 @@ from shortlist.server.db.models import (
     User,
     WatchlistTitle,
 )
+from shortlist.server.services import jobs
 from shortlist.server.services.requests import send as request_send
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.settings import mutations
+from shortlist.server.services.trailers import overseerr
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 from tests.conftest import make_profile
 
@@ -1100,3 +1102,88 @@ def test_a_listed_title_never_suggested_says_why_it_waits(world, mode, offered_t
 
     assert reasons.get(("movie", 1)) == reason
     assert ("movie", 2) not in reasons  # on nobody's Watchlist
+
+
+class TestReadingOnlySomePeople:
+    """The feed showed them adding something, so only their lists are read."""
+
+    def test_what_is_on_file_about_everyone_else_stays(self, world):
+        world.lists.update({ALEX: [1], SAM: [2]})
+        world.whys[SAM] = "failed"
+        _run(world)
+        before = _saved(world)
+        sam = str(_user_id(world, "sam"))
+        assert before["people"] == {sam: "failed"}
+        del world.whys[SAM]
+        world.lists.update({ALEX: [1, 3], SAM: [2, 4]})
+
+        result = watchlists.run_watchlists(world.state, [ALEX])
+
+        after = _saved(world)
+        assert result["detail"].startswith("Read 1 of 1 Watchlists")
+        assert set(_listed(world, "alex")) == {1, 3} and set(_listed(world, "sam")) == set()
+        assert after["read_at"] == before["read_at"]
+        assert after["people"] == {sam: "failed"}
+        assert after["known"] == before["known"] and after["baselined"] == before["baselined"]
+
+    def test_another_persons_title_an_app_has_is_still_remembered(self, world, monkeypatch):
+        world.lists[SAM] = [2]
+        monkeypatch.setattr(watchlists, "drop_what_apps_have", lambda _cfg, _tmdb, titles: [])
+        _run(world)
+        world.lists[ALEX] = [1]
+
+        watchlists.run_watchlists(world.state, [ALEX])
+
+        assert sorted(map(tuple, _saved(world)["in_apps"])) == [("movie", 1), ("movie", 2)]
+
+    def test_a_title_two_people_list_names_them_both_and_goes_for_the_one_who_added_it(self, world):
+        _switch_on(world, "send_all")
+        world.lists.update({SAM: [9], ALEX: [8]})
+        _run(world)
+        assert world.sent == [], "already listed at the switch, so both wait"
+        with world.sessions() as session:
+            session.query(RequestCandidate).filter_by(tmdb_id=9).delete()  # filed again when somebody new adds it
+            session.commit()
+        world.lists[ALEX] = [8, 9]
+
+        watchlists.run_watchlists(world.state, [ALEX])
+
+        assert world.sent == [9]
+        with world.sessions() as session:
+            [row] = session.query(RequestCandidate).filter_by(tmdb_id=9)
+            assert sorted(why["user"] for why in row.why) == ["alex", "sam"]
+
+    def test_the_job_reads_only_the_people_it_names(self, world):
+        world.lists.update({ALEX: [1], SAM: [2]})
+
+        jobs._HANDLERS["watchlists.read"](world.state, {"accounts": [SAM]})
+
+        assert set(_listed(world, "sam")) == {2} and set(_listed(world, "alex")) == set()
+
+
+def test_overseerr_is_put_right_before_a_send_and_the_clips_of_what_was_asked_for_go(world, monkeypatch):
+    calls: list[tuple] = []
+    _switch_on(world, "send_all")
+    world.lists[ALEX] = [1]
+    _run(world)
+    sending = request_send.request_titles_by_row
+
+    def send(*args, **kwargs):
+        calls.append(("send",))
+        return sending(*args, **kwargs)
+
+    monkeypatch.setattr(request_send, "request_titles_by_row", send)
+    monkeypatch.setattr(
+        overseerr, "put_right", lambda _state, only=None: calls.append(("put right", only and list(only)))
+    )
+    monkeypatch.setattr(overseerr, "drop_clips", lambda _state, asked: calls.append(("drop", list(asked))))
+    world.lists[ALEX] = [1, 2]
+
+    _run(world)
+
+    assert calls == [
+        ("put right", None),
+        ("put right", [("movie", 2)]),
+        ("send",),
+        ("drop", [("movie", 2)]),
+    ]

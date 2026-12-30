@@ -18639,6 +18639,24 @@
             "title": "Active",
             "type": "boolean"
           },
+          "feed_checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Checked At"
+          },
+          "on_schedule_only": {
+            "items": {
+              "type": "string"
+            },
+            "title": "On Schedule Only",
+            "type": "array"
+          },
           "read_at": {
             "anyOf": [
               {
@@ -18661,7 +18679,9 @@
         "required": [
           "active",
           "read_at",
-          "unread"
+          "unread",
+          "feed_checked_at",
+          "on_schedule_only"
         ],
         "title": "WatchlistsOut",
         "type": "object"
@@ -27338,7 +27358,7 @@
     },
     "/api/trailers/setup": {
       "get": {
-        "description": "Find a folder Plex and Shortlist can both open, for these libraries or the suggested ones. Writes nothing.",
+        "description": "Find the libraries and a folder Plex and Shortlist can both open. Writes nothing.",
         "operationId": "look_for_trailer_setup_api_trailers_setup_get",
         "parameters": [
           {
@@ -27352,44 +27372,6 @@
               "maxLength": 500,
               "title": "Folder",
               "type": "string"
-            }
-          },
-          {
-            "description": "The film library to check. Blank leaves films out.",
-            "in": "query",
-            "name": "films",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The film library to check. Blank leaves films out.",
-              "title": "Films"
-            }
-          },
-          {
-            "description": "The TV library to check. Blank leaves TV out.",
-            "in": "query",
-            "name": "shows",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The TV library to check. Blank leaves TV out.",
-              "title": "Shows"
             }
           }
         ],

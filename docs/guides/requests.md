@@ -384,9 +384,12 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.
 
-Other tools do this too, and faster: see [Plex Watchlist requests](../plex-watchlist-requests.md).
+Other tools do this too: see [Plex Watchlist requests](../plex-watchlist-requests.md).
 
-Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
+If your account has Plex Pass, Shortlist notices a title you or a Plex friend adds within seconds. It also reads
+every list every 30 minutes. People who aren't your Plex friends are only checked at each of those scheduled reads.
+
+It reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
@@ -432,7 +435,6 @@ the new row is built.
 - Safe mode is off. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
 - Plex empties its trash. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
   scan**.
-- Overseerr doesn't scan the film library you chose. If it did, it would take every clip for a film you have.
 
 ### If Shortlist finds no shared folder
 

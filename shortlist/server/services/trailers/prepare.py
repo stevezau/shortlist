@@ -240,13 +240,20 @@ def _record_dry_run(state: State, outcome: Outcome) -> None:
 
 
 def run_remove(state: State, payload: dict) -> dict:
-    """The ``trailers.remove`` job: take away the clips of ``payload["arrived"]``, once Plex confirms it has them."""
+    """The ``trailers.remove`` job: take away the clips of titles ``asked`` for, and of those that ``arrived`` once
+    Plex confirms it has them."""
+    arrived, asked = (
+        {(str(media), int(tmdb_id)) for media, tmdb_id in payload.get(name) or ()} for name in ("arrived", "asked")
+    )
     with state.sessions() as session:
+        for pick in session.query(TrailerPick):  # or the next preparation would make the clip again
+            if (pick.media, pick.tmdb_id) in asked:
+                session.delete(pick)
+        session.commit()
         if SettingsStore(session, state.secrets).get("paused_all"):
             return {"detail": "Shortlist is paused, so no clip was removed", "quiet": True}
-    arrived = {(str(media), int(tmdb_id)) for media, tmdb_id in payload["arrived"]}
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-    outcome = remove_titles(state, ctx, confirm_owned(state, ctx, arrived))
+    outcome = remove_titles(state, ctx, asked | confirm_owned(state, ctx, arrived))
     if outcome.dry_run:
         _record_dry_run(state, outcome)
     return {"detail": outcome.detail(), "quiet": not outcome.changed}

@@ -1,0 +1,173 @@
+"""Overseerr takes a film's stand-in clip for the film. It is told otherwise, and the clip of a title asked for goes."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+import respx
+
+from shortlist.engine.models import SeerrTarget
+from shortlist.server.db.models import Event, Job, TrailerFile, TrailerPick
+from shortlist.server.services import jobs
+from shortlist.server.services.trailers import overseerr, prepare
+from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW
+
+BASE = "http://overseerr.test/api/v1"
+FIXTURES = Path(__file__).parents[2] / "fixtures"
+AVAILABLE, REQUESTED = 5, 3
+CLIP_OF_FILM = ("movie", FILM)
+
+
+def _row(media_id: int, media_type: str, tmdb_id: int, status: int) -> dict:
+    recorded = json.loads((FIXTURES / "overseerr_media_page.json").read_text())["results"][0]
+    changed = {"id": media_id, "mediaType": media_type, "tmdbId": tmdb_id, "status": status, "downloadStatus": []}
+    return {**recorded, **changed}
+
+
+@pytest.fixture
+def seerr(app):
+    """The row has made its clips and Overseerr has since scanned them: the film and the show read as available."""
+    app.prepare()
+    app.seerr_media = [_row(11, "movie", FILM, AVAILABLE), _row(12, "tv", SHOW, AVAILABLE)]
+    app.seerr = SimpleNamespace(overseerr=SeerrTarget(url="http://overseerr.test", api_key="k"))
+
+    def media(_request):
+        page = {"pageInfo": {"pages": 1, "results": len(app.seerr_media)}, "results": app.seerr_media}
+        return httpx.Response(200, json=page)
+
+    with respx.mock(assert_all_called=False) as router:
+        router.route(host="127.0.0.1").pass_through()
+        router.get(url__startswith=f"{BASE}/media", name="media").mock(side_effect=media)
+        router.post(url__regex=rf"{BASE}/media/\d+/unknown", name="unknown").mock(
+            return_value=httpx.Response(200, json=_row(11, "movie", FILM, 1))  # the media record
+        )
+        yield router
+
+
+def _put_back(seerr) -> list[str]:
+    return [call.request.url.path for call in seerr["unknown"].calls]
+
+
+def _removals(app) -> list[dict]:
+    with app.state.sessions() as session:
+        return [job.payload for job in session.query(Job).filter_by(kind="trailers.remove")]
+
+
+def _audited(app) -> list[dict]:
+    with app.state.sessions() as session:
+        return [event.message for event in session.query(Event).filter_by(scope="trailers.overseerr")]
+
+
+def test_a_film_that_is_only_a_clip_is_put_back_and_a_show_is_left(app, seerr):
+    overseerr.put_right(app.state)
+
+    assert _put_back(seerr) == ["/api/v1/media/11/unknown"]
+    assert _audited(app) == [{"title": "Far Away", "tmdb_id": FILM, "dry_run": False}]
+    assert _removals(app) == []
+
+
+def test_a_film_a_library_really_has_stays_available(app, seerr):
+    app.arrives(FILMS, "Far Away", FILM)
+    assert prepare.owned_titles(app.state, [CLIP_OF_FILM]) == {CLIP_OF_FILM}
+
+    overseerr.put_right(app.state)
+
+    assert _put_back(seerr) == []
+
+
+def test_a_title_that_is_not_among_those_asked_about_is_left(app, seerr):
+    overseerr.put_right(app.state, only=[("movie", 1)])
+
+    assert _put_back(seerr) == []
+
+
+@pytest.mark.parametrize(("hours", "put_back"), [(1, 1), (72, 0)])
+def test_a_clip_that_has_gone_is_still_answered_for_a_while(app, seerr, hours, put_back):
+    with app.state.sessions() as session:
+        record = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
+        record.state, record.last_used_at = "gone", datetime.now(UTC) - timedelta(hours=hours)
+        session.commit()
+
+    overseerr.put_right(app.state)
+
+    assert len(_put_back(seerr)) == put_back
+
+
+def test_a_clip_is_dated_when_it_goes_so_an_old_one_is_still_put_right(app, seerr):
+    """A clip nobody was offered for weeks goes, and Overseerr's mark would outlast it."""
+    with app.state.sessions() as session:
+        session.query(TrailerFile).update({TrailerFile.last_used_at: datetime.now(UTC) - timedelta(days=60)})
+        session.commit()
+    jobs._HANDLERS["trailers.remove"](app.state, {"asked": [list(CLIP_OF_FILM)]})
+
+    overseerr.put_right(app.state)
+
+    assert app.records()[FILM].state == "gone"
+    assert _put_back(seerr) == ["/api/v1/media/11/unknown"]
+
+
+def test_safe_mode_changes_nothing(app, seerr, monkeypatch):
+    app.seerr_media[1] = _row(12, "tv", SHOW, REQUESTED)
+    monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+
+    overseerr.put_right(app.state)
+
+    assert _put_back(seerr) == [] and _removals(app) == []
+    assert [entry["dry_run"] for entry in _audited(app)] == [True]
+
+
+def test_a_pause_changes_nothing_and_still_keeps_an_asked_for_title_from_being_made_again(app, seerr):
+    app.set("paused_all", True)
+    asked = {"asked": [list(CLIP_OF_FILM)]}
+
+    overseerr.put_right(app.state)
+    result = jobs._HANDLERS["trailers.remove"](app.state, asked)
+
+    assert _put_back(seerr) == [] and "paused" in result["detail"]
+    assert len(app.clips()) == 2
+    with app.state.sessions() as session:
+        assert CLIP_OF_FILM not in {(p.media, p.tmdb_id) for p in session.query(TrailerPick)}
+
+
+@pytest.mark.parametrize("answer", [httpx.ConnectError("refused"), httpx.Response(500)], ids=["offline", "error"])
+def test_an_overseerr_that_does_not_answer_is_no_error(app, seerr, answer):
+    kind = "side_effect" if isinstance(answer, Exception) else "return_value"
+    seerr["media"].mock(**{"side_effect": None, kind: answer})
+
+    overseerr.put_right(app.state)
+
+    assert seerr["media"].called and _put_back(seerr) == []
+
+
+def test_the_clip_of_a_title_requested_in_overseerr_goes(app, seerr):
+    app.seerr_media = [_row(11, "movie", FILM, REQUESTED)]
+
+    overseerr.put_right(app.state)
+
+    assert _removals(app) == [{"asked": [list(CLIP_OF_FILM)]}]
+
+
+def test_only_titles_whose_clip_is_on_disk_are_queued(app, seerr):
+    overseerr.drop_clips(app.state, [("movie", 1)])
+    assert _removals(app) == []
+
+    overseerr.drop_clips(app.state, [("movie", 1), CLIP_OF_FILM])
+
+    assert _removals(app) == [{"asked": [list(CLIP_OF_FILM)]}]
+
+
+def test_the_clip_of_a_title_asked_for_goes_with_the_picks_that_would_make_it_again(app, seerr):
+    with app.state.sessions() as session:
+        picked = {(p.media, p.tmdb_id) for p in session.query(TrailerPick)}
+    assert CLIP_OF_FILM in picked
+
+    jobs._HANDLERS["trailers.remove"](app.state, {"asked": [list(CLIP_OF_FILM)]})
+
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    with app.state.sessions() as session:
+        assert {(p.media, p.tmdb_id) for p in session.query(TrailerPick)} == picked - {CLIP_OF_FILM}
