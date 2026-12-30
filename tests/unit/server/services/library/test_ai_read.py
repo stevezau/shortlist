@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -49,8 +53,8 @@ class Reader:
 
     name = "reader"
 
-    def __init__(self, answer):
-        self.answer, self.asked = answer, []
+    def __init__(self, answer, model="small"):
+        self.answer, self.model, self.asked = answer, model, []
 
     def complete(self, system, user, *, max_tokens=None):
         self.asked.append((system, user))
@@ -67,10 +71,10 @@ class Similar:
 
     def nearest(self, to, *, keep, media=None, limit=20):
         self.anchors = [row.title for row in to]
-        return [row for row in self.near if keep(row)]
+        return [row for row in self.near if keep is None or keep(row)]
 
     def matching(self, words, *, keep, media=None, limit=20):
-        return [row for row in self.about if keep(row)]
+        return [row for row in self.about if keep is None or keep(row)]
 
 
 @pytest.fixture
@@ -79,6 +83,7 @@ def ask(tmp_path, monkeypatch):
     table.replace_section("1", "sig", ROWS)
     table.save_ratings([(row.rating_key, row.tmdb_id, TitleScores(imdb=5 + row.rating_key / 2)) for row in ROWS])
     monkeypatch.setattr(ai_read, "_readings", type(ai_read._readings)())
+    monkeypatch.setattr(ai_read, "_asking", {})
 
     def search(answer, words="a storm at sea", *, media=None, filters=None, sort="best", off=(), similar=None):
         reader = answer if isinstance(answer, Reader) else Reader(answer)
@@ -170,6 +175,30 @@ def test_words_are_searched_for_when_titles_cannot_be_compared(ask):
     assert _keys(ask({"words": "lighthouse keeper"}, similar=None)) == [1]
 
 
+@pytest.mark.parametrize("similar", [None, Similar()])
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"like": ["Not Held"]},
+        {"like": ["Not Held"], "genre": "Thriller"},
+        {"titles": ["Not Held", "Nor This"]},
+        {"media": "movie"},
+    ],
+)
+def test_an_answer_with_nothing_held_to_go_by_lists_nothing(ask, said, similar):
+    assert _keys(ask(said, similar=similar)) == []
+
+
+def test_filters_alone_list_the_best_titles_that_fit(ask):
+    assert _keys(ask({"genre": "Thriller", "from": 2000}, similar=Similar())) == [2, 1]
+
+
+def test_only_what_was_left_out_is_named(ask):
+    answer = ask({"without": ["jump scares", "gore"], "words": "a storm"}, similar=Similar(about=ROWS[:2]))
+
+    assert (_keys(answer), _names(answer)) == ([1], ["Without gore"])
+
+
 def test_the_order_chosen_is_kept(ask):
     scored = [replace(row, imdb=score) for row, score in zip(ROWS, (6.1, 7.2, 8.3), strict=False)]
 
@@ -217,3 +246,56 @@ def test_an_answer_that_cannot_be_used_is_said_and_asked_for_again(ask, answer, 
             ask(reader)
         assert str(refused.value) == message
     assert len(reader.asked) == 2
+
+
+def test_another_model_reads_the_search_for_itself(ask):
+    readers = [Reader({"words": "a storm"}, model) for model in ("small", "large")]
+    for reader in readers:
+        ask(reader)
+
+    assert [len(reader.asked) for reader in readers] == [1, 1]
+
+
+def test_the_same_search_in_another_order_waits_for_the_one_answer(ask):
+    asking, both_in = threading.Event(), threading.Event()
+
+    class Slow(Reader):
+        def complete(self, system, user, *, max_tokens=None):
+            asking.set()
+            assert both_in.wait(10)
+            return super().complete(system, user, max_tokens=max_tokens)
+
+    class Second(Slow):
+        """The same AI, asked for by the second search."""
+
+        @property
+        def name(self):
+            both_in.set()
+            return "reader"
+
+    first, second = Slow({"titles": ["Trench", "Harbour"]}), Second({"titles": ["Old Pier"]})
+    with ThreadPoolExecutor(2) as searches:
+        one = searches.submit(ask, first)
+        assert asking.wait(10)
+        two = searches.submit(ask, second, sort="imdb")
+        found = [_keys(one.result(10)), _keys(two.result(10))]
+
+    assert found == [[7, 1], [7, 1]]
+    assert (len(first.asked), len(second.asked)) == (1, 0)
+
+
+def test_too_many_searches_at_once_are_refused_and_not_sent(ask, monkeypatch):
+    monkeypatch.setattr(ai_read, "_asking", {str(place): Future() for place in range(3)})
+    reader = Reader({"words": "a storm"})
+
+    with pytest.raises(NoOwnerAI) as refused:
+        ask(reader)
+
+    assert (str(refused.value), reader.asked) == (ai_read.BUSY, [])
+
+
+def test_new_and_highly_rated_mean_the_same_here_and_in_the_search_box():
+    source = (Path(__file__).parents[5] / "web/src/lib/library-query.ts").read_text(encoding="utf-8")
+    theirs = dict(re.findall(r'^const (HIGHLY_RATED|NEW_YEARS) = "?(\d+)"?;$', source, re.MULTILINE))
+
+    assert theirs == {"HIGHLY_RATED": str(ai_read.HIGHLY_RATED), "NEW_YEARS": str(ai_read.NEW_YEARS)}

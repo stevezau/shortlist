@@ -110,6 +110,10 @@ const NEW_ALONE = pattern(LEAD + NEW);
 const YEAR_ALONE = pattern(YEAR);
 /** More than one title is asked for, so a year beside it is not a name: "2012 films", but not "2012 film". */
 const SEVERAL = pattern(String.raw`(?:films|movies|shows|series|tv|releases)`);
+/** "1923 series" is one show, so these are the ones that make a year in front of them no name. */
+const SURELY_SEVERAL = pattern(String.raw`(?:films|movies|shows|releases)`);
+/** In front, a year older than this may be a title: "1917 war", but not "2024 horror". */
+const RECENT_YEARS = 10;
 /** Before a year or decade, these rule it out or make it about something else: "not from the 90s", "in his 40s". */
 const NOT_A_RELEASE = /\b(?:set|about|early|late|mid|after|before|since|to|of|not|no|his|her|their|my|your|our)$/iu;
 
@@ -455,10 +459,18 @@ function readLoose(
   const filters: Found = {};
   const loose = [...praised, ...newAlone, ...yearAt];
   const rest = without(text, [...sure, ...loose]);
-  const chosen = Object.keys(readChoices(rest, options)).length > 0;
-  const asksForTitles = chosen || sure.length > 0 || praised.length > 0;
-  const named = asksForTitles || matches(rest, SEVERAL).length > 0 || (newAlone.length > 0 && readKind(rest) !== undefined);
-  if (loose.length > 0 && yearAt.length < 2 && (year ?? 0) <= thisYear + 1 && named && (chosen || onlyFiller(rest))) {
+  const choices = Object.keys(readChoices(rest, options));
+  const chosen = choices.length > 0;
+  const asked = sure.length > 0 || praised.length > 0;
+  const several = matches(rest, SEVERAL).length > 0;
+  const named = chosen || asked || several || (newAlone.length > 0 && readKind(rest) !== undefined);
+  // "1917 war" and "Argentina, 1985" may be titles.
+  const inFront = year !== undefined && /^\W*(?:the\s+)?$/iu.test(text.slice(0, yearAt[0]?.start));
+  const aTitle =
+    (inFront && year < thisYear - RECENT_YEARS && matches(rest, SURELY_SEVERAL).length === 0) ||
+    (year !== undefined && !asked && !several && choices.join() === "country");
+  const usable = yearAt.length < 2 && (year ?? 0) <= thisYear + 1 && !aTitle;
+  if (loose.length > 0 && usable && named && (chosen || onlyFiller(rest))) {
     parts.push(...loose);
     isNew ||= newAlone.length > 0;
     isRated ||= praised.length > 0;

@@ -7,20 +7,21 @@ of. Every title shown comes from this server's own copy of the libraries.
 
 from __future__ import annotations
 
-import json
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import date
 
 from loguru import logger
 
-from shortlist.engine.curator.base import advice_for
+from shortlist.engine.curator.base import Curator, advice_for
 from shortlist.engine.library.table import Facets, LibraryTable, TitleRow
 from shortlist.engine.models import MAX_RUNTIME_MINUTES, MediaType
 from shortlist.engine.picking.title_match import title_words
 from shortlist.server.services.agents.owner_ai import NoOwnerAI, owner_curator
+from shortlist.server.services.agents.replies import json_object
 from shortlist.server.services.library import find
 from shortlist.server.services.library.asked import GENRE_ALIASES, leaving_out, titles_called
 
@@ -35,8 +36,15 @@ _POOL = 60
 #: How much a place further down a list costs (reciprocal rank fusion, Cormack et al. 2009).
 _RANK_K = 60
 _REMEMBERED = 100
+#: Most searches being read at once. A plan reads one at a time, so more would only wait and hold up the server.
+_AT_ONCE = 3
+#: What "highly rated" and "new" mean. The search box reads both with no AI, by `HIGHLY_RATED` and `NEW_YEARS` in
+#: web/src/lib/library-query.ts; a test keeps them the same.
+HIGHLY_RATED = 7
+NEW_YEARS = 2
 
 UNREADABLE = "Your AI's answer couldn't be read. Try again."
+BUSY = "Your AI is still reading your earlier searches. Try again in a moment."
 
 _SYSTEM = """You read one search typed into the owner's own film and TV library and answer with one JSON object, \
 nothing else. Today is {today}.
@@ -46,7 +54,8 @@ Keys, each null when the search does not ask for it:
 "country": one of {countries}. Only when the search names a country or nationality.
 "media": "movie" or "show", only when the search says so.
 "from", "to": release years. New, recent or latest means {recent} or later.
-"min_rating": lowest IMDb score. Highly rated, acclaimed or well reviewed means 7. Plain "good" or "best" means null.
+"min_rating": lowest IMDb score. Highly rated, acclaimed or well reviewed means {rating}. Plain "good" or \
+"best" means null.
 "max_minutes": longest running time.
 "like": titles it should be like, as a list.
 "without": things to leave out, as a list of short names.
@@ -69,8 +78,12 @@ class Reading:
     titles: tuple[str, ...] = ()
 
 
+#: The AI and its model, and the two texts it is sent.
+_Key = tuple[str, str, str, str]
 _lock = threading.Lock()
-_readings: OrderedDict[tuple[str, str, str], Reading] = OrderedDict()
+_readings: OrderedDict[_Key, Reading] = OrderedDict()
+#: Searches being read now. The same search in another order waits for the one answer.
+_asking: dict[_Key, Future[Reading]] = {}
 
 
 def search(
@@ -101,29 +114,26 @@ def search(
     if table is None:
         return {"found": [], "read": []}
     reading = _without_parts(_read(state, table, words, media, filters), leave_out)
-    parts = _parts(reading, media, filters)
+    asked, left_out = leaving_out(table, reading.without)
+    parts = _parts(replace(reading, without=left_out), media, filters)
     media = media or reading.media
     chosen = _combined(filters, reading.filters)
-    asked = leaving_out(table, reading.without)
     liked = _held(table, reading.like)
     asked.titles |= {(row.media, row.tmdb_id) for row in liked}
 
-    def fits(genres: list[str]) -> Callable[[TitleRow], bool]:
-        narrowed = {**chosen.table_filters(), "genres": genres}
-        passing = table.passing(media=media, **narrowed) if media or any(narrowed.values()) else None
-        return lambda row: (passing is None or row.rating_key in passing) and asked.passes(row)
-
     # The AI knows a thriller that Plex files under Drama, so a genre it read does not hide what it thought of.
     theirs = [filters.genre] if filters.genre else []
-    of_genre = fits(theirs or _same_genre(table, chosen.genre))
+    of_genre = find.keep(table, media, chosen, asked, genres=theirs or _same_genre(table, chosen.genre))
+    of_any = find.keep(table, media, chosen, asked, genres=theirs)
     thought_of = _held(table, reading.titles)
-    fitting = list(filter(fits(theirs), thought_of))
+    fitting = [row for row in thought_of if media in (None, row.media) and (of_any is None or of_any(row))]
     near = about = None
     if similar is not None:
         anchors = [*liked, *thought_of]
         near = similar.nearest(anchors, media=media, limit=_POOL, keep=of_genre) if anchors else None
         about = similar.matching(reading.words, media=media, limit=_POOL, keep=of_genre) if reading.words else None
-    if near is None and about is None:
+    # With nothing to go by, the table's best titles would be listed as if they were an answer.
+    if near is None and about is None and (reading.words or (chosen.active and not reading.like)):
         about = table.search(reading.words, media=media, limit=_POOL, keep=of_genre)
     rows = _one_order(fitting, near or [], about or [])
     return {"found": find.listed(rows, sort, find.FOUND_LIMIT), "read": parts}
@@ -169,17 +179,41 @@ def _read(state, table: LibraryTable, words: str, media: MediaType | None, filte
     facets, today = table.facets(None), date.today()
     system = _SYSTEM.format(
         today=today.isoformat(),
-        recent=today.year - 2,
+        recent=today.year - NEW_YEARS,
+        rating=HIGHLY_RATED,
         genres=", ".join(facets.genres),
         countries=", ".join(facets.countries),
         titles=_TITLES_ASKED,
     )
     user = "\n".join([words, *_already(media, filters)])
-    key = (curator.name, system, user)
+    key = (curator.name, curator.model, system, user)
     with _lock:
         if (known := _readings.get(key)) is not None:
             _readings.move_to_end(key)
             return known
+        if (being_read := _asking.get(key)) is None:
+            if len(_asking) >= _AT_ONCE:
+                raise NoOwnerAI(BUSY)
+            mine = _asking[key] = Future()
+    if being_read is not None:
+        return being_read.result()
+    try:
+        reading = _ask(curator, system, user, facets)
+    except BaseException as error:
+        with _lock:
+            del _asking[key]
+        mine.set_exception(error)
+        raise
+    with _lock:
+        del _asking[key]
+        _readings[key] = reading
+        while len(_readings) > _REMEMBERED:
+            _readings.popitem(last=False)
+    mine.set_result(reading)
+    return reading
+
+
+def _ask(curator: Curator, system: str, user: str, facets: Facets) -> Reading:
     try:
         reply = curator.complete(system, user, max_tokens=_REPLY_TOKENS)
     except Exception as error:
@@ -189,10 +223,6 @@ def _read(state, table: LibraryTable, words: str, media: MediaType | None, filte
     if reading is None:
         logger.warning("library search: the AI's answer held no JSON object ({} characters)", len(reply))
         raise NoOwnerAI(UNREADABLE)
-    with _lock:
-        _readings[key] = reading
-        while len(_readings) > _REMEMBERED:
-            _readings.popitem(last=False)
     return reading
 
 
@@ -204,12 +234,8 @@ def _already(media: MediaType | None, filters: find.Filters) -> list[str]:
 
 def _parsed(reply: str, facets: Facets) -> Reading | None:
     """The answer, less anything the library can't be searched by. None when it is no JSON object."""
-    start, end = reply.find("{"), reply.rfind("}")
-    try:
-        said = json.loads(reply[start : end + 1]) if 0 <= start < end else None
-    except ValueError:
-        said = None
-    if not isinstance(said, dict):
+    said = json_object(reply)
+    if said is None:
         return None
     year_from, year_to = _number(said, "from", 1850, 2200), _number(said, "to", 1850, 2200)
     if year_from and year_to and year_from > year_to:

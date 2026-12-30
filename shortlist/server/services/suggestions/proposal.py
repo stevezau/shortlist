@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.curator.base import Curator
 from shortlist.server.db.models import Suggestion, User
+from shortlist.server.services.agents.replies import json_object
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.suggestions.rules import NEW_AGENT_ROW, Candidate
 
@@ -96,7 +97,7 @@ def propose(
         log_failure("suggestions: AI call failed", e, "WARNING", with_message=False)
         return None
     logger.info("suggestions: asked the AI for a new row, {} tokens", curator.last_tokens)
-    parsed = _json_object(reply)
+    parsed = json_object(reply)
     name = _usable_name(parsed.get("name"), existing_rows) if parsed else None
     prompt = parsed.get("prompt") if parsed else None
     prompt = " ".join(prompt.split())[:_PROMPT_MAX] if isinstance(prompt, str) else ""
@@ -126,14 +127,3 @@ def _usable_name(raw: object, existing_rows: list[str]) -> str | None:
     if _DASH.search(name):
         return None
     return None if name.casefold() in {row.casefold() for row in existing_rows} else name
-
-
-def _json_object(reply: str) -> dict | None:
-    start, end = reply.find("{"), reply.rfind("}")
-    if start < 0 or end < start:
-        return None
-    try:
-        parsed = json.loads(reply[start : end + 1])
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None

@@ -111,15 +111,23 @@ def _sorted(rows: list[TitleRow], sort: Sort) -> list[TitleRow]:
     return sorted(rows, key=lambda row: (True, 0) if (value := key(row)) is None else (False, value))
 
 
-def _keep(
-    table: LibraryTable, media: MediaType | None, filters: Filters, asked: Asked | None = None
+def keep(
+    table: LibraryTable,
+    media: MediaType | None,
+    filters: Filters,
+    asked: Asked | None = None,
+    *,
+    genres: list[str] | None = None,
 ) -> Callable[[TitleRow], bool] | None:
     """Passes the titles that fit the filters and were not left out, so a search by meaning applies both before it
-    cuts to its limit."""
+    cuts to its limit. ``genres`` takes the place of the filters' own genre."""
+    narrowed = filters.table_filters()
+    if genres is not None:
+        narrowed["genres"] = genres
     leaves_out = asked is not None and bool(asked.titles or asked.rating_keys)
-    if not filters.active and not leaves_out:
+    if not any(narrowed.values()) and not leaves_out:
         return None
-    passing = table.passing(media=media, **filters.table_filters()) if filters.active else None
+    passing = table.passing(media=media, **narrowed) if any(narrowed.values()) else None
     return lambda row: (passing is None or row.rating_key in passing) and (asked is None or asked.passes(row))
 
 
@@ -153,12 +161,12 @@ def _most_like(
     """The titles most like the ones named, among those that fit the other words: by what they are about, or by the
     words they share while that can't be compared."""
     if similar is not None:
-        keep = _keep(table, media, filters, asked)
-        pool = similar.matching(asked.words, media=media, limit=_WORDS_POOL, keep=keep) if asked.words else None
+        fits = keep(table, media, filters, asked)
+        pool = similar.matching(asked.words, media=media, limit=_WORDS_POOL, keep=fits) if asked.words else None
         if pool is None and asked.words:  # Descriptions can't be read just now, so go by the words themselves.
-            pool = table.search(asked.words, media=media, limit=_WORDS_POOL, keep=keep)
+            pool = table.search(asked.words, media=media, limit=_WORDS_POOL, keep=fits)
         among = None if pool is None else {row.rating_key for row in pool}
-        found = similar.nearest(asked.like, media=media, limit=FOUND_LIMIT, among=among, keep=keep)
+        found = similar.nearest(asked.like, media=media, limit=FOUND_LIMIT, among=among, keep=fits)
         if found is not None:
             return found
     words = " ".join([asked.words, *map(telling_words, asked.like)]).strip()
@@ -191,7 +199,7 @@ def _by_words(
     named = _distinct(_sorted(by_name, sort), taken)
     spelled = [] if named else [row for row in table.by_close_name(words, media, **narrowed) if asked.passes(row)]
     close = _distinct(_sorted(spelled, sort), taken)
-    keep = _keep(table, media, filters, asked)
+    fits = keep(table, media, filters, asked)
     # `by_name` not in the chosen order, so sorting never changes which title `alike` is about.
     partial = media is not None or filters.active or len(by_name) < len(held)
     anchor = _called(table, typed, words, by_name=by_name, partial=partial)
@@ -202,13 +210,13 @@ def _by_words(
             anchor,
             media=media,
             limit=ALIKE_LIMIT,
-            keep=lambda row: (row.tmdb_id, row.media) not in taken and (keep is None or keep(row)),
+            keep=lambda row: (row.tmdb_id, row.media) not in taken and (fits is None or fits(row)),
         )
         if nearest:
             alike = _distinct(_sorted(nearest, sort), taken)
             alike_to = {"title": anchor.title, "year": anchor.year}
     how: How = "description"
-    found = similar.matching(words, media=media, limit=FOUND_LIMIT, keep=keep) if similar else None
+    found = similar.matching(words, media=media, limit=FOUND_LIMIT, keep=fits) if similar else None
     if found is None:
         how = "words"
         found = table.search(words, media=media, limit=FOUND_LIMIT, keep=asked.passes, **narrowed)
@@ -242,7 +250,7 @@ def alike(state, media: MediaType, tmdb_id: int, only: MediaType | None, filters
     held = table.by_tmdb(media, [tmdb_id]) if table else []
     found = None
     if held and similar:
-        found = similar.nearest(held[0], media=only, limit=FOUND_LIMIT, keep=_keep(table, only, filters))
+        found = similar.nearest(held[0], media=only, limit=FOUND_LIMIT, keep=keep(table, only, filters))
     if found is None:
         return None
     return {"named": [], "close": [], "found": _distinct(_sorted(found, sort), set()), "how": "alike"}

@@ -142,6 +142,27 @@ describe("Library search read by the owner's AI", () => {
     expect(await screen.findByRole("heading", { name: "Titles named “harbour”" })).toBeInTheDocument();
   });
 
+  it("keeps a title spelled like the search, and lists each title once", async () => {
+    api.searchLibraryTitles.mockResolvedValue({ ...QUICK, close: [title(3, "Harbourside")] });
+    api.readLibrarySearch.mockResolvedValue({ ...READ, found: [title(3, "Harbourside"), title(2, "Paper Lanterns")] });
+    renderAt("/library?q=harborside");
+
+    expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles spelled like “harborside”" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Harbourside/)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Make an AI row from this" })).toHaveLength(1);
+  });
+
+  it("has no empty list when the AI found only what is named already", async () => {
+    api.searchLibraryTitles.mockResolvedValue({ ...QUICK, named: [title(3, "Harbourside")] });
+    api.readLibrarySearch.mockResolvedValue({ ...READ, found: [title(3, "Harbourside")] });
+    renderAt("/library?q=harbour");
+
+    expect(await screen.findByRole("button", { name: "Take off Without gore" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles named “harbour”" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Best matches" })).not.toBeInTheDocument();
+  });
+
   it("keeps the quick results and says why when the AI can't answer", async () => {
     api.readLibrarySearch.mockRejectedValueOnce(new ApiError(409, "Your AI account is out of credit."));
     renderAt(MOOD);

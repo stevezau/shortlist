@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 
 from shortlist.engine.models import MAX_RUNTIME_MINUTES, MediaType
-from shortlist.server.auth import require_owner
+from shortlist.server.auth import require_browser_owner, require_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents.owner_ai import NoOwnerAI
 from shortlist.server.services.library import ai_read, find, index
@@ -174,7 +174,8 @@ class LibraryReadIn(StrictRequestModel):
     )
 
 
-@router.post("/search/read", response_model=LibraryReadOut)
+# It can spend the owner's money or plan, so an API token is refused.
+@router.post("/search/read", response_model=LibraryReadOut, dependencies=[Depends(require_browser_owner)])
 def read_search(body: LibraryReadIn, request: Request) -> dict:
     """Search the libraries by what the owner's AI reads in the words. One AI call, kept for the same search again."""
     state = request.app.state

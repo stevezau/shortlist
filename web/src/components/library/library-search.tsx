@@ -587,7 +587,8 @@ function Results({
   );
   const { named, close } = found;
   if (read && read.found.length > 0) {
-    const shown = new Set(named.map((title) => `${title.media}-${title.tmdb_id}`));
+    const shown = new Set([...named, ...close].map((title) => `${title.media}-${title.tmdb_id}`));
+    const best = read.found.filter((title) => !shown.has(`${title.media}-${title.tmdb_id}`));
     return (
       <div className="space-y-6">
         <p role="status" className="sr-only">
@@ -597,12 +598,22 @@ function Results({
         {named.length > 0 && (
           <Titles heading={`Titles named “${words}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
         )}
-        <Titles
-          heading="Best matches"
-          action={named.length === 0 && makeRow}
-          titles={read.found.filter((title) => !shown.has(`${title.media}-${title.tmdb_id}`))}
-          onMoreLike={onMoreLike}
-        />
+        {close.length > 0 && (
+          <Titles
+            heading={`Titles spelled like “${words}”`}
+            action={named.length === 0 && makeRow}
+            titles={close}
+            onMoreLike={onMoreLike}
+          />
+        )}
+        {best.length > 0 && (
+          <Titles
+            heading="Best matches"
+            action={shown.size === 0 && makeRow}
+            titles={best}
+            onMoreLike={onMoreLike}
+          />
+        )}
       </div>
     );
   }

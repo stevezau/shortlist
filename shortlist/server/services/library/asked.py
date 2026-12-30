@@ -333,9 +333,9 @@ def read(table: LibraryTable, words: str) -> Asked:
     return _Reader(table, words).read()
 
 
-def leaving_out(table: LibraryTable, names: Sequence[str]) -> Asked:
-    """What "without" each of ``names`` leaves out: a title, a genre, a person or a thing in the story."""
+def leaving_out(table: LibraryTable, names: Sequence[str]) -> tuple[Asked, tuple[str, ...]]:
+    """What "without" each of ``names`` leaves out: a title, a genre, a person or a thing in the story. Beside it, the
+    names that mean something this library has."""
     reader = _Reader(table, "")
-    for name in names:
-        reader._without(name, _ABOUT_WORDS, said="without")
-    return reader.asked
+    known = [name for name in names if reader._without(name, _ABOUT_WORDS, said="without") is not None]
+    return reader.asked, tuple(known)

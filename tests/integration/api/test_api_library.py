@@ -390,7 +390,9 @@ def test_the_ai_reads_a_search_only_once_it_is_turned_on(client: TestClient, mon
         asked.append(user)
         return '{"media": "movie", "titles": ["Jetty"]}'
 
-    monkeypatch.setattr(ai_read, "owner_curator", lambda _state: SimpleNamespace(name="reader", complete=complete))
+    monkeypatch.setattr(
+        ai_read, "owner_curator", lambda _state: SimpleNamespace(name="reader", model="", complete=complete)
+    )
     body = {"words": "  something  by the sea"}
 
     off = client.post("/api/library/search/read", json=body)
@@ -402,6 +404,19 @@ def test_the_ai_reads_a_search_only_once_it_is_turned_on(client: TestClient, mon
     assert asked == ["something by the sea"]
     assert answer["found"][0]["title"] == "Jetty"
     assert answer["read"] == [{"key": "media", "name": "Films"}]
+
+
+def test_only_the_owners_browser_may_have_the_ai_read_a_search(client: TestClient, monkeypatch):
+    client.put("/api/settings", json={"values": {"library.ai_search": True}})
+    asked = []
+    monkeypatch.setattr(ai_read, "search", lambda *args: asked.append(args))
+    monkeypatch.setattr(client.app.state, "verify_api_token", lambda _token: True)
+    bearer = {"Authorization": "Bearer anything"}
+
+    assert client.get("/api/library/filters", headers=bearer).status_code == 200
+    refused = client.post("/api/library/search/read", json={"words": "by the sea"}, headers=bearer)
+
+    assert (refused.status_code, asked) == (403, [])
 
 
 def test_a_search_with_no_ai_connected_says_so(client: TestClient):

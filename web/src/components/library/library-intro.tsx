@@ -16,7 +16,7 @@ function wasRead(): boolean {
 const PARTS = [
   { title: "Shortlist uses it", line: "to pick titles for people’s rows and find similar ones." },
   { title: "You can use it", line: "to search by story, person or mood as well as by title." },
-  { title: "It stays here", line: "Search runs on your server. Only Let AI pick and Use AI to understand searches send anything to your AI." },
+  { title: "What leaves your server", line: "Search runs on your server. Only Let AI pick and Use AI to understand searches send anything to your AI." },
 ];
 
 /** What the page is for, until it has been read once. */

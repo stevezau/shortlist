@@ -162,8 +162,8 @@ mood, by what a story is like, or by several things at once. "Feel good film for
 "slow burn detective shows set somewhere cold" both work, spelling mistakes included.
 
 The usual results show first. Your AI's list replaces them a few seconds later, with tags above it for each filter it
-understood, such as **110 minutes or shorter**. Click a tag to take that part off. A title typed by its name and a search
-that is only filters skip the AI.
+understood, such as **110 minutes or shorter**. Click a tag to take that part off. These skip the AI: a title's name or
+its first words, and a search that is only filters, "like" or "without".
 
 It is off until you turn it on. Your AI is sent the words you type, the filters you set, and the names of your genres and
 countries. It isn't sent your titles or anything about people. Each new search is one small request to your AI.
