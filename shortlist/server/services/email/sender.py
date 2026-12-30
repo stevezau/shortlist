@@ -551,6 +551,17 @@ def _still_wanted(
     )
 
 
+def on_the_schedule(cfg: EmailConfig, everyone: Collection[Person], contacts: Mapping[int, MailContact]) -> list[int]:
+    """Who the scheduled email is for, by user id, whether or not one is due: whom `run_email` sends to."""
+    return [
+        person.id
+        for person in everyone
+        if wants_email(cfg.audience, person.chosen)
+        and not (person.restricted or person.stopped)
+        and not ((contact := contacts.get(person.account_id)) and contact.rated)
+    ]
+
+
 @dataclass(frozen=True)
 class _Contents:
     """What one person's email holds."""

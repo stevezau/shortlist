@@ -220,6 +220,28 @@ def test_a_person_switched_off_is_not_in_the_dry_run_count(mailing):
     assert sender.run_email(mailing.state, dry_run=True)["detail"].startswith("Would have sent 1 email")
 
 
+@pytest.mark.parametrize("why", ["age limit", "restriction profile", "stopped it", "not chosen", None])
+def test_the_page_counts_the_people_the_schedule_sends_to(mailing, why):
+    if why == "age limit":
+        mailing.rated.add(ALEX)
+    with mailing.sessions() as session:
+        alex = session.query(User).filter_by(plex_account_id=ALEX).one()
+        alex.restriction_profile = "teen" if why == "restriction profile" else ""
+        alex.email_picks = False if why in ("stopped it", "not chosen") else None
+        alex.email_stopped_at = datetime.now(UTC) if why == "stopped it" else None
+        session.commit()
+        store = SettingsStore(session, mailing.state.secrets)
+        cfg, everyone = sender.saved_config(store), sender.people(session)
+        accounts = {user.id: user.plex_account_id for user in session.query(User)}
+    contacts = sender.addresses(mailing.state, "token", everyone)
+
+    counted = sender.on_the_schedule(cfg, everyone, contacts)
+    sender.run_email(mailing.state)
+
+    assert sorted(ADDRESSES[accounts[user]] for user in counted) == recipients(mailing)
+    assert len(counted) == (1 if why else 2)
+
+
 def test_a_restriction_profile_and_a_missing_address_get_nothing_and_are_counted(mailing):
     with mailing.sessions() as session:
         session.query(User).filter_by(plex_account_id=ALEX).update({"restriction_profile": "teen"})

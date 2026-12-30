@@ -5,15 +5,12 @@ import { PeopleTicks } from "@/components/settings/email-people";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cannotGet } from "@/lib/email-audience";
-import { joinList, people, plural } from "@/lib/format";
+import { bucketLabel, joinList, people, plural } from "@/lib/format";
 import { useSendEmailNow } from "@/lib/queries";
 import type { EmailStatus } from "@/lib/types";
 
 /** Above this many people the question counts them instead of naming them. */
 const NAMED = 5;
-
-const day = (date: string) =>
-  new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 /** Sends the email now to the people ticked here, after asking once more. Nobody is ticked to begin with. */
 export function EmailSendNow({ status, disabled }: { status: EmailStatus; disabled: boolean }) {
@@ -67,7 +64,7 @@ export function EmailSendNow({ status, disabled }: { status: EmailStatus; disabl
                 status={status}
                 why={why}
                 checked={(person) => ticked.has(person.user_id)}
-                note={(person) => (person.last_sent ? `Last sent ${day(person.last_sent)}` : person.address)}
+                note={(person) => (person.last_sent ? `Last sent ${bucketLabel(person.last_sent, "day")}` : person.address)}
                 onChange={(person, on) => tick(person.user_id, on)}
               />
               {able.length > 1 && (

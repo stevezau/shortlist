@@ -45,7 +45,7 @@ All notable changes to this project are documented here. This project follows
 - You can write the picks email's **Headline**, **Inbox line**, **How to watch**, **Closing line**, section titles and button words, or leave the standard words out. **Your message** can be 1500 characters long. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - `{user}`, `{title}`, `{titles}`, `{date}` and `{month}` work in the picks email's subject, inbox line, headline and message boxes. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email's message boxes take bold, italic, links, lists, headings and buttons. ([#404](https://github.com/stevezau/shortlist/issues/404))
-- The picks email can hold only movies or only shows. With both, **At least one of each** puts a movie and a show in each part of two or more titles (off by default). ([#404](https://github.com/stevezau/shortlist/issues/404))
+- The picks email can hold only movies or only shows. With both, **At least one of each** swaps the last title of a part that would be all movies or all shows (off by default). ([#404](https://github.com/stevezau/shortlist/issues/404))
 - Each title in the picks email can say what it is about and whether it is a movie or a show, and you can leave out why it was picked, its genres and the IMDb link. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email has a **Time**, and a **Custom** schedule that takes plain words or a cron, at most once a week. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - **Send now…** sends the picks email to the people you tick. ([#404](https://github.com/stevezau/shortlist/issues/404))

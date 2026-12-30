@@ -141,7 +141,7 @@ export function EmailSending({
               onChange={(cron) => set("sendCron", cron)}
               example="tuesdays at 7pm"
               hint="Try “tuesdays at 7pm”, or a cron like 0 19 1,15 * * for the 1st and 15th. Once a week at most."
-              refuse={(cron) => (isAtMostWeekly(cron) ? null : "An email goes once a week at most.")}
+              refuse={(cron) => (isAtMostWeekly(cron) ? null : "An email goes once a week at most. Choose one day a week, or dates 7 days or more apart.")}
             />
           </Field>
         ) : (
