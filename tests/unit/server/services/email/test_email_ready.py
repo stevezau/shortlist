@@ -131,7 +131,7 @@ def test_an_age_limit_still_means_no_email(mailing):
     detail = sender.run_email(mailing.state)["detail"]
 
     assert mailing.mail.sent == [] and "2 limited by age rating" in detail
-    assert sender.preview(mailing.state, person_id(mailing, SAM)).ready == []
+    assert sender.preview(mailing.state, person_id(mailing, SAM), {}).ready == []
 
 
 def test_a_title_is_not_sent_again_until_sixty_days_later_and_is_no_offer(mailing, monkeypatch):
@@ -376,13 +376,13 @@ def test_the_preview_holds_what_would_be_sent_next(mailing):
         session.commit()
     alex = person_id(mailing, ALEX)
 
-    preview = sender.preview(mailing.state, alex)
+    preview = sender.preview(mailing.state, alex, {})
 
     assert [t.rating_key for t in preview.ready] == [1003]
     assert [t.title for t in preview.titles] == ["alex film 1", "alex film 2"]
     assert preview.words.intro == "Picked for you. One is ready to play on Den, and two you can request."
     assert preview.words.ask_text == preview.standard_intro
-    typed = sender.preview(mailing.state, alex, count=0, ready_count=1, request_in="overseerr")
+    typed = sender.preview(mailing.state, alex, {"count": 0, "ready_count": 1, "request_in": "overseerr"})
     assert (len(typed.titles), len(typed.ready), typed.words.ask_heading) == (0, 1, "")
 
 

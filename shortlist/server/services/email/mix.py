@@ -1,8 +1,7 @@
-"""Which of a person's ranked titles one part of the email holds, when it may hold films and shows.
+"""Which of a person's ranked titles one part of the email holds, when it may hold movies and shows.
 
-The ranking decides, with one exception: a part of two or more that would be all films or all shows gives its last
-place to the best of the other kind, when the person has one. To let the ranking alone decide, pass ``mix=False``
-wherever `top` is called.
+The ranking decides, unless the owner asked for one of each (``email.one_of_each``): then a part of two or more that
+would be all movies or all shows gives its last place to the best of the other kind, when the person has one.
 """
 
 from __future__ import annotations

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date
 from email import policy
 from email.header import Header
@@ -28,7 +28,9 @@ _GENRES = 2
 MAX_SUBJECT_CHARS = 150
 MAX_NOTE_CHARS = 600
 MAX_MESSAGE_CHARS = 1500
-#: What the owner's subject, inbox line and headline can name beside `USER`: the first title in the email, all of
+#: Longest section heading or button the owner may write.
+MAX_SECTION_CHARS = 60
+#: What the owner's own words can name beside `USER`: the first title in the email, all of
 #: them, and the day and the month it is sent.
 TITLE, TITLES, DATE, MONTH = "{title}", "{titles}", "{date}", "{month}"
 #: How many titles of one kind an email may hold; 0 leaves that kind out.
@@ -43,6 +45,7 @@ _WRAP = "overflow-wrap:anywhere;word-break:break-word"
 _KIND_WORDS = {"movie": ("film", "films"), "show": ("show", "shows")}
 #: What is said over the titles ready to watch, unless the owner wrote their own.
 STANDARD_READY_TEXT = "Press play any time."
+STANDARD_WATCH_BUTTON = "Watch on Plex"
 _NUMBERS = ("None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
 _BUTTON_COLOR = re.compile(r"#[0-9a-f]{6}", re.IGNORECASE)
 #: A phone's mail app that enlarges text it thinks too small does so unevenly: not inside a table. Said on the body
@@ -54,15 +57,6 @@ _CARD_WIDTH = 560
 _PHONE_STYLE = (
     "<style>@media (max-width:480px){.computer{display:none!important}.phone{display:inline-block!important}}</style>"
 )
-#: A phone shows the tiles of a table two across, the gap still only between them. A mail app that reads no
-#: `<style>` shows as many as fit.
-_TILE_CLASS = 'class="tile"'
-_TILE_STYLE = (
-    "<style>@media (max-width:480px){.tile{width:49%!important;margin-right:2%!important}"
-    ".tile:nth-child(even){margin-right:0!important}}</style>"
-)
-#: The gap between two tiles, as a share of the row. The outer tiles reach the edges of the text.
-_TILE_GAP = 2
 #: A phone has less room around the text of every email, so two buttons the owner typed fit side by side. A mail
 #: app that reads no `<style>` keeps the computer's.
 _CARD_CLASS, _PANEL_CLASS, _HEAD_CLASS = 'class="card"', 'class="panel"', 'class="head"'
@@ -93,8 +87,6 @@ _POSTER_STYLE = (
     f"img.poster,div.poster{{width:{_CLOSE_PHONE_POSTER[0]}px!important;height:{_CLOSE_PHONE_POSTER[1]}px!important}}"
     "td.beside{padding-bottom:0!important}tr.below{display:table-row!important}}</style>"
 )
-#: The text column of the card, which a picture alone on a line is told to Outlook to be as wide as.
-_TEXT_WIDTH = 504
 
 
 @dataclass(frozen=True)
@@ -124,10 +116,6 @@ class Palette:
     panel_chip: str = ""
     #: The strip across the top of a panel that holds its heading.
     panel_head: str = ""
-
-    def rule_on(self, surface: str) -> str:
-        """The colour of a rule drawn on ``surface``, the card or the panel."""
-        return self.panel_rule if surface == self.panel else self.rule
 
 
 LIGHT, DARK = "light", "dark"
@@ -357,13 +345,23 @@ class Words:
     note: str = ""
     #: The owner's own last words, under the titles; "" is none.
     closing: str = ""
+    #: The owner's words over the titles ready to watch, when they follow `intro`: with nothing to request there is
+    #: no part of their own for them.
+    intro_more: str = ""
+    #: What `{user}` and the rest stand for, filled into the owner's message boxes once each is drawn.
+    names: Mapping[str, str] = field(default_factory=dict)
+    #: Which of `intro`, `ready_text` and `ask_text` the owner wrote. The standard words are never filled in.
+    own: frozenset[str] = frozenset()
+    #: Each title says why it was picked, and its genres.
+    reasons: bool = True
+    genres: bool = True
     #: Each title says whether it is a movie or a show.
     kind_labels: bool = False
     #: Each title says what it is about.
     descriptions: bool = False
     #: The button of a title that is ready to watch.
-    watch_button: str = "Watch on Plex"
-    #: The two parts' headings and lines, "" in an email with one part.
+    watch_button: str = STANDARD_WATCH_BUTTON
+    #: The two parts' headings and lines. In an email with one part, "" unless the owner wrote a heading.
     ready_heading: str = ""
     ready_text: str = ""
     ask_heading: str = ""
@@ -390,8 +388,7 @@ def _line(value: str) -> str:
 
 
 def _paragraphs(value: str) -> str:
-    """The owner's words, a line as typed on each line. An empty line between two of them is kept: it is room."""
-    return "\n".join(_line(line) for line in value.splitlines()).strip("\n")
+    return "\n".join(filter(None, (_line(line) for line in value.splitlines())))
 
 
 def _number(count: int) -> str:
@@ -439,6 +436,16 @@ def standard_intro(server_name: str, mode: str, *, overseerr: bool = False, with
     return ask if with_ready else f"Picked for you, and not on {server or 'your Plex server'} yet.\n{ask}"
 
 
+def standard_headings(asks: int) -> tuple[str, str]:
+    """The headings over the titles ready to watch and over ``asks`` titles to request."""
+    return "Ready to watch", "Request this one" if asks == 1 else "Request these"
+
+
+def standard_button(overseerr: bool) -> str:
+    """The button of a title to request."""
+    return "Request it" if overseerr else "Open in Plex"
+
+
 def _opening(server_name: str, ready: int, ask: int) -> str:
     """The first line of an email that has titles ready to watch."""
     server = _line(server_name) or "your Plex server"
@@ -458,14 +465,26 @@ def _names(titles: Sequence[MailTitle]) -> str:
     return " and ".join(filter(None, [", ".join(names[:-1]), *names[-1:]]))
 
 
-def _filled(text: str, name: str, titles: Sequence[MailTitle], today: date | None) -> str:
-    """The owner's one line with what it names in braces written out. A subject that changes with each email also
-    keeps Gmail from joining two of them and hiding the end of the second."""
+def _names_for(name: str, titles: Sequence[MailTitle], today: date | None) -> dict[str, str]:
+    """What each name in braces stands for in this email."""
     known = {USER: name, TITLE: titles[0].title if titles else "", TITLES: _names(titles)}
     if today:
         known |= {DATE: f"{today:%b} {today.day}", MONTH: f"{today:%B}"}
-    # In one pass, so a title or a name with braces in it is never filled in itself.
-    return _line(re.sub("|".join(map(re.escape, known)), lambda found: known[found[0]], text))
+    return {key: _line(value) for key, value in known.items()}
+
+
+def _fill(text: str, names: Mapping[str, str], escape: Callable[[str], str] = str) -> str:
+    """``text`` with what it names in braces written out, each value through ``escape``. In one pass, so a title or
+    a name with braces in it is never filled in itself."""
+    if not names:
+        return text
+    return re.sub("|".join(map(re.escape, names)), lambda found: escape(names[found[0]]), text)
+
+
+def _filled(text: str, names: Mapping[str, str]) -> str:
+    """The owner's one line. A subject that changes with each email also keeps Gmail from joining two of them and
+    hiding the end of the second."""
+    return _line(_fill(text, names))
 
 
 def words_for(
@@ -489,101 +508,102 @@ def words_for(
     stop_link: bool = False,
     today: date | None = None,
     inbox_line: str = "",
+    ready_heading: str = "",
+    ready_button: str = "",
+    ask_heading: str = "",
+    ask_button: str = "",
+    reasons: bool = True,
+    genres: bool = True,
 ) -> Words:
     """The words around ``titles``, which the server lacks, and ``ready``, which it has.
 
     ``mode`` is ``requests.watchlist_mode``: what happens when they add one. ``overseerr``: they ask there instead.
-    ``subject``, ``note``, ``intro``, ``heading`` and ``closing`` are the owner's own, "" for none. ``{user}`` in
-    ``subject`` and ``heading`` is the person's name. ``ready_text`` is the owner's own words over the titles ready
-    to watch, "" for the standard ones. ``imdb_links`` False leaves the link to IMDb out. ``kind_labels``
-    labels each title a movie or a show, in an email that holds both. ``descriptions`` says what each title is
-    about, where that is known. ``standard_words`` False writes nothing
-    where the owner wrote nothing: no opening line, no way to ask and no line over the titles ready to watch.
-    ``stop_link``: the footer is a link. ``today`` is the day it is sent. ``inbox_line`` is what an
-    inbox shows after the subject, "" for the start of the email. It, ``subject`` and ``heading`` can also hold
-    ``{title}``, ``{titles}``, ``{date}`` and ``{month}``.
+    ``subject``, ``note``, ``intro``, ``heading`` and ``closing`` are the owner's own, "" for none. ``ready_text``
+    is the owner's own words over the titles ready to watch, "" for the standard ones. ``ready_heading``,
+    ``ready_button``, ``ask_heading`` and ``ask_button`` are theirs too, "" for the standard words; a heading they
+    wrote shows in an email with only one part. ``{user}``, ``{title}``, ``{titles}``, ``{date}`` and ``{month}``
+    work in ``subject``, ``inbox_line``, ``heading`` and every message box. ``imdb_links`` False leaves the link to
+    IMDb out. ``kind_labels`` labels each title a movie or a show, in an email that holds both. ``descriptions``
+    says what each title is about, where that is known. ``reasons`` and ``genres`` False leave those out.
+    ``standard_words`` False writes nothing where the owner wrote nothing: no opening line, no way to ask and no
+    line over the titles ready to watch. ``stop_link``: the footer is a link. ``today`` is the day it is sent.
+    ``inbox_line`` is what an inbox shows after the subject, "" for the start of the email.
     """
     both = bool(ready and titles)
     standard = standard_intro(server_name, mode, overseerr=overseerr, with_ready=both) if standard_words else ""
-    ask = _paragraphs(intro) or standard
+    asked, watch = _paragraphs(intro), _paragraphs(ready_text)
+    ask = asked or standard
     every = [*ready, *titles]
-    watch = _paragraphs(ready_text)
     opening = _opening(server_name, len(ready), len(titles)) if ready and standard_words else ""
-    # With nothing to request there is no part of their own for the owner's words, so they follow the opening.
-    if watch and ready and not titles:
-        opening = f"{opening}\n{watch}".strip()
-    parts = (
-        {
-            "ready_heading": "Ready to watch",
-            "ready_text": watch or (STANDARD_READY_TEXT if standard_words else ""),
-            "ask_heading": "Request this one" if len(titles) == 1 else "Request these",
-            "ask_text": ask,
-        }
-        if both
-        else {}
-    )
+    names = _names_for(name, every, today)
+    written = {
+        "intro": not ready and bool(asked),
+        "ready_text": both and bool(watch),
+        "ask_text": both and bool(asked),
+    }
+    typed_ready, typed_ask = _line(ready_heading), _line(ask_heading)
+    standard_ready, standard_ask = standard_headings(len(titles))
     return Words(
-        subject=_filled(subject, name, every, today) or subject_for(every, ready=bool(ready)),
-        inbox_line=_filled(inbox_line, name, every, today),
+        subject=_filled(subject, names) or subject_for(every, ready=bool(ready)),
+        inbox_line=_filled(inbox_line, names),
         note=_paragraphs(note),
         closing=_paragraphs(closing),
+        names=names,
+        own=frozenset(key for key, theirs in written.items() if theirs),
         descriptions=descriptions,
+        reasons=reasons,
+        genres=genres,
         # In an email of only movies, or only shows, the label would say the same on every title.
         kind_labels=kind_labels and len({title.media for title in every}) > 1,
-        heading=_filled(heading, name, every, today)
-        or f"{_line(name)}, want {'this one' if len(every) == 1 else 'any of these'}?",
+        heading=_filled(heading, names) or f"{_line(name)}, want {'this one' if len(every) == 1 else 'any of these'}?",
         intro=opening if ready else ask,
-        button="Request it" if overseerr else "Open in Plex",
+        # With nothing to request there is no part of their own for the owner's words, so they follow the opening.
+        intro_more=watch if ready and not titles else "",
+        watch_button=_line(ready_button) or STANDARD_WATCH_BUTTON,
+        button=_line(ask_button) or standard_button(overseerr),
         more="More on IMDb" if imdb_links else "",
         footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
-        **parts,
+        ready_heading=(typed_ready or (standard_ready if both else "")) if ready else "",
+        ready_text=(watch or (STANDARD_READY_TEXT if standard_words else "")) if both else "",
+        ask_heading=(typed_ask or (standard_ask if both else "")) if titles else "",
+        ask_text=ask if both else "",
     )
 
 
-def _text_titles(
-    titles: Sequence[MailTitle], button: str, more: str, labels: bool = False, descriptions: bool = False
-) -> list[str]:
+def _text_titles(words: Words, titles: Sequence[MailTitle], button: str) -> list[str]:
     parts = []
     for title in titles:
-        kind = ", ".join(filter(None, [title.kind_label if labels else "", title.kind]))
-        said = [kind, title.about, brief_reason(title.reason, title.watched)] if descriptions else [kind, title.reason]
+        kind = ", ".join(
+            filter(None, [title.kind_label if words.kind_labels else "", title.kind if words.genres else ""])
+        )
+        said = [kind]
+        if words.descriptions:
+            said.append(title.about)
+        if words.reasons:
+            said.append(brief_reason(title.reason, title.watched) if words.descriptions else title.reason)
         parts += [title.heading, *filter(None, said), f"{button}: {title.url}"]
-        parts += [f"{more}: {title.imdb_url}", ""] if title.imdb_url and more else [""]
+        parts += [f"{words.more}: {title.imdb_url}", ""] if title.imdb_url and words.more else [""]
     return parts
-
-
-def _text_picture(picture: formatting.Picture) -> str:
-    return f"{picture.alt} ({formatting.text_address(picture.to)})" if picture.to else picture.alt
-
-
-def _text_cell(cell: str) -> str:
-    lines = []
-    for typed in formatting.cell_lines(cell):
-        line, _ = formatting.placed(typed)
-        shown = formatting.pictures(line)
-        lines.append(" ".join(map(_text_picture, shown)) if shown else formatting.inline_text(line))
-    return " ".join(filter(None, lines))
 
 
 def _text_lines(text: str) -> list[str]:
-    """The owner's words for the plain-text part, with a blank line after each paragraph, list, box or table."""
+    """The owner's words for the plain-text part, with a blank line after each paragraph or list."""
     parts: list[str] = []
     for block in formatting.blocks(text):
-        lines = [formatting.inline_text(line) for line in block.lines]
-        if block.kind == formatting.SPACE:
-            # On top of the empty line that already follows what came before.
-            parts += lines
-            continue
         if block.kind == formatting.LIST:
-            lines = [f"- {line}" for line in lines]
+            lines = [f"- {formatting.inline_text(line)}" for line in block.lines]
         elif block.kind == formatting.BUTTONS:
             lines = [f"{formatting.inline_text(words)}: {formatting.text_address(to)}" for words, to in block.links]
-        elif block.kind == formatting.PICTURES:
-            lines = list(filter(None, map(_text_picture, block.pictures)))
-        elif block.kind == formatting.TABLE:
-            lines = [" | ".join(map(_text_cell, row)) for row in block.rows]
-        parts += [*lines, ""] if lines or block.kind == formatting.DIVIDER else []
+        else:
+            lines = [formatting.inline_text(line) for line in block.lines]
+        parts += [*lines, ""]
     return parts
+
+
+def _text_box(words: Words, text: str, own: bool) -> list[str]:
+    """One box for the plain-text part. ``own``: the owner wrote it, so what it names is filled in."""
+    lines = _text_lines(text)
+    return [_fill(line, words.names) for line in lines] if own else lines
 
 
 def _text(words: Words, titles: Sequence[MailTitle], ready: Sequence[MailTitle], stop_url: str) -> str:
@@ -591,18 +611,19 @@ def _text(words: Words, titles: Sequence[MailTitle], ready: Sequence[MailTitle],
         *([words.inbox_line, ""] if words.inbox_line else []),
         words.heading,
         "",
-        *_text_lines(words.note),
-        *_text_lines(words.intro),
+        *_text_box(words, words.note, True),
+        *_text_box(words, words.intro, "intro" in words.own),
+        *_text_box(words, words.intro_more, True),
     ]
-    for heading, text, part, button in (
-        (words.ready_heading, words.ready_text, ready, words.watch_button),
-        (words.ask_heading, words.ask_text, titles, words.button),
+    for heading, key, text, part, button in (
+        (words.ready_heading, "ready_text", words.ready_text, ready, words.watch_button),
+        (words.ask_heading, "ask_text", words.ask_text, titles, words.button),
     ):
         if heading:
-            parts += [heading.upper(), "", *_text_lines(text)]
-        parts += _text_titles(part, button, words.more, words.kind_labels, words.descriptions)
+            parts += [heading.upper(), "", *_text_box(words, text, key in words.own)]
+        parts += _text_titles(words, part, button)
     footer = f"{words.footer}: {stop_url}" if stop_url else words.footer
-    return "\n".join([*parts, *_text_lines(words.closing), footer, ""])
+    return "\n".join([*parts, *_text_box(words, words.closing, True), footer, ""])
 
 
 _BUTTON_SIZE = "font-size:15px;text-decoration:none;padding:10px 16px"
@@ -632,9 +653,11 @@ class _Page:
     imdb_href: Callable[[MailTitle], str]
     #: The owner chose a colour for the button of a title to request, so it has that colour in every email.
     own_request_button: bool = False
-    #: ``Words.kind_labels`` and ``Words.descriptions``.
+    #: ``Words.kind_labels``, ``Words.descriptions``, ``Words.reasons`` and ``Words.genres``.
     kind_labels: bool = False
     descriptions: bool = False
+    reasons: bool = True
+    genres: bool = True
 
     @property
     def button(self) -> str:
@@ -653,6 +676,8 @@ class _Page:
 def _html_reason(page: _Page, title: MailTitle) -> str:
     """Why a title is here. Under a line about the title it is the quieter of the two. In a row's own sentence the
     title they watched stands out, upright after words in italics."""
+    if not page.reasons:
+        return ""
     e = html.escape
     c = page.palette
     if not page.descriptions:
@@ -693,10 +718,10 @@ def _html_close_title(
         if page.kind_labels
         else ""
     )
+    genres = title.kind if page.genres else ""
     kind = (
-        f'<div style="font-size:13px;line-height:18px;color:{c.muted};margin:6px 0 0;{_WRAP}">'
-        f"{chip}{e(title.kind)}</div>"
-        if chip or title.kind
+        f'<div style="font-size:13px;line-height:18px;color:{c.muted};margin:6px 0 0;{_WRAP}">{chip}{e(genres)}</div>'
+        if chip or genres
         else ""
     )
     imdb = page.imdb_href(title) if more_words else ""
@@ -749,9 +774,10 @@ def _html_titles(
             if page.kind_labels
             else ""
         )
+        genres = title.kind if page.genres else ""
         kind = (
-            f'<div style="font-size:14px;color:{c.muted};margin:3px 0 0;{_WRAP}">{chip}{e(title.kind)}</div>'
-            if chip or title.kind
+            f'<div style="font-size:14px;color:{c.muted};margin:3px 0 0;{_WRAP}">{chip}{e(genres)}</div>'
+            if chip or genres
             else ""
         )
         imdb = page.imdb_href(title) if more_words else ""
@@ -761,11 +787,15 @@ def _html_titles(
             if imdb
             else ""
         )
+        go = f"{_html_button(title, button, colour)}{more}"
+        if not page.reasons:
+            # The reason's margins are what keep the button off the lines above it.
+            go = f'<div style="margin:10px 0 0">{go}</div>'
         rows.append(
             f'<tr><td width="80" valign="top" style="padding:16px 0;border-top:1px solid {rule}">{poster}</td>'
             f'<td valign="top" style="padding:16px 0;border-top:1px solid {rule}">'
             f'<div style="font-size:17px;font-weight:600;color:{c.heading};{_WRAP}">{e(title.heading)}</div>{kind}'
-            f"{_html_reason(page, title)}{_html_button(title, button, colour)}{more}</td></tr>"
+            f"{_html_reason(page, title)}{go}</td></tr>"
         )
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
@@ -773,17 +803,10 @@ def _html_titles(
     )
 
 
-def _placed(place: str) -> tuple[str, str]:
-    """What puts a line somewhere other than the left: the attribute for Outlook, the style for every other mail
-    app."""
-    return ("", "") if place == formatting.LEFT else (f' align="{place}"', f";text-align:{place}")
-
-
 @dataclass(frozen=True)
 class _Words:
     """How the owner's words are drawn in one place."""
 
-    colour: str
     c: Palette
     #: The colour they sit on.
     on: str
@@ -809,13 +832,6 @@ class _Words:
     def line(self, typed: str) -> str:
         return formatting.inline_html(typed, self.link)
 
-    def text(self, typed: str, size: int = 15, margin: str = "0", *, place: str = formatting.LEFT) -> str:
-        """One line as a paragraph. A line that is all bold is a name, so it takes the heading's colour."""
-        colour = self.c.heading if formatting.wholly_bold(typed) else self.colour
-        look = f"font-size:{size}px;line-height:1.5;margin:{margin};color:{colour};{_WRAP}"
-        attribute, style = _placed(place)
-        return f'<p{attribute} style="{look}{style}">{self.line(typed)}</p>'
-
 
 def _for_outlook(outlook: str, others: str) -> str:
     """``outlook`` for Outlook on Windows, which draws an image at the pixels its attribute says and at its full
@@ -823,140 +839,22 @@ def _for_outlook(outlook: str, others: str) -> str:
     return f"<!--[if mso]>{outlook}<![endif]--><!--[if !mso]><!-->{others}<!--<![endif]-->"
 
 
-def _html_picture(picture: formatting.Picture, look: str, width: str = "") -> str:
-    e = html.escape
-    size = f' width="{width}"' if width else ""
-    image = f'<img src="{e(picture.src)}" alt="{e(picture.alt)}"{size} style="{look}">'
-    return f'<a href="{e(picture.to)}" style="text-decoration:none">{image}</a>' if picture.to else image
-
-
-def _html_pictures(pictures: Sequence[formatting.Picture], place: str = formatting.LEFT) -> str:
-    if len(pictures) == 1:
-        # Its own size, and never wider than the text: its real size is not known, and the server never fetches
-        # it to find out. A mail app that reads no style reads the attribute, which never makes it wider either.
-        look = "display:block;width:auto;max-width:100%;height:auto;border:0;border-radius:8px;margin:0 0 16px"
-        if place != formatting.LEFT:
-            # A block is moved by the room beside it: on both sides, or only on its left.
-            beside = "0 auto 16px" if place == formatting.CENTER else "0 0 16px auto"
-            look = look.replace("margin:0 0 16px", f"margin:{beside}")
-        return _for_outlook(
-            _html_picture(pictures[0], look, str(_TEXT_WIDTH)), _html_picture(pictures[0], look, "100%")
-        )
-    share = 100 // len(pictures)
-    cells = "".join(
-        f'<td width="{share}%" valign="top" style="padding:0 {0 if n == len(pictures) - 1 else 8}px 16px 0">'
-        f"{_html_picture(picture, 'display:block;width:100%;height:auto;border:0;border-radius:8px', '100%')}</td>"
-        for n, picture in enumerate(pictures)
-    )
-    return (
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'style="border-collapse:collapse;table-layout:fixed"><tr>{cells}</tr></table>'
-    )
-
-
-def _html_buttons(
-    links: Sequence[tuple[str, str]], words: _Words, *, small: bool = False, place: str = formatting.LEFT
-) -> str:
+def _html_buttons(links: Sequence[tuple[str, str]], words: _Words) -> str:
     """A line of nothing but links, as buttons like a title's. Each has room under it, so a row that wraps on a
-    phone does not touch. ``small`` is for a cell of a table, where two columns of them must fit a phone.
+    phone does not touch.
 
     Their padding is a pixel less than a title's button has, which their border makes up: both are one size."""
     e = html.escape
-    if small:
-        size, padding, right, under = "14px", "8px 10px", 8, 6
-    elif words.close:
-        size, padding, right, under = "14px;line-height:16px", "7px 13px", 10, 8
-    else:
-        size, padding, right, under = "15px", "9px 15px", 10, 8
-
-    def margin(at: int) -> str:
-        if place == formatting.CENTER:
-            # The same room on both sides, or the row would sit off centre.
-            return f"0 {right // 2}px {under}px"
-        if place == formatting.RIGHT:
-            # The room is on the left of all but the first, so the last one reaches the edge.
-            return f"0 0 {under}px {right if at else 0}px"
-        # The last one has no room beside it, or it would not fit a narrow tile, or two would not fit a phone.
-        return f"0 {0 if at == len(links) - 1 else right}px {under}px 0"
-
+    size, padding = ("14px;line-height:16px", "7px 13px") if words.close else ("15px", "9px 15px")
     row = "".join(
         f'<a href="{e(to)}" style="display:inline-block;{words.button(n)};font-weight:600;'
-        f'font-size:{size};text-decoration:none;padding:{padding};border-radius:8px;margin:{margin(n)}">'
+        f"font-size:{size};text-decoration:none;padding:{padding};border-radius:8px;"
+        # The last one has no room beside it, or two would not fit a phone.
+        f'margin:0 {0 if n == len(links) - 1 else 10}px 8px 0">'
         f"{formatting.inline_html(label, '')}</a>"
         for n, (label, to) in enumerate(links)
     )
-    look = f"margin:{'6px 0 2px' if small else '0 0 8px'}"
-    attribute, style = _placed(place)
-    return f'<div{attribute} style="{look}{style}">{row}</div>'
-
-
-def _html_cell(cell: str, words: _Words) -> str:
-    """What one cell of a table holds: a picture as wide as the cell, a row of buttons, or a line of words, per
-    line. A line between arrows sits where they point, as outside a table."""
-    parts = []
-    for typed in formatting.cell_lines(cell):
-        line, place = formatting.placed(typed)
-        shown = formatting.pictures(line)
-        if len(shown) == 1:
-            look = "display:block;width:100%;height:auto;border:0;border-radius:6px;margin:0 0 8px"
-            parts.append(_html_picture(shown[0], look, "100%"))
-        elif links := formatting.only_links(line):
-            # Only words reach both edges.
-            parts.append(
-                _html_buttons(links, words, small=True, place=place.replace(formatting.JUSTIFY, formatting.LEFT))
-            )
-        else:
-            parts.append(words.text(line, 14, place=place))
-    return "".join(parts)
-
-
-def _html_table(block: formatting.Block, words: _Words, above: str = "0") -> str:
-    """A table with a header, or tiles. ``above``: the room over tiles, which a heading leaves too little of."""
-    c = words.c
-    columns = len(block.rows[0])
-    if block.header:
-        rows = []
-        for n, row in enumerate(block.rows):
-            tag, edge = ("th", "") if n == 0 else ("td", f"border-top:1px solid {c.rule_on(words.on)};")
-            inside = replace(words, colour=c.heading) if n == 0 else words
-            rows.append(
-                "<tr>"
-                + "".join(
-                    # A column on the left keeps its room on the right. Any other has the same on both sides.
-                    f'<{tag} align="{side}" valign="top" style="{edge}padding:8px '
-                    f"{'12px 8px 0' if side == formatting.LEFT else f'6px;text-align:{side}'};font-weight:"
-                    f'{600 if n == 0 else 400}">{_html_cell(cell, inside)}</{tag}>'
-                    for cell, side in zip(row, block.align, strict=True)
-                )
-                + "</tr>"
-            )
-        return (
-            '<table width="100%" cellpadding="0" cellspacing="0" '
-            f'style="border-collapse:collapse;table-layout:fixed;margin:0 0 16px">{"".join(rows)}</table>'
-        )
-    # Tiles. Each is a box that sits beside the next while there is room, so a phone shows fewer across. Outlook
-    # draws no such box side by side, so it is given a table of its own to put them in.
-    tile = c.card if words.on == c.panel else c.panel
-    inside = replace(words, on=tile)
-    width = (100 - _TILE_GAP * (columns - 1)) / columns
-    rows = []
-    for row in block.rows:
-        cells = [cell for cell in row if cell]
-        between = f'<!--[if mso]></td><td width="{100 // columns}%" valign="top"><![endif]-->'
-        tiles = between.join(
-            f'<div {_TILE_CLASS} style="display:inline-block;vertical-align:top;box-sizing:border-box;'
-            f"width:{width:g}%;min-width:{130 if columns < 4 else 108}px;max-width:100%;"
-            f"margin:0 {0 if n == len(cells) - 1 else _TILE_GAP}% 8px 0;padding:12px;background:{tile};"
-            f'border-radius:8px">{_html_cell(cell, inside)}</div>'
-            for n, cell in enumerate(cells)
-        )
-        # `font-size:0` takes away the gap a mail app leaves between two boxes on one line.
-        rows.append(
-            '<div style="font-size:0"><!--[if mso]><table role="presentation" width="100%"><tr>'
-            f'<td width="{100 // columns}%" valign="top"><![endif]-->{tiles}'
-            "<!--[if mso]></td></tr></table><![endif]--></div>"
-        )
-    return f'<div style="margin:{above} 0 8px">{"".join(rows)}</div>'
+    return f'<div style="margin:0 0 8px">{row}</div>'
 
 
 def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool = True, *, close: bool = False) -> str:
@@ -970,54 +868,43 @@ def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool =
         first_solid: The first of a row of buttons is the main button. False draws every one as an outline.
         close: The email is set closer, so its buttons are the smaller size.
     """
-    words = _Words(colour, c, on, first_solid, close)
+    words = _Words(c, on, first_solid, close)
     look = f"font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour};{_WRAP}"
-    # A box is told from what it sits on, and its links are readable on the box itself.
-    boxed = replace(words, on=c.card if on == c.panel else c.panel)
 
     parts = []
-    headed = False
     for block in formatting.blocks(text):
-        # A heading leaves less under it than the email's own leave over a list of titles.
-        headed, was_headed = block.kind == formatting.HEADING, headed
         if block.kind == formatting.LIST:
             items = "".join(f'<li style="margin:0 0 4px">{words.line(line)}</li>' for line in block.lines)
             parts.append(f'<ul style="{look};padding:0 0 0 22px">{items}</ul>')
         elif block.kind == formatting.HEADING:
             # As the email's own headings, with room above it unless it opens the message.
             above = "8px" if parts else "0"
-            middle = _placed(block.place)
             parts.append(
-                f'<h2{middle[0]} style="font-size:18px;margin:{above} 0 6px;color:{c.heading};{_WRAP}{middle[1]}">'
+                f'<h2 style="font-size:18px;margin:{above} 0 6px;color:{c.heading};{_WRAP}">'
                 f"{words.line(block.lines[0])}</h2>"
             )
-        elif block.kind == formatting.BOX:
-            inside = "".join(boxed.text(line, margin=f"{4 if n else 0}px 0 0") for n, line in enumerate(block.lines))
-            parts.append(
-                f'<div style="background:{boxed.on};border-left:3px solid {c.button};border-radius:8px;'
-                f'padding:14px 18px;margin:0 0 16px">{inside}</div>'
-            )
-        elif block.kind == formatting.DIVIDER:
-            # Not empty, or Outlook draws no line at all.
-            parts.append(
-                f'<div style="border-top:1px solid {c.rule_on(on)};margin:4px 0 16px;font-size:0;line-height:0">'
-                "&nbsp;</div>"
-            )
         elif block.kind == formatting.BUTTONS:
-            parts.append(_html_buttons(block.links, words, place=block.place))
-        elif block.kind == formatting.SPACE:
-            # A line of the text's height for each empty line. Outlook gives a box no height unless something is
-            # in it, so the height is a line's and not a margin.
-            room = round(15 * 1.5) * len(block.lines)
-            parts.append(f'<div style="height:{room}px;line-height:{room}px;font-size:1px">&nbsp;</div>')
-        elif block.kind == formatting.PICTURES:
-            parts.append(_html_pictures(block.pictures, block.place))
-        elif block.kind == formatting.TABLE:
-            parts.append(_html_table(block, words, "10px" if was_headed else "0"))
+            parts.append(_html_buttons(block.links, words))
         else:
-            middle = _placed(block.place)
-            parts.append(f'<p{middle[0]} style="{look}{middle[1]}">{words.line(block.lines[0])}</p>')
+            parts.append(f'<p style="{look}">{words.line(block.lines[0])}</p>')
     return "".join(parts)
+
+
+def _html_box(
+    words: Words,
+    text: str,
+    own: bool,
+    colour: str,
+    c: Palette,
+    on: str,
+    first_solid: bool = True,
+    *,
+    close: bool = False,
+) -> str:
+    """`_html_lines`, with what the box names filled in once it is drawn when the owner wrote it (``own``), so a
+    name or a title is never read as formatting."""
+    drawn = _html_lines(text, colour, c, on, first_solid, close=close)
+    return _fill(drawn, words.names, html.escape) if own else drawn
 
 
 def _html_heading(text: str, colour: str, *, alone: bool = False) -> str:
@@ -1026,37 +913,45 @@ def _html_heading(text: str, colour: str, *, alone: bool = False) -> str:
 
 
 def _html_panel(page: _Page, heading: str, text: str, titles: str, under: int) -> str:
-    """One part of an email set closer: its heading on a strip across the top of a panel, then the owner's words
-    about it and its titles."""
+    """One part of an email set closer: its heading on a strip across the top of a panel, then the words about it,
+    already drawn, and its titles."""
     c = page.palette
     strip = f"padding:11px 20px;background:{c.panel_head};border-bottom:1px solid {c.panel_rule}"
     return (
         f'<div style="background:{c.panel};border-radius:12px;overflow:hidden;margin:0 0 {under}px">'
         f'<h2 {_HEAD_CLASS} style="font-size:18px;line-height:1.3;margin:0;{strip};border-radius:12px 12px 0 0;'
         f'color:{c.heading}">{html.escape(heading)}</h2><div {_PANEL_CLASS} style="{_CLOSE_PANEL}">'
-        f"{_html_lines(text, c.muted, c, c.panel, close=True)}{titles}</div></div>"
+        f"{text}{titles}</div></div>"
     )
 
 
 def _html_parts(page: _Page, words: Words, titles: Sequence[MailTitle], ready: Sequence[MailTitle]) -> str:
     c = page.palette
-    both = bool(words.ask_heading)
-    # An email of one part has no headings, so its titles sit on the card with no panel around them.
+    both = bool(ready and titles)
+    # An email of one part has no panel around its titles: they sit on the card, under the owner's heading if any.
     watch = _html_titles(page, ready, words.watch_button, words.more, page.button, on_panel=both and page.descriptions)
     if not both:
-        return watch if ready else _html_titles(page, titles, words.button, words.more, page.request(both=False))
+        heading = words.ready_heading if ready else words.ask_heading
+        own = _html_heading(heading, c.heading, alone=True) if heading else ""
+        return own + (
+            watch if ready else _html_titles(page, titles, words.button, words.more, page.request(both=False))
+        )
     ask = _html_titles(page, titles, words.button, words.more, page.request(both=True), on_panel=True)
+
+    def box(key: str, text: str, on: str) -> str:
+        return _html_box(words, text, key in words.own, c.muted, c, on, close=page.descriptions)
+
     if page.descriptions:
         return (
-            f"{_html_panel(page, words.ready_heading, words.ready_text, watch, 16)}"
-            f"{_html_panel(page, words.ask_heading, words.ask_text, ask, 20)}"
+            f"{_html_panel(page, words.ready_heading, box('ready_text', words.ready_text, c.panel), watch, 16)}"
+            f"{_html_panel(page, words.ask_heading, box('ask_text', words.ask_text, c.panel), ask, 20)}"
         )
     return (
         f"{_html_heading(words.ready_heading, c.heading, alone=not words.ready_text)}"
-        f"{_html_lines(words.ready_text, c.muted, c, c.card)}{watch}"
+        f"{box('ready_text', words.ready_text, c.card)}{watch}"
         f'<div {_PANEL_CLASS} style="background:{c.panel};border-radius:12px;padding:20px 20px 4px;margin:8px 0 24px">'
         f"{_html_heading(words.ask_heading, c.heading, alone=not words.ask_text)}"
-        f"{_html_lines(words.ask_text, c.muted, c, c.panel)}{ask}</div>"
+        f"{box('ask_text', words.ask_text, c.panel)}{ask}</div>"
     )
 
 
@@ -1124,6 +1019,8 @@ def html_for(
         look.own_request_button,
         words.kind_labels,
         words.descriptions,
+        words.reasons,
+        words.genres,
     )
     footer = e(words.footer)
     if stop_url:
@@ -1146,16 +1043,15 @@ def html_for(
     body = (
         f"{'' if banner else image}"
         f'<h1 style="{headline};color:{c.heading};{_WRAP}">{e(words.heading)}</h1>'
-        f"{_html_lines(words.note, c.text, c, c.card, close=close)}"
-        f"{_html_lines(words.intro, c.muted, c, c.card, close=close)}"
+        f"{_html_box(words, words.note, True, c.text, c, c.card, close=close)}"
+        f"{_html_box(words, words.intro, 'intro' in words.own, c.muted, c, c.card, close=close)}"
+        f"{_html_box(words, words.intro_more, True, c.muted, c, c.card, close=close)}"
         f"{_html_parts(page, words, titles, ready)}"
         # Under the titles nothing competes with their buttons, so a button typed there is an outline.
-        f"{_html_lines(words.closing, c.muted, c, c.card, first_solid=False, close=close)}"
+        f"{_html_box(words, words.closing, True, c.muted, c, c.card, first_solid=False, close=close)}"
         f'<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid {c.rule};color:{c.muted}">'
         f"{footer}</p>"
     )
-    if _TILE_CLASS in body:
-        style += _TILE_STYLE
     if words.descriptions:
         style += _POSTER_STYLE
     card = f"max-width:{_CARD_WIDTH}px;margin:0 auto;background:{c.card};border-radius:14px;{_NO_RESIZE}"

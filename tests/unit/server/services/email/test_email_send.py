@@ -387,12 +387,12 @@ def test_the_preview_is_that_persons_titles(mailing):
     with mailing.sessions() as session:
         sam = session.query(User).filter_by(plex_account_id=SAM).one().id
 
-    preview = sender.preview(mailing.state, sam, count=2)
+    preview = sender.preview(mailing.state, sam, {"count": 2})
 
     assert [t.title for t in preview.titles] == ["sam film 1", "sam film 2"]
     assert preview.words.heading == "sam, want any of these?"
 
-    one = sender.preview(mailing.state, sam, count=1).words
+    one = sender.preview(mailing.state, sam, {"count": 1}).words
 
     assert one.heading == "sam, want this one?"
     # The owner can start from these words and save them, so they have to suit one title as well as several.

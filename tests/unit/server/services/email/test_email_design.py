@@ -302,8 +302,8 @@ class TestWithoutTheStandardWords:
     def test_the_saved_switch_is_sent_and_the_preview_takes_it_unsaved(self, sessions, secrets, monkeypatch):
         box = world(sessions, secrets, monkeypatch)
 
-        assert "Picked for you" in sender.preview(box.state, 2).html
-        assert "Picked for you" not in sender.preview(box.state, 2, standard_words=False).html
+        assert "Picked for you" in sender.preview(box.state, 2, {}).html
+        assert "Picked for you" not in sender.preview(box.state, 2, {"standard_words": False}).html
         box.set("email.standard_words", False)
         sender.run_email(box.state)
 
@@ -564,7 +564,7 @@ class TestTheDesignOfWhatIsSent:
         mailing.set("email.closing", "[Request more](https://requests.example.com/discover)")
 
         sender.run_email(mailing.state)
-        preview = sender.preview(mailing.state, 2)
+        preview = sender.preview(mailing.state, 2, {})
 
         # A button the owner typed is an outline even when it goes where people request.
         typed = '<a href="https://requests.example.com/discover" style="display:inline-block;background:transparent;'
@@ -579,15 +579,15 @@ class TestTheDesignOfWhatIsSent:
         box = world(sessions, secrets, monkeypatch, pool=pool)
         link = '<a href="#" style="display:inline-block;color:#55555c;font-size:15px;padding:10px 0">More on IMDb</a>'
 
-        on = sender.preview(box.state, 2)
-        off = sender.preview(box.state, 2, imdb_links=False)
+        on = sender.preview(box.state, 2, {})
+        off = sender.preview(box.state, 2, {"imdb_links": False})
         box.set("email.imdb_links", False)
-        saved_off = sender.preview(box.state, 2)
+        saved_off = sender.preview(box.state, 2, {})
 
         assert ("sample" in on.html) is (pool == 0)
         assert on.html.count(link) == on.html.count("Open in Plex</a>") >= 2
         assert "IMDb" not in off.html and "IMDb" not in saved_off.html
-        assert sender.preview(box.state, 2, imdb_links=True).html == on.html
+        assert sender.preview(box.state, 2, {"imdb_links": True}).html == on.html
         assert box.imdb_asked == []
 
     def test_a_sent_email_never_has_a_link_to_imdb_that_goes_nowhere(self, mailing):
@@ -605,12 +605,15 @@ class TestTheDesignOfWhatIsSent:
         box = world(sessions, secrets, monkeypatch, pool=0)
         box.set("email.ready_text", "Saved **words**")
 
-        both = sender.preview(box.state, 2, ready_count=2)
-        typed = sender.preview(box.state, 2, ready_count=2, ready_text="Typed")
+        both = sender.preview(box.state, 2, {"ready_count": 2})
+        typed = sender.preview(box.state, 2, {"ready_count": 2, "ready_text": "Typed"})
 
         assert both.words.ready_text == "Saved **words**" and "Saved <strong>words</strong></p>" in both.html
         assert typed.words.ready_text == "Typed"
-        assert sender.preview(box.state, 2, ready_count=2, ready_text="").words.ready_text == "Press play any time."
+        assert (
+            sender.preview(box.state, 2, {"ready_count": 2, "ready_text": ""}).words.ready_text
+            == "Press play any time."
+        )
 
     def test_an_image_that_cannot_be_used_never_stops_the_email(self, mailing, tmp_path):
         (tmp_path / "email").mkdir()
@@ -639,15 +642,11 @@ class TestTheDesignOfWhatIsSent:
         with mailing.sessions() as session:
             alex = session.query(User.id).filter_by(username="alex").scalar()
 
-        saved = sender.preview(mailing.state, alex)
+        saved = sender.preview(mailing.state, alex, {})
         chosen = sender.preview(
             mailing.state,
             alex,
-            style=DARK,
-            button_color=RED,
-            image_position="center",
-            heading="For {user}",
-            closing="Bye",
+            {"style": DARK, "button_color": RED, "image_position": "center", "heading": "For {user}", "closing": "Bye"},
         )
 
         version = image.load(tmp_path).version

@@ -122,6 +122,7 @@ class TestTitlesToRequest:
     def mailing(self, sessions, secrets, monkeypatch):
         box = world(sessions, secrets, monkeypatch, pool=4)
         add_shows(box, ALEX, 2)
+        box.set("email.one_of_each", True)
         return box
 
     @pytest.mark.parametrize(
@@ -155,6 +156,14 @@ class TestTitlesToRequest:
         sender.run_email(mailing.state)
 
         assert asked(mailing, account=102) == sent
+
+    def test_without_one_of_each_the_ranking_alone_decides(self, mailing):
+        mailing.set("email.one_of_each", False)
+        mailing.set("email.count", 2)
+
+        sender.run_email(mailing.state)
+
+        assert asked(mailing) == ["alex film 1", "alex film 2"]
 
     def test_someone_with_none_of_the_kind_chosen_gets_no_email(self, mailing):
         mailing.set("email.media", "show")
@@ -218,6 +227,7 @@ class TestTitlesToRequestWithAnAi:
         box = world(sessions, secrets, monkeypatch, pool=8)
         add_shows(box, ALEX, 2)
         box.ai = _Ai()
+        box.set("email.one_of_each", True)
         monkeypatch.setattr(sender, "_curator", lambda state: box.ai)
         return box
 
@@ -281,6 +291,7 @@ class TestTitlesReadyToWatch:
             session.add(Collection(slug="picked", name="Picked", enabled=True, sort_order=0))
             session.commit()
         box.set("email.count", 0)
+        box.set("email.one_of_each", True)
         return box
 
     def ready(self, box) -> list[str]:
@@ -328,6 +339,15 @@ class TestTitlesReadyToWatch:
 
         assert self.ready(mailing) == sent
         assert len(self.kept(mailing)) == len(sent)
+
+    def test_without_one_of_each_the_top_of_their_rows_is_sent(self, mailing):
+        deliver(mailing, ALEX, [1, 2, 3, 11], shows=self.SHOWS)
+        mailing.set("email.one_of_each", False)
+        mailing.set("email.ready_count", 2)
+
+        sender.run_email(mailing.state)
+
+        assert self.ready(mailing) == ["Held 1", "Held 2"]
 
     def test_a_show_they_watched_is_never_the_one_swapped_in(self, mailing):
         deliver(mailing, ALEX, [1, 2, 3, 11, 12], shows=self.SHOWS)
@@ -384,7 +404,7 @@ class TestTitlesReadyToWatch:
         mailing.set("email.count", 2)
         mailing.set("email.ready_count", 2)
 
-        preview = sender.preview(mailing.state, person_id(mailing, ALEX), media=media)
+        preview = sender.preview(mailing.state, person_id(mailing, ALEX), {"media": media, "one_of_each": True})
         mailing.set("email.media", media)
         ok, _ = sender.send_test(mailing.state)
 
@@ -413,7 +433,7 @@ class TestSampleTitles:
         box = world(sessions, secrets, monkeypatch, pool=0)
         box.state.run_service.library_table = SimpleNamespace(by_tmdb=lambda media, ids: [], get=lambda keys: [])
 
-        html = sender.preview(box.state, person_id(box, ALEX), media="movie").html
+        html = sender.preview(box.state, person_id(box, ALEX), {"media": "movie"}).html
 
         assert "A sample film" in html and "Another sample film" in html and "sample show" not in html
 
@@ -462,8 +482,8 @@ class TestLabelsForMoviesAndShows:
         add_shows(box, ALEX, 1)
         alex = person_id(box, ALEX)
 
-        assert ">Movie</span>" not in sender.preview(box.state, alex).html
-        assert sender.preview(box.state, alex, kind_labels=True).html.count("</span>") == 3
+        assert ">Movie</span>" not in sender.preview(box.state, alex, {}).html
+        assert sender.preview(box.state, alex, {"kind_labels": True}).html.count("</span>") == 3
         box.set("email.kind_labels", True)
         sender.run_email(box.state)
 

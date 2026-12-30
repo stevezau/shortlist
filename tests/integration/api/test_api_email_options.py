@@ -149,7 +149,8 @@ def test_the_preview_takes_a_typed_subject_and_message(client):
 
     body = client.post("/api/email/preview", json={"user_id": uid, "subject": "Mine", "note": "Hi\nall"}).json()
 
-    assert (body["subject"], body["note"]) == ("Mine", "Hi\nall")
+    assert body["subject"] == "Mine"
+    assert ">Hi</p>" in body["html"] and ">all</p>" in body["html"]
     assert client.post("/api/email/preview", json={"user_id": uid, "note": "x" * 1501}).status_code == 422
 
 

@@ -6709,6 +6709,11 @@ export interface components {
         };
         /** EmailImageOut */
         EmailImageOut: {
+            /**
+             * Image Url
+             * @description ``email.image_url`` now. "" once the image changes, as it named the old one.
+             */
+            image_url: string;
             /** Image Version */
             image_version: string | null;
             /** Ok */
@@ -6745,6 +6750,10 @@ export interface components {
         };
         /** EmailPreviewIn */
         EmailPreviewIn: {
+            /** Ask Button */
+            ask_button?: string | null;
+            /** Ask Heading */
+            ask_heading?: string | null;
             /** Button Color */
             button_color?: string | null;
             /** Closing */
@@ -6756,6 +6765,8 @@ export interface components {
             count?: number | null;
             /** Descriptions */
             descriptions?: boolean | null;
+            /** Genres */
+            genres?: boolean | null;
             /**
              * Heading
              * @description {user} is their name.
@@ -6763,6 +6774,8 @@ export interface components {
             heading?: string | null;
             /** Image Position */
             image_position?: ("full" | "left" | "center" | "right") | null;
+            /** Image Url */
+            image_url?: string | null;
             /** Imdb Links */
             imdb_links?: boolean | null;
             /** Inbox Line */
@@ -6775,13 +6788,21 @@ export interface components {
             media?: ("both" | "movie" | "show") | null;
             /** Note */
             note?: string | null;
+            /** One Of Each */
+            one_of_each?: boolean | null;
+            /** Ready Button */
+            ready_button?: string | null;
             /**
              * Ready Count
              * @description Titles ready to watch.
              */
             ready_count?: number | null;
+            /** Ready Heading */
+            ready_heading?: string | null;
             /** Ready Text */
             ready_text?: string | null;
+            /** Reasons */
+            reasons?: boolean | null;
             /** Request Button Color */
             request_button_color?: string | null;
             /** Request In */
@@ -6797,21 +6818,6 @@ export interface components {
         };
         /** EmailPreviewOut */
         EmailPreviewOut: {
-            /** Ask Heading */
-            ask_heading: string;
-            /** Ask Text */
-            ask_text: string;
-            /** Button */
-            button: string;
-            /** Closing */
-            closing: string;
-            /**
-             * Descriptions
-             * @description Each title says what it is about.
-             */
-            descriptions: boolean;
-            /** Footer */
-            footer: string;
             /** Heading */
             heading: string;
             /**
@@ -6824,34 +6830,24 @@ export interface components {
              * @description What an inbox shows after the subject. "" is the start of the email.
              */
             inbox_line: string;
-            /** Intro */
-            intro: string;
-            /**
-             * Kind Labels
-             * @description Each title says whether it is a movie or a show.
-             */
-            kind_labels: boolean;
-            /** More */
-            more: string;
-            /** Note */
-            note: string;
             /**
              * Ready
              * @description Titles from the person's own rows, ready to watch.
              */
             ready: components["schemas"]["EmailTitleOut"][];
-            /**
-             * Ready Heading
-             * @description "" unless the email has both kinds of title, like the next three.
-             */
-            ready_heading: string;
-            /** Ready Text */
-            ready_text: string;
+            /** Standard Ask Button */
+            standard_ask_button: string;
+            /** Standard Ask Heading */
+            standard_ask_heading: string;
             /**
              * Standard Intro
              * @description How to ask for a title, without the owner's own words.
              */
             standard_intro: string;
+            /** Standard Ready Button */
+            standard_ready_button: string;
+            /** Standard Ready Heading */
+            standard_ready_heading: string;
             /**
              * Standard Ready Text
              * @description What is said over titles ready to watch, without the owner's words.
@@ -6864,8 +6860,6 @@ export interface components {
              * @description Titles the server lacks.
              */
             titles: components["schemas"]["EmailTitleOut"][];
-            /** Watch Button */
-            watch_button: string;
         } & {
             [key: string]: unknown;
         };
@@ -6922,6 +6916,11 @@ export interface components {
             default_sender_name: string;
             /** Image Version */
             image_version: string | null;
+            /**
+             * Next Send
+             * @description When the next scheduled email goes, as a local date and time without a zone. Null when the email is off, paused, unscheduled or nobody gets it.
+             */
+            next_send: string | null;
             /** People */
             people: components["schemas"]["EmailPersonOut"][];
             /** Provider */

@@ -78,6 +78,14 @@ DEFAULTS: dict[str, Any] = {
     "email.ready_count": 0,  # titles from their own rows, ready to watch; 0 leaves them out
     "email.request_in": "plex",  # plex | overseerr: where the button of a title the server lacks goes
     "email.overseerr_url": "",  # where people open Overseerr; `requests.overseerr.url` is often a local address
+    "email.one_of_each": False,  # with both kinds, a part of two or more holds a movie and a show
+    "email.reasons": True,  # each title says why it was picked
+    "email.genres": True,  # each title says its genres
+    "email.ready_heading": "",  # the owner's words for the two headings and buttons; "" is the standard ones
+    "email.ready_button": "",
+    "email.ask_heading": "",
+    "email.ask_button": "",
+    "email.skip_quiet": False,  # leave out whoever watched nothing since their last email
     "email.descriptions": False,  # each title says what it is about, in a sentence or two
     "email.kind_labels": False,  # each title says whether it is a movie or a show, in an email that holds both
     "email.media": "both",  # both | movie | show: the kinds of title an email holds

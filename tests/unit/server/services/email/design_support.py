@@ -10,7 +10,7 @@ from shortlist.server.services.email.message import MailTitle, Words, words_for
 #: What these emails were before the email had a design, by `name`. See `tests/fixtures/README.md`.
 BEFORE = Path(__file__).resolve().parents[4] / "fixtures" / "email_before_design.json"
 STOP_URL = "https://shortlist.example.com/api/email/stop?t=token"
-NOTE = 'Hello & welcome.\nNew this week: 5 * 3 * 2 "films" <for you>.'
+NOTE = 'Hello & welcome.\n\n   \nNew this week: 5 * 3 * 2 "films" <for you>.'
 
 _ASK = [
     MailTitle(

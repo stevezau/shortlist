@@ -87,7 +87,7 @@ def test_the_owners_subject_and_message_are_sent_escaped_above_the_standard_word
     message = mailing.mail.sent[0]
     assert message["Subject"] == "Films for <you>"
     plain = message.get_body(("plain",)).get_content()
-    assert "Hello <b>there</b>\n\n\nSecond line\n\nPicked for you, and not on Den yet." in plain
+    assert "Hello <b>there</b>\n\nSecond line\n\nPicked for you, and not on Den yet." in plain
     markup = message.get_body(("html",)).get_content()
     assert "<b>there" not in markup
     assert (
@@ -104,7 +104,7 @@ def test_the_owners_way_to_ask_replaces_the_standard_words_and_is_escaped(mailin
 
     message = mailing.mail.sent[0]
     plain = message.get_body(("plain",)).get_content()
-    assert "want any of these?\n\nTap <b>Open in Plex</b>.\n\n\nThen the bookmark.\n\n" in plain
+    assert "want any of these?\n\nTap <b>Open in Plex</b>.\n\nThen the bookmark.\n\n" in plain
     assert "Not on Den" not in plain
     markup = message.get_body(("html",)).get_content()
     assert "Tap &lt;b&gt;Open in Plex&lt;/b&gt;.</p>" in markup
@@ -117,14 +117,16 @@ def test_the_preview_shows_what_is_typed_over_what_is_saved(mailing):
     mailing.set("email.intro", "Saved way to ask")
     alex = person_id(mailing, ALEX)
 
-    saved = sender.preview(mailing.state, alex).words
-    typed = sender.preview(mailing.state, alex, subject="", note="Typed note", intro="Typed way to ask").words
-    standard = sender.preview(mailing.state, alex, intro="").words
+    saved = sender.preview(mailing.state, alex, {}).words
+    typed = sender.preview(
+        mailing.state, alex, {"subject": "", "note": "Typed note", "intro": "Typed way to ask"}
+    ).words
+    standard = sender.preview(mailing.state, alex, {"intro": ""}).words
 
     assert (saved.subject, saved.note) == ("Saved subject", "Saved note")
     assert (saved.intro, typed.intro) == ("Saved way to ask", "Typed way to ask")
     assert standard.intro.startswith("Picked for you, and not on Den yet.")
-    assert sender.preview(mailing.state, alex, intro="Typed way to ask").standard_intro == standard.intro
+    assert sender.preview(mailing.state, alex, {"intro": "Typed way to ask"}).standard_intro == standard.intro
     assert (typed.subject, typed.note) == ("3 films you might want", "Typed note")
     assert saved.footer == "To stop these emails, reply and ask."
 

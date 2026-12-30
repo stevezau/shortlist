@@ -261,6 +261,19 @@ def test_with_it_an_email_of_one_part_has_no_panel_and_a_banner_sits_right_over_
     assert ".card{padding:8px 16px 16px!important}" in page.split("</head>")[0]
 
 
+@pytest.mark.parametrize("descriptions", [False, True])
+@pytest.mark.parametrize(("reasons", "genres"), [(False, True), (True, False), (False, False)])
+def test_why_it_was_picked_and_its_genres_can_each_be_left_out_of_both_parts(descriptions, reasons, genres):
+    title = replace(FILM, reason="The reason it is here.", genres=("Heist", "Noir"))
+
+    sent = message([title], descriptions=descriptions, reasons=reasons, genres=genres)
+
+    for kind in ("html", "plain"):
+        content = sent.get_body((kind,)).get_content()
+        assert ("The reason it is here." in content) is reasons
+        assert ("Heist, Noir" in content) is genres
+
+
 def test_the_last_typed_button_has_no_room_beside_it_so_two_fit_a_phone():
     typed = "[One](https://example.com/a) [Two](https://example.com/b)"
     page = message([BARE], closing=typed).get_body(("html",)).get_content()
@@ -285,8 +298,8 @@ def test_the_saved_switch_is_sent_with_what_tmdb_said_and_the_preview_takes_it_u
         session.query(MissingPick).update({"overview": "A lighthouse keeper finds a letter."})
         session.commit()
 
-    assert "lighthouse keeper" not in sender.preview(box.state, 2).html
-    assert "A lighthouse keeper finds a letter.</div>" in sender.preview(box.state, 2, descriptions=True).html
+    assert "lighthouse keeper" not in sender.preview(box.state, 2, {}).html
+    assert "A lighthouse keeper finds a letter.</div>" in sender.preview(box.state, 2, {"descriptions": True}).html
     box.set("email.descriptions", True)
     sender.run_email(box.state)
 
@@ -300,6 +313,6 @@ def test_the_saved_switch_is_sent_with_what_tmdb_said_and_the_preview_takes_it_u
 def test_a_sample_title_has_a_line_about_it(sessions, secrets, monkeypatch):
     box = world(sessions, secrets, monkeypatch, pool=0)
 
-    html = sender.preview(box.state, 2, descriptions=True).html
+    html = sender.preview(box.state, 2, {"descriptions": True}).html
 
     assert "this says what the film is about, in a sentence or two.</div>" in html

@@ -9,12 +9,13 @@ never mails anyone twice. Nothing here writes to Plex or plex.tv.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from email.message import EmailMessage
 from typing import Any
 
+from apscheduler.triggers.base import BaseTrigger
 from loguru import logger
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -33,6 +34,7 @@ from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, image, microsoft, mix, providers, transport
 from shortlist.server.services.email.message import (
+    STANDARD_WATCH_BUTTON,
     Design,
     MailTitle,
     Words,
@@ -40,6 +42,8 @@ from shortlist.server.services.email.message import (
     html_for,
     play_url,
     request_url,
+    standard_button,
+    standard_headings,
     standard_intro,
     watch_url,
     words_for,
@@ -65,6 +69,8 @@ _MIN_GAP_DAYS = 6
 _FORTNIGHT_GAP_DAYS = 13
 #: How long a page waits for plex.tv, with one try.
 _PAGE_TIMEOUT_S = 8.0
+#: How far ahead the next email is looked for.
+_NEXT_SEND_HORIZON = timedelta(days=400)
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _SAMPLES = (
     MailTitle(
@@ -147,6 +153,18 @@ class EmailConfig:
     kind_labels: bool = False
     #: ``email.descriptions``: each title says what it is about.
     descriptions: bool = False
+    #: ``email.one_of_each``: with both kinds, a part gives its last title to the other one (`mix.top`).
+    one_of_each: bool = False
+    #: ``email.reasons`` and ``email.genres``: each title says why it was picked, and its genres.
+    reasons: bool = True
+    genres: bool = True
+    #: The owner's own section headings and buttons; "" is the standard words.
+    ready_heading: str = ""
+    ready_button: str = ""
+    ask_heading: str = ""
+    ask_button: str = ""
+    #: ``email.skip_quiet``.
+    skip_quiet: bool = False
 
     @property
     def only(self) -> MediaType | None:
@@ -155,8 +173,8 @@ class EmailConfig:
 
     @property
     def mixes(self) -> bool:
-        """A part of two or more holds a film and a show when the person has both (`mix.top`)."""
-        return self.media == mix.BOTH
+        """A part of two or more holds a movie and a show when the person has both (`mix.top`)."""
+        return self.media == mix.BOTH and self.one_of_each
 
     @property
     def overseerr(self) -> bool:
@@ -289,6 +307,14 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         media=str(get("email.media")),
         kind_labels=bool(get("email.kind_labels")),
         descriptions=bool(get("email.descriptions")),
+        one_of_each=bool(get("email.one_of_each")),
+        reasons=bool(get("email.reasons")),
+        genres=bool(get("email.genres")),
+        ready_heading=str(get("email.ready_heading") or ""),
+        ready_button=str(get("email.ready_button") or ""),
+        ask_heading=str(get("email.ask_heading") or ""),
+        ask_button=str(get("email.ask_button") or ""),
+        skip_quiet=bool(get("email.skip_quiet")),
     )
 
 
@@ -401,6 +427,47 @@ def last_sent(store: SettingsStore) -> dict[int, str]:
         for user, entry in _state(store).items()
     }
     return {user: max(sent) for user, sent in days.items() if sent}
+
+
+def scheduled_on(store: SettingsStore) -> dict[int, date]:
+    """The day each person was last tried by the schedule, by user id. A send by hand is not one."""
+    return {int(user): date.fromisoformat(entry["on"]) for user, entry in _state(store).items() if entry.get("on")}
+
+
+def next_send(
+    cfg: EmailConfig,
+    last_on: Mapping[int, date],
+    wanted: Collection[int],
+    trigger: BaseTrigger | None,
+    now: datetime,
+) -> datetime | None:
+    """When the schedule will next send an email.
+
+    Args:
+        cfg: The saved settings.
+        last_on: The day each person was last tried by the schedule (`scheduled_on`).
+        wanted: Who gets the email, by user id. Empty while everything is paused.
+        trigger: The send job's schedule, or None when it has none.
+        now: The local time.
+
+    Returns:
+        The first time, in local time without a zone, the job fires on a day the email is due and somebody in
+        ``wanted`` was not tried too lately. None when the email is off, holds nothing, or that never happens.
+    """
+    if not (cfg.enabled and trigger and wanted and (cfg.ask_count or cfg.ready_count)):
+        return None
+    after = now.astimezone()
+    end = after + _NEXT_SEND_HORIZON
+    while (fires := trigger.get_next_fire_time(None, after)) is not None and fires <= end:
+        fires = fires.astimezone()
+        today = fires.date()
+        if cfg.due(today) and any(
+            user not in last_on or (today - last_on[user]).days >= cfg.min_gap_days for user in wanted
+        ):
+            return fires.replace(tzinfo=None)
+        # Every other time that day gets the same answer.
+        after = datetime.combine(today + timedelta(days=1), time.min).astimezone()
+    return None
 
 
 def forget_person_in_session(session: Session, user_id: int) -> None:
@@ -719,19 +786,10 @@ def _design(state: State, cfg: EmailConfig) -> Design:
     )
 
 
-def _message(
-    state: State,
-    cfg: EmailConfig,
-    server: str,
-    person: Person,
-    titles: list[MailTitle],
-    ready: list[MailTitle],
-    to: str,
-    design: Design,
-) -> EmailMessage:
-    link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
-    words = words_for(
-        person.name,
+def _words(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], ready: list[MailTitle]) -> Words:
+    """The words of one person's email, for the message and for the preview alike."""
+    return words_for(
+        name,
         server,
         cfg.mode,
         titles,
@@ -744,13 +802,33 @@ def _message(
         inbox_line=cfg.inbox_line,
         closing=cfg.closing,
         ready_text=cfg.ready_text,
+        ready_heading=cfg.ready_heading,
+        ready_button=cfg.ready_button,
+        ask_heading=cfg.ask_heading,
+        ask_button=cfg.ask_button,
         standard_words=cfg.standard_words,
         imdb_links=cfg.imdb_links,
         kind_labels=cfg.kind_labels,
         descriptions=cfg.descriptions,
+        reasons=cfg.reasons,
+        genres=cfg.genres,
         stop_link=bool(cfg.public_url),
         today=local_now().date(),
     )
+
+
+def _message(
+    state: State,
+    cfg: EmailConfig,
+    server: str,
+    person: Person,
+    titles: list[MailTitle],
+    ready: list[MailTitle],
+    to: str,
+    design: Design,
+) -> EmailMessage:
+    link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
+    words = _words(cfg, server, person.name, titles, ready)
     return build_message(
         words,
         titles,
@@ -1065,115 +1143,50 @@ class Preview:
     #: The titles to request, and the ones ready to watch.
     titles: list[MailTitle]
     ready: list[MailTitle]
-    #: What an owner starts from when they change how to ask.
+    #: What an owner starts from when they change the words.
     standard_intro: str
+    standard_ready_heading: str
+    standard_ready_button: str
+    standard_ask_heading: str
+    standard_ask_button: str
     #: The email as it would be sent, with its pictures read from this server.
     html: str
 
 
-def preview(
-    state: State,
-    user_id: int,
-    count: int | None = None,
-    subject: str | None = None,
-    note: str | None = None,
-    intro: str | None = None,
-    ready_count: int | None = None,
-    request_in: str | None = None,
-    style: str | None = None,
-    button_color: str | None = None,
-    image_position: str | None = None,
-    heading: str | None = None,
-    closing: str | None = None,
-    media: str | None = None,
-    request_button_color: str | None = None,
-    imdb_links: bool | None = None,
-    ready_text: str | None = None,
-    standard_words: bool | None = None,
-    kind_labels: bool | None = None,
-    descriptions: bool | None = None,
-    inbox_line: str | None = None,
-) -> Preview | None:
+def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview | None:
     """What one person would be sent, without the AI's wording and without links.
 
     Args:
         state: The app's state.
         user_id: The person.
-        count: Titles to request to show, instead of the saved number.
-        subject: The owner's subject as typed, instead of the saved one.
-        note: The owner's message as typed, instead of the saved one.
-        intro: The owner's way to ask as typed, instead of the saved one.
-        ready_count: Titles ready to watch to show, instead of the saved number.
-        request_in: ``email.request_in`` as chosen, instead of the saved one.
-        style: ``email.style`` as chosen, instead of the saved one.
-        button_color: ``email.button_color`` as chosen, instead of the saved one.
-        image_position: ``email.image_position`` as chosen, instead of the saved one.
-        heading: The owner's headline as typed, instead of the saved one.
-        closing: The owner's last words as typed, instead of the saved one.
-        media: ``email.media`` as chosen, instead of the saved one.
-        request_button_color: ``email.request_button_color`` as chosen, instead of the saved one.
-        imdb_links: ``email.imdb_links`` as chosen, instead of the saved one.
-        ready_text: The owner's words over the titles ready to watch as typed, instead of the saved ones.
-        standard_words: ``email.standard_words`` as chosen, instead of the saved one.
-        kind_labels: ``email.kind_labels`` as chosen, instead of the saved one.
-        descriptions: ``email.descriptions`` as chosen, instead of the saved one.
-        inbox_line: The owner's inbox line as typed, instead of the saved one.
+        draft: What the page holds and has not saved, under `EmailConfig`'s field names. It is laid over the saved
+            settings.
 
     Returns:
         None when the person is unknown.
     """
     with state.sessions() as session:
-        cfg = saved_config(SettingsStore(session, state.secrets))
-        cfg = replace(cfg, media=cfg.media if media is None else media)
+        cfg = replace(saved_config(SettingsStore(session, state.secrets)), **draft)
         user = session.get(User, user_id)
         if user is None:
             return None
         name = user.display_name
-        ready_count = cfg.ready_count if ready_count is None else ready_count
-        found = _ready_next(state, session, user, ready_count, local_now().date(), cfg)
-    count = cfg.count if count is None else count
+        found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg)
     titles = mix.top(
-        _local_offers(state, user_id, count, cfg),
-        count,
+        _local_offers(state, user_id, cfg.count, cfg),
+        cfg.count,
         kind=lambda offer: offer.title.media_type,
         usable=lambda offer: _mail_title(offer, ""),
         mix=cfg.mixes,
     )
     ready = [_ready_mail_title(title, "", _TmdbFacts(None)) for title in found]
-    shown = (titles, ready) if titles or ready else _samples(count, ready_count, cfg.media)
-    overseerr = (cfg.request_in if request_in is None else request_in) == IN_OVERSEERR
+    shown = (titles, ready) if titles or ready else _samples(cfg.count, cfg.ready_count, cfg.media)
     server = server_name(state, for_page=True)
-    words = words_for(
-        name,
-        server,
-        cfg.mode,
-        shown[0],
-        ready=shown[1],
-        overseerr=overseerr,
-        subject=cfg.subject if subject is None else subject,
-        note=cfg.note if note is None else note,
-        intro=cfg.intro if intro is None else intro,
-        heading=cfg.heading if heading is None else heading,
-        inbox_line=cfg.inbox_line if inbox_line is None else inbox_line,
-        closing=cfg.closing if closing is None else closing,
-        ready_text=cfg.ready_text if ready_text is None else ready_text,
-        standard_words=cfg.standard_words if standard_words is None else standard_words,
-        imdb_links=cfg.imdb_links if imdb_links is None else imdb_links,
-        kind_labels=cfg.kind_labels if kind_labels is None else kind_labels,
-        descriptions=cfg.descriptions if descriptions is None else descriptions,
-        stop_link=bool(cfg.public_url),
-        today=local_now().date(),
-    )
-    standard = standard_intro(server, cfg.mode, overseerr=overseerr, with_ready=bool(ready_count))
-    saved = image.load(state.config_dir)
+    words = _words(cfg, server, name, *shown)
+    design = _design(state, cfg)
     api = f"{state.base_path}/api"
-    design = Design(
-        cfg.style if style is None else style,
-        cfg.button_color if button_color is None else button_color,
-        saved,
-        image_position=cfg.image_position if image_position is None else image_position,
-        request_button_color=cfg.request_button_color if request_button_color is None else request_button_color,
-    )
+    # As a message does: the linked copy when there is one, and only for an image that was uploaded.
+    image_src = (design.image_url or f"{api}/email/image?v={design.image.version}") if design.image else ""
 
     def poster_src(title: MailTitle) -> str:
         # A title in a library has no TMDB poster here: the page shows the one Plex has.
@@ -1188,10 +1201,21 @@ def preview(
         # Drawn as a link, and never one that stops anybody's emails.
         stop_url="#" if cfg.public_url else "",
         design=design,
-        image_src=f"{api}/email/image?v={saved.version}" if saved else "",
+        image_src=image_src,
         image_alt=sender_name(cfg.from_name, server),
         poster_src=poster_src,
         # No title is looked up for a page, so each link is drawn and goes nowhere, as the stop link does.
         imdb_href=lambda title: title.imdb_url or "#",
     )
-    return Preview(words, titles, ready, standard, page)
+    ready_heading, ask_heading = standard_headings(len(shown[0]))
+    return Preview(
+        words,
+        titles,
+        ready,
+        standard_intro(server, cfg.mode, overseerr=cfg.overseerr, with_ready=bool(cfg.ready_count)),
+        ready_heading,
+        STANDARD_WATCH_BUTTON,
+        ask_heading,
+        standard_button(cfg.overseerr),
+        page,
+    )
