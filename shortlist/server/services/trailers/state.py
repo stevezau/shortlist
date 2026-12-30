@@ -121,8 +121,10 @@ def clip_keys(session: Session) -> frozenset[int]:
 
 
 def clips_waiting(session: Session) -> tuple[ClipsWaiting, ...]:
-    """The clips on disk that Plex had not listed when they were last looked at, by library and folder."""
-    unknown = session.query(TrailerFile).filter(TrailerFile.state == "new", TrailerFile.rating_key.is_(None))
+    """The clips Plex may list without Shortlist knowing which item each one is, by library and folder."""
+    unknown = session.query(TrailerFile).filter(
+        TrailerFile.state.in_(("new", "leaving")), TrailerFile.rating_key.is_(None)
+    )
     oldest: dict[tuple[str, str, str], datetime] = {}
     for record in unknown:
         place = record.section_key, record.media, record.plex_root

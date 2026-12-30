@@ -317,6 +317,64 @@ def test_a_clip_never_finished_goes_as_soon_as_nobody_wants_it(app, monkeypatch)
     assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
 
 
+def test_a_show_whose_edit_stopped_part_way_is_finished_next_time(app, monkeypatch):
+    real = PlexClient._edit_clip
+
+    def edit(self, section_key, plex_type, rating_key, fields):
+        if plex_type == 2:
+            raise SystemExit  # the container stops with only the episode and season dated
+        real(self, section_key, plex_type, rating_key, fields)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "_edit_clip", edit)
+        with pytest.raises(SystemExit):
+            app.prepare()
+    stopped = app.records()[SHOW].rating_key
+    app.server.sections[TV].scanning = True
+
+    app.prepare()
+
+    assert (app.records()[SHOW].state, app.records()[SHOW].rating_key) == ("ready", stopped)
+    assert app.server.item(stopped).labels == [plex_clips.PLACEHOLDER_LABEL]
+
+
+def test_a_clip_whose_sort_title_was_changed_still_gives_the_real_film_its_fields_back(app):
+    app.prepare()
+    key = app.records()[FILM].rating_key
+    app.server.item_edits[key]["titleSort.value"] = "Far Away"
+    app.arrives(FILMS, "Far Away", FILM)
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone"
+    assert app.server.item_edits[key]["originallyAvailableAt.locked"] == "0"
+    assert plex_clips.PLACEHOLDER_LABEL not in app.server.item(key).labels
+
+
+def test_a_clip_that_went_before_its_item_was_stored_is_no_title_until_plex_drops_it(app, monkeypatch):
+    choose, scan = prepare.choose, PlexClient.scan_folder
+
+    def scan_folder(self, section_key, folder):
+        if folder == f"{CLIPS}/films":
+            _busy()
+        scan(self, section_key, folder)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(prepare, "_note_item", _busy)
+        with pytest.raises(requests.ReadTimeout):
+            app.prepare()
+    monkeypatch.setattr(prepare, "choose", lambda *a, **k: {x: t for x, t in choose(*a, **k).items() if x[1] != FILM})
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "scan_folder", scan_folder)
+        app.prepare()
+
+    assert app.records()[FILM].state == "leaving" and FILM not in _picked(app)
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone" and FILM not in _picked(app)
+
+
 def test_one_title_plex_will_not_release_holds_no_other_back(app, monkeypatch):
     app.prepare()
     app.arrives(FILMS, "Far Away", FILM)

@@ -290,7 +290,7 @@ def _keys_to_look_up(session: Session) -> set[Key]:
 
 @dataclass(frozen=True)
 class _Written:
-    """A clip on disk that Plex has not matched yet."""
+    """A clip on disk that is not held back yet."""
 
     record_id: int
     title: str
@@ -298,6 +298,7 @@ class _Written:
     tmdb_id: int
     folder: str
     made_at: datetime
+    rating_key: int | None  # its item, when an earlier pass stopped after finding it
 
 
 def _make(
@@ -349,7 +350,7 @@ def _write(
             had_clip = bool(record and record.state in TRAILER_ON_DISK)
             if record and (record.state == "leaving" or (had_clip and not in_place(record, setup))):
                 continue  # its old place could not be cleared, and the pass has said so
-            item = listed.get(record.rating_key) if record and record.state in TRAILER_ON_DISK else None
+            item = listed.get(record.rating_key) if record and had_clip else None
             if record and item and (record.state == "ready" or item.held_back):  # or stopped right after the edit
                 record.state, record.last_used_at = "ready", now
                 session.commit()
@@ -368,7 +369,7 @@ def _write(
             record.title, record.year = title[:512], year
             record.root, record.plex_root = root, setup.plex_root(media)
             record.section_key, record.state, record.last_used_at = setup.libraries[media], "new", now
-            record.rating_key = None
+            record.rating_key = item.rating_key if item else None
             session.commit()  # before the file, so a crash leaves a record to finish or remove
             try:
                 files.write(root, media, record.folder, video)
@@ -382,7 +383,9 @@ def _write(
                 continue
             failed = 0
             plex_file = f"{files.plex_dir(record.plex_root)}/{files.file_in(media, record.folder)}"
-            written[plex_file] = _Written(record.id, title, year, tmdb_id, record.folder, record.made_at)
+            written[plex_file] = _Written(
+                record.id, title, year, tmdb_id, record.folder, record.made_at, record.rating_key
+            )
     return written
 
 
@@ -402,9 +405,12 @@ def _collect(
     refused, started = 0, ctx.clock()
     heard = started
     listed: dict[str, LibraryFile] = {}
+    # A pass that stopped part way through an edit leaves an old date, which `files_added_since` never looks back to.
+    found_before = ctx.plex.files_of(media, [clip.rating_key for clip in waiting.values() if clip.rating_key])
     empty = any(str(section.key) == section_key and not section.totalSize for section in ctx.plex.sections())
     while waiting:
-        listed = {found.file: found for found in ctx.plex.files_added_since(section_key, media, since)}
+        added = ctx.plex.files_added_since(section_key, media, since)
+        listed = {found.file: found for found in (*found_before, *added)}
         # Plex lists a file a moment before it matches it.
         matched = [file for file in waiting if file in listed and listed[file].tmdb_id is not None]
         items = ctx.plex.clip_items([listed[file].rating_key for file in matched])

@@ -1812,10 +1812,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         episodes = state.episodes_of(rating_key)
         root = _container(size=len(episodes))
         for episode in episodes:
-            _part_xml(
-                _el(root, "Video", ratingKey=episode.rating_key, parentIndex=episode.parent_index, index=episode.index),
-                episode,
-            )
+            _leaf_xml(root, episode, 0, 0, 0)
         return _xml(root)
 
     @app.get("/library/metadata/{rating_key}/children")

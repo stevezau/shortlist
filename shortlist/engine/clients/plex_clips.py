@@ -271,6 +271,16 @@ class ClipReads:
             found += fresh
             if len(fresh) < _PAGE:
                 break
+        return self._library_files(media_type, found)
+
+    def files_of(self, media_type: MediaType, rating_keys: Sequence[int]) -> list[LibraryFile]:
+        """Every file of these films or shows, whenever it was added, with its TMDB id."""
+        if media_type is MediaType.MOVIE:
+            return self._library_files(media_type, list(self._items(rating_keys, guids=True)))
+        leaves = [leaf for key in rating_keys for leaf in self._read_clips(f"/library/metadata/{key}/allLeaves")]
+        return self._library_files(media_type, leaves)
+
+    def _library_files(self, media_type: MediaType, found: list[ET.Element]) -> list[LibraryFile]:
         if media_type is MediaType.MOVIE:
             keys = [int(element.get("ratingKey", 0)) for element in found]
             owners = {key: (_tmdb_id(element), ((1, key),)) for key, element in zip(keys, found, strict=True)}
@@ -314,7 +324,10 @@ class ClipReads:
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
-                held_back=element.get("titleSort", "").startswith(_SORT_LAST),
+                # Either will do: the owner or Kometa may have changed the sort title, and a release that stopped before
+                # its refresh has already put the date back.
+                held_back=element.get("titleSort", "").startswith(_SORT_LAST)
+                or element.get("addedAt") == str(_ADDED_AT),
             )
         return found
 

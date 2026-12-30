@@ -275,11 +275,24 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         folder = folders[item.rating_key]
         return any(file.startswith(f"{folder}/") for file in ctx.plex.clip_files(item))
 
+    def file_is_listed(record: TrailerFile) -> bool:
+        """For a clip that went before Shortlist stored which item it was."""
+        media = MediaType(record.media)
+        file = f"{files.plex_dir(record.plex_root)}/{files.file_in(media, record.folder)}"
+        since = record.made_at - trailer_state.CLOCKS_APART
+        return any(found.file == file for found in ctx.plex.files_added_since(record.section_key, media, since))
+
     def look() -> tuple[dict[int, bool], set[int]]:
-        """Whether each held-back item Plex still lists holds the real title, and which are still our clip."""
+        """Whether each held-back item Plex still lists holds the real title, and which clips it still lists."""
         items = ctx.plex.clip_items(list(folders))
         real = {key: ctx.plex.holds_real_title(item) for key, item in items.items()}
-        still = {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
+        clips = {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
+        still = {
+            record.id
+            for record in leaving
+            if record.section_key in libraries
+            and (record.rating_key in clips if record.rating_key else file_is_listed(record))
+        }
         return {key: is_real for key, is_real in real.items() if items[key].held_back}, still
 
     deadline = ctx.clock() + _NOTICE_WAIT_S
@@ -302,7 +315,7 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         logger.warning("trailers: Plex could not say which clips it dropped ({})", describe_error(e))
         return
     for record in leaving:
-        if record.rating_key in still and record.section_key in libraries:
+        if record.id in still:
             outcome.could_not(record.title, "Plex still lists its clip, so the next run checks again", clip=record.id)
             continue
         if record.rating_key in held_back:
