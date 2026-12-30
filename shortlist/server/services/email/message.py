@@ -814,6 +814,8 @@ class _Words:
     first_solid: bool = True
     #: In an email set closer the buttons are the smaller size its titles' buttons have.
     close: bool = False
+    #: A link has the colour of the words around it, and is underlined to show it is one.
+    plain_links: bool = False
 
     def button(self, at: int) -> str:
         """The look of the button at ``at`` in a row the owner typed."""
@@ -827,6 +829,8 @@ class _Words:
 
     @property
     def link(self) -> str:
+        if self.plain_links:
+            return "color:inherit;text-decoration:underline"
         return f"color:{readable(self.c.button, self.on)};font-weight:600;text-decoration:none"
 
     def line(self, typed: str) -> str:
@@ -857,7 +861,16 @@ def _html_buttons(links: Sequence[tuple[str, str]], words: _Words) -> str:
     return f'<div style="margin:0 0 8px">{row}</div>'
 
 
-def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool = True, *, close: bool = False) -> str:
+def _html_lines(
+    text: str,
+    colour: str,
+    c: Palette,
+    on: str,
+    first_solid: bool = True,
+    *,
+    close: bool = False,
+    plain_links: bool = False,
+) -> str:
     """The owner's words, or the standard ones, as HTML.
 
     Args:
@@ -867,8 +880,9 @@ def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool =
         on: The colour the words sit on, ``c.card`` or ``c.panel``.
         first_solid: The first of a row of buttons is the main button. False draws every one as an outline.
         close: The email is set closer, so its buttons are the smaller size.
+        plain_links: A link has the colour of the words around it.
     """
-    words = _Words(c, on, first_solid, close)
+    words = _Words(c, on, first_solid, close, plain_links)
     look = f"font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour};{_WRAP}"
 
     parts = []
@@ -900,11 +914,38 @@ def _html_box(
     first_solid: bool = True,
     *,
     close: bool = False,
+    plain_links: bool = False,
 ) -> str:
     """`_html_lines`, with what the box names filled in once it is drawn when the owner wrote it (``own``), so a
     name or a title is never read as formatting."""
-    drawn = _html_lines(text, colour, c, on, first_solid, close=close)
+    drawn = _html_lines(text, colour, c, on, first_solid, close=close, plain_links=plain_links)
     return _fill(drawn, words.names, html.escape) if own else drawn
+
+
+def box_for_template(words: Words, box: str, design: Design) -> str:
+    """One box of the owner's words, or of the standard ones, as HTML for the owner's own template.
+
+    Its words, headings and links take the colour of the template around it, and a row of buttons is drawn with the
+    design's button colour.
+
+    Args:
+        words: The words of one email.
+        box: "note", "intro" (with `Words.intro_more`), "ready_text", "ask_text" or "closing".
+        design: Where the button colour comes from.
+
+    Returns:
+        The HTML, already escaped, or "" for an empty box.
+    """
+    c = replace(design.palette, heading="inherit", muted="currentColor")
+
+    def draw(text: str, own: bool) -> str:
+        return _html_box(
+            words, text, own, "inherit", c, design.palette.card, first_solid=box != "closing", plain_links=True
+        )
+
+    if box == "intro":
+        return draw(words.intro, "intro" in words.own) + draw(words.intro_more, True)
+    return draw(getattr(words, box), box in ("note", "closing") or box in words.own)
 
 
 def _html_heading(text: str, colour: str, *, alone: bool = False) -> str:
