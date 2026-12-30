@@ -24,7 +24,8 @@ function guideItems(
   rows: Collection[],
   plan: Plan | null,
   watchesElsewhere: boolean,
-  assistants: boolean,
+  /** Null when that could not be read: the item is left out, and the rest of the list still shows. */
+  assistants: boolean | null,
 ): ListedItem[] {
   const ownerHasRows = users.some((user) => user.user_type === "owner" && user.enabled && !user.departed);
   const withAi = aiConnected(settings, plan);
@@ -34,7 +35,7 @@ function guideItems(
     { ...AI_ITEM, done: withAi },
     // Nothing tells whether these two are done: pressing their buttons takes them off the list.
     ...(withAi ? [{ ...IDEAS_ITEM, done: false }] : []),
-    { ...ASSISTANT_ITEM, done: assistants },
+    ...(assistants === null ? [] : [{ ...ASSISTANT_ITEM, done: assistants }]),
     { ...ROWS_ITEM, done: false },
     { ...REQUESTS_ITEM, done: settingBool(settings, "requests.enabled") },
     {
@@ -69,7 +70,8 @@ function guideItems(
 
 /**
  * "Get more from Shortlist" on the Dashboard. Nothing until every read it works from has answered, so an item
- * never shows as undone and then ticks itself, and a failed read shows no card.
+ * never shows as undone and then ticks itself. A failed read shows no card, except the AI app's state: that leaves
+ * out only its own item.
  */
 export function GuideCard() {
   const settings = useSettings();
@@ -79,7 +81,7 @@ export function GuideCard() {
   const copies = useWatchSnapshots();
   const assistants = useAssistantStatus();
   const save = useSaveSettings();
-  if (!settings.data || !users.data || !collections.data || !plans.data || !copies.data || !assistants.data) return null;
+  if (!settings.data || !users.data || !collections.data || !plans.data || !copies.data || assistants.isPending) return null;
 
   const saved = settings.data[HIDDEN_KEY];
   const hidden = Array.isArray(saved) ? saved.map(String) : [];
@@ -89,7 +91,7 @@ export function GuideCard() {
     collections.data,
     plans.data.plan,
     copies.data.length > 0,
-    assistants.data.enabled,
+    assistants.data?.enabled ?? null,
   ).filter((item) => !hidden.includes(item.id));
   if (items.every((item) => item.done)) return null;
 

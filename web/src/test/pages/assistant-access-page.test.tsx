@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
@@ -46,6 +46,7 @@ function renderPage() {
 }
 
 describe("simple assistant owner access", () => {
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     for (const mock of [getAssistantStatus, saveAssistantAddress, getAssistantGrants, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant]) mock.mockReset();
     issueAssistantCredential.mockResolvedValue({ credential: "shla_made-up", expires_at: "2027-03-01T00:00:00Z" });
@@ -194,7 +195,6 @@ describe("simple assistant owner access", () => {
     expect(screen.queryByRole("heading", { name: "Codex on the desk" })).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(await screen.findByRole("heading", { name: "Codex on the desk" })).toBeVisible();
-    vi.useRealTimers();
   });
 
   it("gives Codex its settings, with only the access that was chosen", async () => {

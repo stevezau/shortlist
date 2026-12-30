@@ -74,7 +74,7 @@ def normalise_address(raw: str, *, base_path: str) -> str:
 def settings_for_address(address: str, *, base_path: str) -> AssistantAuthSettings:
     """Assistant access at a saved address; off when there is none."""
     if not address:
-        return AssistantAuthSettings(enabled=False, issuer="", resource="")
+        return AssistantAuthSettings()
     address = normalise_address(address, base_path=base_path)
     return AssistantAuthSettings(enabled=True, issuer=f"{address}/assistant/oauth", resource=f"{address}/mcp")
 
@@ -88,7 +88,7 @@ def settings_from_environment(environ: Mapping[str, str], *, base_path: str) -> 
     """Assistant access as the container setting has it; off when it is unset."""
     resource = container_url(environ)
     if not resource:
-        return AssistantAuthSettings(enabled=False, issuer="", resource="")
+        return AssistantAuthSettings()
     if urlsplit(resource).path != f"{base_path}/mcp":
         raise ValueError(f"{URL_ENV} must end with APP_BASE_PATH followed by /mcp")
     settings = AssistantAuthSettings(

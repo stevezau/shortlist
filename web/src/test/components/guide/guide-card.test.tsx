@@ -90,6 +90,13 @@ describe("Get more from Shortlist", () => {
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Get ideas", "Open Rows"]);
   });
 
+  it("leaves out only the AI app when its state can't be read", async () => {
+    api.getAssistantStatus.mockRejectedValue(new Error("offline"));
+    renderWithProviders(<GuideCard />);
+    expect(await titles()).toContain("Make the rows yours");
+    expect(await titles()).not.toContain("Manage Shortlist from your AI app");
+  });
+
   it("ticks off the watching account once a history has been copied to one", async () => {
     api.listWatchSnapshots.mockResolvedValue([{ id: 1 }]);
     renderWithProviders(<GuideCard />);

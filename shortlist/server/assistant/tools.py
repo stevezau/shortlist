@@ -156,8 +156,8 @@ def _tool_errors(tool: str) -> Iterator[None]:
                 {
                     "code": "missing_permission",
                     "message": (
-                        "This connection cannot do that. Choose Manage Shortlist in Settings → AI assistants, "
-                        "or reconnect an OAuth client to request the needed access."
+                        "This connection cannot do that. Choose Manage Shortlist in Settings → Connections → "
+                        "AI assistants, or reconnect an OAuth client to request the needed access."
                     ),
                     "retryable": False,
                 }

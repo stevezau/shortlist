@@ -242,6 +242,9 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
             ).to_be_visible()
         page.get_by_label("App name", exact=True).fill("Simple connection")
         button = page.get_by_role("button", name="Create key", exact=True)
+        if role == "manage":  # on a desktop screen, creating a key takes no scrolling
+            box = button.bounding_box()
+            assert box and page.evaluate("window.scrollY") + box["y"] + box["height"] <= 900
         with page.expect_request(
             lambda request: request.method == "POST" and request.url.endswith("/assistant/grants")
         ) as creation:
