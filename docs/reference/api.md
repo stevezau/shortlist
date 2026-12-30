@@ -657,14 +657,14 @@ The clip's words are `trailers.*` keys, saved with `PUT /api/settings`.
 
 ```text
 GET  /api/trailers
-GET  /api/trailers/setup?folder=
+GET  /api/trailers/setup?folder=&films=&shows=
 POST /api/trailers/on
 POST /api/trailers/off
 GET  /api/trailers/clip.png?heading=&line=
 ```
 
-- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
-- `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
+- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it. `?films=` and `?shows=` are the libraries to check, by key; without either it checks the ones in use, or the largest.
 - `POST /api/trailers/on` with `{film_library, show_library, folder}` turns the row on, or changes its libraries. A null library leaves that kind out. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
 - `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.

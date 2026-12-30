@@ -325,7 +325,7 @@ def test_one_title_plex_will_not_release_holds_no_other_back(app, monkeypatch):
         patched.setattr(PlexClient, "release_item", _busy)
         result = app.prepare()
 
-    assert "Far Away: Plex kept its clip's dates" in result["detail"]
+    assert "Far Away: Plex didn't give its own dates back" in result["detail"]
     assert {key: record.state for key, record in app.records().items()} == {FILM: "leaving", SHOW: "gone"}
 
     app.prepare()
