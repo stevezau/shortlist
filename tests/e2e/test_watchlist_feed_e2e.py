@@ -12,13 +12,14 @@ from shortlist.engine.clients.plex_watchlist_feed import FRIENDS, Added, Watchli
 from shortlist.engine.models import MediaType
 from shortlist.server.services.requests import watchlist_feed
 from tests.e2e.conftest import ShortlistApp
+from tests.fakes.fake_plex import DEMO_REQUESTABLE
 
 pytestmark = pytest.mark.e2e
 
 LOAD = 20_000
 SARAH = 201
 BEFORE = WatchlistEntry(990001, MediaType.MOVIE, "Listed Before", 2024)
-ADDED = WatchlistEntry(990002, MediaType.MOVIE, "Far Away", 2024)
+ADDED = WatchlistEntry(DEMO_REQUESTABLE[0], MediaType.MOVIE, DEMO_REQUESTABLE[1], DEMO_REQUESTABLE[2])
 
 
 @pytest.fixture
@@ -45,14 +46,15 @@ def lists(monkeypatch) -> dict[int, list[WatchlistEntry]]:
 
 def test_a_title_a_friend_adds_reaches_requests_within_seconds(lists, page: Page, app: ShortlistApp):
     app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
-    page.goto("/settings/requests")
+    app.api_ok("POST", "/api/system/jobs", json={"kind": "watchlists.read"})  # everyone's list, not waiting its turn
+    page.goto("/settings/requests#watchlist-requests")
     expect(page.get_by_text("Watchlists checked").first).to_be_visible(timeout=LOAD)
 
     lists[SARAH].append(ADDED)
 
     page.goto("/requests")
     app.wait_for(
-        lambda: "Far Away" in app.api_ok("GET", "/api/requests").text, "the new title never reached Requests", 20
+        lambda: ADDED.title in app.api_ok("GET", "/api/requests").text, "the new title never reached Requests", 20
     )
     page.reload()
-    expect(page.get_by_text("Far Away").first).to_be_visible(timeout=LOAD)
+    expect(page.get_by_text(ADDED.title).first).to_be_visible(timeout=LOAD)
