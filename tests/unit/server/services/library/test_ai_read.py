@@ -256,27 +256,25 @@ def test_another_model_reads_the_search_for_itself(ask):
     assert [len(reader.asked) for reader in readers] == [1, 1]
 
 
-def test_the_same_search_in_another_order_waits_for_the_one_answer(ask):
-    asking, both_in = threading.Event(), threading.Event()
+def test_the_same_search_in_another_order_waits_for_the_one_answer(ask, monkeypatch):
+    asking, waiting = threading.Event(), threading.Event()
+
+    class Watched(Future):
+        def result(self, timeout=None):
+            waiting.set()
+            return super().result(timeout)
 
     class Slow(Reader):
         def complete(self, system, user, *, max_tokens=None):
             asking.set()
-            assert both_in.wait(10)
+            waiting.wait(5)
             return super().complete(system, user, max_tokens=max_tokens)
 
-    class Second(Slow):
-        """The same AI, asked for by the second search."""
-
-        @property
-        def name(self):
-            both_in.set()
-            return "reader"
-
-    first, second = Slow({"titles": ["Trench", "Harbour"]}), Second({"titles": ["Old Pier"]})
+    monkeypatch.setattr(ai_read, "Future", Watched)
+    first, second = Slow({"titles": ["Trench", "Harbour"]}), Reader({"titles": ["Old Pier"]})
     with ThreadPoolExecutor(2) as searches:
         one = searches.submit(ask, first)
-        assert asking.wait(10)
+        assert asking.wait(5)
         two = searches.submit(ask, second, sort="imdb")
         found = [_keys(one.result(10)), _keys(two.result(10))]
 

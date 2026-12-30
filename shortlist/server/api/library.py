@@ -181,7 +181,9 @@ def read_search(body: LibraryReadIn, request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         if not SettingsStore(session, state.secrets).get("library.ai_search"):
-            raise HTTPException(status_code=409, detail="Use AI to understand searches is off.")
+            raise HTTPException(
+                status_code=409, detail="Use AI to understand searches is off. Turn it on under the search box."
+            )
     words = " ".join(body.words.split())
     if not words:
         raise HTTPException(status_code=422, detail="Type something to search for.")

@@ -234,7 +234,7 @@ class _Reader:
             about = 0
         while True:
             left = self.text[at:]
-            length = self._like(left) if mark["like"] else self._without(left, about, said=mark_word)
+            length = self._like(left) if mark["like"] else self.without(left, about, said=mark_word)
             if length is None:
                 break
             end = at + length
@@ -263,8 +263,10 @@ class _Reader:
         self._add("like", rows, name)
         return len(name)
 
-    def _without(self, text: str, about: int, *, said: str) -> int | None:
-        """``about`` is the most words that may name a thing in a story and not a title, genre or person.
+    def without(self, text: str, about: int, *, said: str) -> int | None:
+        """Leave out what the start of ``text`` names. Returns where the name ends, or None if it names nothing here.
+
+        ``about`` is the most words that may name a thing in a story and not a title, genre or person.
         ``said`` is the word before it: "no zombies" means zombies, also when a title is called that."""
         names = _names(text)
         for name in names:
@@ -337,5 +339,5 @@ def leaving_out(table: LibraryTable, names: Sequence[str]) -> tuple[Asked, tuple
     """What "without" each of ``names`` leaves out: a title, a genre, a person or a thing in the story. Beside it, the
     names that mean something this library has."""
     reader = _Reader(table, "")
-    known = [name for name in names if reader._without(name, _ABOUT_WORDS, said="without") is not None]
+    known = [name for name in names if reader.without(name, _ABOUT_WORDS, said="without") is not None]
     return reader.asked, tuple(known)

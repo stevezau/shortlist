@@ -10,6 +10,7 @@ import type { LibraryFound, LibraryMatch, LibraryRead } from "@/lib/types";
 import { LibraryPage } from "@/pages/library";
 
 const api = vi.hoisted(() => ({
+  getAlikeTitles: vi.fn(),
   searchLibraryTitles: vi.fn(),
   readLibrarySearch: vi.fn(),
   getAgentStatus: vi.fn(),
@@ -73,6 +74,7 @@ const toggle = () => screen.findByRole("switch", { name: "Use AI to understand s
 beforeEach(() => {
   vi.resetAllMocks();
   api.searchLibraryTitles.mockResolvedValue(QUICK);
+  api.getAlikeTitles.mockResolvedValue({ ...QUICK, how: "alike" });
   api.readLibrarySearch.mockResolvedValue(READ);
   api.getAgentStatus.mockResolvedValue({ ai_ready: true });
   api.getSettings.mockResolvedValue({ "library.ai_search": true });
@@ -102,8 +104,8 @@ describe("Library search read by the owner's AI", () => {
   });
 
   it("searches again without a part that is taken off, and keeps its titles meanwhile", async () => {
-    renderAt(MOOD);
     api.readLibrarySearch.mockResolvedValueOnce(READ).mockReturnValueOnce(new Promise(() => {}));
+    renderAt(MOOD);
 
     await userEvent.click(await screen.findByRole("button", { name: "Take off Without gore" }));
 
@@ -127,10 +129,9 @@ describe("Library search read by the owner's AI", () => {
     api.searchLibraryTitles.mockResolvedValue({ ...QUICK, ...found });
     renderAt(at);
 
-    await toggle();
-    // The search box is filled and the answer is in, so anything the AI was to be asked has been asked.
-    if (!at.includes("like=")) await screen.findByText(/Rainy Harbour/);
-    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    // The switch is on and the results are in, so anything the AI was to be asked has been asked.
+    await waitFor(async () => expect(await toggle()).toBeChecked());
+    await screen.findByText(/Rainy Harbour/);
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
   });
 
