@@ -395,7 +395,7 @@ export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
     "summary": "The AI looks things up, then picks",
     "blurb": "Say what the row should be in your own words. Each time it is due, the AI looks things up and makes a new list from titles your libraries hold.",
     "highlights": [
-      "A new list every week"
+      "The AI looks things up for each list"
     ],
     "values": {
       "name": "✨ {theme}",
