@@ -399,6 +399,7 @@ def test_the_ai_reads_a_search_only_once_it_is_turned_on(client: TestClient, mon
     assert (off.status_code, asked) == (409, [])
 
     assert client.put("/api/settings", json={"values": {"library.ai_search": True}}).status_code == 200
+    assert client.post("/api/library/search/read", json={"words": "  "}).status_code == 422
     answer = client.post("/api/library/search/read", json=body).json()
 
     assert asked == ["something by the sea"]

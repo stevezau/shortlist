@@ -122,7 +122,7 @@ it for goes to that plan's company.
   for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- [Library search with AI](guides/title-sources.md#let-your-ai-read-searches): the words you type, the filters you set, and the names of
+- [Use AI to understand searches](guides/title-sources.md#let-your-ai-read-searches): the words you type, the filters you set, and the names of
   your genres and countries.
 - [Let AI pick](guides/title-sources.md#let-ai-pick): your request, titles from your libraries and, when you pick for anyone, how
   many people have watched a title, when two or more have. When you pick for one person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
