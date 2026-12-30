@@ -1467,6 +1467,8 @@ export async function streamRename(
 export interface AskRequest {
   messages: { role: "owner" | "assistant"; text: string }[];
   page: string;
+  /** Whether an earlier answer in this conversation showed the private report. */
+  private_report: boolean;
 }
 
 /** One server-sent event of an answer: what it is doing, then exactly one `done`. */
@@ -1479,6 +1481,8 @@ export type AskEvent =
       tokens: number;
       error: string | null;
       bug_report?: AskBugReport | null;
+      /** Whether to show how to report a privacy or security problem in private. */
+      private_report?: boolean;
     };
 
 /** A bug report Ask Shortlist wrote, with names, addresses and keys taken out. */

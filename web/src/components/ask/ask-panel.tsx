@@ -1,19 +1,19 @@
 import { Loader2, Send, Square } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useLocation } from "react-router";
 
 import { AskAnswer } from "@/components/ask/ask-answer";
 import { AskBugReportCard } from "@/components/ask/ask-bug-report-card";
 import { AskChangeCard } from "@/components/ask/ask-change-card";
+import { AskPrivateReportCard } from "@/components/ask/ask-private-report-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ASK_MESSAGE_MAX, type Ask } from "@/lib/hooks/use-ask";
+import type { AskNotice } from "@/lib/hooks/use-ask-notice";
 import { findProvider } from "@/lib/providers";
 import { planWords } from "@/lib/plans";
-
-/** The provider the owner has accepted the notice for, so a different one asks again. */
-const NOTICE_KEY = "shortlist:ask-notice";
+import { textLinkClass } from "@/lib/text-link";
 
 const SUGGESTIONS = [
   "Which row do people watch most?",
@@ -33,23 +33,17 @@ function providerName(provider: string): string {
   return findProvider(provider)?.label ?? provider;
 }
 
-function acceptedProvider(): string | null {
-  try {
-    return localStorage.getItem(NOTICE_KEY);
-  } catch {
-    return null;
-  }
-}
-
 /** The right-hand "Ask Shortlist" sheet. The conversation is held by the shell, so closing keeps it. */
 export function AskPanel({
   ask,
+  notice,
   available,
   provider,
   open,
   onClose,
 }: {
   ask: Ask;
+  notice: AskNotice;
   /** Whether an AI is connected. Without one the panel says how to connect it. */
   available: boolean;
   provider: string;
@@ -57,12 +51,11 @@ export function AskPanel({
   onClose: () => void;
 }) {
   const { pathname } = useLocation();
-  const [accepted, setAccepted] = useState(acceptedProvider);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const unlocked = available && accepted === provider;
+  const unlocked = available && notice.accepted;
 
   const last = ask.turns.at(-1);
   const answered = last?.role === "assistant";
@@ -74,12 +67,8 @@ export function AskPanel({
   }, [open, answered, ask.turns.length, ask.status]);
 
   const accept = () => {
-    try {
-      localStorage.setItem(NOTICE_KEY, provider);
-    } catch {
-      // Without storage the notice comes back next time.
-    }
-    setAccepted(provider);
+    notice.accept();
+    if (ask.waiting) void ask.send(pathname);
     // The box is still disabled until this renders.
     setTimeout(() => inputRef.current?.focus());
   };
@@ -140,6 +129,15 @@ export function AskPanel({
               </Button>
             </div>
           )}
+          {!available && (
+            <p className="text-sm text-muted-foreground">
+              Something not working? Look for the cause without an AI on the{" "}
+              <Link to="/issue" onClick={onClose} className={textLinkClass}>
+                Have an issue?
+              </Link>{" "}
+              page.
+            </p>
+          )}
           {available && !unlocked && (
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
@@ -151,7 +149,8 @@ export function AskPanel({
               </Button>
             </div>
           )}
-          {ask.turns.length === 0 && (
+          {/* Not beside a question already waiting for the notice above. */}
+          {ask.turns.length === 0 && (unlocked || !ask.waiting) && (
             <div className="flex flex-col items-start gap-2">
               {SUGGESTIONS.map((suggestion) => (
                 <Button
@@ -189,6 +188,7 @@ export function AskPanel({
                     </p>
                   )}
                   {turn.bugReport && <AskBugReportCard report={turn.bugReport} />}
+                  {turn.privateReport && <AskPrivateReportCard />}
                   {turn.changeIds.map((changeId) => (
                     <AskChangeCard
                       key={changeId}

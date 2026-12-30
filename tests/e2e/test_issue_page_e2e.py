@@ -6,7 +6,7 @@ notices a route that was never registered, a nav link pointing at the old path, 
 403s because the mode toggle didn't actually reach the server.
 
 The flow asserted here is the one a maintainer talks someone through over chat, in order:
-open the page → switch the checks on → run one → copy the result.
+open the page → pick the problem, which switches the checks on → copy the result.
 """
 
 from __future__ import annotations
@@ -34,14 +34,21 @@ class TestGettingThere:
         )
 
 
-class TestTheChecksAreSwitchedOn:
-    def test_switching_on_reaches_the_server_and_unlocks_the_checks(self, page: Page, app: ShortlistApp):
+def pick(page: Page, problem: str) -> None:
+    """Pick a problem while the checks are off, and wait for the server to have switched them on."""
+    page.get_by_role("button", name=re.compile(problem, re.IGNORECASE)).click()
+    expect(page.get_by_text(re.compile("the checks are on for", re.IGNORECASE))).to_be_visible(timeout=20_000)
+
+
+class TestTheChecksSwitchOn:
+    def test_picking_a_problem_reaches_the_server_and_unlocks_the_checks(self, page: Page, app: ShortlistApp):
         """The mutation contract: the SPA must send the CSRF header, and the server must actually
         record the mode — a client-side-only toggle would light the UI up and then 403 every check."""
         page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
+        pick(page, "something went wrong")
 
-        expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
+        # Its own check answered, so nothing was asked before the mode was on.
+        expect(page.get_by_text(re.compile("in the recent log", re.IGNORECASE))).to_be_visible(timeout=20_000)
         # Health runs by itself once unlocked, and it only renders after a 200.
         expect(page.get_by_text(re.compile("plex server", re.IGNORECASE)).first).to_be_visible(timeout=20_000)
         assert app.api("GET", "/api/support/status").json()["enabled"] is True
@@ -52,10 +59,7 @@ class TestRunningACheck:
         """The whole loop in one test. The copy block is the deliverable — a maintainer reads that
         text and nothing else — so the page must show the SERVER's block, not one it rebuilt."""
         page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
-        expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
-
-        page.get_by_role("button", name=re.compile("keep seeing something", re.IGNORECASE)).click()
+        pick(page, "keep seeing something")
         page.get_by_label("Title").fill("Teacup")
         page.get_by_role("button", name=re.compile(r"^check$", re.IGNORECASE)).click()
 
@@ -68,9 +72,6 @@ class TestRunningACheck:
 
     def test_every_check_is_reachable_not_just_the_shortcuts(self, page: Page, app: ShortlistApp):
         page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
-        expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
-
         page.get_by_role("button", name=re.compile(r"show all \d+ checks", re.IGNORECASE)).click()
 
         expect(page.get_by_role("button", name=re.compile("ask plex directly", re.IGNORECASE))).to_be_visible()
@@ -82,7 +83,6 @@ class TestRunningACheck:
 class TestFilingTheReport:
     def test_the_bug_link_and_the_diagnostics_sit_together(self, page: Page, app: ShortlistApp):
         page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
         expect(page.get_by_text(re.compile("still stuck", re.IGNORECASE))).to_be_visible(timeout=20_000)
 
         report = page.get_by_role("link", name=re.compile("report a bug on github", re.IGNORECASE))
@@ -97,15 +97,27 @@ class TestFilingTheReport:
         expect(page.get_by_text(re.compile("library names, titles and plex usernames", re.IGNORECASE))).to_be_visible()
         expect(page.get_by_role("checkbox")).to_have_count(0)
 
+    def test_the_summary_can_be_copied_with_the_checks_still_off(self, page: Page, app: ShortlistApp):
+        """Someone sent here for a report presses one button. The server refuses the report until the mode is on."""
+        assert app.api("GET", "/api/support/status").json()["enabled"] is False
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.goto("/issue")
+        page.get_by_role("button", name=re.compile("copy the summary", re.IGNORECASE)).click()
+
+        expect(page.get_by_text(re.compile("paste it into the issue", re.IGNORECASE))).to_be_visible(timeout=20_000)
+        assert page.evaluate("navigator.clipboard.readText()").startswith("=== Shortlist support")
+        assert app.api("GET", "/api/support/status").json()["enabled"] is True
+
 
 class TestNoConsoleErrors:
     def test_the_page_runs_clean(self, page: Page, app: ShortlistApp):
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
-        # The page has finished reacting once the unlocked state shows and the network goes quiet.
-        expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
+        pick(page, "aren.t updating at all")
+        page.wait_for_load_state("networkidle")
+        page.get_by_role("button", name=re.compile("switch off", re.IGNORECASE)).click()
+        expect(page.get_by_text(re.compile("using one switches them on", re.IGNORECASE))).to_be_visible(timeout=20_000)
         page.wait_for_load_state("networkidle")
         assert not errors, errors
 
