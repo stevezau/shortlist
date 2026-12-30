@@ -2,7 +2,7 @@ import { hasUnsavedChanges, toInput } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
 import {
   FIELD_SETTING,
-  PICK_ORDER_LABELS,
+  pickOrderLabel,
   POPULAR_WINDOW_LABELS,
   popularWindow,
   SETTING_LABELS,
@@ -86,7 +86,7 @@ function describe(key: Key, input: CollectionInput): string | null {
     case "popular_days":
       return POPULAR_WINDOW_LABELS[popularWindow(input.popular_days)];
     case "pick_order":
-      return PICK_ORDER_LABELS[input.pick_order];
+      return pickOrderLabel(input);
     case "min_titles":
       return input.min_titles == null ? "Off" : `Fewer than ${input.min_titles} titles`;
     case "schedule":

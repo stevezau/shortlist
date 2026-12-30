@@ -298,8 +298,9 @@ AI writes it once, and nightly builds use no AI. For a row that changes by itsel
 To make one:
 
 1. Click **Add a row** and pick **AI row**.
-2. Under **What should this row be?**, write what you want, for example "slow-burn heist films". It is
-   not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
+2. Under **What should this row be?**, write what you want, for example "slow-burn heist films", or
+   start from an example.
+   The request is not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
 3. Choose the [name](#naming-an-ai-row) and who gets the row, then click **Write the list**. The AI proposes a
    theme: a name, rules, TMDB tags and genres, and about 60 named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
@@ -380,10 +381,11 @@ libraries already hold. It needs an AI provider and a model that can use tools. 
 
 To make one:
 
-1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days,
-   choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
-2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
-   fills in the request and the settings below it, and you can change any of them.
+1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days
+   (an example under the box can fill in both, with the settings that suit it), choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
+2. Under **What should this row do?**, check your request (10 to 2000 characters), or press **Examples** and pick one,
+   **Simple** or **Detailed**. An example fills in the request and the settings that go with it, and you can
+   change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
    **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
@@ -401,13 +403,19 @@ The settings:
   row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
   drops its list.
 - **New list every** is 1 to 90 days.
-- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles.
+- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press it to
+  open it. It opens by itself when something you switched on can't run.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](requests.md). **Find missing titles** has to be on.
-- **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
+- **AI use**: **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
   reply can hold several look-ups. Once a row has a list, the page shows what it used and what that comes to in
   a month.
 - **What the AI is told** shows the instructions sent before your request.
+
+**Rules for every list** holds the libraries, how many titles, the longest running time, release years, lowest
+rating and, on a list for each person, already-watched titles. The AI works inside these, and Shortlist refuses
+titles outside them. **Recent releases** is only a preference: your request wins if it says otherwise.
+**Order on Plex** sets who sorts the row and the order. **The AI’s order** keeps the order the AI chose.
 
 Under **Change something**, say what to do differently. It applies from the next list, and the last 10
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
@@ -416,8 +424,9 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
-is only offered titles inside the first three; a title TMDB has no rating for is kept. Newer titles is a
+The AI is told the row's years, running time, **Lowest rating** and **Recent releases** settings before it starts. It
+is only offered library titles inside the first three; a title with no known year, length or rating is kept. Titles it
+asks for are only checked against the years. **Recent releases** is a
 preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that

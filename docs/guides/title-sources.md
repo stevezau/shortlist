@@ -176,7 +176,7 @@ for one person, the row is for them only.
 <figure class="shot">
   <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1230" loading="lazy"
        alt="Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
-  <figcaption><strong>Library → Let AI pick</strong>, after a request for anyone.</figcaption>
+  <figcaption><strong>Let AI pick</strong> on the <strong>Library</strong> page, after a request for anyone.</figcaption>
 </figure>
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The

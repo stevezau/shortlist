@@ -96,6 +96,7 @@ import {
   namesASeed,
   needsPlexOrder,
   PICK_ORDER_OPTIONS,
+  pickOrderLabel,
   plexCanSort,
   renameProblem,
   rowKindOf,
@@ -718,9 +719,11 @@ export function RowEditor({
   const sections: RowSection[] = [
     ...(aiRow || agentRow ? [{ id: "ai", label: "AI row" }] : []),
     ...(agentRow ? [{ id: "try-it", label: "Try it" }] : []),
+    // An agent row's limits are rules for what the AI may pick, so they follow the request.
+    ...(agentRow ? [{ id: "what-goes-in", label: "Rules" }] : []),
     { id: "name-and-look", label: "Name & look" },
     { id: "who-gets-it", label: "Who gets it" },
-    { id: "what-goes-in", label: "What goes in" },
+    ...(agentRow ? [] : [{ id: "what-goes-in", label: "What goes in" }]),
     ...(aiRow ? [{ id: "try-it", label: "Try it" }] : []),
     { id: "schedule", label: "Schedule" },
     { id: "placement", label: "Placement" },
@@ -746,6 +749,181 @@ export function RowEditor({
         ...(isDefault ? ["the default row"] : []),
       ].join(", ")
     : "Not on Plex until you add it.";
+
+  const librariesAndSize = (
+    <>
+      {/* An AI row has no kind settings here, so the libraries open the card and take no dividing line. */}
+      {!trailerRow && (
+        <div data-setting="libraries" className={aiRow || agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
+          <LibraryPicker
+            divided={!aiRow && !agentRow && !finishedRow}
+            libraryKeys={input.library_keys}
+            media={input.media}
+            onChange={(next) =>
+              set({
+                ...next,
+                // A film row can never fire on an episode, so its events go with the media.
+                ...(next.media && next.media !== input.media
+                  ? { triggers: triggersForMedia(input.triggers, next.media) }
+                  : {}),
+                // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
+                // without anyone touching the flag. Its control is hidden then, and the API refuses
+                // that one combination — a save failing with no visible cause.
+                //
+                // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
+                // shows-only would silently switch the flag off when a row widened to "films and
+                // shows" — a combination both the API and the engine accept.
+                ...(next.media === "movie" ? { unstarted_only: false } : {}),
+              })
+            }
+          />
+          {input.library_keys.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Builds in {everyLibraryOfType}, including any you add to Plex later.
+            </p>
+          )}
+        </div>
+      )}
+
+      {shown.has("size") && (
+        <div data-setting="size" className="border-t pt-4">
+          <RowSizeField
+            value={input.size}
+            onChange={(size) => set({ size })}
+            max={maxRowSize(input)}
+            presets={maxRowSize(input) > ROW_SIZE_MAX ? [20, 50, 100, 200] : [15, 20, 30]}
+          />
+        </div>
+      )}
+    </>
+  );
+  const orderFields = (
+    <>
+      {shown.has("sorted_by") && (
+        <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
+          <Segmented
+            legend="Who sorts this row"
+            value={input.sorted_by}
+            onChange={(sorted_by) =>
+              // Only Plex can hide watched titles, and the API refuses the two together.
+              set({ sorted_by, ...(sorted_by === "plex" ? {} : { hide_watched: false }) })
+            }
+            options={SORTED_BY_OPTIONS}
+          />
+          <p className="text-sm text-muted-foreground">
+            {input.sorted_by === "plex"
+              ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
+              : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
+          </p>
+          {input.sorted_by === "plex" && !input.rewatch && (
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor="row-hide-watched">Hide titles each person has watched</Label>
+              <Switch
+                id="row-hide-watched"
+                checked={input.hide_watched}
+                onCheckedChange={(hide_watched) => set({ hide_watched })}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {shown.has("pick_order") && (
+        <div data-setting="pick_order" className="space-y-2 border-t pt-4">
+          <Segmented
+            legend="What order the titles appear in"
+            // No order is selected while Plex sorts a row set to one it cannot apply.
+            value={plexOrderMissing ? null : input.pick_order}
+            onChange={(pick_order) => set({ pick_order })}
+            options={PICK_ORDER_OPTIONS.map((option) => ({
+              ...option,
+              label: pickOrderLabel({ theme_mode: input.theme_mode, pick_order: option.value }),
+              disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
+            }))}
+          />
+          {plexOrderMissing ? (
+            <p role="alert" className="text-sm text-destructive-text">
+              Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {pickOrderHelp(
+                input.pick_order,
+                ratingLabel,
+                input.sorted_by,
+                agentRow,
+              )}
+            </p>
+          )}
+          {input.sorted_by === "plex" && (
+            <p className="text-sm text-muted-foreground">
+              The faded orders need Shortlist to sort the row.
+            </p>
+          )}
+          {/* The score to sort on is chosen HERE, not in Settings. "Highest rated" raises the
+            question "rated by whom?" at exactly this moment, and answering it by sending someone
+            to another screen is how the setting stayed undiscovered. It is still one server-wide
+            value, so the note says so rather than implying it is per-row. */}
+          {shown.has("rated_by") && (
+            <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
+              <Label htmlFor="row-rating-source">Rated by</Label>
+              <Select
+                id="row-rating-source"
+                value={ratingSource}
+                onChange={(e) =>
+                  saveSettings.mutate({
+                    "recommendations.rating_source": asRatingSource(e.target.value),
+                  })
+                }
+                disabled={saveSettings.isPending}
+                className="w-56"
+              >
+                {RATING_SOURCES.map((source) => (
+                  <option key={source} value={source}>
+                    {RATING_LABELS[source]}
+                  </option>
+                ))}
+              </Select>
+              {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
+              {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
+              {saveSettings.isError && <MutationAlert error={saveSettings.error} fallback="Couldn’t save the global rating source. Try again." className="text-xs" />}
+              <p className="text-xs text-muted-foreground">
+                {ratingSource === "tmdb"
+                  ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
+                  : `Scores come from MDBList (key in Settings → Connections). Without it, ${ratingLabel} rows use TMDB scores.`}{" "}
+                Global setting; saves immediately.
+                {" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="underline underline-offset-2">Global row defaults</Link>
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+    </>
+  );
+  const contentsFields = (
+    <RowContentsFields
+      rules={agentRow}
+      input={draft}
+      set={set}
+      shown={shown}
+      settings={settings.data}
+      fill={aiRow || agentRow ? "picked" : current.fill}
+      limitsNote={agentRow ? "These apply from the next list." : null}
+      takeTurns={
+        current.fill === "again" && (
+          <TakeTurns
+            fill="again"
+            input={draft}
+            set={set}
+            ctx={kindCtx}
+            shown={shown}
+            hidden={hidden}
+            settings={settings.data}
+          />
+        )
+      }
+    />
+  );
 
   return (
     <div className="w-full space-y-6">
@@ -838,6 +1016,22 @@ export function RowEditor({
                 onScope={pickScope}
                 onUnfinished={onUnfinished}
               />
+            )}
+
+            {agentRow && (
+              <EditorSection
+                id="what-goes-in"
+                title="Rules for every list"
+                description="The AI works inside these, and Shortlist refuses titles outside them. You can also write rules in the request."
+              >
+                {librariesAndSize}
+                {/* Under their own headings here, not gathered into "Server defaults" at the foot. */}
+                <OverridesTarget.Provider value={null}>{contentsFields}</OverridesTarget.Provider>
+                <div className="space-y-4 border-t pt-4 [&>h3+div]:border-t-0 [&>h3+div]:pt-0">
+                  <h3 className="text-sm font-semibold">Order on Plex</h3>
+                  {orderFields}
+                </div>
+              </EditorSection>
             )}
 
             {aiRow && (
@@ -997,238 +1191,81 @@ export function RowEditor({
               </div>
             </EditorSection>
 
-            <EditorSection
-              id="what-goes-in"
-              title="What goes in"
-            >
-              {/* First: the kind decides every setting after it. Folded to its one line,
-                  because the kinds with their descriptions are a page of their own. */}
-              {agentRow || aiRow ? null : trailerRow ? (
-                <>
-                  <RowBuildPicker
-                    value={input.build}
-                    onChange={pickBuild}
-                    sharedDisabledReason="A “Titles to ask for” row is built for each person."
-                    seasonal={false}
-                  />
-                  <RowTrailerNote settings={settings.data} />
-                </>
-              ) : finishedRow ? (
-                <RowFinishedFields input={draft} set={set} />
-              ) : (
-                <>
-                  <RowBuildPicker value={input.build} onChange={pickBuild} sharedDisabledReason={disabledKindReason("popular")} seasonal={isSeasonal} />
-                  <details data-setting="kind" className="group">
-                    <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0">
-                        <span className="block font-medium">Kind of row: {kindTitle(current)}</span>
-                        <span className="block text-sm text-muted-foreground">{KIND_META[current.kind].description}</span>
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
-                        Change kind of row…
-                      </span>
-                    </summary>
-                    <div className="pt-4">
-                      <RowKindPicker
-                        value={current.kind}
-                        build={input.build}
-                        onChange={pickKind}
-                        // The row's own kind is never disabled, even before the season list loads.
-                        disabledReason={disabledKindReason}
-                      />
-                    </div>
-                  </details>
-
-                  <div className="space-y-4 border-t pt-4 empty:hidden has-[>section:only-child]:border-t-0 has-[>section:only-child]:pt-0">
-                    <RowKindSettings
-                      choice={current}
-                      onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
-                      input={draft}
-                      set={set}
-                      ctx={kindCtx}
-                      shown={shown}
-                      hidden={hidden}
-                      settings={settings.data}
-                      users={users}
-                      savedRow={collection ? { id: collection.id, seasons: collection.seasons ?? [] } : null}
-                      // Only while the form still matches what is saved: the status describes the SAVED row.
-                      seasonStatus={
-                        collection &&
-                        JSON.stringify(collection.seasons ?? []) === JSON.stringify(input.seasons) &&
-                        collection.season_lead_days === input.season_lead_days &&
-                        collection.season_after_days === input.season_after_days
-                          ? (collection.season_status ?? null)
-                          : null
-                      }
+            {!agentRow && (
+              <EditorSection
+                id="what-goes-in"
+                title="What goes in"
+              >
+                {/* First: the kind decides every setting after it. Folded to its one line,
+                    because the kinds with their descriptions are a page of their own. */}
+                {aiRow ? null : trailerRow ? (
+                  <>
+                    <RowBuildPicker
+                      value={input.build}
+                      onChange={pickBuild}
+                      sharedDisabledReason="A “Titles to ask for” row is built for each person."
+                      seasonal={false}
                     />
-                  </div>
-                </>
-              )}
+                    <RowTrailerNote settings={settings.data} />
+                  </>
+                ) : finishedRow ? (
+                  <RowFinishedFields input={draft} set={set} />
+                ) : (
+                  <>
+                    <RowBuildPicker value={input.build} onChange={pickBuild} sharedDisabledReason={disabledKindReason("popular")} seasonal={isSeasonal} />
+                    <details data-setting="kind" className="group">
+                      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0">
+                          <span className="block font-medium">Kind of row: {kindTitle(current)}</span>
+                          <span className="block text-sm text-muted-foreground">{KIND_META[current.kind].description}</span>
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
+                          Change kind of row…
+                        </span>
+                      </summary>
+                      <div className="pt-4">
+                        <RowKindPicker
+                          value={current.kind}
+                          build={input.build}
+                          onChange={pickKind}
+                          // The row's own kind is never disabled, even before the season list loads.
+                          disabledReason={disabledKindReason}
+                        />
+                      </div>
+                    </details>
 
-              {/* An AI row has no kind settings here, so the libraries open the card and take no dividing line. */}
-              {!trailerRow && (
-                <div data-setting="libraries" className={aiRow || agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
-                  <LibraryPicker
-                    divided={!aiRow && !agentRow && !finishedRow}
-                    libraryKeys={input.library_keys}
-                    media={input.media}
-                    onChange={(next) =>
-                      set({
-                        ...next,
-                        // A film row can never fire on an episode, so its events go with the media.
-                        ...(next.media && next.media !== input.media
-                          ? { triggers: triggersForMedia(input.triggers, next.media) }
-                          : {}),
-                        // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
-                        // without anyone touching the flag. Its control is hidden then, and the API refuses
-                        // that one combination — a save failing with no visible cause.
-                        //
-                        // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
-                        // shows-only would silently switch the flag off when a row widened to "films and
-                        // shows" — a combination both the API and the engine accept.
-                        ...(next.media === "movie" ? { unstarted_only: false } : {}),
-                      })
-                    }
-                  />
-                  {input.library_keys.length === 0 && (
-                    <p className="text-sm text-muted-foreground">
-                      Builds in {everyLibraryOfType}, including any you add to Plex later.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {shown.has("size") && (
-                <div data-setting="size" className="border-t pt-4">
-                  <RowSizeField
-                    value={input.size}
-                    onChange={(size) => set({ size })}
-                    max={maxRowSize(input)}
-                    presets={maxRowSize(input) > ROW_SIZE_MAX ? [20, 50, 100, 200] : [15, 20, 30]}
-                  />
-                </div>
-              )}
-              {shown.has("sorted_by") && (
-                <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
-                  <Segmented
-                    legend="Who sorts this row"
-                    value={input.sorted_by}
-                    onChange={(sorted_by) =>
-                      // Only Plex can hide watched titles, and the API refuses the two together.
-                      set({ sorted_by, ...(sorted_by === "plex" ? {} : { hide_watched: false }) })
-                    }
-                    options={SORTED_BY_OPTIONS}
-                  />
-                  <p className="text-sm text-muted-foreground">
-                    {input.sorted_by === "plex"
-                      ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
-                      : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
-                  </p>
-                  {input.sorted_by === "plex" && !input.rewatch && (
-                    <div className="flex items-center justify-between gap-4">
-                      <Label htmlFor="row-hide-watched">Hide titles each person has watched</Label>
-                      <Switch
-                        id="row-hide-watched"
-                        checked={input.hide_watched}
-                        onCheckedChange={(hide_watched) => set({ hide_watched })}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-              {shown.has("pick_order") && (
-                <div data-setting="pick_order" className="space-y-2 border-t pt-4">
-                  <Segmented
-                    legend="What order the titles appear in"
-                    // No order is selected while Plex sorts a row set to one it cannot apply.
-                    value={plexOrderMissing ? null : input.pick_order}
-                    onChange={(pick_order) => set({ pick_order })}
-                    options={PICK_ORDER_OPTIONS.map((option) => ({
-                      ...option,
-                      disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
-                    }))}
-                  />
-                  {plexOrderMissing ? (
-                    <p role="alert" className="text-sm text-destructive-text">
-                      Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
-                    </p>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {pickOrderHelp(
-                        input.pick_order,
-                        ratingLabel,
-                        input.sorted_by,
-                        agentRow,
-                      )}
-                    </p>
-                  )}
-                  {input.sorted_by === "plex" && (
-                    <p className="text-sm text-muted-foreground">
-                      The faded orders need Shortlist to sort the row.
-                    </p>
-                  )}
-                  {/* The score to sort on is chosen HERE, not in Settings. "Highest rated" raises the
-                    question "rated by whom?" at exactly this moment, and answering it by sending someone
-                    to another screen is how the setting stayed undiscovered. It is still one server-wide
-                    value, so the note says so rather than implying it is per-row. */}
-                  {shown.has("rated_by") && (
-                    <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
-                      <Label htmlFor="row-rating-source">Rated by</Label>
-                      <Select
-                        id="row-rating-source"
-                        value={ratingSource}
-                        onChange={(e) =>
-                          saveSettings.mutate({
-                            "recommendations.rating_source": asRatingSource(e.target.value),
-                          })
+                    <div className="space-y-4 border-t pt-4 empty:hidden has-[>section:only-child]:border-t-0 has-[>section:only-child]:pt-0">
+                      <RowKindSettings
+                        choice={current}
+                        onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
+                        input={draft}
+                        set={set}
+                        ctx={kindCtx}
+                        shown={shown}
+                        hidden={hidden}
+                        settings={settings.data}
+                        users={users}
+                        savedRow={collection ? { id: collection.id, seasons: collection.seasons ?? [] } : null}
+                        // Only while the form still matches what is saved: the status describes the SAVED row.
+                        seasonStatus={
+                          collection &&
+                          JSON.stringify(collection.seasons ?? []) === JSON.stringify(input.seasons) &&
+                          collection.season_lead_days === input.season_lead_days &&
+                          collection.season_after_days === input.season_after_days
+                            ? (collection.season_status ?? null)
+                            : null
                         }
-                        disabled={saveSettings.isPending}
-                        className="w-56"
-                      >
-                        {RATING_SOURCES.map((source) => (
-                          <option key={source} value={source}>
-                            {RATING_LABELS[source]}
-                          </option>
-                        ))}
-                      </Select>
-                      {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
-                      {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
-                      {saveSettings.isError && <MutationAlert error={saveSettings.error} fallback="Couldn’t save the global rating source. Try again." className="text-xs" />}
-                      <p className="text-xs text-muted-foreground">
-                        {ratingSource === "tmdb"
-                          ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
-                          : `Scores come from MDBList (key in Settings → Connections). Without it, ${ratingLabel} rows use TMDB scores.`}{" "}
-                        Global setting; saves immediately.
-                        {" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="underline underline-offset-2">Global row defaults</Link>
-                      </p>
+                      />
                     </div>
-                  )}
-                </div>
-              )}
+                  </>
+                )}
 
-              <RowContentsFields
-                input={draft}
-                set={set}
-                shown={shown}
-                settings={settings.data}
-                fill={aiRow || agentRow ? "picked" : current.fill}
-                limitsNote={agentRow ? "These apply from the next list." : null}
-                takeTurns={
-                  current.fill === "again" && (
-                    <TakeTurns
-                      fill="again"
-                      input={draft}
-                      set={set}
-                      ctx={kindCtx}
-                      shown={shown}
-                      hidden={hidden}
-                      settings={settings.data}
-                    />
-                  )
-                }
-              />
-              <OverridesList onTarget={setOverridesList} />
-            </EditorSection>
+                {librariesAndSize}
+                {orderFields}
+                {contentsFields}
+                <OverridesList onTarget={setOverridesList} />
+              </EditorSection>
+            )}
 
             {aiRow && (
               <EditorSection
