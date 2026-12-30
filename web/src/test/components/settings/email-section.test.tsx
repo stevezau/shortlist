@@ -43,7 +43,7 @@ const status = (watchlist_mode: string) => ({
 
 const READY = { "requests.enabled": true, "requests.watchlist_mode": "wait" };
 
-function show(tab = "ask", audience = "chosen", settings: Settings = READY) {
+function show(tab = "requests#email", audience = "chosen", settings: Settings = READY) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -74,7 +74,7 @@ beforeEach(() => {
   patchUser.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Requests from people, Email", () => {
+describe("Settings, Requests, Email", () => {
   it("shows what the chosen person gets and says who has no address", async () => {
     show();
     expect(await screen.findByRole("heading", { name: "What Alex gets" })).toBeVisible();
@@ -98,7 +98,7 @@ describe("Settings, Requests from people, Email", () => {
 
   it("under Everyone starts people ticked, and unticking one saves them as never", async () => {
     getEmailStatus.mockResolvedValue(three());
-    show("ask", "everyone");
+    show("requests#email", "everyone");
 
     const sam = await screen.findByRole("checkbox", { name: /Sam/ });
     expect(sam).toBeChecked();
@@ -167,9 +167,9 @@ describe("Settings, Requests from people, Email", () => {
 
   it.each([
     [{ "requests.enabled": false, "requests.watchlist_mode": "wait" }, "Turn on Find missing titles first", "/settings/requests#requests"],
-    [{ "requests.enabled": true, "requests.watchlist_mode": "off" }, "First choose what happens under Watchlist requests", "/settings/ask#watchlist-requests"],
+    [{ "requests.enabled": true, "requests.watchlist_mode": "off" }, "First choose what happens under Watchlist requests", "/settings/requests#watchlist-requests"],
   ])("names the one thing to switch on before the email can be", async (settings, words, to) => {
-    show("ask", "chosen", settings);
+    show("requests#email", "chosen", settings);
     expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", to);
     expect(screen.getByRole("switch", { name: "Send people the email" })).toBeDisabled();
   });

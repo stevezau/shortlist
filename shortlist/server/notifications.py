@@ -936,14 +936,14 @@ def _requests_found_nothing(session: Session) -> dict | None:
         body = (
             f"{opening} got through {examined} of {pool} checks before running out of "
             "rating lookups, and none of those cleared your minimum rating. "
-            "Raise how many to auto-request per run so each run looks further, or lower the minimum."
+            "Raise Most in one run under Which titles so each run looks further, or lower the minimum."
         )
     return {
         "id": f"requests-none-qualified-{latest.ts.date().isoformat()}",
         "severity": "warning",
         "title": "Nothing is being requested",
         "body": body,
-        "action_url": "/settings#requests",
+        "action_url": "/settings#request-titles",
         "action_label": "Requests settings",
         "dismissable": True,
     }

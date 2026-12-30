@@ -120,17 +120,44 @@ export function SectionsWithJumps({
   sections: readonly { id: string; label: string }[];
   children: ReactNode;
 }) {
-  const { hash, search } = useLocation();
-  const navigate = useNavigate();
+  const { hash } = useLocation();
   const ids = sections.map((section) => section.id);
   const fromHash = hash.slice(1);
   // The section being read, even when the address still names a previously clicked anchor.
   const active = useScrollSpy(ids, settingsReadingLine, ids.includes(fromHash) ? fromHash : ids[0]);
   return (
+    <WithMenu tab={tab} label={label} prefix="Jump to:" sections={sections} active={active}>
+      <div className="min-w-0 space-y-10">{children}</div>
+    </WithMenu>
+  );
+}
+
+/**
+ * A menu beside (or, on a phone, a select above) the content, each entry an anchor on a tab. `active` is the entry
+ * marked as current; `note` is a short state shown at the right of a desktop entry.
+ */
+export function WithMenu({
+  tab,
+  label,
+  prefix,
+  sections,
+  active,
+  children,
+}: {
+  tab: SettingsTab;
+  label: string;
+  prefix: string;
+  sections: readonly { id: string; label: string; note?: string }[];
+  active: string;
+  children: ReactNode;
+}) {
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  return (
       <div className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8">
         <div className="sticky top-14 z-10 -mx-4 mb-6 border-b bg-background px-4 py-2 md:top-6 md:mx-0 md:mb-0 md:self-start md:border-0 md:bg-transparent md:p-0">
           <label className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm md:hidden">
-            <span className="shrink-0 text-muted-foreground">Jump to:</span>
+            <span className="shrink-0 text-muted-foreground">{prefix}</span>
             <Select
               aria-label={label}
               value={active}
@@ -154,17 +181,18 @@ export function SectionsWithJumps({
                   to={{ pathname: `/settings/${tab}`, search, hash: `#${section.id}` }}
                   aria-current={current ? "true" : undefined}
                   className={cn(
-                    "rounded-md border px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     current ? cn(selectedClass, "font-medium shadow-selected-y") : cn(unselectedClass, "border-transparent bg-transparent"),
                   )}
                 >
-                  {section.label}
+                  <span>{section.label}</span>
+                  {section.note && <span className="text-xs text-muted-foreground">{section.note}</span>}
                 </Link>
               );
             })}
           </nav>
         </div>
-        <div className="min-w-0 space-y-10">{children}</div>
+        <div className="min-w-0">{children}</div>
       </div>
   );
 }
@@ -190,7 +218,8 @@ export function SettingsSection({
     <section id={id} aria-labelledby={`${id}-title`} {...settingContainer(cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className))}>
       <div className="space-y-1">
         <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
-          <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">
+          {/* Focusable so a control that removes itself can hand the keyboard to the section it opens. */}
+          <h2 id={`${id}-title`} tabIndex={-1} className="rounded-sm text-lg font-semibold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {title}
           </h2>
         </TitleLine>

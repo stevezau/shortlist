@@ -667,7 +667,7 @@ def test_capture_trailer_settings_screenshot(
     folders = {"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/clips/films"}
     app.put_settings({**folders, "requests.enabled": True, "requests.watchlist_mode": "send_all"})
 
-    shot_page.goto("/settings/ask")
+    shot_page.goto("/settings/requests#trailers")
     shot_page.locator("#trailers").get_by_text("Set it up", exact=True).click()
     shot_page.locator("#trailers").get_by_role("button", name="Check").click()
     expect(shot_page.get_by_text("Films: ready")).to_be_visible()

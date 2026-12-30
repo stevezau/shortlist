@@ -42,7 +42,7 @@ const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
 
 const SAVED = { "trailers.movie_path": "/trailers", "trailers.movie_plex_path": "/data/trailers", "trailers.max_titles": 100 };
 
-function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/ask") {
+function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/requests#trailers") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -59,7 +59,7 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Requests from people, Row in Plex", () => {
+describe("Settings, Requests, Row in Plex", () => {
   it("saves only what changed, trimmed, and lets nothing run on unsaved folders", async () => {
     show();
     const folder = screen.getByLabelText("Folder for TV clips, as Shortlist sees it");
@@ -163,10 +163,10 @@ describe("the trailer row’s note", () => {
     [
       { "requests.enabled": true },
       "First choose what happens under Watchlist requests",
-      "/settings/ask#watchlist-requests",
+      "/settings/requests#watchlist-requests",
     ],
-    [on, "Set up the clip folders first", "/settings/ask#trailers"],
-    [{ ...on, ...SAVED }, "Row in Plex settings", "/settings/ask#trailers"],
+    [on, "Set up the clip folders first", "/settings/requests#trailers"],
+    [{ ...on, ...SAVED }, "Row in Plex settings", "/settings/requests#trailers"],
   ])("names the next step for %j", (settings, words, to) => {
     show(<RowTrailerNote settings={settings} />);
     expect(screen.getAllByRole("link")).toHaveLength(1);
@@ -174,7 +174,7 @@ describe("the trailer row’s note", () => {
   });
 });
 
-describe("Settings, Requests from people, Row in Plex with nothing prepared", () => {
+describe("Settings, Requests, Row in Plex with nothing prepared", () => {
   it.each([
     [
       false,

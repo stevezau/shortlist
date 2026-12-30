@@ -100,6 +100,8 @@ it("leaves keyboard focus on the setting once its button is gone", async () => {
 
   const reset = await screen.findByRole("button", { name: "Reset Titles refresh every to 8 days" });
   const setting = reset.closest("[data-setting]");
+  // Focusable before this, a browser would outline the whole setting for an address that names it.
+  expect(setting).not.toHaveAttribute("tabindex");
   reset.focus();
   await userEvent.keyboard("{Enter}");
 

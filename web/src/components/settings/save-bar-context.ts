@@ -13,8 +13,7 @@ export const SaveStatesContext = createContext<{ states: Record<string, SaveStat
 /**
  * Report a section's save state to the tab's save bar.
  *
- * @returns True when a save bar is listening. A form that can render outside one (the request
- *   settings) shows its own readout when this is false.
+ * @returns True when a save bar is listening.
  */
 export function useSaveBarReport(id: string, state: AutosavedSettings): boolean {
   const report = useContext(SaveBarContext);

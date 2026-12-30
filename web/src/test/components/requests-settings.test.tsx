@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
-import { RequestsSettings } from "@/components/requests-settings";
+import { BasicsPage } from "@/components/settings/requests/basics-page";
+import { DownloadsPage } from "@/components/settings/requests/downloads-page";
+import { RequestsTab } from "@/components/settings/requests/requests-tab";
+import { TitlesPage } from "@/components/settings/requests/titles-page";
+import { useRequestsForm } from "@/components/settings/requests/use-requests-form";
+import { useWatchlistForm } from "@/components/settings/requests/use-watchlist-form";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
@@ -54,8 +59,13 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
     getTmdbTags: () => Promise.resolve([]),
     getTmdbCompanies: () => Promise.resolve([]),
+    getTrailerStatus: () => Promise.resolve({ rows: 0 }),
   },
 }));
+
+// The tab's other two pages have their own tests.
+vi.mock("@/components/settings/email-section", () => ({ EmailSection: () => null }));
+vi.mock("@/components/settings/trailers-section", () => ({ TrailersSection: () => null }));
 
 /** Requests on, judging by IMDb, with an MDBList key already saved (the key lives in Connections now). */
 const WITH_SAVED_MDBLIST_KEY: Settings = {
@@ -64,13 +74,26 @@ const WITH_SAVED_MDBLIST_KEY: Settings = {
   "requests.mdblist.apikey": "•••••", // a saved secret always reads back redacted
 };
 
+/** The three pages the one autosave form is spread over, all on screen at once. */
+function FormPages({ settings }: { settings: Settings }) {
+  const requests = useRequestsForm(settings);
+  const watchlist = useWatchlistForm(settings);
+  return (
+    <>
+      <BasicsPage settings={settings} requests={requests} watchlist={watchlist} />
+      <TitlesPage requests={requests} />
+      <DownloadsPage requests={requests} />
+    </>
+  );
+}
+
 function renderPanel(settings: Settings = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><RequestsSettings settings={settings} /></MemoryRouter>
+      <MemoryRouter><FormPages settings={settings} /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -184,8 +207,8 @@ describe("RequestsSettings", () => {
 
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    await screen.findByText("Approval");
-    expect(screen.queryByText(/Don.t request these automatically/i)).toBeNull();
+    await screen.findByText("When Shortlist finds a title");
+    expect(screen.queryByText("Always ask me about these")).toBeNull();
   });
 
   it("saves the tag-by-person switch, off unless the owner turns it on", async () => {
@@ -437,9 +460,7 @@ describe("RequestsSettings", () => {
 
   it("teaches the auto-send choice before the guardrails it sits on top of", async () => {
     renderPanel({ "requests.enabled": true });
-    const autoSend = await screen.findByText(
-      "Approval",
-    );
+    const autoSend = await screen.findByText("When Shortlist finds a title");
     const guardrails = screen.getByText("Rules for every request");
     // DOCUMENT_POSITION_FOLLOWING (4): guardrails come AFTER the auto-send fieldset. Read the other
     // way round, "Minimum rating 7" looked like the bar for requesting at all.
@@ -452,15 +473,15 @@ describe("RequestsSettings", () => {
   it.each([20, 0])("shows a per-run cap of %d, which is none of the chips", async (cap) => {
     renderPanel({ "requests.enabled": true, "requests.max_per_run": cap });
 
-    expect(await screen.findByLabelText("Most to send automatically in one run (custom value)")).toHaveValue(cap);
+    expect(await screen.findByLabelText("Most in one run (custom value)")).toHaveValue(cap);
   });
 
   it("saves a typed per-run cap once, when it is finished", async () => {
     renderPanel({ "requests.enabled": true, "requests.max_per_run": 5 });
-    const caps = await screen.findByRole("group", { name: "Most to send automatically in one run" });
+    const caps = await screen.findByRole("group", { name: "Most in one run" });
 
     await userEvent.click(within(caps).getByRole("button", { name: "Custom…" }));
-    const box = within(caps).getByLabelText("Most to send automatically in one run (custom value)");
+    const box = within(caps).getByLabelText("Most in one run (custom value)");
     await userEvent.clear(box);
     await userEvent.type(box, "20{Enter}");
 
@@ -474,14 +495,14 @@ describe("RequestsSettings", () => {
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
     expect(await screen.findByText("Rules for every request")).toBeTruthy();
     expect(
-      screen.queryByText(/Most to send automatically in one run/i),
+      screen.queryByText("Most in one run"),
     ).toBeNull();
 
     await userEvent.click(
-      screen.getByLabelText(/Send the strongest titles automatically/i),
+      screen.getByRole("radio", { name: /Request the strongest ones/ }),
     );
     expect(
-      screen.getByText(/Most to send automatically in one run/i),
+      screen.getByText("Most in one run"),
     ).toBeTruthy();
   });
 
@@ -830,7 +851,7 @@ describe("RequestsSettings", () => {
         "requests.overseerr.request_as_user_id": 4,
       });
       expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/Turn on automatic sending and match its numbers to your rules/)).toBeTruthy();
+      expect(screen.getByText(/Choose to request the strongest ones and match those numbers to your rules/)).toBeTruthy();
     });
 
     it("stays quiet about the trap when there is only one gate", async () => {
@@ -916,27 +937,31 @@ function CurrentSettingsLocation() {
   return <output aria-label="Current settings URL">{location.pathname}{location.search}{location.hash}</output>;
 }
 
-const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; index: number; connectedMdblist?: boolean; connectedSonarr?: boolean }[] = [
-  { label: "Arr missing-connection prompt", target: "arr", button: "Go to Connections", index: 0 },
-  { label: "Radarr setup beside a connected Sonarr", target: "arr", button: "Go to Connections", index: 0, connectedSonarr: true },
-  { label: "Overseerr missing-connection prompt", target: "overseerr", button: "Go to Connections", index: 0 },
-  { label: "MDBList setup", target: "arr", button: "Set up MDBList in Connections", index: 0 },
-  { label: "existing MDBList connection", target: "arr", button: "Connections", index: 0, connectedMdblist: true },
+const CONNECTION_SHORTCUTS: { label: string; hash: string; target: string; button: string; index: number; connectedMdblist?: boolean; connectedSonarr?: boolean }[] = [
+  { label: "Arr missing-connection prompt", hash: "#requests", target: "arr", button: "Go to Connections", index: 0 },
+  { label: "Radarr setup beside a connected Sonarr", hash: "#request-filing", target: "arr", button: "Go to Connections", index: 0, connectedSonarr: true },
+  { label: "Overseerr missing-connection prompt", hash: "#requests", target: "overseerr", button: "Go to Connections", index: 0 },
+  { label: "MDBList setup", hash: "#request-min-rating", target: "arr", button: "Set up MDBList in Connections", index: 0 },
+  { label: "existing MDBList connection", hash: "#request-min-rating", target: "arr", button: "Connections", index: 0, connectedMdblist: true },
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist, connectedSonarr }) => {
+  afterEach(() => localStorage.clear());
+
+  it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ hash, target, button, index, connectedMdblist, connectedSonarr }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",
       ...(connectedMdblist ? { "requests.mdblist.apikey": "•••••" } : {}),
       ...(connectedSonarr ? { "requests.sonarr.url": "http://sonarr:8989", "requests.sonarr.apikey": "•••••" } : {}) };
-    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/settings/requests?view=sections#requests"]}>
+    // Coming back by the tab opens Basics once the intro has been read.
+    localStorage.setItem("shortlist.requests.intro-read", "1");
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/settings/requests?view=sections${hash}`]}>
       <CurrentSettingsLocation />
       <Routes>
-        <Route path="/settings/:tab?" element={<SettingsTabs content={{ connections: <p>Connection controls</p>, requests: <section id="requests"><RequestsSettings settings={settings} /></section>, system: null }} />} />
+        <Route path="/settings/:tab?" element={<SettingsTabs content={{ connections: <p>Connection controls</p>, requests: <RequestsTab settings={settings} />, system: null }} />} />
       </Routes>
     </MemoryRouter></QueryClientProvider>);
-    const provider = screen.getByRole("button", { name: target === "overseerr" ? "Overseerr / Jellyseerr" : "Radarr & Sonarr" });
+    const provider = screen.getByRole("button", { name: target === "overseerr" ? "Overseerr / Jellyseerr" : "Radarr & Sonarr", hidden: true });
     await userEvent.click(screen.getAllByRole("button", { name: button })[index]!);
     await waitFor(() => expect(screen.getByLabelText("Current settings URL")).toHaveTextContent("/settings/connections?view=sections#connections"));
     expect(screen.getByText("Connection controls")).toBeVisible();

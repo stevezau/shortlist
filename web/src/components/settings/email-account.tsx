@@ -447,7 +447,7 @@ function ProviderTiles({
   );
 }
 
-/** Settings, Requests from people, Email, "Send from": the connected account, or the way to connect one. */
+/** Settings, Requests, Email, "Send from": the connected account, or the way to connect one. */
 export function EmailAccount({
   settings,
   status,

@@ -34,7 +34,7 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     add_missing_pick(app, "sarah", 990001, "Far Away")
 
     # 1. The settings: the folders, then the check that sets the empty folder up.
-    page.goto("/settings/ask")
+    page.goto("/settings/requests#trailers")
     section = page.locator("#trailers")
     section.get_by_text("Set it up", exact=True).click()
     section.get_by_label("Folder for film clips, as Shortlist sees it").fill(str(trailer_library))
@@ -54,7 +54,7 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     row = next(c for c in app.api_ok("GET", "/api/collections").json() if c["trailer_row"])
 
     # 3. Preparing writes the clip, which the fake server scans into its library.
-    page.goto("/settings/ask")
+    page.goto("/settings/requests#trailers")
     page.locator("#trailers").get_by_role("button", name="Make the clips now").click()
     expect(page.get_by_text("Clips made: 1 for films, 0 for TV.")).to_be_visible(timeout=60_000)
     assert len(list(trailer_library.rglob("*.mp4"))) == 1

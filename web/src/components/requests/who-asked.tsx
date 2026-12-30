@@ -124,8 +124,8 @@ function Nobody({ watchlistsOff, ever }: { watchlistsOff: boolean; ever: boolean
       {watchlistsOff ? (
         <>
           Shortlist isn’t reading Watchlists. Turn on Watchlist requests in{" "}
-          <Link to="/settings/ask#watchlist-requests" className="text-foreground underline underline-offset-4">
-            Settings, Requests from people
+          <Link to="/settings/requests#watchlist-requests" className="text-foreground underline underline-offset-4">
+            Settings, Requests, Basics
           </Link>
           .
         </>

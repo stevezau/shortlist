@@ -77,7 +77,7 @@ default. Its request limits and approval rules apply. If you already run it, loo
 Home screen picked from what they've watched. It can also show people titles your server doesn't have, in Plex or in an
 email, and treat adding one to their Watchlist as asking for it.
 
-Turn on **Find missing titles**, then choose what happens under **Settings → Requests from people → Watchlist requests**.
+Turn on **Find missing titles**, then choose what happens under **Settings → Requests → Basics**.
 A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
 [Titles from Plex Watchlists](guides/requests.md#titles-from-plex-watchlists) has the details.
 

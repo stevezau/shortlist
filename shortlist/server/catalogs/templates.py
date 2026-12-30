@@ -336,7 +336,8 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex", "TMDB"),
         "prerequisites": (
-            "Watchlist requests switched on, and a clip library set up, both under Settings, Requests from people.",
+            "Watchlist requests switched on under Settings, Requests, Basics, "
+            "and a clip library set up under Settings, Requests, Row in Plex.",
         ),
         "audience_behavior": _ONE_ROW_EACH,
     },
