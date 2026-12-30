@@ -122,6 +122,23 @@ def test_a_cancelled_run_stops_waiting(clock):
     held.release()
 
 
+def test_a_plan_changed_as_its_program_comes_free_is_not_asked(clock):
+    held = take_turn(PROGRAM)
+    looks: list[bool] = []
+
+    def still_wanted() -> bool:
+        looks.append(not looks)
+        if looks == [True]:
+            # The owner picks another AI right after this look, and the program is free before the next one.
+            held.release()
+        return looks[-1]
+
+    caller = Caller([], "run", still_wanted=still_wanted)
+
+    assert caller.done() == "Your Claude plan changed while this waited. Try again."
+    take_turn(PROGRAM).release()
+
+
 def test_asking_again_on_the_thread_that_has_the_turn_fails_at_once(clock):
     held = take_turn(PROGRAM)
 
