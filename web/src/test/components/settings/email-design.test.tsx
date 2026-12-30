@@ -44,6 +44,7 @@ function show(imageVersion: string | null = null, buttonColor = "") {
         }}
         imageVersion={imageVersion}
         onImageChanged={onImageChanged}
+        onMode={(mode) => setForm((current) => ({ ...current, templateMode: mode }))}
       />
     );
   }

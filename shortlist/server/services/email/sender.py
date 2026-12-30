@@ -32,7 +32,7 @@ from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.email import account, image, microsoft, mix, providers, transport
+from shortlist.server.services.email import account, image, microsoft, mix, providers, template, transport
 from shortlist.server.services.email.message import (
     STANDARD_WATCH_BUTTON,
     Design,
@@ -165,6 +165,9 @@ class EmailConfig:
     ask_button: str = ""
     #: ``email.skip_quiet``.
     skip_quiet: bool = False
+    #: ``email.template_mode`` and ``email.template``: "own" draws the HTML from the owner's template.
+    template_mode: str = "standard"
+    template: str = ""
 
     @property
     def only(self) -> MediaType | None:
@@ -315,6 +318,8 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         ask_heading=str(get("email.ask_heading") or ""),
         ask_button=str(get("email.ask_button") or ""),
         skip_quiet=bool(get("email.skip_quiet")),
+        template_mode=str(get("email.template_mode")),
+        template=str(get("email.template") or ""),
     )
 
 
@@ -762,6 +767,9 @@ class _Counts:
     not_prepared: int = 0
     partly_refused: int = 0
     quiet: int = 0
+    #: Sent in the standard look because the owner's template could not be filled in, and why.
+    standard_instead: int = 0
+    template_problem: str = ""
 
 
 def run_email(state: State, *, dry_run: bool = False, by_hand: ByHand | None = None) -> dict:
@@ -832,7 +840,7 @@ def _quiet(session: Session, last_on: Mapping[int, str], wanted: Collection[int]
     return {user for user in known if days.get(user, "") < last_on[user]}
 
 
-def _design(state: State, cfg: EmailConfig) -> Design:
+def design_of(state: State, cfg: EmailConfig) -> Design:
     """How the email looks now, with its image as it is in the config folder."""
     return Design(
         cfg.style,
@@ -875,6 +883,55 @@ def _words(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], re
     )
 
 
+def _own_html(
+    cfg: EmailConfig,
+    server: str,
+    name: str,
+    words: Words,
+    titles: list[MailTitle],
+    ready: list[MailTitle],
+    *,
+    stop_url: str,
+    design: Design,
+    image_src: str,
+    poster_src: Callable[[MailTitle], str],
+    imdb_href: Callable[[MailTitle], str],
+    on_stop_line_added: Callable[[], None] | None = None,
+) -> str:
+    """One person's email from the owner's own template, for a message and for the preview alike.
+
+    Raises:
+        template.TemplateProblem: There is no template, it is not allowed, or it cannot be filled in for them.
+    """
+    if not cfg.template.strip():
+        raise template.TemplateProblem(template.WRITE_FIRST)
+    values = template.values_for(
+        words,
+        titles,
+        ready,
+        stop_url=stop_url,
+        design=design,
+        image_src=image_src,
+        server=server,
+        user=name,
+        today=local_now().date(),
+        poster_src=poster_src,
+        imdb_href=imdb_href,
+    )
+    return template.render(cfg.template, values, on_stop_line_added=on_stop_line_added)
+
+
+def _check_saveable(source: str) -> None:
+    """What a save of ``source`` as the owner's template would refuse.
+
+    Raises:
+        template.TemplateProblem: There is no template, or it is not allowed.
+    """
+    if not source.strip():
+        raise template.TemplateProblem(template.WRITE_FIRST)
+    template.check(source)
+
+
 def _message(
     state: State,
     cfg: EmailConfig,
@@ -884,9 +941,41 @@ def _message(
     ready: list[MailTitle],
     to: str,
     design: Design,
+    *,
+    on_template_problem: Callable[[template.TemplateProblem], None],
+    stop_for: Person | None = None,
 ) -> EmailMessage:
-    link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
+    """One person's message.
+
+    Args:
+        person: Whose email it is.
+        on_template_problem: Told why the owner's template could not be filled in. The message then has the
+            standard look.
+        stop_for: Whose stop link it carries, when it is not theirs: a test to the owner holds the owner's.
+    """
+    stopper = stop_for or person
+    link = stop_url(state, cfg.public_url, stopper.account_id) if cfg.public_url else ""
     words = _words(cfg, server, person.name, titles, ready)
+
+    def own_html(image_src: str) -> str | None:
+        try:
+            return _own_html(
+                cfg,
+                server,
+                person.name,
+                words,
+                titles,
+                ready,
+                stop_url=link,
+                design=design,
+                image_src=image_src,
+                poster_src=lambda title: title.big_poster_url,
+                imdb_href=lambda title: title.imdb_url,
+            )
+        except template.TemplateProblem as problem:
+            on_template_problem(problem)
+            return None
+
     return build_message(
         words,
         titles,
@@ -897,6 +986,7 @@ def _message(
         from_address=cfg.from_address,
         stop_url=link,
         design=design,
+        html_part=own_html if cfg.template_mode == "own" else None,
     )
 
 
@@ -939,7 +1029,7 @@ def _send_to(
     curator = None if dry_run or not cfg.ask_count else _curator(state)
     facts = _TmdbFacts(None if dry_run else tmdb)
     name = server_name(state)
-    design = _design(state, cfg)
+    design = design_of(state, cfg)
 
     def contents_for(person: Person) -> _Contents:
         with state.sessions() as session:
@@ -981,27 +1071,46 @@ def _send_to(
             if contact is None or not contact.address:
                 counts.no_address += 1
                 continue
+            problems: list[template.TemplateProblem] = []
             try:
                 contents = contents_for(person)
                 if not contents:
                     counts.nothing += 1
                     continue
                 message = _message(
-                    state, cfg, name, person, contents.ask_titles, contents.ready_titles, contact.address, design
+                    state,
+                    cfg,
+                    name,
+                    person,
+                    contents.ask_titles,
+                    contents.ready_titles,
+                    contact.address,
+                    design,
+                    on_template_problem=problems.append,
                 )
             except Exception as e:
                 logger.warning("email: person {}'s titles could not be prepared ({})", person.id, describe_error(e))
                 counts.not_prepared += 1
                 continue
+            if problems:
+                logger.warning(
+                    "email: person {} gets the standard email, as the template could not be filled in: {}",
+                    person.id,
+                    problems[0],
+                )
+            sent = counts.sent
             if mail is None:
                 counts.sent += 1
-                continue
-            if not mail.is_alive():
-                mail.close()
-                mail = cfg.connect(state)
-            stopped = _send_one(state, mail, message, person, contents, today, counts, by_hand)
-            if stopped:
-                return stopped
+            else:
+                if not mail.is_alive():
+                    mail.close()
+                    mail = cfg.connect(state)
+                stopped = _send_one(state, mail, message, person, contents, today, counts, by_hand)
+                if stopped:
+                    return stopped
+            if problems and counts.sent > sent:
+                counts.standard_instead += 1
+                counts.template_problem = str(problems[0])
     except transport.ServerUnreachable as e:
         return str(e)
     finally:
@@ -1060,6 +1169,12 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
     ):
         if count:
             parts.append(f"{count} {words}")
+    if counts.standard_instead:
+        got = "would have got" if dry_run else "got"
+        parts.append(
+            f"{counts.standard_instead} {got} the Standard email because your template could not be filled in: "
+            f"{counts.template_problem.rstrip('.')}"
+        )
     detail = ", ".join(parts)
     if dry_run:
         detail += ". Safe mode or a preview, so nothing was sent" if counts.sent else ""
@@ -1080,12 +1195,33 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
     return {"detail": detail, "quiet": quiet}
 
 
-def send_test(state: State) -> tuple[bool, str]:
-    """Send the owner one email at their own Plex address, from the saved settings. Records no offer."""
+def send_test(
+    state: State, *, user_id: int | None = None, draft: Mapping[str, object] | None = None
+) -> tuple[bool, str] | None:
+    """Send the owner one email at their own Plex address. Records no offer.
+
+    Args:
+        state: The app's state.
+        user_id: Whose email to show, None for the owner's own. It never changes who the message goes to, or
+            whose stop link it carries.
+        draft: What the page holds and has not saved, under `EmailConfig`'s field names, laid over the saved
+            settings. It must hold nothing about the account or the sending address.
+
+    Returns:
+        Whether it was sent, and a sentence for the owner. None when ``user_id`` names nobody.
+    """
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        cfg = saved_config(store)
+        saved = saved_config(store)
         token = store.get("plex.token")
+        shown = None
+        if user_id is not None:
+            user = session.get(User, user_id)
+            if user is None:
+                return None
+            shown = _person(user)
+    # The stop link is the owner's own and goes where the saved settings say, never where a draft does.
+    cfg = replace(saved, **{**(draft or {}), "public_url": saved.public_url})
     if not cfg.can_send:
         return False, "Connect your email account first, under Settings, Requests, Email."
     if not token:
@@ -1104,12 +1240,31 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, str(e)
     if owner is None or contact is None or not contact.address:
         return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
-    titles, ready, note = _test_titles(state, token, cfg, owner, asks)
+    person = shown or owner
+    titles, ready, note = _test_titles(state, token, cfg, person, asks, whose_own=person.id == owner.id)
     held = len(titles) + len(ready)
     if force_dry_run():
         would = f"{held} {'title' if held == 1 else 'titles'}"
         return False, f"Safe mode is on, so nothing was sent. It would have sent {would} to you."
-    message = _message(state, cfg, server_name(state), owner, titles, ready, contact.address, _design(state, cfg))
+    if cfg.template_mode == "own":
+        try:
+            # So a test never passes a template that cannot be kept.
+            _check_saveable(cfg.template)
+        except template.TemplateProblem as problem:
+            return False, str(problem)
+    problems: list[template.TemplateProblem] = []
+    message = _message(
+        state,
+        cfg,
+        server_name(state),
+        person,
+        titles,
+        ready,
+        contact.address,
+        design_of(state, cfg),
+        stop_for=owner,
+        on_template_problem=problems.append,
+    )
     try:
         mail = cfg.connect(state)
         try:
@@ -1123,6 +1278,9 @@ def send_test(state: State) -> tuple[bool, str]:
         session.commit()
     if cfg.count and not asks:
         note += f" It leaves out titles to request. {cfg.ask_problem}"
+    if problems:
+        reason = str(problems[0]).rstrip(".")
+        note += f" This is the Standard email, because your template could not be filled in: {reason}."
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
     return True, f"Sent to {mask(contact.address)}{where}.{note}"
 
@@ -1164,21 +1322,21 @@ def _samples(asks: int, ready_count: int, media: str = mix.BOTH) -> tuple[list[M
 
 
 def _test_titles(
-    state: State, token: str, cfg: EmailConfig, owner: Person, asks: int
+    state: State, token: str, cfg: EmailConfig, person: Person, asks: int, *, whose_own: bool
 ) -> tuple[list[MailTitle], list[MailTitle], str]:
     """Up to ``asks`` titles to request and the ones ready to watch for a test, and a note on any samples.
 
     A real email leaves out a part with nothing in it. A test shows a sample there, so an owner whose own account
-    has no rows still sees every part they chose.
+    has no rows still sees every part they chose. ``whose_own``: ``person`` is the owner, so the note says "you".
     """
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
     try:
         facts = _TmdbFacts(state.run_service.build_tmdb_only())
-        offers = _local_offers(state, owner.id, asks, cfg)
+        offers = _local_offers(state, person.id, asks, cfg)
         with state.sessions() as session:
             machine_id = _machine_id(session)
-            user = session.get(User, owner.id)
+            user = session.get(User, person.id)
             table = state.run_service.library_table
             found = ready_for(session, table, user, cfg.ready_count, media=cfg.only, mixed=cfg.mixes) if user else []
         titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts)]
@@ -1187,12 +1345,13 @@ def _test_titles(
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
     sample_titles, sample_ready = _samples(asks, cfg.ready_count, cfg.media)
+    them, their = ("you", "your own") if whose_own else ("them", "their")
     if not titles and not ready:
-        return sample_titles, sample_ready, " It shows sample titles, because there is nothing to offer you yet."
+        return sample_titles, sample_ready, f" It shows sample titles, because there is nothing to offer {them} yet."
     if not titles and sample_titles:
-        return sample_titles, ready, " The title to request is a sample, because there is none to offer you yet."
+        return sample_titles, ready, f" The title to request is a sample, because there is none to offer {them} yet."
     if not ready and sample_ready:
-        note = " The title ready to watch is a sample, because your own rows have nothing to show yet."
+        note = f" The title ready to watch is a sample, because {their} rows have nothing to show yet."
         return titles, sample_ready, note
     return titles, ready, ""
 
@@ -1209,8 +1368,15 @@ class Preview:
     standard_ready_button: str
     standard_ask_heading: str
     standard_ask_button: str
-    #: The email as it would be sent, with its pictures read from this server.
+    #: The email as it would be sent, with its pictures read from this server. "" when the template is ``refused``.
     html: str
+    #: What is wrong with the owner's own template, or None.
+    template_problem: template.TemplateProblem | None = None
+    #: A save would refuse the template. False with a `template_problem`: it cannot be filled in for this person, and
+    #: `html` is the standard email they would be sent.
+    refused: bool = False
+    #: The owner's template left the stop link out, so its line was added.
+    stop_line_added: bool = False
 
 
 def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview | None:
@@ -1243,7 +1409,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
     shown = (titles, ready) if titles or ready else _samples(cfg.count, cfg.ready_count, cfg.media)
     server = server_name(state, for_page=True)
     words = _words(cfg, server, name, *shown)
-    design = _design(state, cfg)
+    design = design_of(state, cfg)
     api = f"{state.base_path}/api"
     # As a message does: the linked copy when there is one, and only for an image that was uploaded.
     image_src = (design.image_url or f"{api}/email/image?v={design.image.version}") if design.image else ""
@@ -1254,19 +1420,54 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
             return f"{api}/picks/{title.rating_key}/poster"
         return title.big_poster_url if words.descriptions else title.poster_url
 
-    page = html_for(
-        words,
-        shown[0],
-        shown[1],
-        # Drawn as a link, and never one that stops anybody's emails.
-        stop_url="#" if cfg.public_url else "",
-        design=design,
-        image_src=image_src,
-        image_alt=sender_name(cfg.from_name, server),
-        poster_src=poster_src,
+    def imdb_href(title: MailTitle) -> str:
         # No title is looked up for a page, so each link is drawn and goes nowhere, as the stop link does.
-        imdb_href=lambda title: title.imdb_url or "#",
-    )
+        return title.imdb_url or "#"
+
+    def standard_page() -> str:
+        return html_for(
+            words,
+            shown[0],
+            shown[1],
+            # Drawn as a link, and never one that stops anybody's emails.
+            stop_url="#" if cfg.public_url else "",
+            design=design,
+            image_src=image_src,
+            image_alt=sender_name(cfg.from_name, server),
+            poster_src=poster_src,
+            imdb_href=imdb_href,
+        )
+
+    page, problem, refused = "", None, False
+    added: list[bool] = []
+    if cfg.template_mode != "own":
+        page = standard_page()
+    else:
+        try:
+            # What a save would refuse shows here too, before the owner presses it.
+            _check_saveable(cfg.template)
+        except template.TemplateProblem as e:
+            problem, refused = e, True
+        else:
+            try:
+                page = _own_html(
+                    cfg,
+                    server,
+                    name,
+                    words,
+                    shown[0],
+                    shown[1],
+                    # An address no link in a template is likely to equal, so the stop line is added when it is
+                    # missing.
+                    stop_url="#stop" if cfg.public_url else "",
+                    design=design,
+                    image_src=image_src,
+                    poster_src=poster_src,
+                    imdb_href=imdb_href,
+                    on_stop_line_added=lambda: added.append(True),
+                )
+            except template.TemplateProblem as e:
+                page, problem = standard_page(), e
     ready_heading, ask_heading = standard_headings(len(shown[0]))
     return Preview(
         words,
@@ -1278,4 +1479,8 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         ask_heading,
         standard_button(cfg.overseerr),
         page,
+        problem,
+        refused,
+        # Without a public address the line says how to stop, and holds no link.
+        bool(cfg.public_url and added),
     )

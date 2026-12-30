@@ -1028,6 +1028,23 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
+        "email.template_mode",
+        "Email template",
+        "Whether the email has the standard look or your own HTML template.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("standard", "own"), {"standard": "Standard", "own": "Own template"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.template",
+        "Own template",
+        "Your own HTML template for the email.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
         "email.style",
         "Email style",
         "Light or dark colours for the email.",

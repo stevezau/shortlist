@@ -33,6 +33,7 @@ from shortlist.server.api import (
     agent_rows,
     ai,
     collections,
+    email_template,
     events,
     library,
     movie_nights,
@@ -753,6 +754,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         support,
         watching_account,
         email_api,
+        email_template,
     ):
         app.include_router(module.router, prefix="/api")
     app.include_router(email_api.stop_router, prefix="/api")

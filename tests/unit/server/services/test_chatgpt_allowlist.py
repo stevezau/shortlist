@@ -66,6 +66,7 @@ def test_only_listed_modules_name_the_plan():
 def test_only_the_owners_own_requests_ask_the_owners_ai():
     """Each of these is a route that takes the owner's browser session and nothing else (`require_browser_owner`)."""
     assert _modules_naming("owner_curator") == {
+        "server/api/email_template.py",
         "server/api/row_ideas.py",
         "server/assistant/ask_routes.py",
         "server/services/agents/owner_ai.py",

@@ -6,6 +6,8 @@ import type {
   EmailDraft,
   EmailPreview,
   EmailStatus,
+  EmailTemplate,
+  EmailTemplateAnswer,
   EmailTestResult,
   LibraryFilterOptions,
   LibraryFilters,
@@ -542,6 +544,11 @@ export const api = {
   },
   deleteEmailImage: (): Promise<EmailImageSaved> => request("/api/email/image", { method: "DELETE" }),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+  sendEmailDraft: (userId: number, draft: EmailDraft): Promise<EmailTestResult> =>
+    request("/api/email/test", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
+  getEmailTemplate: (): Promise<EmailTemplate> => request("/api/email/template"),
+  askEmailTemplate: (body: { template: string; change: string }): Promise<EmailTemplateAnswer> =>
+    request("/api/email/template/ask", { method: "POST", body: JSON.stringify(body) }),
   sendEmailNow: (userIds: number[]): Promise<EmailSendStarted> =>
     request("/api/email/send", { method: "POST", body: JSON.stringify({ user_ids: userIds }) }),
   connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
