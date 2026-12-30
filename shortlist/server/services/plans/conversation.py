@@ -79,6 +79,10 @@ _WORD_JOINER = "\u2060"
 _JOINED = re.compile(r"\u2060|\\u2060")
 
 
+class NoTurn(PlanError):
+    """The program was never asked: it stayed busy, or the run ended first. Says nothing about the plan."""
+
+
 class _Queue:
     """Who has one program, and who waits for it: the owner's own requests ahead of background work, first come
     first served inside each."""
@@ -123,11 +127,12 @@ def take_turn(
     everything else, for up to ``wait_s``. ``still_wanted`` and ``cancelled`` are asked while it waits.
 
     Raises:
-        PlanError: it stayed busy, this thread already has it, or nobody wants the answer any more.
+        NoTurn: it stayed busy, this thread already has it, or it was cancelled.
+        PlanStopped: the owner changed the plan while this waited.
     """
     with _queues_guard:
         line = _queues.setdefault(program.id, _Queue())
-    busy = PlanError(f"{program.title} is busy with another request. Try again in a minute.")
+    busy = NoTurn(f"{program.title} is busy with another request. Try again in a minute.")
     ticket = object()
     waiting = line.back if background else line.front
     deadline = time.monotonic() + (wait_s if background else _BUSY_S)
@@ -138,9 +143,9 @@ def take_turn(
     try:
         while True:
             if cancelled():
-                raise PlanError(f"The run was cancelled before your {program.plan} was free.")
+                raise NoTurn(f"The run was cancelled before your {program.plan} was free.")
             if not still_wanted():
-                raise PlanError(f"Your {program.plan} changed while this waited. Try again.")
+                raise PlanStopped(f"Your {program.plan} changed while this waited. Try again.")
             if closing.is_set():
                 raise busy
             with line.changed:

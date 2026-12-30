@@ -22,6 +22,7 @@ from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection, sign_in
 from shortlist.server.services.plans import plan as plan_module
 from shortlist.server.services.plans.connection import Connection
+from shortlist.server.services.plans.conversation import NoTurn, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.runs import context_builder
@@ -168,6 +169,23 @@ def test_a_program_plan_that_keeps_failing_is_given_up_on(state, fake):
         client.complete("s", "u")
 
     assert len(fake.runs()) == 6
+
+
+def test_waiting_in_vain_for_a_busy_program_is_not_held_against_the_plan(state, fake):
+    program = PROGRAMS["claude"]
+    place = connection.place_of(state, program)
+    fake.install(place)
+    client = ProgramCurator(program, place, "", wait_s=0.01)
+    held = take_turn(program)
+    # Another thread's, or this one would be told at once that it has the program already.
+    held.disown()
+
+    for _ in range(4):
+        with pytest.raises(NoTurn):
+            client.complete("s", "u")
+    held.release()
+
+    assert client.complete("s", "u")
 
 
 @pytest.mark.parametrize("change", ["another AI", "signed out"])

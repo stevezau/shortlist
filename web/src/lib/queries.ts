@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { api, apiErrorMessage } from "./api";
@@ -287,16 +287,21 @@ export function usePlansChanged() {
 /** How the AI in use last tested, by AI. */
 export const AI_CHECK = "ai-check";
 
-/** Read again everything a finished sign-in changes. An earlier test was of the old sign-in. */
+/** Read again everything a finished sign-in changes. */
 export function useSignInDone(signIn: PlanSignIn | null) {
   const queryClient = useQueryClient();
   const changed = usePlansChanged();
-  const done = signIn?.phase === "done";
+  const phase = signIn?.phase;
+  // The server says "done" until the next sign-in, so only one seen to finish here is news.
+  const before = useRef(phase);
   useEffect(() => {
-    if (!done) return;
-    void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });
+    const finished = before.current && before.current !== "done";
+    before.current = phase;
+    if (phase !== "done") return;
+    // An earlier test was of the old sign-in.
+    if (finished) void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });
     changed();
-  }, [done, changed, queryClient]);
+  }, [phase, changed, queryClient]);
 }
 
 /** Saves the plan's model, or makes the signed-in plan the AI. The answer is shown at once, or the old value would

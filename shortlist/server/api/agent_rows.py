@@ -198,7 +198,9 @@ def _make_locked(deps: lists.AgentDeps, claimed: list[tuple[int, int, int | None
 
 async def _make_then_build(state, collection_id: int, claimed: list[tuple[int, int, int | None]]) -> None:
     """Make the lists, then build the row for whoever got one. A run already going is queued behind."""
-    made = await asyncio.to_thread(_make_locked, lists.deps_from(state, owner=True), claimed)
+    # One list goes ahead of background work. One for everyone would hold it up for too long.
+    deps = lists.deps_from(state, owner=len(claimed) == 1)
+    made = await asyncio.to_thread(_make_locked, deps, claimed)
     if not made:
         return
     with state.sessions() as session:

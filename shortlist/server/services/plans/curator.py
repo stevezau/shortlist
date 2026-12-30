@@ -21,6 +21,7 @@ from shortlist.engine.curator.base import Conversation as History
 from shortlist.server.services.plans.conversation import (
     QUEUED_S,
     Conversation,
+    NoTurn,
     SignedOut,
     Unexplained,
     run_alone,
@@ -84,6 +85,8 @@ class ProgramCurator(ThreadLocalTokenCounts):
             raise PlanStopped(self.stopped)
         try:
             turn = self._answer(system, conversation, tools)
+        except NoTurn:
+            raise
         except PlanError as error:
             self._failed_in_a_row += 1
             if isinstance(error, PlanStopped) or self._failed_in_a_row >= _GIVE_UP_AFTER:

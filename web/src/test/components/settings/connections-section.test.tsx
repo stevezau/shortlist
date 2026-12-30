@@ -56,6 +56,7 @@ const signedIn = (in_use: boolean) => ({
   plan: { id: "claude", title: "Claude", connected: true, account: "sarah@example.com", model: "", in_use },
   sign_in: null,
 });
+const signIn = (phase: string) => ({ id: "claude", phase, percent: 0, url: "", code: "", message: "" });
 const NAMES = ["API key", "OpenRouter", "AI plan", "Your own server"];
 const aiCard = () => within(screen.getByTestId("connection-llm"));
 const picker = () => within(aiCard().getByRole("group", { name: "Which AI to connect" }));
@@ -285,12 +286,29 @@ describe("ConnectionsSection", () => {
     await userEvent.click(await aiCard().findByRole("button", { name: "Test" }));
     await aiCard().findByText("Claude didn’t accept the sign-in.");
 
-    const done = { id: "claude", phase: "done", percent: 0, url: "", code: "", message: "" };
-    plans.getPlans.mockResolvedValue({ ...signedIn(true), sign_in: done });
-    await act(() => client.refetchQueries());
+    plans.getPlans.mockResolvedValue({ ...signedIn(true), sign_in: signIn("checking") });
+    await act(() => client.refetchQueries({ queryKey: queryKeys.plans }));
+    await waitFor(() => expect(picker().getByRole("radio", { name: "AI plan" })).toBeChecked());
+    plans.getPlans.mockResolvedValue({ ...signedIn(true), sign_in: signIn("done") });
+    await act(() => client.refetchQueries({ queryKey: queryKeys.plans }));
 
     await waitFor(() => expect(aiCard().queryByText("Claude didn’t accept the sign-in.")).not.toBeInTheDocument());
     expect(aiCard().getByText("Claude plan, connected")).toBeInTheDocument();
+  });
+
+  it("keeps a test result through Change and Cancel, though the server still says a sign-in finished", async () => {
+    plans.getPlans.mockResolvedValue({ ...signedIn(true), sign_in: signIn("done") });
+    plans.testPlan.mockResolvedValue({ ok: false, message: "Claude didn’t respond." });
+    renderSection({ "curator.provider": "plan" });
+    await userEvent.click(await aiCard().findByRole("button", { name: "Test" }));
+    await aiCard().findByText("Claude didn’t respond.");
+
+    await change();
+    await act(async () => {});
+    await userEvent.click(aiCard().getByRole("button", { name: "Cancel" }));
+
+    expect(aiCard().getByText("Claude plan, connection failed")).toBeInTheDocument();
+    expect(aiCard().getByText("Claude didn’t respond.")).toBeInTheDocument();
   });
 
   it("asks before removing a plan in use, then signs out of it", async () => {

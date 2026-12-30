@@ -159,14 +159,24 @@ def test_a_list_that_could_not_be_made_builds_nothing(client: TestClient, agent,
     builds.assert_not_awaited()
 
 
-def test_a_list_made_now_goes_ahead_of_background_work(client: TestClient, agent, builds, monkeypatch):
+@pytest.mark.parametrize(("others", "ahead"), [(0, True), (1, False)])
+def test_only_a_single_list_made_now_goes_ahead_of_background_work(
+    client: TestClient, agent, builds, monkeypatch, others, ahead
+):
+    row = create(client, agent_scope="person", build="per_person")
+    with client.app.state.sessions() as session:
+        session.add_all(
+            User(plex_account_id=900 + n, username=f"sam{n}", slug=f"sam{n}", enabled=True) for n in range(others)
+        )
+        session.commit()
     asked: list[dict] = []
     stand_in = lists.deps_from
     monkeypatch.setattr(lists, "deps_from", lambda state, **how: asked.append(how) or stand_in(state, **how))
 
-    client.post(f"/api/collections/{create(client)['id']}/agent-runs")
+    started = client.post(f"/api/collections/{row['id']}/agent-runs")
 
-    assert asked == [{"owner": True}]
+    assert len(started.json()["run_ids"]) == 1 + others
+    assert asked == [{"owner": ahead}]
 
 
 @pytest.mark.parametrize(("dry_run", "made"), [(False, ["owner"]), (True, [])])
