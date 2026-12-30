@@ -1361,6 +1361,53 @@ describe("ImpactReport — loading and updating", () => {
     expect(screen.getByTestId("verdict").querySelector(".opacity-60")).toBeNull();
   });
 
+  it("loads the other windows once the selected one is in, one at a time", async () => {
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    renderReport();
+    const asked = () => getReport.mock.calls.map(([window]) => window);
+
+    await vi.waitFor(() => expect(asked()).toEqual(["30"]));
+    land.get("30")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7"]));
+    land.get("7")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90"]));
+    land.get("90")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90", "all"]));
+  });
+
+  it("shows a window loaded ahead at once, with nothing left to update", async () => {
+    getReport.mockImplementation((window = "30") =>
+      Promise.resolve({ ...REPORT, window, overall: { ...REPORT.overall, watched: window === "all" ? 597 : 41 } }),
+    );
+    renderReport();
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.all")).not.toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "All time" }));
+
+    expect(screen.getByTestId("verdict-watched").textContent).toBe("597");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    expect(getReport).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks again on the switch when loading a window ahead failed", async () => {
+    let failing = true;
+    getReport.mockImplementation((window = "30") =>
+      window === "90" && failing ? Promise.reject(new Error("busy")) : Promise.resolve({ ...REPORT, window }),
+    );
+    renderReport();
+    // "all" comes after "90", so the failure has been and gone.
+    await vi.waitFor(() => expect(getReport).toHaveBeenCalledWith("all"));
+    expect(screen.getByTestId("verdict")).toBeInTheDocument();
+    failing = false;
+
+    await userEvent.click(screen.getByRole("button", { name: "90 days" }));
+
+    expect(await screen.findByText("Last 90 days, by number of people")).toBeInTheDocument();
+  });
+
   it("dims the figures while another window's report stands in", async () => {
     getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),

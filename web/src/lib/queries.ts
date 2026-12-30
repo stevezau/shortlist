@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 
 import { api, apiErrorMessage } from "./api";
@@ -1467,21 +1467,48 @@ export function useVersion() {
   });
 }
 
+const reportQuery = (window: ReportWindow) => ({
+  queryKey: queryKeys.reportWindow(window),
+  queryFn: async () => {
+    const fresh = await api.getReport(window);
+    // Written here, not on `data`, so placeholder data is never saved back as if it were fetched.
+    saveCachedReport(window, fresh);
+    return fresh;
+  },
+  staleTime: 60_000,
+});
+
 export function useReport(window: ReportWindow = "30") {
   return useQuery({
-    queryKey: queryKeys.reportWindow(window),
-    queryFn: async () => {
-      const fresh = await api.getReport(window);
-      // Written here, not on `data`, so placeholder data is never saved back as if it were fetched.
-      saveCachedReport(window, fresh);
-      return fresh;
-    },
-    staleTime: 60_000,
+    ...reportQuery(window),
     // Show the report remembered for the SELECTED window first; only without one, keep the previous
     // window on screen while the new one loads. Placeholder (unlike initialData) leaves the query
     // pending-then-refetching.
     placeholderData: (previous) => loadCachedReport(window) ?? previous,
   });
+}
+
+/**
+ * Load the report's other windows once the selected one is in, so switching to one shows its figures at once.
+ *
+ * One at a time: each is a few seconds of work for the server on a big history. A failure is left for the switch,
+ * which asks again and shows it.
+ */
+export function usePrefetchReports(windows: readonly ReportWindow[], selectedIsIn: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!selectedIsIn) return;
+    let stopped = false;
+    void (async () => {
+      for (const window of windows) {
+        if (stopped) return;
+        await queryClient.prefetchQuery(reportQuery(window));
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [queryClient, windows, selectedIsIn]);
 }
 
 /**
