@@ -11,10 +11,10 @@ from pydantic import ValidationError
 from shortlist.engine.curator import make_curator
 from shortlist.engine.models import RowSpec
 from shortlist.server.assistant import run_effects
+from shortlist.server.assistant.address import settings_from_environment
 from shortlist.server.assistant.changes import convergence_effect
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.run_effects import paid_effect_contract
-from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs

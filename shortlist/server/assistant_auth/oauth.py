@@ -9,9 +9,11 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, Capability, VerifiedOAuthToken
+from shortlist.server.net_guard import is_loopback
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +35,16 @@ class OAuthService:
         self.repository = repository
         self.issuer = issuer.rstrip("/")
         self.resource = resource
+
+    @property
+    def allows_sign_in(self) -> bool:
+        """Whether apps may sign in through the browser here.
+
+        OAuth requires https away from this machine: its codes and tokens would cross the network in the open. At a
+        plain http address an app connects with a credential the owner copied instead.
+        """
+        parts = urlsplit(self.issuer)
+        return parts.scheme == "https" or is_loopback(parts.hostname)
 
     def validate_authorization_request(
         self,

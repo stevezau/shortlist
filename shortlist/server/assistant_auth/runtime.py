@@ -11,7 +11,7 @@ from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.verifier import AssistantTokenVerifier
-from shortlist.server.net_guard import is_loopback, is_plain_http_url
+from shortlist.server.net_guard import is_home_network, is_plain_http_url
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,8 +32,8 @@ class AssistantAuthSettings:
                     f"assistant OAuth {label} must be an absolute HTTP URL without user information, query or fragment"
                 )
             parsed = urlsplit(value)
-            if parsed.scheme == "http" and not is_loopback(parsed.hostname):
-                raise ValueError(f"assistant OAuth {label} requires HTTPS outside loopback")
+            if parsed.scheme == "http" and not is_home_network(parsed.hostname):
+                raise ValueError(f"assistant OAuth {label} requires HTTPS outside your home network")
         if self.issuer.endswith("/"):
             raise ValueError("assistant OAuth issuer must not end with a slash")
 

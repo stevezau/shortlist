@@ -32,6 +32,8 @@ NOT_PLEX_WRITES = frozenset(
     (
         "api_token.create",
         "api_token.revoke",
+        # Where AI assistants reach this server.
+        "assistant.address",
         "assistant.applied",
         "assistant.approved",
         "assistant.grant.removed",

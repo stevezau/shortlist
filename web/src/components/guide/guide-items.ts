@@ -32,6 +32,14 @@ export const AI_ITEM: GuideItem = {
   to: "/settings/connections#connections-ai",
 };
 
+export const ASSISTANT_ITEM: GuideItem = {
+  id: "assistant",
+  title: "Manage Shortlist from your AI app",
+  text: "Ask Claude Code, Codex or another AI app to add rows, change settings or start a run.",
+  action: "Connect an app",
+  to: "/assistant-access",
+};
+
 export const IDEAS_ITEM: GuideItem = {
   id: "ideas",
   title: "Get ideas for rows from your AI",

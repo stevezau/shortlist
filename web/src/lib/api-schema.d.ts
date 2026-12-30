@@ -104,6 +104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Address
+         * @description Turn assistant access on at this address, move it, or turn it off. It takes effect at once.
+         */
+        put: operations["save_address_api_assistant_address_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/ask": {
         parameters: {
             query?: never;
@@ -5073,18 +5093,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** AssistantStatusOut */
+        /** AssistantAddressIn */
+        AssistantAddressIn: {
+            /** Address */
+            address: string;
+        };
+        /**
+         * AssistantStatusOut
+         * @description Whether assistants can connect, and where.
+         */
         AssistantStatusOut: {
+            /** Address */
+            address: string | null;
             /** Configuration Error */
             configuration_error: string | null;
-            /** Configuration Hint */
-            configuration_hint: string;
             /** Enabled */
             enabled: boolean;
-            /** Issuer */
-            issuer: string | null;
             /** Resource */
             resource: string | null;
+            /** Set By Container */
+            set_by_container: boolean;
+            /** Sign In */
+            sign_in: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -12323,6 +12353,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WebPromptPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_address_api_assistant_address_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantAddressIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatusOut"];
                 };
             };
             /** @description Validation Error */

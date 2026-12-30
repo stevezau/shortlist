@@ -65,7 +65,8 @@ stops working immediately.
 ### Assistant access
 
 Give each assistant its own connection, and never the owner API token. A Manage Shortlist connection
-can start runs that may incur provider charges. Hosted clients also need discovery and browser routes
+can start runs that may incur provider charges. At an `http://` address on your home network, each app's key is sent
+without encryption. Hosted clients also need discovery and browser routes
 through the proxy; see
 [Connect an assistant](assistant-access.md#connect-a-hosted-assistant).
 

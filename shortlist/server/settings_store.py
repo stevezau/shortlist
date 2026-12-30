@@ -456,6 +456,9 @@ PRIVATE_KEYS = {
     "sso.client_id",
     "sso.client_secret",
     SSO_CONNECTION_KEY,
+    # Where AI assistants reach this server (`assistant/address.py`). Saving it opens `/mcp`, so only the owner's
+    # browser may, through its own endpoint.
+    "assistant.address",
     # Bookkeeping the sync and the first boot keep for themselves (`services/watching/sync.py`,
     # `services/watching/events.py`, `seed_from_env`).
     "report.watch_synced_at",

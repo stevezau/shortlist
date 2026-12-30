@@ -9,7 +9,6 @@ import { DiscardDialog } from "@/components/discard-dialog";
 import { useLeaveGuard } from "@/components/use-leave-guard";
 import { AdvancedSection } from "@/components/settings/advanced-section";
 import { ApiAccessCard } from "@/components/settings/api-access-card";
-import { AssistantAccessCard } from "@/components/settings/assistant-access-card";
 import { ConnectionsSection } from "@/components/settings/connections-section";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 import { DefaultsSection } from "@/components/settings/defaults-section";
@@ -56,7 +55,6 @@ function SystemTab({ settings }: { settings: Settings }) {
       </SaveBarProvider>
       <SingleSignOnCard />
       <ApiAccessCard />
-      <AssistantAccessCard />
       <DangerZoneSection />
     </div>
   );

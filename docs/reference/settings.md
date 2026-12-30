@@ -9,7 +9,7 @@ updated: 2026-12-26
 
 Settings has four tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, AI (API key, OpenRouter, AI plan, your own server), AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, AI (API key, OpenRouter, AI plan, your own server), [AI assistants](../guides/assistant-access.md), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`), with a menu of its own: How it works, Basics (find missing titles, where
@@ -17,8 +17,8 @@ Settings has four tabs, each with its own address:
   Download options, [Email](../guides/requests.md#email-people-their-picks) and
   [Row in Plex](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
-  timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
-  [AI assistants](../guides/assistant-access.md) and the Danger zone (connect a replacement Plex server, and the full uninstall).
+  timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access
+  and the Danger zone (connect a replacement Plex server, and the full uninstall).
 
 The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or

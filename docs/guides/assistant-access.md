@@ -1,20 +1,22 @@
 ---
 title: "Connect an AI assistant"
-description: Enable Shortlist's MCP endpoint, approve one named assistant connection, and connect local or hosted clients without sharing the owner API token.
+description: Let Claude Code, Codex or another AI app manage Shortlist. Turn it on in Settings, connect each app and choose what it may do.
 heading: Connect an assistant
-updated: 2026-12-26
+updated: 2026-12-30
 ---
 
-Assistant access lets an MCP client such as Claude, ChatGPT or Codex manage Shortlist for you. It is
-off until you set `SHORTLIST_MCP_URL` (see [Before connecting](#before-connecting)). Each assistant
-gets a named connection with its own expiry and disconnect switch, and you choose **View only** or
-**Manage Shortlist** when you connect it.
+An AI app such as Claude Code or Codex can manage Shortlist for you: add rows, change settings and start runs. It
+connects over MCP, the standard way for AI apps to use other software.
 
-The [Ask Shortlist](ai.md#ask-shortlist) panel inside Shortlist needs no `SHORTLIST_MCP_URL`.
+1. Open **Settings → Connections** and find **AI assistants**.
+2. Check **Shortlist's address** and press **Turn on**. No restart is needed.
+3. Press **Connect an app**, choose the app and paste what it shows you.
+
+You choose **View only** or **Manage Shortlist** for each app, and you can disconnect one at any time. The
+[Ask Shortlist](ai.md#ask-shortlist) panel works without any of this.
 
 This is separate from **Settings → System → API access**. That API token has the owner's full power.
-Never put it in an MCP client. Assistant credentials begin with `shla_` and work only at the MCP
-endpoint.
+Never put it in an AI app. An assistant's key begins with `shla_` and works only at the MCP address.
 
 ## What an assistant can do
 
@@ -39,41 +41,72 @@ Only you can do these, and a Manage Shortlist connection doesn't change that:
 An assistant can explain those steps and continue after you complete them. See the
 [assistant reference](../reference/assistant.md) for tool names, fields and permission boundaries.
 
-## Before connecting
+## Choose the address
 
-Install Shortlist and sign in with Plex first. An assistant can then help finish setup: it checks what
-is missing and sends you to the browser for anything it can't do, such as entering the TMDB key. You
-review and approve the people sync and the final setup step.
+Shortlist fills in the address your browser has open. What that address is decides which apps can connect:
 
-Choose the one address that clients will use. It must end with `/mcp` and include the base path if
-Shortlist has one:
+- **`https://`**: any app. Claude and ChatGPT on the web also need it to open away from home.
+- **`http://` on your home network**, such as `http://192.168.1.20:5959`: apps on your network, each with a key. The
+  key is sent without encryption, as your Shortlist sign-in already is at that address. Private IP addresses,
+  Tailscale addresses, names with no dot and names ending in `.local`, `.lan`, `.home` or `.internal` count as your
+  home network.
+- **`http://localhost`**: apps on the same machine.
+
+Plain `http://` at any other address is refused. If Shortlist runs under a subpath, the address ends with it.
+
+Shortlist answers apps only at this address. **Change address** moves it, and each connected app then needs the new
+one: a key keeps working, and an app that signed in through the browser signs in again. **Turn off** stops every app at
+once and keeps your connections.
+
+### Set it on the container
+
+`SHORTLIST_MCP_URL` sets the address from outside the app, with `/mcp` on the end:
 
 ```text
 https://media.example.com/shortlist/mcp
 ```
 
-Loopback HTTP is also accepted when the client and Shortlist run on the same machine:
+It wins over the address in Settings, and you change it by restarting the container. Use it to let an assistant help
+finish setup, before Settings is open to you. Sign in with Plex first, then connect the app. It checks what is missing
+and sends you to the browser for anything it can't do, such as entering the TMDB key. You review and approve the
+people sync and the final setup step.
 
-```text
-http://127.0.0.1:5959/mcp
+## Connect an app
+
+### Claude Code
+
+At an `https://` or `localhost` address, run these and allow the connection in your browser:
+
+```bash
+claude mcp add --transport http --scope user shortlist "https://media.example.com/mcp"
+claude mcp login shortlist
 ```
 
-Set that exact address as `SHORTLIST_MCP_URL` on the Shortlist container and restart it. Shortlist
-does not infer this security-sensitive address from a request's `Host` or forwarding headers. Plain
-HTTP on a LAN address is refused. Use HTTPS when the address is not loopback.
+At an `http://` home network address, press **Create key** and run the command it shows. For a new key later, run
+`claude mcp remove shortlist` first.
 
-If the setup wizard is still open, start the OAuth connection from your MCP client. The consent page
-works once Plex ownership is linked.
+### Codex
+
+At an `https://` or `localhost` address, run this and allow the connection in your browser:
+
+```bash
+codex mcp add shortlist --url "https://media.example.com/mcp"
+```
+
+At an `http://` home network address, press **Create key**, add what it shows to `~/.codex/config.toml` and restart
+Codex.
+
+### Another app
+
+Give it the address. If it asks how to sign in, choose OAuth. If it only takes a key, press **Use a key instead** and
+enter the key as its bearer token.
 
 ## Approve a connection
 
 An app that signs in through your browser shows a consent page first. Choose its access, and check where
 the page says access will be sent: a web address, or **this computer** for an app running on your own
 machine. The app chooses its own name, so deny a request whose address you don't recognise. Otherwise
-press **Allow connection**.
-
-For a local credential, create the connection yourself: open **Settings → AI assistants**, choose
-**New connection**, name it, choose its access and press **Connect**. A connection lasts 90 days.
+press **Allow connection**. A connection lasts 90 days.
 
 - **View only** can read settings, rows, people and activity. It can't prepare or apply changes,
   start runs, cancel work or dispatch requests.
@@ -90,38 +123,16 @@ or paid budget override to a configured run.
 With an [AI plan](ai.md#use-an-ai-plan), the assistant can't start a paid run that needs AI web search, AI names
 similar titles or a new AI row list.
 
-## Connect on the same machine
+## Look after a key
 
-Press **New local credential** on the connection and copy the value before closing the dialog. Shortlist
-stores only a verifier and cannot show it again. Keep it in the client's credential store when the
-client has one. An environment variable is the fallback shown below; do not put the value in a URL,
-command argument, chat message or log.
+Shortlist shows a key once and can't show it again. The app keeps it in its own settings file, and a command you paste
+can stay in your terminal's history. Never put a key in a web address or a chat message. A key stops working after
+90 days, or as soon as you press **Disconnect** on its connection. **New key** on a connection makes another.
 
-### Direct Streamable HTTP
+## Apps that start a local program
 
-A local MCP client that supports bearer credentials can connect straight to the canonical URL. For
-Codex, export the one-time value in the environment that launches Codex, then add this to
-`~/.codex/config.toml`:
-
-```toml
-[mcp_servers.shortlist]
-url = "http://127.0.0.1:5959/mcp"
-bearer_token_env_var = "SHORTLIST_MCP_CREDENTIAL"
-```
-
-```bash
-read -rsp 'Shortlist assistant credential: ' SHORTLIST_MCP_CREDENTIAL
-export SHORTLIST_MCP_CREDENTIAL
-```
-
-Codex's [MCP configuration reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) covers
-HTTP servers and environment-backed credentials.
-
-### Optional stdio bridge
-
-Some desktop clients launch a local process instead of making an HTTP MCP connection. Shortlist's
-`shortlist-mcp-stdio` command is a transparent bridge: it forwards MCP messages to the same HTTP
-endpoint.
+Some desktop apps can only start a local program, not open an address. Shortlist's `shortlist-mcp-stdio` command is
+that program: it forwards the app's messages to the same address. It needs a key.
 
 When Shortlist runs in Docker, the client can launch the command inside the existing container.
 Replace `<container>` with its name:
@@ -133,9 +144,9 @@ args = ["exec", "-i", "-e", "SHORTLIST_MCP_URL", "-e", "SHORTLIST_MCP_CREDENTIAL
 env_vars = ["SHORTLIST_MCP_URL", "SHORTLIST_MCP_CREDENTIAL"]
 ```
 
-Export both values before launching the client. `SHORTLIST_MCP_URL` must be the same canonical URL
-configured on the server. The bridge refuses URL credentials, a legacy `shl_` owner token, and
-plain HTTP outside loopback. It writes protocol messages only to stdout and sends a redacted startup
+Export both values before launching the client. `SHORTLIST_MCP_URL` must be the address on the **AI assistants** page,
+with its `/mcp`. The bridge refuses URL credentials, a legacy `shl_` owner token, and plain HTTP outside your home
+network. It writes protocol messages only to stdout and sends a redacted startup
 error to stderr.
 
 The canonical URL must also be reachable from inside the container. With a different host port or
@@ -147,7 +158,7 @@ Export the values in the shell that launches Claude Code:
 
 ```bash
 export SHORTLIST_MCP_URL='http://127.0.0.1:5959/mcp'
-read -rsp 'Shortlist assistant credential: ' SHORTLIST_MCP_CREDENTIAL
+read -rsp 'Shortlist key: ' SHORTLIST_MCP_CREDENTIAL
 export SHORTLIST_MCP_CREDENTIAL
 ```
 
@@ -172,8 +183,7 @@ The JSON holds only references. Review project MCP configuration before trusting
 
 ## Connect a hosted assistant
 
-A hosted client uses the same canonical `/mcp` address and Shortlist's OAuth flow. Do not create a
-local credential for it. Adding the connection opens Shortlist's owner login and then the
+Claude and ChatGPT on the web use the same `/mcp` address and Shortlist's OAuth flow. Do not create a key for them. Adding the connection opens Shortlist's owner login and then the
 [consent page](#approve-a-connection). Shortlist uses authorization code with S256 PKCE and rotates
 refresh credentials.
 
@@ -277,7 +287,7 @@ them again on its next run.
 
 ## Disconnect or stop ongoing work
 
-Return to **AI assistants** and choose **Disconnect** on the named connection. Its local credentials,
+Return to **AI assistants** and choose **Disconnect** on the named connection. Its keys,
 OAuth access and refresh credentials stop working. The owner API token is a separate credential and is
 unaffected.
 

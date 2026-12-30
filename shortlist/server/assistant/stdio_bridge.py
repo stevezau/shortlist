@@ -19,7 +19,7 @@ import anyio
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from mcp.server.stdio import stdio_server
 
-from shortlist.server.net_guard import is_loopback, is_plain_http_url
+from shortlist.server.net_guard import is_home_network, is_plain_http_url
 
 URL_ENV = "SHORTLIST_MCP_URL"
 CREDENTIAL_ENV = "SHORTLIST_MCP_CREDENTIAL"
@@ -44,8 +44,8 @@ class BridgeSettings:
         parsed = urlsplit(url)
         if not parsed.path.endswith("/mcp"):
             raise ValueError(f"{URL_ENV} must end in /mcp")
-        if parsed.scheme == "http" and not is_loopback(parsed.hostname):
-            raise ValueError(f"{URL_ENV} requires HTTPS outside loopback")
+        if parsed.scheme == "http" and not is_home_network(parsed.hostname):
+            raise ValueError(f"{URL_ENV} requires HTTPS outside your home network")
         if (
             not credential.startswith("shla_")
             or not 20 <= len(credential) <= 8192

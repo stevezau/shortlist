@@ -190,6 +190,17 @@ def _runtime(request: Request):
     return runtime
 
 
+def _sign_in_runtime(request: Request):
+    """The runtime for the OAuth routes, which exist only where apps may sign in."""
+    runtime = _runtime(request)
+    if not runtime.oauth.allows_sign_in:
+        raise HTTPException(
+            status_code=404,
+            detail="Apps can't sign in at an http:// address. Connect this one with a key, on the AI assistants page.",
+        )
+    return runtime
+
+
 def _refused_sign_in(reason: str) -> HTTPException:
     """The consent page's answer to an authorization request OAuth will not accept."""
     return HTTPException(
@@ -324,7 +335,7 @@ def create_oauth_router(
 
     @router.post("/authorize", response_model=ConsentFlowOut)
     def begin_consent(request: Request, body: OAuthAuthorizeIn, owner: BrowserOwnerDep) -> dict[str, Any]:
-        current_runtime = None if repository is not None and oauth is not None else _runtime(request)
+        current_runtime = None if repository is not None and oauth is not None else _sign_in_runtime(request)
         current_repository = repository or current_runtime.repository
         current_oauth = oauth or current_runtime.oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
@@ -382,7 +393,7 @@ def create_oauth_router(
 
     @router.post("/consent", response_model=ConsentDecisionOut)
     def decide_consent(request: Request, body: ConsentDecisionIn, owner: BrowserOwnerDep) -> dict[str, str]:
-        current_runtime = None if repository is not None and oauth is not None else _runtime(request)
+        current_runtime = None if repository is not None and oauth is not None else _sign_in_runtime(request)
         current_repository = repository or current_runtime.repository
         current_oauth = oauth or current_runtime.oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
@@ -488,7 +499,7 @@ def create_oauth_router(
         endpoint: str,
         respond: Callable[[ASGIAuthorizationServer, PreparedOAuthRequest], Response],
     ) -> Response:
-        current_oauth = oauth or _runtime(request).oauth
+        current_oauth = oauth or _sign_in_runtime(request).oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
         try:
             prepared = await PreparedOAuthRequest.from_starlette(
@@ -521,7 +532,7 @@ def create_oauth_router(
             raise HTTPException(status_code=400, detail="redirect URIs must be exact HTTPS or loopback HTTP URLs")
         if len(set(body.redirect_uris)) != len(body.redirect_uris):
             raise HTTPException(status_code=400, detail="redirect URIs must be unique")
-        current_repository = repository or _runtime(request).repository
+        current_repository = repository or _sign_in_runtime(request).repository
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             # Free the slots held by clients that never authorized before refusing a new one.
             current_repository.expire_unused_oauth_clients()
@@ -557,22 +568,22 @@ def create_assistant_auth_router() -> APIRouter:
 
     @router.get("/.well-known/oauth-authorization-server", include_in_schema=False)
     def authorization_metadata(request: Request) -> dict[str, Any]:
-        return authorization_server_metadata(_runtime(request).oauth)
+        return authorization_server_metadata(_sign_in_runtime(request).oauth)
 
     @router.get("/.well-known/oauth-authorization-server/{issuer_path:path}", include_in_schema=False)
     def authorization_metadata_for_issuer(request: Request, issuer_path: str) -> dict[str, Any]:
-        oauth = _runtime(request).oauth
+        oauth = _sign_in_runtime(request).oauth
         if f"/{issuer_path}" != urlsplit(oauth.issuer).path:
             raise HTTPException(status_code=404, detail="authorization server metadata not found")
         return authorization_server_metadata(oauth)
 
     @router.get("/.well-known/oauth-protected-resource/mcp", include_in_schema=False)
     def resource_metadata(request: Request) -> dict[str, Any]:
-        return protected_resource_metadata(_runtime(request).oauth)
+        return protected_resource_metadata(_sign_in_runtime(request).oauth)
 
     @router.get("/.well-known/oauth-protected-resource/{resource_path:path}", include_in_schema=False)
     def resource_metadata_for_path(request: Request, resource_path: str) -> dict[str, Any]:
-        oauth = _runtime(request).oauth
+        oauth = _sign_in_runtime(request).oauth
         if f"/{resource_path}" != urlsplit(oauth.resource).path:
             raise HTTPException(status_code=404, detail="protected resource metadata not found")
         return protected_resource_metadata(oauth)

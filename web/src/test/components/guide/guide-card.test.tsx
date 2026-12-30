@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   listCollections: vi.fn(),
   getPlans: vi.fn(),
   listWatchSnapshots: vi.fn(),
+  getAssistantStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof ApiModule>()), api }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   api.listCollections.mockResolvedValue([shelfRow]);
   api.getPlans.mockResolvedValue(noPlan);
   api.listWatchSnapshots.mockResolvedValue([]);
+  api.getAssistantStatus.mockResolvedValue({ enabled: false });
 });
 
 const card = () => screen.findByRole("list", { name: "Get more from Shortlist" });
@@ -60,13 +62,14 @@ describe("Get more from Shortlist", () => {
     expect(await titles()).toEqual([
       "Build your first rows",
       "Connect an AI",
+      "Manage Shortlist from your AI app",
       "Make the rows yours",
       "Let people ask for titles",
       "Add a row for right after a film",
       "Email people their picks",
       "Stop seeing everyone’s rows",
     ]);
-    expect(screen.getByText("1 of 7 done")).toBeInTheDocument();
+    expect(screen.getByText("1 of 8 done")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add this row" })).toHaveAttribute(
       "href",
       "/rows/new?template=because-you-just-finished",
@@ -76,20 +79,21 @@ describe("Get more from Shortlist", () => {
 
   it("ticks off what the server says is done", async () => {
     settings = { "requests.enabled": true, "email.enabled": true, "curator.provider": "plan" };
+    api.getAssistantStatus.mockResolvedValue({ enabled: true });
     api.getPlans.mockResolvedValue({ ...noPlan, plan: { id: "claude", title: "Claude", connected: true } });
     api.listCollections.mockResolvedValue([
       { ...shelfRow, placement_friends: "home", candidate_sources: ["just_finished"] },
     ]);
     renderWithProviders(<GuideCard />);
 
-    expect(await screen.findByText("6 of 8 done")).toBeInTheDocument();
+    expect(await screen.findByText("7 of 9 done")).toBeInTheDocument();
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Get ideas", "Open Rows"]);
   });
 
   it("ticks off the watching account once a history has been copied to one", async () => {
     api.listWatchSnapshots.mockResolvedValue([{ id: 1 }]);
     renderWithProviders(<GuideCard />);
-    expect(await screen.findByText("2 of 7 done")).toBeInTheDocument();
+    expect(await screen.findByText("2 of 8 done")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Show me how" })).not.toBeInTheDocument();
   });
 
@@ -107,7 +111,7 @@ describe("Get more from Shortlist", () => {
     renderWithProviders(<GuideCard />);
     await userEvent.click(await screen.findByRole("button", { name: "Hide Let people ask for titles" }));
 
-    await waitFor(() => expect(screen.getByText("1 of 5 done")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("1 of 6 done")).toBeInTheDocument());
     expect(api.putSettings).toHaveBeenCalledWith({ "dashboard.guide_hidden": ["email", "requests"] });
   });
 

@@ -59,7 +59,8 @@ In the server, `api/` holds the routers and `services/` the logic behind them. `
 and saves each run. `services/jobs.py` is the durable job queue, and `services/convergence.py` is the ordered job
 that carries each edit to Plex. `services/plans/` signs the owner in to an AI plan and, for every company but
 OpenAI, downloads and runs that company's own program. `assistant/` and `assistant_auth/` are the optional MCP
-assistant access, off unless `SHORTLIST_MCP_URL` is set; a lint rule stops the core importing `assistant/`.
+assistant access, off until the owner turns it on or `SHORTLIST_MCP_URL` is set; a lint rule stops the core importing
+`assistant/`.
 
 In `web/src/`, `pages/` are the screens, `components/` what they are made of, and `lib/` everything that isn't drawn.
 `lib/` never imports from the other two. The look is in [DESIGN.md](DESIGN.md).

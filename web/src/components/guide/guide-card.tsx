@@ -1,13 +1,13 @@
 import { Check } from "lucide-react";
 import { Link } from "react-router";
 
-import { AI_ITEM, IDEAS_ITEM, REQUESTS_ITEM, ROWS_ITEM, type GuideItem } from "@/components/guide/guide-items";
+import { AI_ITEM, ASSISTANT_ITEM, IDEAS_ITEM, REQUESTS_ITEM, ROWS_ITEM, type GuideItem } from "@/components/guide/guide-items";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { settingBool } from "@/lib/format";
 import { aiConnected } from "@/lib/plans";
-import { useCollections, usePlans, useSaveSettings, useSettings, useUsers, useWatchSnapshots } from "@/lib/queries";
+import { useAssistantStatus, useCollections, usePlans, useSaveSettings, useSettings, useUsers, useWatchSnapshots } from "@/lib/queries";
 import { rowsOnTheSharedShelf } from "@/lib/rows/collections";
 import { onlyTheOwner } from "@/lib/rows/placement";
 import type { Collection, Plan, Settings, User } from "@/lib/types";
@@ -24,6 +24,7 @@ function guideItems(
   rows: Collection[],
   plan: Plan | null,
   watchesElsewhere: boolean,
+  assistants: boolean,
 ): ListedItem[] {
   const ownerHasRows = users.some((user) => user.user_type === "owner" && user.enabled && !user.departed);
   const withAi = aiConnected(settings, plan);
@@ -33,6 +34,7 @@ function guideItems(
     { ...AI_ITEM, done: withAi },
     // Nothing tells whether these two are done: pressing their buttons takes them off the list.
     ...(withAi ? [{ ...IDEAS_ITEM, done: false }] : []),
+    { ...ASSISTANT_ITEM, done: assistants },
     { ...ROWS_ITEM, done: false },
     { ...REQUESTS_ITEM, done: settingBool(settings, "requests.enabled") },
     {
@@ -75,8 +77,9 @@ export function GuideCard() {
   const collections = useCollections();
   const plans = usePlans();
   const copies = useWatchSnapshots();
+  const assistants = useAssistantStatus();
   const save = useSaveSettings();
-  if (!settings.data || !users.data || !collections.data || !plans.data || !copies.data) return null;
+  if (!settings.data || !users.data || !collections.data || !plans.data || !copies.data || !assistants.data) return null;
 
   const saved = settings.data[HIDDEN_KEY];
   const hidden = Array.isArray(saved) ? saved.map(String) : [];
@@ -86,6 +89,7 @@ export function GuideCard() {
     collections.data,
     plans.data.plan,
     copies.data.length > 0,
+    assistants.data.enabled,
   ).filter((item) => !hidden.includes(item.id));
   if (items.every((item) => item.done)) return null;
 

@@ -37,7 +37,7 @@ updated: 2026-12-26
 | Know what's in a backup                          | [Backups](guides/troubleshooting.md#backups)                            |
 | Put Shortlist on the internet safely             | [Putting it on the internet](guides/security.md)                        |
 | Sign in through Authentik, Authelia or another login service | [Single sign-on](guides/single-sign-on.md) |
-| Connect ChatGPT, Claude, Codex or another MCP client | [Connect an assistant](guides/assistant-access.md)                  |
+| Manage Shortlist from Claude Code, Codex or another AI app | [Connect an assistant](guides/assistant-access.md)                  |
 
 New here? [Getting started](getting-started.md) covers the install and the setup wizard. For a specific
 setting or API endpoint, see [Reference](reference.md).

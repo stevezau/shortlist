@@ -41,6 +41,21 @@ _BLOCKED_NETS = (
 # IPv6 ranges whose last 32 bits are an IPv4 address: IPv4-compatible and NAT64.
 _IPV4_IN_LOW_BITS = (ipaddress.ip_network("::/96"), ipaddress.ip_network("64:ff9b::/96"))
 
+# RFC 1918 and IPv6 private ranges, link-local, and the range Tailscale and carrier NAT hand out.
+_HOME_NETS = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+_HOME_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net")
+
 ALLOWED_SCHEMES = ("http", "https")
 
 
@@ -56,6 +71,21 @@ def is_loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host or "").is_loopback
     except ValueError:
         return False
+
+
+def is_home_network(host: str | None) -> bool:
+    """Whether ``host`` can only be this machine or one on the owner's own network.
+
+    Names are judged by their spelling and never looked up, so the answer cannot change with DNS.
+    """
+    if not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        # A name with no dot is a machine or Docker service name: no public address has one.
+        return "." not in host or host.lower().endswith(_HOME_SUFFIXES)
+    return address.is_loopback or any(address in net for net in _HOME_NETS)
 
 
 def has_unsafe_characters(value: str) -> bool:
