@@ -226,9 +226,13 @@ def test_a_list_is_due_again_after_the_rows_days(sessions, tmp_path):
     row_id, _user = seed(sessions, theme_days=3)
     make(deps(sessions, tmp_path, good()), sessions, row_id, cause="schedule")
     later = deps(sessions, tmp_path, good("Later"))
+    with sessions() as s:
+        [made] = records.last_lists(s, row_id, None, 1)  # Not `NOW`: midnight may have passed since this file loaded.
 
-    assert [o.action for o in rotation.rotate_agent_rows(later, now=NOW + timedelta(days=2))] == ["kept"]
-    assert [o.action for o in rotation.rotate_agent_rows(later, now=NOW + timedelta(days=3))] == ["authored_current"]
+    assert [o.action for o in rotation.rotate_agent_rows(later, now=made.made_at + timedelta(days=2))] == ["kept"]
+    assert [o.action for o in rotation.rotate_agent_rows(later, now=made.made_at + timedelta(days=3))] == [
+        "authored_current"
+    ]
 
 
 def test_a_paused_row_that_is_due_is_skipped_without_recording_a_failure(sessions, tmp_path):
