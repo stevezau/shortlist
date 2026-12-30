@@ -353,6 +353,8 @@ describe("api — a reverse proxy's own error page", () => {
       ask_heading: "Ask for",
       ask_button: "Want it",
       image_url: "",
+      from_name: "Films",
+      public_url: "https://shortlist.example.com",
     };
     await api.getEmailPreview(3, draft);
 

@@ -184,6 +184,8 @@ class EmailPreviewIn(StrictRequestModel):
     heading: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS, description="{user} is their name.")
     inbox_line: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
     closing: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
+    from_name: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    public_url: str | None = Field(default=None, max_length=2000, description="Only whether there is one shows.")
 
 
 class EmailLookupIn(StrictRequestModel):

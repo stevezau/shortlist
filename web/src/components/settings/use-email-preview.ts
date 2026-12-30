@@ -47,6 +47,8 @@ export function usePreview(status: EmailStatus | undefined, form: Form) {
     heading: useDebouncedValue(form.heading, 400),
     inbox_line: useDebouncedValue(form.inboxLine, 400),
     closing: useDebouncedValue(form.closing, 400),
+    from_name: useDebouncedValue(form.fromName, 400),
+    public_url: useDebouncedValue(form.publicUrl.trim(), 400),
   });
   return { candidates, person, preview, choose: setChosenId };
 }

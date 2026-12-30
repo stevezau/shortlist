@@ -501,7 +501,7 @@ last email. It is off until you turn it on.
 
 To send one at any other time, press **Send now…**, tick who gets it and confirm. It goes even while **Send people the
 email** is off and to people who have gone quiet, but never to someone who pressed **Stop these emails**. It changes
-nothing about the schedule: the next one still goes.
+nothing about the schedule. With **Skip people who have gone quiet** on, it counts as their last email.
 
 If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
 **Run rows now** starts one.

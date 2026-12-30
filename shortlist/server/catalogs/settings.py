@@ -47,6 +47,7 @@ from shortlist.server.catalogs.models import (
     ValueType,
 )
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.email import mix
 from shortlist.server.services.email.message import COUNTS, IMAGE_POSITIONS, STYLES
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
@@ -1143,7 +1144,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Movies or shows",
         "Whether the email holds movies, shows or both.",
         SettingGroup.NOTIFICATIONS,
-        options=_options(("both", "movie", "show"), {"both": "Both", "movie": "Movies", "show": "Shows"}),
+        options=_options(mix.KINDS, {"both": "Both", "movie": "Movies", "show": "Shows"}),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),

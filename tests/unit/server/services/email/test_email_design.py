@@ -29,6 +29,7 @@ from shortlist.server.services.email.message import (
 from shortlist.server.services.settings.validation import VALIDATORS
 from tests.log_support import captured_messages
 from tests.unit.server.services.email import design_support
+from tests.unit.server.services.email.design_support import picture
 from tests.unit.server.services.email.email_support import ALEX, world
 
 PICTURE = MailImage(b"\x89PNG\r\n\x1a\n-an-image", "png", 1120, 300)
@@ -52,12 +53,6 @@ def sent(parts: str, stop: bool, design: Design | None = None):
 
 def page_of(message) -> str:
     return message.get_body(("html",)).get_content()
-
-
-def picture(size: tuple[int, int], mode: str = "RGB", colour=(200, 30, 30)) -> bytes:
-    out = io.BytesIO()
-    Image.new(mode, size, colour).save(out, "PNG")
-    return out.getvalue()
 
 
 @pytest.mark.parametrize("stop", [False, True])

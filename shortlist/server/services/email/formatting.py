@@ -17,13 +17,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 #: An address may not hold what would end an attribute, a tag or the link itself.
-_ADDRESS = r"[^\s()<>\"'*\[\]]+"
+_PLAIN_CHAR = r"[^\s()<>\"*\[\]]"
+#: Brackets come in pairs, as in https://en.wikipedia.org/wiki/Dune_(film).
+_ADDRESS = rf"(?:{_PLAIN_CHAR}|\({_PLAIN_CHAR}*\))+"
 _LINK = rf"\[(?P<words>[^\[\]]+)\]\((?P<to>(?:https?://|mailto:){_ADDRESS})\)"
 # A star opens only before a word and closes only after one, and never in the middle of a word.
 _TOKEN = re.compile(
     rf"(?P<link>{_LINK})"
+    r"|(?P<both>(?<![\w*])\*\*\*(?=[^\s*])(?P<strong_em>[^*]+)(?<=\S)\*\*\*(?![\w*]))"
     r"|(?P<bold>(?<![\w*])\*\*(?=[^\s*])(?P<strong>.+?)(?<=[^\s*])\*\*(?![\w*]))"
-    r"|(?P<italic>(?<![\w*])\*(?=[^\s*])(?P<em>[^*]+?)(?<=\S)\*(?![\w*]))",
+    r"|(?P<italic>(?<![\w*])\*(?=[^\s*])(?P<em>(?:[^*]|\*\*[^*]+\*\*)+?)(?<=\S)\*(?![\w*]))",
     re.IGNORECASE,
 )
 _ONE_LINK = re.compile(_LINK, re.IGNORECASE)
@@ -84,12 +87,15 @@ def _write(line: str, writer: _Writer, inside: frozenset[str] = frozenset()) -> 
     for match in _TOKEN.finditer(line):
         kind = match.lastgroup or ""
         # Bold in bold or a link in a link means nothing, so it stays as typed.
-        if kind in inside:
+        marks = frozenset(("bold", "italic")) if kind == "both" else frozenset((kind,))
+        if marks & inside:
             continue
         out.append(writer.text(line[at : match.start()]))
         at = match.end()
-        within = inside | {kind}
-        if kind == "bold":
+        within = inside | marks
+        if kind == "both":
+            out.append(writer.bold(writer.italic(_write(match["strong_em"], writer, within))))
+        elif kind == "bold":
             out.append(writer.bold(_write(match["strong"], writer, within)))
         elif kind == "italic":
             out.append(writer.italic(_write(match["em"], writer, within)))

@@ -806,14 +806,19 @@ def run_email(state: State, *, dry_run: bool = False, by_hand: ByHand | None = N
 
 def _quiet(session: Session, last_on: Mapping[int, str], wanted: Collection[int]) -> set[int]:
     """Who of ``wanted`` has watched nothing since the day they were last sent the email (``last_on``), by user id.
-    Someone never emailed, or whose history was never read from Plex, is not one."""
+    Someone never emailed, or whose history has not been read from Plex since that day, is not one: what they watched
+    is not known."""
     watched = func.max(func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at), type_=UtcDateTime())
     latest = session.query(WatchedTitle.user_id, watched).filter(WatchedTitle.user_id.in_(wanted))
     # `astimezone` gives the server's day, which is the one `local_now` records a send on.
     days = {user: at.astimezone().date().isoformat() for user, at in latest.group_by(WatchedTitle.user_id)}
-    read = session.query(WatchSyncState.user_id).filter(WatchSyncState.user_id.in_(wanted)).distinct()
-    known = {user for (user,) in read} | set(days)
-    return {user for user in known if user in last_on and days.get(user, "") < last_on[user]}
+    reads = session.query(WatchSyncState.user_id, WatchSyncState.last_full_at, WatchSyncState.last_incremental_at)
+    known = {
+        user
+        for user, *times in reads.filter(WatchSyncState.user_id.in_(wanted))
+        if user in last_on and any(at and at.astimezone().date().isoformat() > last_on[user] for at in times)
+    }
+    return {user for user in known if days.get(user, "") < last_on[user]}
 
 
 def _design(state: State, cfg: EmailConfig) -> Design:

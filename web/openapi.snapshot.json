@@ -5408,6 +5408,18 @@
             ],
             "title": "Descriptions"
           },
+          "from_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Name"
+          },
           "genres": {
             "anyOf": [
               {
@@ -5545,6 +5557,19 @@
               }
             ],
             "title": "One Of Each"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only whether there is one shows.",
+            "title": "Public Url"
           },
           "ready_button": {
             "anyOf": [

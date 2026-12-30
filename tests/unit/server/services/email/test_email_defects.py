@@ -176,6 +176,15 @@ def test_a_palette_or_one_bit_picture_is_smoothed_as_it_is_made_smaller(mode):
     assert 80 < out.getpixel((500, 30)) < 180
 
 
+def history_read(mailing, account: int, at: datetime) -> None:
+    """Plex last answered for this person's history at ``at``."""
+    with mailing.sessions() as session:
+        user = user_id(mailing, account)
+        session.query(WatchSyncState).filter_by(user_id=user).delete()
+        session.add(WatchSyncState(user_id=user, section_key="1", last_incremental_at=at.astimezone(UTC)))
+        session.commit()
+
+
 def quiet_on(mailing, monkeypatch) -> None:
     """Both sent the email a week ago, and Alex has watched nothing since."""
     mailing.set("email.skip_quiet", True)
@@ -185,6 +194,8 @@ def quiet_on(mailing, monkeypatch) -> None:
     watched(mailing, ALEX, date(2026, 12, 20))
     watched(mailing, SAM, date(2026, 12, 20))
     watched(mailing, SAM, date(2026, 12, 27))
+    history_read(mailing, ALEX, NEXT_FRIDAY)
+    history_read(mailing, SAM, NEXT_FRIDAY)
 
 
 def test_someone_who_watched_nothing_since_their_last_email_is_left_out(mailing, monkeypatch):
@@ -223,21 +234,24 @@ def test_someone_never_emailed_is_not_left_out(mailing):
     assert len(mailing.mail.sent) == 2
 
 
-@pytest.mark.parametrize(("history_read", "emails"), [(True, 1), (False, 2)])
-def test_someone_who_never_watched_anything_is_quiet_once_their_history_was_read(
-    mailing, monkeypatch, history_read, emails
-):
+def test_someone_who_never_watched_anything_is_quiet_too(mailing, monkeypatch):
     quiet_on(mailing, monkeypatch)
     with mailing.sessions() as session:
-        alex = user_id(mailing, ALEX)
-        session.query(WatchedTitle).filter_by(user_id=alex).delete()
-        if history_read:
-            session.add(WatchSyncState(user_id=alex, section_key="1", last_full_at=datetime.now(UTC)))
+        session.query(WatchedTitle).filter_by(user_id=user_id(mailing, ALEX)).delete()
         session.commit()
 
     sender.run_email(mailing.state)
 
-    assert len(mailing.mail.sent) == emails
+    assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM]]
+
+
+def test_nobody_is_quiet_while_plex_has_not_said_what_they_watched_since(mailing, monkeypatch):
+    quiet_on(mailing, monkeypatch)
+    history_read(mailing, ALEX, FRIDAY)
+
+    sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
 
 
 def test_send_now_takes_no_notice_of_who_is_quiet(mailing, monkeypatch):

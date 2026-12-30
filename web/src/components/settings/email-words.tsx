@@ -116,6 +116,8 @@ export function EmailWords({
 
   // With the standard words off, an empty box writes nothing, so it promises none.
   const standard = (words: string | undefined) => (form.standardWords ? words : "Left out");
+  // An email of one kind of title has no section title of its own, and nothing to say about how to watch.
+  const both = form.readyCount !== "0" && form.count !== "0";
 
   return (
     <div
@@ -126,7 +128,7 @@ export function EmailWords({
     >
       <div className="space-y-2 p-4 sm:px-5">
         <p id="email-names-hint" className="text-sm text-muted-foreground">
-          Put these in the subject, inbox line, headline or message. Each person gets their own.
+          Put these in the subject, inbox line, headline or any larger box. Each person gets their own.
         </p>
         <div role="group" aria-label="Names to insert" className="flex flex-wrap gap-2">
           {NAMES.map(([name, means]) => (
@@ -198,7 +200,7 @@ export function EmailWords({
               label="Section title"
               group="email-ready-group"
               value={form.readyHeading}
-              placeholder={preview?.standard_ready_heading}
+              placeholder={both ? preview?.standard_ready_heading : "Optional"}
               onChange={(value) => set("readyHeading", value)}
             />
             <ShortWords
@@ -216,7 +218,7 @@ export function EmailWords({
               label="How to watch"
               value={form.readyText}
               maxLength={600}
-              placeholder={standard(preview?.standard_ready_text)}
+              placeholder={both ? standard(preview?.standard_ready_text) : "Optional"}
               onValueChange={(value) => set("readyText", value)}
             />
           </Field>
@@ -230,7 +232,7 @@ export function EmailWords({
               label="Section title"
               group="email-ask-group"
               value={form.askHeading}
-              placeholder={preview?.standard_ask_heading}
+              placeholder={both ? preview?.standard_ask_heading : "Optional"}
               onChange={(value) => set("askHeading", value)}
             />
             <ShortWords
@@ -294,7 +296,7 @@ export function EmailWords({
         <SwitchRow
           id="email-standard-words"
           label="Use standard words for empty boxes"
-          hint="Off leaves those lines out."
+          hint="Off leaves out the opening line, and How to watch and How to ask while they’re empty."
           checked={form.standardWords}
           onChange={(on) => set("standardWords", on)}
         />

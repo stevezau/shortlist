@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
 const putSettings = vi.fn();
 const patchUser = vi.fn();
+const uploadEmailImage = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
@@ -26,6 +27,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getEmailPreview: (userId: number) => getEmailPreview(userId),
       putSettings: (values: unknown) => putSettings(values),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
+      uploadEmailImage: (file: File) => uploadEmailImage(file),
+      emailImageUrl: (version: string) => `/api/email/image?v=${version}`,
     },
   };
 });
@@ -310,6 +313,34 @@ describe("Settings, Email: the switch's line, the tabs and the save bar", () => 
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
     expect(putSettings).toHaveBeenCalledWith({ "email.skip_quiet": true });
+  });
+
+  it("empties the image's web address when the image is replaced, with nothing left to save", async () => {
+    getEmailStatus.mockResolvedValue({ ...status("wait"), image_version: "1" });
+    uploadEmailImage.mockResolvedValue({ ok: true, image_version: "2", image_url: "" });
+    show("requests#email", "chosen", { ...READY, "email.image_url": "https://example.com/old.jpg" });
+    await openTab("Look");
+    const address = await screen.findByLabelText("Web address of this image (optional)");
+    expect(address).toHaveValue("https://example.com/old.jpg");
+
+    await userEvent.upload(
+      screen.getByLabelText("Image for the email"),
+      new File(["x"], "logo.png", { type: "image/png" }),
+    );
+
+    await waitFor(() => expect(address).toHaveValue(""));
+    expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument();
+  });
+
+  it("names a refused image address as the page does", async () => {
+    putSettings.mockRejectedValue(new ApiError(422, "email.image_url: must be an https address"));
+    getEmailStatus.mockResolvedValue({ ...status("wait"), image_version: "1" });
+    show();
+    await openTab("Look");
+    await userEvent.type(await screen.findByLabelText("Web address of this image (optional)"), "http://a.b/c.png");
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+
+    expect(await screen.findByText("Web address of this image must be an https address")).toBeVisible();
   });
 
   it("draws the preview at phone width when asked", async () => {

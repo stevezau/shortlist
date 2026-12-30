@@ -6765,6 +6765,8 @@ export interface components {
             count?: number | null;
             /** Descriptions */
             descriptions?: boolean | null;
+            /** From Name */
+            from_name?: string | null;
             /** Genres */
             genres?: boolean | null;
             /**
@@ -6790,6 +6792,11 @@ export interface components {
             note?: string | null;
             /** One Of Each */
             one_of_each?: boolean | null;
+            /**
+             * Public Url
+             * @description Only whether there is one shows.
+             */
+            public_url?: string | null;
             /** Ready Button */
             ready_button?: string | null;
             /**

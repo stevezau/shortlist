@@ -6,8 +6,8 @@ import re
 
 from shortlist.server.db.models import MissingPick, Server
 from shortlist.server.services.email import image, sender
+from tests.unit.server.services.email.design_support import picture
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, world
-from tests.unit.server.services.email.test_email_design import picture
 
 SETTINGS = {
     "email.style": "dark",

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
+
+from PIL import Image
 
 from shortlist.server.services.email.message import MailTitle, Words, words_for
 
@@ -56,3 +59,9 @@ def scenario(parts: str, stop: bool) -> tuple[Words, list[MailTitle], list[MailT
 def before(parts: str, stop: bool) -> dict[str, str]:
     """The ``html`` and ``text`` of that email as it was sent before."""
     return json.loads(BEFORE.read_text(encoding="utf-8"))[name(parts, stop)]
+
+
+def picture(size: tuple[int, int], mode: str = "RGB", colour=(200, 30, 30)) -> bytes:
+    out = io.BytesIO()
+    Image.new(mode, size, colour).save(out, "PNG")
+    return out.getvalue()

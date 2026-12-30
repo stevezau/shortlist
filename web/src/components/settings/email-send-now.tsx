@@ -58,7 +58,7 @@ export function EmailSendNow({ status, disabled }: { status: EmailStatus; disabl
                 ? `${
                     chosen.length > NAMED ? people(chosen.length) : joinList(chosen.map((p) => p.name))
                   } will get it in the next few minutes. An email can’t be taken back.`
-                : "Tick who gets it. It goes even if the email is switched off, and the next scheduled one still goes."}
+                : "Tick who gets it. It goes even if the email is switched off."}
             </DialogDescription>
           </DialogHeader>
           {!asking && (
@@ -105,7 +105,7 @@ export function EmailSendNow({ status, disabled }: { status: EmailStatus; disabl
       </Dialog>
       {send.isSuccess && !open && (
         <p role="status" className="basis-full text-sm text-success">
-          Sending {emails}. Activity, Jobs says how it went.
+          Sending {emails}. Activity → Jobs says how it went.
         </p>
       )}
     </>

@@ -142,6 +142,7 @@ export function named(error: unknown): unknown {
     error.message
       .replace("email.public_url: ", "Web address of Shortlist ")
       .replace("email.overseerr_url: ", "Web address of Overseerr ")
+      .replace("email.image_url: ", "Web address of this image ")
       // This refusal is a sentence of its own.
       .replace("email.send_cron: ", ""),
   );

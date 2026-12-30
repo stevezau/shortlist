@@ -75,6 +75,18 @@ def text_of(message) -> str:
         ("**New** this week", "<strong>New</strong> this week", "New this week"),
         ("A *quiet* one", "A <em>quiet</em> one", "A quiet one"),
         ("**All *of* it**", "<strong>All <em>of</em> it</strong>", "All of it"),
+        ("*All **of** it*", "<em>All <strong>of</strong> it</em>", "All of it"),
+        ("***New*** films", "<strong><em>New</em></strong> films", "New films"),
+        (
+            "[Dune](https://en.wikipedia.org/wiki/Dune_(film)) it's",
+            f'<a href="https://en.wikipedia.org/wiki/Dune_(film)" style="{STYLE}">Dune</a> it&#x27;s',
+            "Dune (https://en.wikipedia.org/wiki/Dune_(film)) it's",
+        ),
+        (
+            "([Den](https://example.com/den's))",
+            f'(<a href="https://example.com/den&#x27;s" style="{STYLE}">Den</a>)',
+            "(Den (https://example.com/den's))",
+        ),
         (
             "See [our *page*](https://example.com/a?b=1&c=2).",
             f'See <a href="https://example.com/a?b=1&amp;c=2" style="{STYLE}">our <em>page</em></a>.',
@@ -99,6 +111,8 @@ def test_bold_italic_and_links_are_written_and_read_well_as_plain_text(typed, wr
         "2*3*4",
         "a ** b ** c",
         "****",
+        "******",
+        "***a** b",
         "*",
         "[words](javascript:alert(1))",
         "[words](ftp://example.com)",

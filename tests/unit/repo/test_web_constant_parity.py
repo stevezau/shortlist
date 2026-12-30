@@ -48,6 +48,7 @@ from shortlist.engine.picking.candidates import KNOWN_SOURCES as CANDIDATE_SOURC
 from shortlist.engine.picking.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.notifications import PERMANENT_DISMISSALS
+from shortlist.server.services.email.message import STYLES as EMAIL_STYLES
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[3] / "web" / "src"
@@ -190,3 +191,13 @@ def test_the_star_link_answers_an_ask_the_bell_really_makes() -> None:
     """With an id the server doesn't know, the sidebar's star would be saved as an answer to nothing."""
     found = re.search(r'STAR_ASK_ID = "([^"]+)"', _typescript("lib/support.ts"))
     assert found and found.group(1) in PERMANENT_DISMISSALS
+
+
+def test_the_email_design_shows_the_standard_button_colours():
+    source = _typescript("components/settings/email-design.tsx")
+    button = re.search(r'STANDARD_BUTTON = "(#\w{6})"', source)
+    request = re.search(r'STANDARD_REQUEST = \{ light: "(#\w{6})", dark: "(#\w{6})" \}', source)
+
+    assert button and request, "the standard colours moved: look for them in email-design.tsx"
+    assert {style.button for style in EMAIL_STYLES.values()} == {button[1]}
+    assert (EMAIL_STYLES["light"].quiet, EMAIL_STYLES["dark"].quiet) == request.groups()

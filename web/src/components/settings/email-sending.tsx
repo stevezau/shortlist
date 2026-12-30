@@ -162,7 +162,7 @@ export function EmailSending({
                 <SendTime cron={form.sendCron} standard={data.send_time} onChange={(cron) => set("sendCron", cron)} />
               </div>
               <p id="email-time-hint" className="text-sm text-muted-foreground">
-                In your server’s time zone. After the night’s runs, everyone has fresh titles.
+                Pick a time after the night’s runs, in your server’s time zone.
               </p>
             </div>
           )
@@ -179,7 +179,7 @@ export function EmailSending({
             onChange={(event) => set("publicUrl", event.target.value)}
           />
           <p id="email-public-url-hint" className="text-sm text-muted-foreground">
-            Only if Shortlist opens from outside your home. Each email then ends with a link that stops the emails.
+            If Shortlist opens from outside your home, this adds a link to each email that stops the emails.
           </p>
         </Field>
       </div>

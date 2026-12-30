@@ -118,3 +118,11 @@ def test_an_assistant_cannot_give_a_custom_email_a_daily_time(client):
         prepare_settings_in_session(session, client.app.state.secrets, {"email.send_cron": "0 6 * * *"})
 
     assert refused.value.detail == REFUSED
+
+
+def test_the_jobs_api_does_not_send_to_chosen_people(client):
+    answer = client.post("/api/system/jobs", json={"kind": "email.send", "payload": {"send": "x", "user_ids": [1]}})
+
+    assert answer.status_code == 422 and "/api/email/send" in answer.json()["detail"]
+    with client.app.state.sessions() as session:
+        assert session.query(Job).filter_by(kind="email.send").count() == 0

@@ -55,7 +55,7 @@ export function EmailContents({ form, set }: { form: Form; set: SetField }) {
               onChange={(event) => set("overseerrUrl", event.target.value)}
             />
             <p id="email-overseerr-url-hint" className="text-sm text-muted-foreground">
-              The address people use to open it away from your home. Jellyseerr and Seerr work too.
+              The address people use to open Overseerr, Jellyseerr or Seerr away from your home.
             </p>
           </Field>
         )}

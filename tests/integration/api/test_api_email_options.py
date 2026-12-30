@@ -144,6 +144,17 @@ def test_the_public_address_is_saved_without_its_trailing_slash(client):
     assert response.json()["email.public_url"] == "https://example.com/shortlist"
 
 
+def test_the_preview_shows_the_stop_link_a_typed_web_address_adds_and_links_it_nowhere(client):
+    uid = person(client)["id"]
+
+    def page(**typed) -> str:
+        return client.post("/api/email/preview", json={"user_id": uid, **typed}).json()["html"]
+
+    assert "Stop these emails" not in page()
+    assert '<a href="#"' in page(public_url="https://shortlist.example.com")
+    assert "shortlist.example.com" not in page(public_url="https://shortlist.example.com")
+
+
 def test_the_preview_takes_a_typed_subject_and_message(client):
     uid = person(client)["id"]
 

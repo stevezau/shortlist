@@ -136,8 +136,7 @@ function EmailImage({
             onChange={(event) => set("imageUrl", event.target.value)}
           />
           <p id="email-image-url-hint" className="text-sm text-muted-foreground">
-            Some mail apps show an image late when it travels inside the email. With an address, it loads like the
-            posters.
+            Fill this in if the image shows late in some mail apps.
           </p>
         </Field>
       )}

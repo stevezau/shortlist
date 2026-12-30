@@ -281,7 +281,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Sends each chosen person a few titles from their rows, titles your libraries do not have, or both, when "
             "the email is on and due. Nothing on Plex changes, and in safe mode nothing is sent."
-            "\n\nRuns daily at 06:00 by default, and sends when you chose under Settings, Requests, Email."
+            "\n\nRuns daily at 06:00 by default, and sends on the schedule you chose under Settings, Requests, Email."
         ),
         manual=True,
         writes_plex=False,  # reads Plex and plex.tv; sends mail

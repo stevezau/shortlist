@@ -12,6 +12,28 @@ describe("formatting what is selected in a text box", () => {
     expect(edit.value.slice(edit.start, edit.end)).toBe("new");
   });
 
+  it.each([
+    ["bold", "italic"],
+    ["italic", "bold"],
+  ] as const)("puts %s and then %s on one word", (first, second) => {
+    const once = applyFormat(first, "Three new films", 6, 9);
+    expect(applyFormat(second, once.value, once.start, once.end).value).toBe("Three ***new*** films");
+  });
+
+  it("leaves the space a double-click takes outside the marks", () => {
+    const edit = applyFormat("bold", "Three new films", 6, 10);
+    expect(edit.value).toBe("Three **new** films");
+    expect(edit.value.slice(edit.start, edit.end)).toBe("new");
+  });
+
+  it("marks each selected line's words, not what starts the line or an empty one", () => {
+    expect(applyFormat("bold", "- One\n\n# Two", 0, 12).value).toBe("- **One**\n\n# **Two**");
+  });
+
+  it("does not touch the line after one selected with its line break", () => {
+    expect(applyFormat("list", "One\nTwo", 0, 4).value).toBe("- One\nTwo");
+  });
+
   it("makes a link of the selection and selects its address, ready to type over", () => {
     const edit = applyFormat("link", "See our page", 8, 12);
     expect(edit.value).toBe("See our [page](https://)");

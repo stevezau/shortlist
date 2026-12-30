@@ -176,9 +176,12 @@ export function EmailSection({ settings }: { settings: Settings }) {
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <SettingsPanel className={cn("min-w-0 divide-y-0", side === "preview" && "hidden xl:block")}>
           {tab === null ? (
-            <div className="p-4 sm:px-5">
-              <Skeleton className="h-40 w-full" />
-            </div>
+            // Nothing is read while another settings page is showing, so nothing is loading then.
+            status.isLoading && (
+              <div className="p-4 sm:px-5">
+                <Skeleton className="h-40 w-full" />
+              </div>
+            )
           ) : (
             <>
               <Tabs<Tab>
