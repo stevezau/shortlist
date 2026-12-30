@@ -160,7 +160,7 @@ def test_the_poster_is_bigger_beside_the_line_and_smaller_on_a_phone():
 
 
 def test_a_phone_has_the_line_and_the_button_under_the_poster_and_no_other_mail_app_sees_them_twice():
-    ready = FILM.__class__(**{**vars(FILM), "phone_url": "https://example.com/phone", "title": "A <b> & c"})
+    ready = replace(FILM, phone_url="https://example.com/phone", title="A <b> & c")
     page = message([BARE], [ready], descriptions=True).get_body(("html",)).get_content()
 
     # Hidden unless a phone's own style shows it, from Outlook too: the row and its one cell.
@@ -282,7 +282,7 @@ def test_the_last_typed_button_has_no_room_beside_it_so_two_fit_a_phone():
 
 
 def test_without_the_switch_the_email_is_as_it_was():
-    with_summary, without = message([FILM, BARE]), message([FILM.__class__(**{**vars(FILM), "summary": ""}), BARE])
+    with_summary, without = message([FILM, BARE]), message([replace(FILM, summary=""), BARE])
 
     for kind in ("html", "plain"):
         assert with_summary.get_body((kind,)).get_content() == without.get_body((kind,)).get_content()

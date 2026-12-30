@@ -2664,7 +2664,8 @@ last email. It is off until you turn it on.
 
 To send one at any other time, press **Send now…**, tick who gets it and confirm. It goes even while **Send people the
 email** is off and to people who have gone quiet, but never to someone who pressed **Stop these emails**. It changes
-nothing about the schedule. With **Skip people who have gone quiet** on, it counts as their last email.
+nothing about the schedule. With **Skip people who have gone quiet** on, it counts as their last email. Nothing is sent
+while **Pause all people** is on.
 
 If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
 **Run rows now** starts one.
@@ -4932,7 +4933,7 @@ POST /api/email/stop?t=<token>
 - `POST /api/email/image` takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. It returns `{ok, image_version, image_url}`. Uploading or removing the image clears `email.image_url`, so `image_url` is `""`. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it and returns the same three fields.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
-- `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
+- `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
 - `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
@@ -5306,6 +5307,7 @@ that every account can be isolated by Plex.
    closed change/action/effect categories, explicit requested usage limits and the review flag.
    It never contains targets, names, setting values, prompts, destinations, effect payloads or
    global counts.
+   Changing `email.send_cron` needs a review while `email.when` is `custom`, as that time alone then emails everyone.
 3. The owner approves that exact content and grant revision. A chat reply does not replace this
    approval. Approval authorizes that one apply and adds no read capability. A changed dependency or plan requires a new review.
 4. Apply reloads current ownership and permissions and validates the plan again. Local changes,

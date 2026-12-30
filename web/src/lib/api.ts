@@ -1,6 +1,7 @@
 import type { components } from "./api-schema";
 import type {
   EmailImageSaved,
+  EmailSendStarted,
   EmailConnect,
   EmailDraft,
   EmailPreview,
@@ -538,7 +539,7 @@ export const api = {
   },
   deleteEmailImage: (): Promise<EmailImageSaved> => request("/api/email/image", { method: "DELETE" }),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
-  sendEmailNow: (userIds: number[]): Promise<unknown> =>
+  sendEmailNow: (userIds: number[]): Promise<EmailSendStarted> =>
     request("/api/email/send", { method: "POST", body: JSON.stringify({ user_ids: userIds }) }),
   connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
     request("/api/email/connect", { method: "POST", body: JSON.stringify(body) }),

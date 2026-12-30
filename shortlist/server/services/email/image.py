@@ -77,11 +77,13 @@ def load(config_dir: Path) -> MailImage | None:
     try:
         if not path.is_file():
             return None
-        if path.stat().st_size > MAX_UPLOAD_BYTES:
+        # Before the read: a new image saved in between is then read again, under its own version.
+        held = path.stat()
+        if held.st_size > MAX_UPLOAD_BYTES:
             logger.warning("email: the image is over {} bytes, so it was left out", MAX_UPLOAD_BYTES)
             return None
         data = path.read_bytes()
-        version = str(path.stat().st_mtime_ns)
+        version = str(held.st_mtime_ns)
         # Only the header is read: `normalize` checked the rest when it was saved.
         from PIL import Image
 

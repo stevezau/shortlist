@@ -98,7 +98,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     expect(box).toHaveValue("0 6 * * 5");
     await userEvent.clear(box);
     await userEvent.type(box, "every 30 minutes{Enter}");
-    expect(screen.getByText("An email goes once a week at most. It isn’t saved.")).toBeVisible();
+    expect(screen.getByText("An email goes once a week at most. Choose one day a week, or dates 7 days or more apart. It isn’t saved.")).toBeVisible();
     await userEvent.clear(box);
     await userEvent.type(box, "tuesdays at 7pm{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));

@@ -297,13 +297,13 @@ describe("Settings, Email: the switch's line, the tabs and the save bar", () => 
   });
 
   it("shows a refused schedule as the server's own sentence", async () => {
-    putSettings.mockRejectedValue(new ApiError(422, "email.send_cron: An email goes once a week at most."));
+    putSettings.mockRejectedValue(new ApiError(422, "email.send_cron: An email goes once a week at most. Choose one day a week, or dates 7 days or more apart."));
     show();
     await openTab("Sending");
     await userEvent.click(screen.getByRole("button", { name: "Every 2 weeks" }));
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
-    expect(await screen.findByText("An email goes once a week at most.")).toBeVisible();
+    expect(await screen.findByText("An email goes once a week at most. Choose one day a week, or dates 7 days or more apart.")).toBeVisible();
   });
 
   it("saves leaving out people who have gone quiet", async () => {

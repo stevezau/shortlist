@@ -254,12 +254,6 @@ async def email_status(request: Request) -> dict:
             except RuntimeError:
                 pass  # said by `addresses_read`
         saved = image.load(state.config_dir)
-        wanted = [
-            p.id
-            for p in everyone
-            if sender.wants_email(cfg.audience, p.chosen)
-            and not (p.restricted or p.stopped or ((c := found.get(p.account_id)) and c.rated))
-        ]
         return {
             "image_version": saved.version if saved else None,
             "provider": cfg.provider,
@@ -269,7 +263,9 @@ async def email_status(request: Request) -> dict:
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
             "send_time": _send_time(request.app),
-            "next_send": _next_send(request.app, cfg, tried, [] if paused else wanted),
+            "next_send": _next_send(
+                request.app, cfg, tried, [] if paused else sender.on_the_schedule(cfg, everyone, found)
+            ),
             "people": [
                 {
                     "user_id": p.id,
@@ -348,7 +344,7 @@ async def upload_email_image(
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES + 4096:
         raise HTTPException(status_code=413, detail=_TOO_BIG)
-    raw = await file.read()
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
     if not raw:
         raise HTTPException(status_code=422, detail="no file was uploaded")
     if len(raw) > MAX_UPLOAD_BYTES:

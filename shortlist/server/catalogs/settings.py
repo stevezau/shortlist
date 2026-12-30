@@ -1091,7 +1091,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.when",
         "When to email",
-        "Every week or every two weeks on one day, or on the first of each month.",
+        "Every week or every two weeks on one day, on the first of each month, or on a schedule of your own, once a "
+        "week at most.",
         SettingGroup.NOTIFICATIONS,
         options=_options(
             ("weekly", "fortnightly", "monthly", "custom"),

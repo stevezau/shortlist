@@ -648,16 +648,12 @@ class _Page:
     """What every part of one email's HTML is drawn with."""
 
     palette: Palette
+    words: Words
     poster_src: Callable[[MailTitle], str]
     #: Where "More on IMDb" goes for a title, "" for no link.
     imdb_href: Callable[[MailTitle], str]
     #: The owner chose a colour for the button of a title to request, so it has that colour in every email.
     own_request_button: bool = False
-    #: ``Words.kind_labels``, ``Words.descriptions``, ``Words.reasons`` and ``Words.genres``.
-    kind_labels: bool = False
-    descriptions: bool = False
-    reasons: bool = True
-    genres: bool = True
 
     @property
     def button(self) -> str:
@@ -676,11 +672,11 @@ class _Page:
 def _html_reason(page: _Page, title: MailTitle) -> str:
     """Why a title is here. Under a line about the title it is the quieter of the two. In a row's own sentence the
     title they watched stands out, upright after words in italics."""
-    if not page.reasons:
+    if not page.words.reasons:
         return ""
     e = html.escape
     c = page.palette
-    if not page.descriptions:
+    if not page.words.descriptions:
         return (
             f'<div style="font-size:15px;line-height:1.5;color:{c.muted};margin:6px 0 10px;{_WRAP}">'
             f"{e(title.reason)}</div>"
@@ -695,43 +691,58 @@ def _html_reason(page: _Page, title: MailTitle) -> str:
     return f'<div style="font-size:13px;line-height:1.4;color:{c.muted};margin:6px 0 0;{_WRAP}">{said}</div>'
 
 
-def _html_close_title(
-    page: _Page, title: MailTitle, button: str, more_words: str, colour: str, on_panel: bool, first: bool
-) -> str:
+def _html_poster(page: _Page, title: MailTitle) -> str:
+    """A title's poster, or a blank of its size. In an email set closer it is bigger, and a phone shrinks it."""
+    close = page.words.descriptions
+    width, height = _CLOSE_POSTER if close else (64, 96)
+    mark = f"{_POSTER_CLASS} " if close else ""
+    src = page.poster_src(title)
+    if not src:
+        look = f"width:{width}px;height:{height}px;border-radius:6px;background:{page.palette.blank}"
+        return f'<div {mark}style="{look}"></div>'
+    size = f'width="{width}" height="{height}"'
+    return f'<img {mark}src="{html.escape(src)}" alt="" {size} style="display:block;border-radius:6px">'
+
+
+def _html_kind(page: _Page, title: MailTitle, on_panel: bool) -> str:
+    """The line that says whether a title is a movie or a show, and its genres. "" when both are left out."""
+    c = page.palette
+    close = page.words.descriptions
+    chip = ""
+    if page.words.kind_labels:
+        look = "padding:1px 7px;border-radius:5px;margin-right:8px"
+        if not close:
+            look = "padding:2px 8px;border-radius:5px;margin-right:8px;vertical-align:1px"
+        chip = (
+            f'<span style="display:inline-block;font-size:11px;line-height:16px;font-weight:600;{look};'
+            f'background:{c.panel_chip if on_panel else c.chip};color:{c.chip_text}">{title.kind_label}</span>'
+        )
+    genres = title.kind if page.words.genres else ""
+    if not (chip or genres):
+        return ""
+    size, margin = ("13px;line-height:18px", "6px") if close else ("14px", "3px")
+    look = f"font-size:{size};color:{c.muted};margin:{margin} 0 0;{_WRAP}"
+    return f'<div style="{look}">{chip}{html.escape(genres)}</div>'
+
+
+def _html_actions(page: _Page, title: MailTitle, button: str, colour: str) -> str:
+    """A title's button and its link to IMDb."""
+    close = page.words.descriptions
+    drawn = _html_button(title, button, colour, close)
+    imdb = page.imdb_href(title) if page.words.more else ""
+    if not imdb:
+        return drawn
+    size = "font-size:14px;line-height:16px;padding:8px 0" if close else "font-size:15px;padding:10px 0"
+    look = f"display:inline-block;color:{page.palette.muted};{size}"
+    return f'{drawn}<a href="{html.escape(imdb)}" style="{look}">{html.escape(page.words.more)}</a>'
+
+
+def _html_close_title(page: _Page, title: MailTitle, button: str, colour: str, on_panel: bool, first: bool) -> str:
     """The rows of one title in an email that says what each is about. The ``first`` of a panel has no rule over
     it: the panel's heading is there."""
     e = html.escape
     c = page.palette
-    width, height = _CLOSE_POSTER
-    src = page.poster_src(title)
-    poster = (
-        f'<img {_POSTER_CLASS} src="{e(src)}" alt="" width="{width}" height="{height}" '
-        'style="display:block;border-radius:6px">'
-        if src
-        else f'<div {_POSTER_CLASS} style="width:{width}px;height:{height}px;border-radius:6px;'
-        f'background:{c.blank}"></div>'
-    )
-    chip = (
-        f'<span style="display:inline-block;font-size:11px;line-height:16px;font-weight:600;padding:1px 7px;'
-        f'border-radius:5px;margin-right:8px;background:{c.panel_chip if on_panel else c.chip};color:{c.chip_text}">'
-        f"{title.kind_label}</span>"
-        if page.kind_labels
-        else ""
-    )
-    genres = title.kind if page.genres else ""
-    kind = (
-        f'<div style="font-size:13px;line-height:18px;color:{c.muted};margin:6px 0 0;{_WRAP}">{chip}{e(genres)}</div>'
-        if chip or genres
-        else ""
-    )
-    imdb = page.imdb_href(title) if more_words else ""
-    more = (
-        f'<a href="{e(imdb)}" style="display:inline-block;color:{c.muted};font-size:14px;line-height:16px;'
-        f'padding:8px 0">{e(more_words)}</a>'
-        if imdb
-        else ""
-    )
-    go = f"{_html_button(title, button, colour, close=True)}{more}"
+    go = _html_actions(page, title, button, colour)
     told = title.about
     about_look = f"font-size:14px;line-height:1.45;color:{c.about};{_WRAP}"
     beside = f'<div class="computer" style="margin:8px 0 0;{about_look}">{e(told)}</div>' if told else ""
@@ -739,63 +750,35 @@ def _html_close_title(
     rule = c.panel_rule if on_panel else c.rule
     cell = "padding:0 0 16px" if on_panel and first else f"padding:16px 0;border-top:1px solid {rule}"
     return (
-        f'<tr><td {_POSTER_CLASS} width="{width + _POSTER_GAP}" valign="top" style="{cell}">{poster}</td>'
+        f'<tr><td {_POSTER_CLASS} width="{_CLOSE_POSTER[0] + _POSTER_GAP}" valign="top" style="{cell}">'
+        f"{_html_poster(page, title)}</td>"
         f'<td {_BESIDE_CLASS} valign="top" style="{cell}">'
         f'<div style="font-size:16px;line-height:1.25;font-weight:600;color:{c.heading};{_WRAP}">'
-        f"{e(title.heading)}</div>{kind}{beside}{_html_reason(page, title)}"
+        f"{e(title.heading)}</div>{_html_kind(page, title, on_panel)}{beside}{_html_reason(page, title)}"
         f'<div class="computer" style="margin:10px 0 0">{go}</div></td></tr>'
         f'<tr {_BELOW_CLASS} style="{_HIDDEN}"><td colspan="2" style="mso-hide:all;padding:10px 0 16px">'
         f"{below}{go}</td></tr>"
     )
 
 
-def _html_titles(
-    page: _Page, titles: Sequence[MailTitle], button: str, more_words: str, colour: str, *, on_panel: bool = False
-) -> str:
+def _html_titles(page: _Page, titles: Sequence[MailTitle], button: str, colour: str, *, on_panel: bool = False) -> str:
     """The titles of one part. ``on_panel``: they sit on a panel, under its heading."""
-    e = html.escape
     c = page.palette
     rows = []
     for at, title in enumerate(titles):
-        if page.descriptions:
-            rows.append(_html_close_title(page, title, button, more_words, colour, on_panel, at == 0))
+        if page.words.descriptions:
+            rows.append(_html_close_title(page, title, button, colour, on_panel, at == 0))
             continue
-        rule, chip_colour = (c.panel_rule, c.panel_chip) if on_panel else (c.rule, c.chip)
-        src = page.poster_src(title)
-        poster = (
-            f'<img src="{e(src)}" alt="" width="64" height="96" style="display:block;border-radius:6px">'
-            if src
-            else f'<div style="width:64px;height:96px;border-radius:6px;background:{c.blank}"></div>'
-        )
-        chip = (
-            f'<span style="display:inline-block;font-size:11px;line-height:16px;font-weight:600;padding:2px 8px;'
-            f'border-radius:5px;margin-right:8px;vertical-align:1px;background:{chip_colour};color:{c.chip_text}">'
-            f"{title.kind_label}</span>"
-            if page.kind_labels
-            else ""
-        )
-        genres = title.kind if page.genres else ""
-        kind = (
-            f'<div style="font-size:14px;color:{c.muted};margin:3px 0 0;{_WRAP}">{chip}{e(genres)}</div>'
-            if chip or genres
-            else ""
-        )
-        imdb = page.imdb_href(title) if more_words else ""
-        more = (
-            f'<a href="{e(imdb)}" style="display:inline-block;color:{c.muted};font-size:15px;'
-            f'padding:10px 0">{e(more_words)}</a>'
-            if imdb
-            else ""
-        )
-        go = f"{_html_button(title, button, colour)}{more}"
-        if not page.reasons:
+        go = _html_actions(page, title, button, colour)
+        if not page.words.reasons:
             # The reason's margins are what keep the button off the lines above it.
             go = f'<div style="margin:10px 0 0">{go}</div>'
+        cell = f"padding:16px 0;border-top:1px solid {c.panel_rule if on_panel else c.rule}"
         rows.append(
-            f'<tr><td width="80" valign="top" style="padding:16px 0;border-top:1px solid {rule}">{poster}</td>'
-            f'<td valign="top" style="padding:16px 0;border-top:1px solid {rule}">'
-            f'<div style="font-size:17px;font-weight:600;color:{c.heading};{_WRAP}">{e(title.heading)}</div>{kind}'
-            f"{_html_reason(page, title)}{go}</td></tr>"
+            f'<tr><td width="80" valign="top" style="{cell}">{_html_poster(page, title)}</td>'
+            f'<td valign="top" style="{cell}">'
+            f'<div style="font-size:17px;font-weight:600;color:{c.heading};{_WRAP}">{html.escape(title.heading)}</div>'
+            f"{_html_kind(page, title, on_panel)}{_html_reason(page, title)}{go}</td></tr>"
         )
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
@@ -925,23 +908,22 @@ def _html_panel(page: _Page, heading: str, text: str, titles: str, under: int) -
     )
 
 
-def _html_parts(page: _Page, words: Words, titles: Sequence[MailTitle], ready: Sequence[MailTitle]) -> str:
+def _html_parts(page: _Page, titles: Sequence[MailTitle], ready: Sequence[MailTitle]) -> str:
     c = page.palette
+    words = page.words
     both = bool(ready and titles)
     # An email of one part has no panel around its titles: they sit on the card, under the owner's heading if any.
-    watch = _html_titles(page, ready, words.watch_button, words.more, page.button, on_panel=both and page.descriptions)
+    watch = _html_titles(page, ready, words.watch_button, page.button, on_panel=both and words.descriptions)
     if not both:
         heading = words.ready_heading if ready else words.ask_heading
         own = _html_heading(heading, c.heading, alone=True) if heading else ""
-        return own + (
-            watch if ready else _html_titles(page, titles, words.button, words.more, page.request(both=False))
-        )
-    ask = _html_titles(page, titles, words.button, words.more, page.request(both=True), on_panel=True)
+        return own + (watch if ready else _html_titles(page, titles, words.button, page.request(both=False)))
+    ask = _html_titles(page, titles, words.button, page.request(both=True), on_panel=True)
 
     def box(key: str, text: str, on: str) -> str:
-        return _html_box(words, text, key in words.own, c.muted, c, on, close=page.descriptions)
+        return _html_box(words, text, key in words.own, c.muted, c, on, close=words.descriptions)
 
-    if page.descriptions:
+    if words.descriptions:
         return (
             f"{_html_panel(page, words.ready_heading, box('ready_text', words.ready_text, c.panel), watch, 16)}"
             f"{_html_panel(page, words.ask_heading, box('ask_text', words.ask_text, c.panel), ask, 20)}"
@@ -1014,13 +996,10 @@ def html_for(
     c = look.palette
     page = _Page(
         c,
+        words,
         poster_src or (lambda title: title.big_poster_url if words.descriptions else title.poster_url),
         imdb_href or (lambda title: title.imdb_url),
         look.own_request_button,
-        words.kind_labels,
-        words.descriptions,
-        words.reasons,
-        words.genres,
     )
     footer = e(words.footer)
     if stop_url:
@@ -1046,7 +1025,7 @@ def html_for(
         f"{_html_box(words, words.note, True, c.text, c, c.card, close=close)}"
         f"{_html_box(words, words.intro, 'intro' in words.own, c.muted, c, c.card, close=close)}"
         f"{_html_box(words, words.intro_more, True, c.muted, c, c.card, close=close)}"
-        f"{_html_parts(page, words, titles, ready)}"
+        f"{_html_parts(page, titles, ready)}"
         # Under the titles nothing competes with their buttons, so a button typed there is an outline.
         f"{_html_box(words, words.closing, True, c.muted, c, c.card, first_solid=False, close=close)}"
         f'<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid {c.rule};color:{c.muted}">'

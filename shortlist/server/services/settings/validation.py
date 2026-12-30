@@ -805,6 +805,7 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
 
 
 _PLAIN_NUMBER = re.compile(r"[0-9]+")
+_ONE_A_WEEK = "An email goes once a week at most. Choose one day a week, or dates 7 days or more apart."
 
 
 def _at_most_weekly(cron: str) -> bool:
@@ -844,7 +845,7 @@ def _refuse_email_more_than_weekly(store: SettingsStore, values: Mapping[str, ob
     cron = str(cron or "").strip()
     # A blank one never sends, under "custom".
     if after != saved and when == "custom" and cron and not _at_most_weekly(cron):
-        raise HTTPException(status_code=422, detail="email.send_cron: An email goes once a week at most.")
+        raise HTTPException(status_code=422, detail=f"email.send_cron: {_ONE_A_WEEK}")
 
 
 def check_settings_change(

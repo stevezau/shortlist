@@ -151,7 +151,7 @@ export function EmailWords({
           <Input
             id="email-subject"
             value={form.subject}
-            maxLength={150}
+            maxLength={BOXES["email-subject"][1]}
             placeholder={form.subject ? undefined : preview?.subject}
             aria-describedby="email-names-hint"
             onChange={(event) => set("subject", event.target.value)}
@@ -161,7 +161,7 @@ export function EmailWords({
           <Input
             id="email-inbox-line"
             value={form.inboxLine}
-            maxLength={150}
+            maxLength={BOXES["email-inbox-line"][1]}
             placeholder="The start of the email"
             aria-describedby="email-inbox-line-hint"
             onChange={(event) => set("inboxLine", event.target.value)}
@@ -176,7 +176,7 @@ export function EmailWords({
           <Input
             id="email-heading"
             value={form.heading}
-            maxLength={150}
+            maxLength={BOXES["email-heading"][1]}
             placeholder={form.heading ? undefined : preview?.heading}
             onChange={(event) => set("heading", event.target.value)}
           />
@@ -186,7 +186,7 @@ export function EmailWords({
             id="email-note"
             label="Your message"
             value={form.note}
-            maxLength={1500}
+            maxLength={BOXES["email-note"][1]}
             placeholder="Optional"
             onValueChange={(value) => set("note", value)}
           />
@@ -217,7 +217,7 @@ export function EmailWords({
               id="email-ready-text"
               label="How to watch"
               value={form.readyText}
-              maxLength={600}
+              maxLength={BOXES["email-ready-text"][1]}
               placeholder={both ? standard(preview?.standard_ready_text) : "Optional"}
               onValueChange={(value) => set("readyText", value)}
             />
@@ -250,7 +250,7 @@ export function EmailWords({
               label="How to ask"
               className="min-h-28"
               value={form.intro}
-              maxLength={600}
+              maxLength={BOXES["email-intro"][1]}
               placeholder={standard(preview?.standard_intro)}
               aria-describedby={form.intro ? "email-intro-hint" : undefined}
               onValueChange={(value) => set("intro", value)}
@@ -286,7 +286,7 @@ export function EmailWords({
             id="email-closing"
             label="Closing line"
             value={form.closing}
-            maxLength={1500}
+            maxLength={BOXES["email-closing"][1]}
             placeholder="Optional"
             onValueChange={(value) => set("closing", value)}
           />

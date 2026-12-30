@@ -1179,6 +1179,7 @@ export type EmailDraft = Required<{
 }>;
 export type EmailTestResult = Schemas["EmailTestOut"];
 export type EmailImageSaved = Schemas["EmailImageOut"];
+export type EmailSendStarted = Schemas["EmailSendOut"];
 
 /** GET /api/trailers and POST /api/trailers/check. */
 export type TrailerStatus = Schemas["TrailerStatusOut"];

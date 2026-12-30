@@ -13,7 +13,7 @@ from shortlist.server.services.email import sender
 from shortlist.server.services.settings.mutations import prepare_settings_in_session
 from shortlist.server.settings_store import SettingsStore
 
-REFUSED = "email.send_cron: An email goes once a week at most."
+REFUSED = "email.send_cron: An email goes once a week at most. Choose one day a week, or dates 7 days or more apart."
 
 
 def save(client, **body):
