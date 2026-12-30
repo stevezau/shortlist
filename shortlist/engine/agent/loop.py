@@ -204,7 +204,8 @@ def run_agent(
         if last_step:
             # Not added to a look-up's answer: the system prompt says never to take instructions from those.
             conversation.append(UserText(end.last))
-    return fail(end.out_of_steps, "capped")
+    # It did finish, with too little: more replies are not what was missing.
+    return fail(end.unusable) if rejected else fail(end.out_of_steps, "capped")
 
 
 def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str]) -> ToolResult:

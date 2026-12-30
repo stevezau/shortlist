@@ -1758,13 +1758,13 @@ credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Not on OpenRouter or local models  |
+| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Gemini answers without searching   |
 | [Exa](https://exa.ai) key           | Every provider, local included     | One extra free-tier signup; billed per search       |
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
 
-Gemini does not search for this task. It answers from its training data, so its picks age with the
-model. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
+Gemini doesn't search for this task. It answers from what it already knows, so it can miss the newest
+titles. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
 read current articles, use Exa, SearXNG or Keenable. Claude and GPT both search. GPT costs about
 1 cent per person per night and Claude about 10 cents.
 
@@ -1871,7 +1871,7 @@ Shortlist downloads the company's own program at the first sign-in. Only ChatGPT
 
 | Plan           | Program         | Download |
 | -------------- | --------------- | -------- |
-| ChatGPT        | Codex           | 130 MB   |
+| ChatGPT        | Codex           | 160 MB   |
 | Claude         | Claude Code     | 330 MB   |
 | GitHub Copilot | Copilot CLI     | 190 MB   |
 | Grok           | Grok CLI        | 240 MB   |
@@ -3514,8 +3514,8 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 OpenRouter, an API key and your own server replace each other.
 
-For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
-Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
+For web search, use your provider's own search (with a Claude or OpenAI key), Exa, SearXNG or
+Keenable. Gemini answers from what it already knows. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles
@@ -5613,7 +5613,8 @@ web for titles, write AI rows from your description and draw row posters. An
 
 ## Which web-search backend should I use?
 
-Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+Claude and GPT can use their own search, with nothing extra to set up. Gemini needs nothing extra either, but it
+answers from what it already knows and doesn't search. A model you run yourself
 can't reach the internet, so it needs Exa, SearXNG or Keenable.
 [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai) compares the options.
 

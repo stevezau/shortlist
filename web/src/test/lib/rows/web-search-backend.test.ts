@@ -134,12 +134,12 @@ describe("sourceBlockedReason names the fix for the chosen backend", () => {
     [
       "native, Ollama",
       OLLAMA,
-      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+      "Your AI provider can't search the web by itself. Change it to Claude or GPT in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
     ],
     [
       "native, OpenAI-compatible",
       { "curator.provider": "openai_compatible" },
-      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+      "Your AI provider can't search the web by itself. Change it to Claude or GPT in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
     ],
     ["Exa, no key", { "llm_web.search_provider": "exa" }, "Needs an Exa API key (Connections), or switch the search backend."],
   ] as const)("%s", (_label, values, expected) => {

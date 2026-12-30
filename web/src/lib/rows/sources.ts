@@ -191,7 +191,7 @@ export function sourceBlockedReason(
       return "Needs an AI provider to read Keenable's results (Connections), or switch the search backend to Exa.";
     // SearXNG and Keenable need a model too, so with no provider only Exa is a way out.
     return hasCurator(settings)
-      ? "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG."
+      ? "Your AI provider can't search the web by itself. Change it to Claude or GPT in Connections, or switch the search backend to Exa, Keenable or SearXNG."
       : "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.";
   }
   return null;

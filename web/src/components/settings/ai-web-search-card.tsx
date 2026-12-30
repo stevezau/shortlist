@@ -41,7 +41,7 @@ function missing(backend: string, settings: Settings): string | null {
   if (backendReady(backend, settings)) return null;
   if (backend === "exa") return "No Exa API key is saved yet.";
   if (backend === "searxng") return "No SearXNG address is saved yet.";
-  return "Your AI provider can’t search the web on its own. Only Claude, GPT and Gemini can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
+  return "Your AI provider can’t search the web on its own. Only Claude and GPT can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
 }
 
 /**

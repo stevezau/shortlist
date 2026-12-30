@@ -57,10 +57,11 @@ const EXA_SEARCH_TYPES = [
 ] as const;
 
 const CANNOT_SEARCH_ALONE =
-  "Claude, GPT and Gemini can search by themselves. For another provider, pick Exa, SearXNG or Keenable.";
+  "Claude and GPT search by themselves, and Gemini answers from what it knows. For another provider, pick Exa, SearXNG or Keenable.";
 
 // Gemini issues no searches here but still answers with recent titles, so it is a caveat and stays selectable.
-const GEMINI_NOTE = "Gemini does not search; it answers from its training data, so picks age with the model.";
+const GEMINI_NOTE =
+  "Gemini answers from what it already knows and doesn’t search the web. For current titles, pick Exa, SearXNG or Keenable.";
 
 /** The line under the backend buttons: what the chosen backend does, or what it is still missing. */
 function backendHint(chosen: string | undefined, settings: Settings): string {
@@ -95,7 +96,7 @@ function offers(
   return (values["llm_web.search_provider"] || "native") === backend;
 }
 
-/** Whether the AI provider does the searching itself, which only Claude, GPT and Gemini can. */
+/** Whether the AI provider finds the titles itself, which only Claude, GPT and Gemini can. */
 function usesNativeSearch(settings: Settings): boolean {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   return chosen === "native" && hasNativeWebSearch(settings);
@@ -125,6 +126,7 @@ function searchSummary(settings: Settings): string {
   if (chosen === "searxng") return `SearXNG at ${settingString(settings, "searxng.url")}`;
   if (chosen === "exa") return "Exa";
   if (chosen === "keenable") return "Keenable";
+  if (settingString(settings, "curator.provider") === "google") return "Gemini, without a web search";
   return `${providerName(settings)}’s own web search`;
 }
 

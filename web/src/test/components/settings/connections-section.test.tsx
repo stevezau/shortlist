@@ -516,9 +516,11 @@ describe("ConnectionsSection", () => {
       expect(within(card).getByText("Recommended.")).toBeInTheDocument();
     });
 
-    it("says Gemini won't refresh its picks, without blocking the choice", async () => {
+    it("says Gemini doesn't search, without blocking the choice", async () => {
       renderSection({ "curator.provider": "google", "llm_web.search_provider": "native" });
-      expect(screen.getByText(/age with the model/i)).toBeInTheDocument();
+      expect(screen.getByText(/doesn’t search the web/)).toBeInTheDocument();
+      expect(screen.getByText("Gemini, without a web search")).toBeInTheDocument();
+      expect(screen.queryByText(/own web search/)).not.toBeInTheDocument();
       const ai = screen.getByTestId("connection-llm");
       await userEvent.click(within(ai).getByRole("button", { name: /edit/i }));
       expect(within(ai).getByRole("button", { name: "Gemini" })).toBeEnabled();
@@ -553,7 +555,7 @@ describe("ConnectionsSection", () => {
         const web = await openWebSearchCard({ "curator.provider": provider });
         expect(
           within(web).getByText(
-            "Claude, GPT and Gemini can search by themselves. For another provider, pick Exa, SearXNG or Keenable.",
+            "Claude and GPT search by themselves, and Gemini answers from what it knows. For another provider, pick Exa, SearXNG or Keenable.",
           ),
         ).toBeInTheDocument();
       },

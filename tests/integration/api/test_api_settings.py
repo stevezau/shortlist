@@ -817,6 +817,18 @@ class TestSettingsApi:
         assert body["ok"] is True and "1" in body["message"]
         assert called["k"] >= 1  # a real call, not a capability lookup
 
+    def test_native_search_test_says_gemini_did_not_search(self, client: TestClient, monkeypatch):
+        client.put("/api/settings", json={"values": {"curator.provider": "google", "curator.api_key": "k"}})
+        monkeypatch.setattr(
+            "shortlist.engine.curator.google.GoogleCurator.recommend_web",
+            lambda self, profile, seeds, k: [{"title": "Arrival", "year": 2016, "media": "movie"}],
+        )
+
+        body = client.post("/api/settings/test/native_search").json()
+
+        assert body["ok"] is True
+        assert "without searching" in body["message"]
+
     def test_native_search_test_fails_loudly_when_the_tool_returns_nothing(self, client: TestClient, monkeypatch):
         """The silent-failure case this probe exists for: the provider answers, its web-search tool
         does not, and every night the source quietly contributes nothing."""
