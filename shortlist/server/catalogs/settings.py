@@ -428,7 +428,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             _effect(
                 Effect.PROVIDER_SPEND,
                 EffectTiming.RECURRING,
-                "One small AI call for each Library search, except a title or filters alone.",
+                'One small AI call for each Library search, except a title, or filters, "like" or "without" alone.',
             ),
         ),
     ),

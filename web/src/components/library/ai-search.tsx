@@ -21,7 +21,7 @@ export function AiSearchSwitch({ on }: { on: boolean }) {
         />
         <Label htmlFor={id}>Use AI to understand searches</Label>
         <p id={`${id}-sent`} className="text-sm text-muted-foreground">
-          Your AI gets your words, your filters, and the names of your genres and countries, but not your titles.
+          Your AI gets your words, your filters, and the names of your genres and countries. It never gets your titles.
         </p>
       </div>
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save that. Try again." />}

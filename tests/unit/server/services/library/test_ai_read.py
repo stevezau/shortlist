@@ -64,17 +64,20 @@ class Reader:
 
 
 class Similar:
-    """Likeness as given, through the caller's ``keep``."""
+    """Likeness as given, through the caller's ``media`` and ``keep`` as the real one does."""
 
     def __init__(self, near=(), about=()):
         self.near, self.about, self.anchors = near, about, None
 
     def nearest(self, to, *, keep, media=None, limit=20):
         self.anchors = [row.title for row in to]
-        return [row for row in self.near if keep is None or keep(row)]
+        return self._kept(self.near, media, keep)
 
     def matching(self, words, *, keep, media=None, limit=20):
-        return [row for row in self.about if keep is None or keep(row)]
+        return self._kept(self.about, media, keep)
+
+    def _kept(self, rows, media, keep):
+        return [row for row in rows if media in (None, row.media) and (keep is None or keep(row))]
 
 
 @pytest.fixture
@@ -137,6 +140,29 @@ def test_a_part_taken_off_no_longer_filters_and_the_ai_is_not_asked_again(ask):
 
     assert (_keys(answer), _names(answer)) == ([1, 2, 3], ["Thriller"])
     assert len(reader.asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("key", "said", "fits"),
+    [
+        ("media", {"media": "show"}, [5]),
+        ("genre", {"genre": "Thriller"}, [1, 2, 3]),
+        ("country", {"country": "France"}, [2]),
+        ("years", {"to": 1990}, [3]),
+        ("min_rating", {"min_rating": 8}, [6, 7]),
+        ("max_minutes", {"max_minutes": 60}, [5]),
+        ("like:Harbour", {"like": ["Harbour"]}, [2, 3, 4, 5, 6, 7]),
+        ("without:gore", {"without": ["gore"]}, [1, 3, 4, 5, 6, 7]),
+    ],
+)
+def test_each_part_can_be_taken_off_by_its_key(ask, key, said, fits):
+    reader, similar = Reader({**said, "words": "a storm"}), Similar(about=ROWS)
+
+    read = ask(reader, similar=similar)
+    left = ask(reader, similar=similar, off=[key])
+
+    assert ([part["key"] for part in read["read"]], _keys(read)) == ([key], fits)
+    assert (left["read"], _keys(left)) == ([], [1, 2, 3, 4, 5, 6, 7])
 
 
 def test_what_the_owner_chose_wins_and_is_not_listed_as_read(ask):
