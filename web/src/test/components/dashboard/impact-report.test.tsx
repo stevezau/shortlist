@@ -1400,14 +1400,17 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("refreshes only the window on screen when a watch comes in", async () => {
-    getReport.mockImplementation((window = "30") => Promise.resolve({ ...REPORT, window }));
+    // Slow enough for the page to be seen updating: the others would start as that ends.
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => setTimeout(() => resolve({ ...REPORT, window }), 10)),
+    );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderReport(client);
     await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.all")).not.toBeNull());
     getReport.mockClear();
 
     await client.invalidateQueries({ queryKey: queryKeys.report });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(getReport.mock.calls).toEqual([["30"]]);
   });
