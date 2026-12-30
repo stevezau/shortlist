@@ -171,8 +171,11 @@ def _in_period(column, start, end=None) -> list:
 
 
 def _watched_in(start, end=None) -> list:
-    """Filters for picks WATCHED in [start, end) — the numerator side of every count here."""
-    return [PickRow.watched_at.isnot(None), *_in_period(PickRow.watched_at, start, end)]
+    """Filters for picks WATCHED in [start, end) — the numerator side of every count here.
+
+    Always a range, which leaves out the unwatched too: SQLite reads all of `picks` for a lone IS NOT NULL.
+    """
+    return _in_period(PickRow.watched_at, start or datetime.min, end)
 
 
 def _finished_in(start, end=None) -> list:
@@ -252,8 +255,28 @@ def _trend_counts(session: Session, start: datetime | None, unit: str) -> dict[s
     return {day: (watched, finished) for day, watched, finished in rows}
 
 
-def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, shared_key=None) -> dict:
-    """{group key -> (delivered, watched, finished)} distinct-title counts for one period.
+def _count_titles(session: Session, *filters, by: tuple = ()) -> dict:
+    """{group -> how many titles people were given}, each person's title counted once.
+
+    The rows are made distinct first and then counted. ``count(distinct a || b || c)`` gives the same answer about
+    three times slower, because it builds and compares a string for every pick on record.
+    """
+    titles = (
+        session.query(*by, PickRow.user_id, PickRow.tmdb_id, PickRow.media_type).filter(*filters).distinct().subquery()
+    )
+    group = [titles.c[column.key] for column in by]
+    rows = session.query(*group, func.count()).select_from(titles).group_by(*group).all()
+    return {(r[:-1] if len(group) > 1 else r[0]): r[-1] for r in rows}
+
+
+def _count_all_titles(session: Session, *filters) -> int:
+    """How many titles people were given, each person's title counted once."""
+    titles = session.query(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type).filter(*filters).distinct()
+    return session.query(func.count()).select_from(titles.subquery()).scalar() or 0
+
+
+def _counts(session: Session, cols: list, start, shared_cols: list) -> dict:
+    """{group key -> (delivered, watched, finished)} for one period, each person's title counted once per group.
 
     `delivered` counts picks CREATED in the period; `watched` counts picks WATCHED in it —
     deliberately not the same set. A pick delivered last month and watched this week is a watch this
@@ -264,7 +287,7 @@ def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, sha
     the two is the whole point of the split — a TV row scores a `watched` on a single episode, so
     ranking rows on that number alone flatters television for a structural reason.
 
-    `shared_cols`/`shared_key` fold SHARED-row credits into `watched`/`finished` — needed because the
+    `shared_cols` folds SHARED-row credits into `watched`/`finished` — needed because the
     headline tiles count them, and a "People watching: 4" above a By-person section where every bar
     reads 0 is the two being read as one population when they are not.
 
@@ -274,32 +297,17 @@ def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, sha
     over different sets, by design), so a shared-only line reads "1 watched" with no delivery clause —
     which is the truth.
     """
-    cols = list(group_cols) if isinstance(group_cols, (list, tuple)) else [group_cols]
-    s_cols = (
-        (list(shared_cols) if isinstance(shared_cols, (list, tuple)) else [shared_cols])
-        if shared_cols is not None
-        else None
+    delivered = _count_titles(session, _PLAYABLE, *_in_period(PickRow.created_at, start), by=tuple(cols))
+    # A UNION per group, never a sum. Summing double-counts `per_user`: one person who watched a
+    # title carried by BOTH a personal and a shared row is one title watched, and each scan
+    # returns it. Pinned by `test_shared_row_watches.py::TestTheBreakdownsAgreeWithTheTiles`,
+    # which caught exactly that when this was a sum.
+    watched = _grouped_union(
+        session, cols, _PERSON_TITLE, _watched_in(start), shared_cols, _SHARED_PERSON_TITLE, _shared_watched_in(start)
     )
-
-    def scan(*extra):
-        rows = session.query(*cols, func.count(func.distinct(key_expr))).filter(*extra).group_by(*cols).all()
-        return {(r[:-1] if len(cols) > 1 else r[0]): r[-1] for r in rows}
-
-    delivered = scan(_PLAYABLE, *_in_period(PickRow.created_at, start))
-    if s_cols is None:
-        watched = scan(*_watched_in(start))
-        finished = scan(*_finished_in(start))
-    else:
-        # A UNION per group, never a sum. Summing double-counts `per_user`: one person who watched a
-        # title carried by BOTH a personal and a shared row is one title watched, and each scan
-        # returns it. Pinned by `test_shared_row_watches.py::TestTheBreakdownsAgreeWithTheTiles`,
-        # which caught exactly that when this was a sum.
-        watched = _grouped_union(
-            session, cols, key_expr, _watched_in(start), s_cols, shared_key, _shared_watched_in(start)
-        )
-        finished = _grouped_union(
-            session, cols, key_expr, _finished_in(start), s_cols, shared_key, _shared_finished_in(start)
-        )
+    finished = _grouped_union(
+        session, cols, _PERSON_TITLE, _finished_in(start), shared_cols, _SHARED_PERSON_TITLE, _shared_finished_in(start)
+    )
     return {
         k: (delivered.get(k, 0), watched.get(k, 0), finished.get(k, 0))
         for k in set(delivered) | set(watched) | set(finished)
@@ -564,20 +572,12 @@ def _landing(session: Session, now: datetime, days: int | None) -> dict:
     matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
     matured_since = matured_until - timedelta(days=days) if days is not None else None
     cohort = [_PLAYABLE, *_in_period(PickRow.created_at, matured_since, matured_until)]
-    delivered = session.query(func.count(func.distinct(_PERSON_TITLE))).filter(*cohort).scalar() or 0
-    watched = (
-        session.query(func.count(func.distinct(_PERSON_TITLE))).filter(PickRow.watched_at.isnot(None), *cohort).scalar()
-        or 0
-    )
+    delivered = _count_all_titles(session, *cohort)
+    watched = _count_all_titles(session, *_watched_in(None), *cohort)
     # `watched_at IS NOT NULL` alongside it, for the reason `_finished_in` exists: the UI draws
     # finished INSIDE watched, so the subset is enforced where it is counted rather than assumed
     # from the writer. Nothing clears `watched_at` today; this is what keeps that from mattering.
-    finished = (
-        session.query(func.count(func.distinct(_PERSON_TITLE)))
-        .filter(PickRow.finished_at.isnot(None), PickRow.watched_at.isnot(None), *cohort)
-        .scalar()
-        or 0
-    )
+    finished = _count_all_titles(session, *_finished_in(None), *cohort)
     return {
         "delivered": delivered,
         "watched": watched,
@@ -760,7 +760,47 @@ BOUNCE_PERCENT = 5
 SETTLING_HOURS = 24
 
 
-def _recently_played(session: Session, since: datetime, user_id: int | None = None) -> set[tuple[int, int, str]]:
+def _keys_of(plays) -> set[int]:
+    """The Plex keys these plays name: the title's own, and its show's for an episode."""
+    return {key for play in plays for key in (play.rating_key, play.show_rating_key) if key}
+
+
+class _TitlesPlayed:
+    """Which title each play was of, for one report.
+
+    `tmdb_by_rating_key` reads every delivery record, however few keys it is asked for, and two parts of the report
+    ask. The first answer covers ``also`` too, so the second doesn't read them again.
+    """
+
+    def __init__(self, session: Session, also: set[int] | None = None) -> None:
+        self._session = session
+        self._also = also or set()
+        self._asked: set[int] = set()
+        self._found: dict[int, tuple[int, str]] = {}
+
+    def of(self, rating_keys: set[int]) -> dict[int, tuple[int, str]]:
+        """{Plex key -> (tmdb_id, media_type)}, for these keys and any looked up before."""
+        from shortlist.server.services.watching.events import tmdb_by_rating_key
+
+        if missing := rating_keys - self._asked:
+            missing |= self._also - self._asked
+            self._found |= tmdb_by_rating_key(self._session, missing)
+            self._asked |= missing
+        return self._found
+
+
+def _recent_sittings(session: Session, since: datetime) -> list:
+    """Every sitting still open, or touched since then."""
+    return (
+        session.query(WatchSession.plex_account_id, WatchSession.rating_key, WatchSession.show_rating_key)
+        .filter(or_(WatchSession.ended_at.is_(None), WatchSession.last_seen_at >= since))
+        .all()
+    )
+
+
+def _recently_played(
+    session: Session, since: datetime, user_id: int | None = None, titles: _TitlesPlayed | None = None
+) -> set[tuple[int, int, str]]:
     """The `(user_id, tmdb_id, media_type)` titles playing now or last touched since then, for everyone or one person.
 
     `watch_sessions` rows carry a rating key, so titles are resolved through the same map the credit path uses
@@ -771,14 +811,11 @@ def _recently_played(session: Session, since: datetime, user_id: int | None = No
     on someone who resumed tonight. On a real server 92% of resumes happen within an hour and 96% within six: the
     clock restarts on every touch. Older sittings can't change an outcome, and looking up every one takes seconds.
     """
-    from shortlist.server.services.watching.events import title_keys, tmdb_by_rating_key
+    from shortlist.server.services.watching.events import title_keys
 
-    query = session.query(WatchSession.plex_account_id, WatchSession.rating_key, WatchSession.show_rating_key).filter(
-        or_(WatchSession.ended_at.is_(None), WatchSession.last_seen_at >= since)
-    )
     by_account = {u.plex_account_id: u.id for u in session.query(User).all() if user_id is None or u.id == user_id}
-    sittings = [s for s in query if s.plex_account_id in by_account]
-    tmdb_of = tmdb_by_rating_key(session, {k for s in sittings for k in (s.rating_key, s.show_rating_key) if k})
+    sittings = [s for s in _recent_sittings(session, since) if s.plex_account_id in by_account]
+    tmdb_of = (titles or _TitlesPlayed(session)).of(_keys_of(sittings))
     return {
         (by_account[sitting.plex_account_id], tmdb_id, media_type)
         for sitting in sittings
@@ -787,7 +824,7 @@ def _recently_played(session: Session, since: datetime, user_id: int | None = No
 
 
 def resolve_outcomes(
-    session: Session, since: datetime | None, user_id: int | None = None
+    session: Session, since: datetime | None, user_id: int | None = None, titles: _TitlesPlayed | None = None
 ) -> dict[tuple[int, int, str], dict]:
     """One outcome per (person, title), resolved over ALL their rows — the single source for the split.
 
@@ -810,6 +847,7 @@ def resolve_outcomes(
 
     Args:
         user_id: Resolve this person's titles only, read as such from the database; None resolves everyone's.
+        titles: The report's own lookup of which title a play was of, when it has one.
     """
     rows = session.query(
         PickRow.user_id,
@@ -924,7 +962,7 @@ def resolve_outcomes(
             entry["first_delivered"] = watched
 
     settled_before = datetime.now(UTC) - timedelta(hours=SETTLING_HOURS)
-    recent = _recently_played(session, settled_before, user_id)
+    recent = _recently_played(session, settled_before, user_id, titles)
     resolved: dict[tuple[int, int, str], dict] = {}
     for key, entry in out.items():
         # A percentage with no credit anywhere is not an outcome. `_apply_outcomes` stamps
@@ -953,13 +991,13 @@ def resolve_outcomes(
     return resolved
 
 
-def _engagement_split(session: Session, since: datetime | None) -> tuple[int, int]:
+def _engagement_split(session: Session, since: datetime | None, titles: _TitlesPlayed) -> tuple[int, int]:
     """(bounced, dropped) — started and abandoned, split by how far they got.
 
     Both come off :func:`resolve_outcomes`, so they are mutually exclusive by construction and cannot
     disagree with the detail page that reads the same function.
     """
-    outcomes = [e["outcome"] for e in resolve_outcomes(session, since).values()]
+    outcomes = [e["outcome"] for e in resolve_outcomes(session, since, titles=titles).values()]
     return outcomes.count("bounced"), outcomes.count("dropped")
 
 
@@ -1109,12 +1147,14 @@ def _top_title_rows(
     return out
 
 
-def _latest_plays(session: Session, users: list[User], since: datetime | None) -> dict[tuple[int, int, str], datetime]:
+def _latest_plays(
+    session: Session, users: list[User], since: datetime | None, titles: _TitlesPlayed
+) -> dict[tuple[int, int, str], datetime]:
     """The newest play of each title these people made since then, keyed `(user_id, tmdb_id, media_type)`.
 
     From the play log and live sessions. A transferred watch is someone else's play, copied over.
     """
-    from shortlist.server.services.watching.events import NOT_THEIR_PLAY, title_keys, tmdb_by_rating_key
+    from shortlist.server.services.watching.events import NOT_THEIR_PLAY, title_keys
 
     by_account = {u.plex_account_id: u.id for u in users}
     plays = []
@@ -1128,7 +1168,7 @@ def _latest_plays(session: Session, users: list[User], since: datetime | None) -
             .group_by(model.plex_account_id, model.rating_key, model.show_rating_key)
             .all()
         )
-    tmdb_of = tmdb_by_rating_key(session, {k for p in plays for k in (p.rating_key, p.show_rating_key) if k})
+    tmdb_of = titles.of(_keys_of(plays))
     latest: dict[tuple[int, int, str], datetime] = {}
     for play in plays:
         for tmdb_id, media_type in title_keys(play, tmdb_of):
@@ -1137,7 +1177,13 @@ def _latest_plays(session: Session, users: list[User], since: datetime | None) -
     return latest
 
 
-def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, since: datetime | None) -> list[dict]:
+def _recent_watches(
+    session: Session,
+    users: dict[int, User],
+    namer: RowNamer,
+    since: datetime | None,
+    titles: _TitlesPlayed | None = None,
+) -> list[dict]:
     """The recent-watches feed: one line per (person, title), newest play first.
 
     A title is listed once a row has been credited with it, at any time, and dated by that person's latest
@@ -1166,7 +1212,7 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
             func.max(PickRow.watched_at).label("watched"),
             func.max(PickRow.finished_at).label("finished"),
         )
-        .filter(PickRow.watched_at.isnot(None))
+        .filter(*_watched_in(None))
         .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type)
     }
     # SHARED rows belong in this feed too: a shared row recommends. They write no pick rows.
@@ -1187,7 +1233,7 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
     floor = credits[RECENT_LIMIT - 1] if len(credits) >= RECENT_LIMIT else None
     cutoff = max((at for at in (since, floor) if at is not None), default=None)
     credited_people = [users[uid] for uid in {uid for uid, _t, _m in latest} if uid in users]
-    for key, at in _latest_plays(session, credited_people, cutoff).items():
+    for key, at in _latest_plays(session, credited_people, cutoff, titles or _TitlesPlayed(session)).items():
         if key in latest:
             latest[key] = max(latest[key], at)
     # One line per person and title, even when both a personal and a shared row carried it.
@@ -1324,18 +1370,16 @@ def effectiveness(session: Session, window: str) -> dict:
     # fair on a server whose first night produced no picks.
     started_running = _earliest(first_pick_at, session.query(func.min(Run.started_at)).scalar())
     comparable = _period_is_comparable(started_running, prev_since)
-    per_user_raw = _counts(session, PickRow.user_id, _TITLE, since, SharedRowWatch.user_id, _SHARED_TITLE)
+    per_user_raw = _counts(session, [PickRow.user_id], since, [SharedRowWatch.user_id])
     # A row that targets >1 library is one Plex collection PER library, so it's tracked per
     # (row, library) — each library gets its own delivered/watched line, keyed (slug, section, library).
     per_row_raw = _counts(
         session,
         [PickRow.collection_slug, PickRow.section_key, PickRow.library],
-        _PERSON_TITLE,
         since,
         # A shared row has no per-library split: it is ONE collection, so its line is keyed with empty
         # section and library, which `RowNamer.label` renders from the row's own name.
         [SharedRowWatch.collection_slug, literal("").label("section_key"), literal("").label("library")],
-        _SHARED_PERSON_TITLE,
     )
 
     watched_now = _watched_count(session, since)
@@ -1344,12 +1388,7 @@ def effectiveness(session: Session, window: str) -> dict:
     watched_prev = _watched_count(session, prev_since, since) if comparable else None
     watchers_prev = _watchers_count(session, prev_since, since, enabled_only=True) if comparable else None
 
-    delivered_now = (
-        session.query(func.count(func.distinct(_PERSON_TITLE)))
-        .filter(_PLAYABLE, *_in_period(PickRow.created_at, since))
-        .scalar()
-        or 0
-    )
+    delivered_now = _count_all_titles(session, _PLAYABLE, *_in_period(PickRow.created_at, since))
     landing = _landing(session, now, days)
     viewing_share = _viewing_share(session, since)
 
@@ -1507,8 +1546,10 @@ def effectiveness(session: Session, window: str) -> dict:
             "deleted": namer.template(key[0]) is None,
         },
     )
-    bounced_now, dropped_now = _engagement_split(session, since)
-    recent = _recent_watches(session, users, namer, since)
+    # The keys `_engagement_split` will ask for, so that both questions are one read.
+    titles = _TitlesPlayed(session, also=_keys_of(_recent_sittings(session, now - timedelta(hours=SETTLING_HOURS))))
+    recent = _recent_watches(session, users, namer, since, titles)
+    bounced_now, dropped_now = _engagement_split(session, since, titles)
 
     return {
         "window": window,

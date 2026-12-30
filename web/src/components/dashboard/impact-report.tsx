@@ -17,6 +17,7 @@ import { formatDate, timeAgo, timeUntil, bucketLabel, plural } from "@/lib/forma
 import {
   useClearDeletedRows,
   useDeletedRows,
+  usePrefetchReports,
   useReport,
   useSchedule,
   useSettings,
@@ -37,6 +38,7 @@ const WINDOW_OPTIONS: { value: ReportWindow; label: string }[] = [
   { value: "90", label: "90 days" },
   { value: "all", label: "All time" },
 ];
+const ALL_WINDOWS = WINDOW_OPTIONS.map((option) => option.value);
 
 const quietLink =
   "rounded-sm text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -1237,6 +1239,7 @@ export function ImpactReport() {
   // from every reference inside this file and its children.
   const [reportWindow, setReportWindow] = useState<ReportWindow>("30");
   const report = useReport(reportWindow);
+  usePrefetchReports(ALL_WINDOWS, report.isSuccess && !report.isFetching);
   return (
     <QueryBoundary
       query={report}

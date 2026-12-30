@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import PickRow, User
+from shortlist.server.db.models import PickRow, User, WatchEvent, WatchSession
 from shortlist.server.services import report_service
 from tests.db_helpers import disposing_engine
 from tests.migration_helpers import db_url, run_migrations
@@ -91,6 +91,30 @@ def test_the_dashboards_outcomes_find_the_started_picks_through_indexes(session)
 
     assert any("ix_picks_max_percent" in step for step in steps)
     assert [step for step in steps if step.startswith("SCAN")] == []
+
+
+@pytest.mark.parametrize("count", [report_service._watched_count, report_service._finished_count])
+def test_counting_every_watch_on_record_goes_straight_to_the_watched_picks(session, count):
+    """Nearly every pick is never watched, and a lone IS NOT NULL reads them all."""
+    steps = _table_reads(session, lambda s: count(s, None))
+
+    assert steps
+    assert [step for step in steps if step.startswith("SCAN")] == []
+
+
+def test_one_report_reads_the_delivery_records_once(session):
+    """The recent watches and the gave-up count each ask which title a play was of, about different plays."""
+    session.add(WatchEvent(plex_account_id=1, rating_key=11, media_type="movie", viewed_at=NOW, source="history"))
+    session.add(User(id=2, plex_account_id=2, username="Sam", slug="sam"))
+    sitting = {"session_key": "1", "media_type": "movie", "started_at": NOW, "last_seen_at": NOW}
+    session.add(WatchSession(plex_account_id=2, rating_key=22, **sitting))
+    session.flush()
+
+    sent = _sent(session, lambda s: report_service.effectiveness(s, "all"))
+
+    records = [(sql, values) for sql, values in sent if "json_each(row_delivery_snapshots.picks)" in sql]
+    assert len(records) == 1
+    assert "[11, 22]" in records[0][1], "one read has to answer for both"
 
 
 def test_a_rows_first_and_last_pick_are_asked_for_apart(session):

@@ -1507,21 +1507,52 @@ export function useVersion() {
   });
 }
 
+const reportQuery = (window: ReportWindow) => ({
+  queryKey: queryKeys.reportWindow(window),
+  queryFn: async ({ client }: { client: QueryClient }) => {
+    const fresh = await api.getReport(window);
+    // Written here, not on `data`, so placeholder data is never saved back as if it were fetched.
+    // Signing out empties the client: a report still on its way then is owner data, and stays off the disk.
+    if (client.getQueryState(queryKeys.reportWindow(window))) saveCachedReport(window, fresh);
+    return fresh;
+  },
+  staleTime: 60_000,
+});
+
 export function useReport(window: ReportWindow = "30") {
   return useQuery({
-    queryKey: queryKeys.reportWindow(window),
-    queryFn: async () => {
-      const fresh = await api.getReport(window);
-      // Written here, not on `data`, so placeholder data is never saved back as if it were fetched.
-      saveCachedReport(window, fresh);
-      return fresh;
-    },
-    staleTime: 60_000,
+    ...reportQuery(window),
     // Show the report remembered for the SELECTED window first; only without one, keep the previous
     // window on screen while the new one loads. Placeholder (unlike initialData) leaves the query
     // pending-then-refetching.
     placeholderData: (previous) => loadCachedReport(window) ?? previous,
   });
+}
+
+/**
+ * Load the report's other windows once the selected one is in, so switching to one shows its figures at once.
+ *
+ * One at a time, and only the ones with nothing to show yet: each is a few seconds of work for the server on a big
+ * history. An old one is refreshed by the switch, and so is one that failed to load.
+ */
+export function usePrefetchReports(windows: readonly ReportWindow[], selectedIsIn: boolean) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!selectedIsIn) return;
+    let stopped = false;
+    void (async () => {
+      for (const window of windows) {
+        const query = reportQuery(window);
+        if (queryClient.getQueryData(query.queryKey)) continue;
+        await queryClient.prefetchQuery(query);
+        // Gone from the client means signed out.
+        if (stopped || !queryClient.getQueryState(query.queryKey)) return;
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [queryClient, windows, selectedIsIn]);
 }
 
 /**

@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import { bucketLabel } from "@/lib/format";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
 import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/support/report-builders";
+import { queryKeys } from "@/lib/queries";
+import { clearCachedReports } from "@/lib/report-cache";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 import { longDateTime } from "@/lib/when";
 
@@ -34,10 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function renderReport() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderReport(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -1291,6 +1290,17 @@ describe("ImpactReport — the engagement split", () => {
 });
 
 describe("ImpactReport — loading and updating", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fake timers, so "asks for nothing more" is checked after everything due has run, not after a short sleep. */
+  const onFakeTimers = () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  };
+  const everythingDue = () => act(() => vi.advanceTimersByTimeAsync(5000));
+
   it("shows the labelled skeleton while nothing is cached", () => {
     getReport.mockReturnValue(new Promise(() => {}));
 
@@ -1359,6 +1369,115 @@ describe("ImpactReport — loading and updating", () => {
     await screen.findByText("Updating…");
     expect(screen.getByTestId("verdict").parentElement?.className).not.toContain("opacity-60");
     expect(screen.getByTestId("verdict").querySelector(".opacity-60")).toBeNull();
+  });
+
+  it("loads the other windows once the selected one is in, one at a time", async () => {
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    renderReport();
+    const asked = () => getReport.mock.calls.map(([window]) => window);
+
+    await vi.waitFor(() => expect(asked()).toEqual(["30"]));
+    land.get("30")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7"]));
+    land.get("7")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90"]));
+    land.get("90")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "90", "all"]));
+  });
+
+  it("holds the rest back while a window switched to is still loading", async () => {
+    const user = onFakeTimers();
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    renderReport();
+    const asked = () => getReport.mock.calls.map(([window]) => window);
+    await vi.waitFor(() => expect(asked()).toEqual(["30"]));
+    land.get("30")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7"]));
+
+    await user.click(screen.getByRole("button", { name: "All time" }));
+    expect(asked()).toEqual(["30", "7", "all"]);
+    land.get("7")!();
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.7")).not.toBeNull());
+    await everythingDue();
+    expect(asked()).toEqual(["30", "7", "all"]);
+
+    land.get("all")!();
+    await vi.waitFor(() => expect(asked()).toEqual(["30", "7", "all", "90"]));
+  });
+
+  it("refreshes only the window on screen when a watch comes in", async () => {
+    onFakeTimers();
+    // Slow enough for the page to be seen updating: the others would start as that ends.
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => setTimeout(() => resolve({ ...REPORT, window }), 10)),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderReport(client);
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.all")).not.toBeNull());
+    getReport.mockClear();
+
+    await client.invalidateQueries({ queryKey: queryKeys.report });
+    await everythingDue();
+
+    expect(getReport.mock.calls).toEqual([["30"]]);
+  });
+
+  it("forgets a report still on its way at sign-out, and asks for no more", async () => {
+    onFakeTimers();
+    const land = new Map<ReportWindow, () => void>();
+    getReport.mockImplementation(
+      (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderReport(client);
+    await vi.waitFor(() => expect(land.has("30")).toBe(true));
+    land.get("30")!();
+    await vi.waitFor(() => expect(land.has("7")).toBe(true));
+
+    // What the sign-out button does.
+    clearCachedReports();
+    client.clear();
+    land.get("7")!();
+    await everythingDue();
+
+    expect(localStorage).toHaveLength(0);
+    expect(getReport).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a window loaded ahead at once, with nothing left to update", async () => {
+    getReport.mockImplementation((window = "30") =>
+      Promise.resolve({ ...REPORT, window, overall: { ...REPORT.overall, watched: window === "all" ? 597 : 41 } }),
+    );
+    renderReport();
+    await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.all")).not.toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "All time" }));
+
+    expect(screen.getByTestId("verdict-watched").textContent).toBe("597");
+    expect(screen.queryByText("Updating…")).not.toBeInTheDocument();
+    expect(getReport).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks again on the switch when loading a window ahead failed", async () => {
+    let failing = true;
+    getReport.mockImplementation((window = "30") =>
+      window === "90" && failing ? Promise.reject(new Error("busy")) : Promise.resolve({ ...REPORT, window }),
+    );
+    renderReport();
+    // "all" comes after "90", so the failure has been and gone.
+    await vi.waitFor(() => expect(getReport).toHaveBeenCalledWith("all"));
+    expect(screen.getByTestId("verdict")).toBeInTheDocument();
+    failing = false;
+
+    await userEvent.click(screen.getByRole("button", { name: "90 days" }));
+
+    expect(await screen.findByText("Last 90 days, by number of people")).toBeInTheDocument();
   });
 
   it("dims the figures while another window's report stands in", async () => {
