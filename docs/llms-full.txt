@@ -1564,7 +1564,7 @@ click a count such as **31 titles** to see up to 40 of them. **Make an AI row fr
 for one person, the row is for them only.
 
 Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
-Library → Let AI pick, after a request for anyone.
+Let AI pick on the Library page, after a request for anyone.
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
@@ -2075,7 +2075,7 @@ The settings:
   drops its list.
 - **New list every** is 1 to 90 days.
 - **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press it to
-  open it.
+  open it. It opens by itself when something you switched on can't run.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](https://shortlistapp.dev/guides/requests/). **Find missing titles** has to be on.
 - **AI use**: **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
@@ -2095,9 +2095,9 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
+The AI is told the row's years, running time, **Lowest rating** and **Recent releases** settings before it starts. It
 is only offered library titles inside the first three; a title with no known year, length or rating is kept. Titles it
-asks for are only checked against the years. Newer titles is a
+asks for are only checked against the years. **Recent releases** is a
 preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that

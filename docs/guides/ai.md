@@ -404,7 +404,7 @@ The settings:
   drops its list.
 - **New list every** is 1 to 90 days.
 - **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press it to
-  open it.
+  open it. It opens by itself when something you switched on can't run.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](requests.md). **Find missing titles** has to be on.
 - **AI use**: **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
@@ -424,9 +424,9 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
+The AI is told the row's years, running time, **Lowest rating** and **Recent releases** settings before it starts. It
 is only offered library titles inside the first three; a title with no known year, length or rating is kept. Titles it
-asks for are only checked against the years. Newer titles is a
+asks for are only checked against the years. **Recent releases** is a
 preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that

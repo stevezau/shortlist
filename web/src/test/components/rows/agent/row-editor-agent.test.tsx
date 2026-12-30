@@ -471,6 +471,8 @@ describe("RowEditor: an AI agent row's examples", () => {
     await screen.findByRole("list", { name: "Simple" });
 
     expect(screen.queryByRole("button", { name: /A list for each person, new every/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Simple" })).getAllByRole("button")).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "Detailed" })).getAllByRole("button")).toHaveLength(3);
   });
 });
 

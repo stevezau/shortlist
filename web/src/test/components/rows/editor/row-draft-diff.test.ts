@@ -50,3 +50,13 @@ describe("draftChanges: hiding a short row", () => {
     expect(changes).toEqual([{ label: "Hide the row when it has too few titles", from: "Off", to: "Fewer than 5 titles" }]);
   });
 });
+
+describe("draftChanges: the order of an AI row", () => {
+  it("names the AI's order, which every other row calls something else", () => {
+    const saved = fullCollection({ theme_mode: "agent", pick_order: "best" });
+
+    const changes = draftChanges({ ...toInput(saved), pick_order: "rating" }, saved);
+
+    expect(changes.map((change) => change.from)).toEqual(["The AI’s order"]);
+  });
+});
