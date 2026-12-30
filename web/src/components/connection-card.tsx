@@ -428,7 +428,7 @@ export function ConnectionCard({
             ))}
           </div>
         </div>
-        {(!configured || !editing) && <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>}
+        <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>
         {configured && !editing && summary && <p className="break-words text-sm text-foreground sm:pl-11">{summary}</p>}
         {!editing && note && (
           <p className={cn("max-w-prose text-sm sm:pl-11", configured ? "text-warning" : "text-muted-foreground")}>{note}</p>

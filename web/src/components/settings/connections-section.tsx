@@ -379,7 +379,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // create a key, and reported it as a Shortlist bug (issue #73). The badge says it before
           // they go looking, rather than burying it mid-paragraph where it was skimmed past.
           requires="Needs paid Trakt VIP"
-          purpose="Adds Trakt’s related titles as one more place picks come from. Turn it on under Defaults, Where picks come from."
+          purpose="Adds Trakt’s related titles as one more place picks come from. Turn it on under Defaults → Where picks come from."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("trakt.client_id"))}
@@ -396,7 +396,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           service="mdblist"
           title="MDBList"
           // Two settings use these: `requests.rating_source` and `recommendations.rating_source` ("Highest rated").
-          purpose="Adds IMDb, Rotten Tomatoes, Metacritic and Trakt scores, to sort rows and judge requests by. Without it Shortlist uses TMDB scores."
+          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores instead of TMDB."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("requests.mdblist.apikey"))}
