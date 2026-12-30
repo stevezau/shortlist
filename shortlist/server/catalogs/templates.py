@@ -503,7 +503,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "Say what the row should be in your own words. Each time it is due, the AI looks things up and makes "
             "a new list from titles your libraries hold."
         ),
-        "highlights": ("A new list every week",),
+        "highlights": ("The AI looks things up for each list",),
         "values": {
             "name": "✨ {theme}",
             "build": "shared",
