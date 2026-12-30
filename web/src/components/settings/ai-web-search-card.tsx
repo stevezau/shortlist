@@ -1,6 +1,7 @@
 import { RECENT_COUNT_LABEL } from "@/components/fields/recent-count-field";
 import { Switch } from "@/components/ui/switch";
 import {
+  answersWithoutSearching,
   hasCurator,
   hasExa,
   hasKeenable,
@@ -41,7 +42,7 @@ function missing(backend: string, settings: Settings): string | null {
   if (backendReady(backend, settings)) return null;
   if (backend === "exa") return "No Exa API key is saved yet.";
   if (backend === "searxng") return "No SearXNG address is saved yet.";
-  return "Your AI provider can’t search the web on its own. Only Claude, GPT and Gemini can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
+  return "Your AI provider can’t search the web on its own. Only Claude and GPT can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
 }
 
 /**
@@ -66,6 +67,7 @@ export function AiWebSearchCard({
 }) {
   const backend = webSearchProvider(settings);
   const problem = missing(backend, settings);
+  const fromMemory = answersWithoutSearching(settings);
 
   return (
     // Plain, not a card: it sits inside the sources panel, and a card inside a card is two
@@ -92,11 +94,11 @@ export function AiWebSearchCard({
       {enabled && (
         <div className="space-y-3 border-t pt-4">
           <p className="text-sm text-muted-foreground">
-            Searching with{" "}
+            {fromMemory ? "Asking" : "Searching with"}{" "}
             <strong className="text-foreground">
-              {BACKEND_LABELS[backend] ?? backend}
+              {fromMemory ? "Gemini" : (BACKEND_LABELS[backend] ?? backend)}
             </strong>
-            .{" "}
+            {fromMemory && ", which answers from what it already knows"}.{" "}
             <a href="#connections" className="font-medium underline">
               Change it in Connections
             </a>

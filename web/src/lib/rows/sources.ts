@@ -43,7 +43,7 @@ export const SOURCES: readonly SourceInfo[] = [
   {
     id: "llm_web",
     label: "AI web search",
-    desc: "Searches the web for well-reviewed titles and keeps those in your library; needs Claude, GPT or Gemini, or Exa, SearXNG or Keenable (Settings → Connections).",
+    desc: "Searches the web for well-reviewed titles and keeps those in your library; needs Claude or GPT, or Exa, SearXNG or Keenable (Settings → Connections). Gemini works too, but answers without searching.",
     requires: "web_search",
   },
   {
@@ -110,6 +110,11 @@ export function hasNativeWebSearch(settings: Settings): boolean {
   return NATIVE_WEB_SEARCH_PROVIDERS.includes(
     settingString(settings, "curator.provider"),
   );
+}
+
+/** Whether the AI names titles from what it already knows: Gemini has a search tool and doesn't use it here. */
+export function answersWithoutSearching(settings: Settings): boolean {
+  return webSearchProvider(settings) === "native" && settingString(settings, "curator.provider") === "google";
 }
 
 /** Why a row's AI instructions would have no effect, or null when the AI reads them. */
@@ -191,7 +196,7 @@ export function sourceBlockedReason(
       return "Needs an AI provider to read Keenable's results (Connections), or switch the search backend to Exa.";
     // SearXNG and Keenable need a model too, so with no provider only Exa is a way out.
     return hasCurator(settings)
-      ? "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG."
+      ? "Your AI provider can't search the web by itself. Change it to Claude or GPT in Connections, or switch the search backend to Exa, Keenable or SearXNG."
       : "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.";
   }
   return null;

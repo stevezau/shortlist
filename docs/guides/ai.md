@@ -87,13 +87,13 @@ credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Not on OpenRouter or local models  |
+| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Gemini answers without searching   |
 | [Exa](https://exa.ai) key           | Every provider, local included     | One extra free-tier signup; billed per search       |
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
 
-Gemini does not search for this task. It answers from its training data, so its picks age with the
-model. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
+Gemini doesn't search for this task. It answers from what it already knows, so it can miss the newest
+titles. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
 read current articles, use Exa, SearXNG or Keenable. Claude and GPT both search. GPT costs about
 1 cent per person per night and Claude about 10 cents.
 
@@ -102,7 +102,8 @@ without a key. Their results are cached for 7 days and shared across the server,
 searched once. Shortlist uses the backend you pick and no other.
 
 With your provider's own search, the same card has a **Test web search** button. It runs one real
-search, which your provider bills, and tells you if your plan or model can't search.
+search, which your provider bills, and tells you if your plan or model can't search. With Gemini, **Test** asks
+for a few titles without searching.
 
 If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
 **Sources that failed** with the number of people, and the bell shows one alert.
@@ -200,7 +201,7 @@ Shortlist downloads the company's own program at the first sign-in. Only ChatGPT
 
 | Plan           | Program         | Download |
 | -------------- | --------------- | -------- |
-| ChatGPT        | Codex           | 130 MB   |
+| ChatGPT        | Codex           | 160 MB   |
 | Claude         | Claude Code     | 330 MB   |
 | GitHub Copilot | Copilot CLI     | 190 MB   |
 | Grok           | Grok CLI        | 240 MB   |

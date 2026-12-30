@@ -21,7 +21,8 @@ from shortlist.server.services.plans.programs.base import (
 )
 from shortlist.server.services.plans.tool_server import NAME
 
-_RELEASES = "https://api.github.com/repos/openai/codex/releases/latest"
+#: OpenAI's own package. GitHub has the same file, but tells an address its checksum only 60 times an hour.
+_RELEASES = "https://registry.npmjs.org/@openai/codex"
 _TARGET = {"x64": "x86_64", "arm64": "aarch64"}
 #: It colours what it prints even when told not to.
 _COLOUR = re.compile(r"\x1b\[[0-9;]*m")
@@ -89,12 +90,11 @@ tool_timeout_sec = 300
 
 class CodexProgram(Program):
     def release(self, http: httpx.Client, arch: str) -> Release:
-        newest = fetch_json(http, _RELEASES)
-        binary = f"codex-{_TARGET[arch]}-unknown-linux-musl"
-        built = next(asset for asset in newest["assets"] if asset["name"] == f"{binary}.tar.gz")
-        algorithm, _, digest = built["digest"].partition(":")
-        version = newest["tag_name"].removeprefix("rust-v")
-        return Release(version, built["browser_download_url"], algorithm, digest, packed_as=binary)
+        version = fetch_json(http, f"{_RELEASES}/latest")["version"]
+        built = fetch_json(http, f"{_RELEASES}/{version}-linux-{arch}")["dist"]
+        algorithm, _, digest = built["integrity"].partition("-")
+        inside = f"package/vendor/{_TARGET[arch]}-unknown-linux-musl/bin/codex"
+        return Release(version, built["tarball"], algorithm, digest, packed_as=inside)
 
     def prepare(self, place: Place) -> None:
         self._settings(place)
@@ -162,7 +162,7 @@ CODEX = CodexProgram(
     id="codex",
     title="ChatGPT",
     destination="https://chatgpt.com",
-    size_mb=130,
+    size_mb=160,
     pastes_code=False,
     sign_in_hosts=("auth.openai.com",),
     sign_in=("login", "--device-auth"),

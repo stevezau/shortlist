@@ -36,8 +36,8 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 OpenRouter, an API key and your own server replace each other.
 
-For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
-Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
+For web search, use your provider's own search (with a Claude or OpenAI key), Exa, SearXNG or
+Keenable. Gemini answers from what it already knows. OpenRouter and a model you run yourself need one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles

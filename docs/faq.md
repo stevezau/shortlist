@@ -81,7 +81,8 @@ web for titles, write AI rows from your description and draw row posters. An
 
 ## Which web-search backend should I use?
 
-Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+Claude and GPT can use their own search, with nothing extra to set up. Gemini needs nothing extra either, but it
+answers from what it already knows and doesn't search. A model you run yourself
 can't reach the internet, so it needs Exa, SearXNG or Keenable.
 [AI and cost](guides/ai.md#the-source-that-uses-ai) compares the options.
 

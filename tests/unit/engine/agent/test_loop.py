@@ -139,6 +139,18 @@ def test_under_six_titles_twice_fails(tmp_path):
     assert result.tokens == 300
 
 
+def test_too_few_titles_on_the_last_step_is_said_as_that(tmp_path):
+    result = run(tmp_path, ScriptedCurator(search(), build(["m1"])), max_steps=2)
+
+    assert (result.status, result.error) == ("failed", "The AI found fewer than 6 usable titles.")
+
+
+def test_going_back_to_look_ups_after_too_few_titles_still_runs_out_of_replies(tmp_path):
+    result = run(tmp_path, ScriptedCurator(search(), build(["m1"]), search("a"), search("b")), max_steps=4)
+
+    assert (result.status, result.error) == ("capped", OUT_OF_STEPS)
+
+
 def test_the_step_limit_caps_it_and_the_last_step_is_announced(tmp_path):
     curator = ScriptedCurator(*[search(f"w{i}") for i in range(4)])
 

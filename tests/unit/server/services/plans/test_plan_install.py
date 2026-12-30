@@ -23,7 +23,7 @@ BINARY = b"#!/bin/sh\necho made up\n"
 CLAUDE = "https://downloads.claude.ai/claude-code-releases"
 COPILOT = "https://github.com/github/copilot-cli/releases"
 GROK = "https://x.ai/cli"
-CODEX = "https://api.github.com/repos/openai/codex/releases/latest"
+CODEX = "https://registry.npmjs.org/@openai/codex"
 GOOGLE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 
 
@@ -336,22 +336,16 @@ def test_copilot_says_its_newest_version(arch):
 @pytest.mark.parametrize(("arch", "name"), [("x64", "x86_64"), ("arm64", "aarch64")])
 @respx.mock
 def test_chatgpts_program_says_its_newest_version(arch, name):
-    assets = [
-        {
-            "name": f"{file}-{cpu}-unknown-linux-musl.tar.gz",
-            "digest": f"sha256:{file}-{cpu}",
-            "browser_download_url": f"https://dl.test/{file}-{cpu}",
-        }
-        for file in ("codex-app-server", "codex")
-        for cpu in ("x86_64", "aarch64")
-    ]
-    respx.get(CODEX).respond(200, json={"tag_name": "rust-v0.180.0", "assets": assets})
+    respx.get(f"{CODEX}/latest").respond(200, json={"version": "0.180.0"})
+    for cpu in ("x64", "arm64"):
+        dist = {"tarball": f"https://dl.test/{cpu}.tgz", "integrity": f"sha512-{cpu}+/=="}
+        respx.get(f"{CODEX}/0.180.0-linux-{cpu}").respond(200, json={"dist": dist})
 
     with httpx.Client() as http:
         release = PROGRAMS["codex"].release(http, arch)
 
-    binary = f"codex-{name}-unknown-linux-musl"
-    assert release == Release("0.180.0", f"https://dl.test/codex-{name}", "sha256", f"codex-{name}", packed_as=binary)
+    inside = f"package/vendor/{name}-unknown-linux-musl/bin/codex"
+    assert release == Release("0.180.0", f"https://dl.test/{arch}.tgz", "sha512", f"{arch}+/==", packed_as=inside)
 
 
 @pytest.mark.parametrize(("arch", "name"), [("x64", "x86_64"), ("arm64", "aarch64")])

@@ -127,8 +127,8 @@ def _probe_native_search(store: SettingsStore | DetachedSettings) -> str:
     curator = _saved_curator(store)
     if not curator.supports_native_web_search:
         raise RuntimeError(
-            "This AI provider cannot search the web on its own. Only Claude, GPT and "
-            "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
+            "This AI provider cannot search the web on its own. Only Claude and GPT can. "
+            "Choose Exa, SearXNG or Keenable as the search backend, or change provider."
         )
     try:
         found = curator.recommend_web(_PROBE_PROFILE, [], 3)
@@ -149,6 +149,8 @@ def _probe_native_search(store: SettingsStore | DetachedSettings) -> str:
             "means the account's plan or model can't use the web-search tool. Choose Exa, "
             "SearXNG or Keenable as the search backend instead, or switch to a model that can."
         )
+    if store.get("curator.provider") == "google":  # See `GoogleCurator.recommend_web`.
+        return f"ok. Gemini named {len(found)} titles from what it already knows, without searching the web"
     return f"ok. The provider's own web search returned {len(found)} titles"
 
 

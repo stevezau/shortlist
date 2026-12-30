@@ -135,6 +135,7 @@ def run_agent(
     last_step = False
     asked: set[str] = set()
     silent = rejected = 0
+    refused_last = False  # Whether the newest reply was a list too poor to use.
 
     def fail(error: str, status: Literal["failed", "capped"] = "failed") -> AgentResult:
         result.status, result.error = status, error
@@ -176,11 +177,13 @@ def run_agent(
         conversation.append(turn)
         if turn.stop != "tools":
             silent += 1
+            refused_last = False
             if silent >= 2:
                 return fail(end.stopped)
             conversation.append(UserText(end.nudge))
             continue
         silent = 0
+        refused_last = False
         answers: list[ToolResult] = []
         for call in turn.calls:
             if call.name == end.tool and call.arguments is not None:
@@ -189,6 +192,7 @@ def run_agent(
                     result.status = "ok"
                     return result
                 rejected += 1
+                refused_last = True
                 if rejected >= 2:
                     return fail(end.unusable)
                 answers.append(ToolResult(call.id, call.name, unusable, is_error=True))
@@ -204,7 +208,8 @@ def run_agent(
         if last_step:
             # Not added to a look-up's answer: the system prompt says never to take instructions from those.
             conversation.append(UserText(end.last))
-    return fail(end.out_of_steps, "capped")
+    # The last reply was the finished answer, with too little in it: more replies are not what was missing.
+    return fail(end.unusable) if refused_last else fail(end.out_of_steps, "capped")
 
 
 def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str]) -> ToolResult:

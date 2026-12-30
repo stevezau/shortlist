@@ -117,7 +117,7 @@ Requirements, Docker install, first login and the setup wizard that connects you
 - An AI: a sign-in to your [AI plan](https://shortlistapp.dev/guides/ai/#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
   or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
   [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
-  also search the web for what to watch next. An OpenAI or Gemini key also draws
+  also search the web for what to watch next, though Gemini answers without searching. An OpenAI or Gemini key also draws
   [row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
@@ -1096,8 +1096,8 @@ What to expect:
 
 - Only AI web search reads them. TMDB and Trakt sources on the same row don't.
 - With Exa, the instructions decide which of Exa's titles the AI keeps, not what Exa searches for. With
-  SearXNG or Keenable, they decide which titles the AI picks from the results. With Claude, OpenAI or Gemini
-  searching for themselves, they steer the search too.
+  SearXNG or Keenable, they decide which titles the AI picks from the results. With Claude or OpenAI
+  searching for themselves, they steer the search too. They also steer Gemini's answer.
 - They have no effect with no AI provider (Exa's titles are then used as found), or with a provider that
   can't search, such as a local model, and no search service chosen in **Settings → Connections**.
 - Changing them rebuilds the row on its next run.
@@ -1758,13 +1758,13 @@ credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Not on OpenRouter or local models  |
+| Your provider's own web search      | Claude, GPT and Gemini API keys    | No extra signup. Gemini answers without searching   |
 | [Exa](https://exa.ai) key           | Every provider, local included     | One extra free-tier signup; billed per search       |
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
 
-Gemini does not search for this task. It answers from its training data, so its picks age with the
-model. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
+Gemini doesn't search for this task. It answers from what it already knows, so it can miss the newest
+titles. The log then says `Gemini answered from its own knowledge rather than searching`. To have it
 read current articles, use Exa, SearXNG or Keenable. Claude and GPT both search. GPT costs about
 1 cent per person per night and Claude about 10 cents.
 
@@ -1773,7 +1773,8 @@ without a key. Their results are cached for 7 days and shared across the server,
 searched once. Shortlist uses the backend you pick and no other.
 
 With your provider's own search, the same card has a **Test web search** button. It runs one real
-search, which your provider bills, and tells you if your plan or model can't search.
+search, which your provider bills, and tells you if your plan or model can't search. With Gemini, **Test** asks
+for a few titles without searching.
 
 If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
 **Sources that failed** with the number of people, and the bell shows one alert.
@@ -1871,7 +1872,7 @@ Shortlist downloads the company's own program at the first sign-in. Only ChatGPT
 
 | Plan           | Program         | Download |
 | -------------- | --------------- | -------- |
-| ChatGPT        | Codex           | 130 MB   |
+| ChatGPT        | Codex           | 160 MB   |
 | Claude         | Claude Code     | 330 MB   |
 | GitHub Copilot | Copilot CLI     | 190 MB   |
 | Grok           | Grok CLI        | 240 MB   |
@@ -3514,8 +3515,8 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 OpenRouter, an API key and your own server replace each other.
 
-For web search, use your provider's own search (with a Claude, OpenAI or Gemini key), Exa, SearXNG or
-Keenable. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
+For web search, use your provider's own search (with a Claude or OpenAI key), Exa, SearXNG or
+Keenable. Gemini answers from what it already knows. OpenRouter and a model you run yourself need one of the last three. [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles
@@ -3700,7 +3701,7 @@ the card. `PUT /api/settings` can't change either.
 | `curator.agent_model` | none | The model for AI rows that make a new list on a schedule, and for Ask Shortlist. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
 | `curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | `curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
-| `llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
+| `llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only; Gemini answers without searching), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
 | `llm_web.instructions` | `""` | Server-wide instructions for AI web search, up to 2000 characters. Empty means Shortlist's built-in guidance. A row can use it, add to it or replace it (see [AI instructions](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#ai-instructions)). `{count}`, `{year}` and `{last_year}` fill in; any other brace is sent as typed. Changing it rebuilds every row that uses it on its next run. |
 | `exa.apikey` | none | Exa web-search API key. Powers the `llm_web` source for any provider (`searxng.url` and `keenable.apikey` are the alternatives; you need only one backend). Encrypted. |
 | `exa.search_type` | `deep-lite` | How hard Exa works on each search: `instant`, `auto`, `deep-lite` or `deep`. `instant` and `auto` cost less and return fewer titles; `instant` also puts a release year on few of them, and Shortlist needs the year to look a title up. Searches are cached for 7 days and shared by everyone. A new depth applies from the next run. |
@@ -5613,7 +5614,8 @@ web for titles, write AI rows from your description and draw row posters. An
 
 ## Which web-search backend should I use?
 
-Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+Claude and GPT can use their own search, with nothing extra to set up. Gemini needs nothing extra either, but it
+answers from what it already knows and doesn't search. A model you run yourself
 can't reach the internet, so it needs Exa, SearXNG or Keenable.
 [AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai) compares the options.
 
