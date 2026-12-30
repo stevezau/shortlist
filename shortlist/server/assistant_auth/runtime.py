@@ -16,11 +16,11 @@ from shortlist.server.net_guard import is_home_network, is_plain_http_url
 
 @dataclass(frozen=True, slots=True)
 class AssistantAuthSettings:
-    """Opt-in canonical URLs; request headers never alter these values."""
+    """Opt-in canonical URLs; request headers never alter these values. Off as it comes."""
 
-    enabled: bool
-    issuer: str
-    resource: str
+    enabled: bool = False
+    issuer: str = ""
+    resource: str = ""
 
     def validate(self) -> None:
         """Reject ambiguous or unsafe canonical OAuth URLs."""

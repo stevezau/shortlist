@@ -104,7 +104,7 @@ function AddressPanel({ address, setByContainer, hasApps }: { address: string; s
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogTitle>Turn off AI assistants?</DialogTitle>
-          <DialogDescription>Connected apps can’t start anything new. What one is doing right now may still finish. Your connections are kept for when you turn it on again.</DialogDescription>
+          <DialogDescription>Connected apps can’t reach Shortlist until you turn it on again. What one is doing right now may still finish. Your connections are kept.</DialogDescription>
           {turnOff.isError && <MutationAlert error={turnOff.error} fallback="Couldn’t turn it off. Try again." />}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>Keep it on</Button>

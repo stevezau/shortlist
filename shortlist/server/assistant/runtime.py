@@ -121,7 +121,7 @@ class AssistantAccess:
             try:
                 settings = await asyncio.to_thread(self._settings)
             except ValueError as refused:
-                settings, error = settings_for_address("", base_path=""), str(refused)
+                settings, error = AssistantAuthSettings(), str(refused)
                 logger.error("Assistant access is off: its address can't be used")
             if settings == self._served and self._serving is not None and not self._serving.done():
                 return

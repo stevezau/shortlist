@@ -3218,7 +3218,7 @@ Plain `http://` at any other address is refused. If Shortlist runs under a subpa
 
 Shortlist answers apps only at this address. **Change address** moves it, and each connected app then needs the new
 one: a key keeps working, and an app that signed in through the browser signs in again. After **Turn off** no app
-can start anything new, though what one is doing at that moment may still finish. Your connections are kept.
+can reach Shortlist, though what one is doing at that moment may still finish. Your connections are kept.
 
 ### Set it on the container
 
@@ -3261,7 +3261,7 @@ Codex.
 ### Another app
 
 Give it the address. If it asks how to sign in, choose OAuth. If it only takes a key, press **Use a key instead** and
-enter the key as its bearer token.
+enter the key as its bearer token. At an `http://` home network address it always needs a key: press **Create key**.
 
 ## Approve a connection
 
