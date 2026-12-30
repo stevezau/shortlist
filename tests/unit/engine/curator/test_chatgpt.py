@@ -11,7 +11,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.curator.base import PlanError, ToolSpec, UserText, advice_for
+from shortlist.engine.curator.base import PlanError, PlanStopped, ToolSpec, UserText, advice_for
 from shortlist.engine.curator.chatgpt import (
     CUT_OFF,
     NO_ANSWER,
@@ -170,6 +170,25 @@ def test_a_usage_limit_can_arrive_after_the_stream_has_opened():
 
     with pytest.raises(PlanError, match="usage limit"):
         _curator().complete("s", "u")
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(429, "subscription_sharing_usage_limit_exceeded"), (401, "")],
+    ids=["limit", "signed-out"],
+)
+@respx.mock
+def test_a_plan_that_stopped_is_not_asked_again_by_the_same_client(status, code):
+    route = respx.post(RESPONSES_URL).respond(status, json={"error": {"code": code}})
+    curator = _curator()
+
+    for _ in range(3):
+        with pytest.raises(PlanStopped):
+            curator.complete("s", "u")
+
+    # A 401 is sent once more with a new token, and that is all.
+    assert route.call_count == (2 if status == 401 else 1)
+    assert curator.stopped
 
 
 @respx.mock

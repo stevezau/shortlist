@@ -52,7 +52,7 @@ tool built for OpenAI can usually be pointed at one by changing the web address.
 search, a local model also needs [Exa, SearXNG or Keenable](guides/ai.md#the-source-that-uses-ai).
 
 OpenRouter has its own sign-in: see [OpenRouter](guides/ai.md#openrouter). For another hosted gateway, such
-as ollama.com's cloud, give **Your own AI server** the gateway's address and its key. A server on your own
+as ollama.com's cloud, give **Your own server** the gateway's address and its key. A server on your own
 network needs the address alone.
 
 ## What it costs on a cloud provider

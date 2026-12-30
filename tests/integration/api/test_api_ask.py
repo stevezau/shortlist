@@ -21,6 +21,7 @@ from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.services.agents import owner_ai
 from shortlist.server.services.chatgpt import tokens
+from shortlist.server.services.runs import context_builder
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID
 from tests.unit.engine.agent.support import ScriptedCurator, calls
@@ -83,6 +84,9 @@ def test_an_ended_chatgpt_sign_in_is_not_replaced_by_the_api_key(client, monkeyp
     state = client.app.state
     curator = ScriptedCurator(DONE)
     _provide(client, monkeypatch, curator)
+    # The real choice of client, so that the ended sign-in is what refuses it.
+    monkeypatch.setattr(owner_ai, "saved_curator", context_builder.saved_curator)
+    monkeypatch.setattr(context_builder, "make_curator", lambda *_args, **_kwargs: curator)
     connect(state)
     put(state, tokens.CONNECTION_KEY, json.dumps({"id_token": "x"}))
 

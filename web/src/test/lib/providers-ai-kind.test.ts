@@ -8,6 +8,7 @@ describe("aiKind", () => {
   it.each([
     [{}, "none"],
     [{ "curator.provider": "none" }, "none"],
+    [{ "curator.provider": "plan" }, "plan"],
     [{ "curator.provider": "anthropic" }, "key"],
     [{ "curator.provider": "openai" }, "key"],
     [{ "curator.provider": "google" }, "key"],

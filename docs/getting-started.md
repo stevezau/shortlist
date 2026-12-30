@@ -19,8 +19,8 @@ updated: 2026-12-29
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
 - An AI: a sign-in to your [AI plan](guides/ai.md#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
   or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
-  [AI rows](guides/ai.md#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
-  also search the web for what to watch next, though Gemini answers without searching. An OpenAI or Gemini key also draws
+  [AI rows](guides/ai.md#an-ai-row). A Claude or OpenAI key can also search the web by itself. The others need Exa,
+  SearXNG or Keenable to search. An OpenAI or Gemini key also draws
   [row posters](guides/rows/placement.md#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
@@ -101,11 +101,11 @@ The wizard has 7 steps:
 
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
-4. **Connect an AI (optional)**: pick one, or **No AI for now** (the default).
-   - **AI plan**: [sign in](guides/ai.md#use-an-ai-plan) with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
-   - **OpenRouter**: [sign in](guides/ai.md#openrouter), billed by use.
+4. **Connect an AI (optional)**: it starts on **API key**. Pick one, or **No AI for now**.
    - **API key**: Claude, OpenAI or Gemini.
-   - **Your own AI server**: Ollama, LM Studio, vLLM and others, by address.
+   - **OpenRouter**: [sign in](guides/ai.md#openrouter), billed by use.
+   - **AI plan**: [sign in](guides/ai.md#use-an-ai-plan) with ChatGPT, Claude or GitHub Copilot, no key.
+   - **Your own server**: Ollama, LM Studio, vLLM and others, by address.
 
    Keys are stored encrypted. **Ask Shortlist** and rows you describe in your own words need one of these.
 5. **Users**: everyone you share with, with a reason under anyone switched off.

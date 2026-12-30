@@ -477,7 +477,7 @@ export const api = {
     request("/api/plans/sign-in/code", { method: "POST", body: JSON.stringify({ code }) }),
   /** Stops a sign-in under way, or puts away how the last one went. */
   cancelPlanSignIn: (): Promise<void> => request("/api/plans/sign-in", { method: "DELETE" }),
-  savePlan: (body: { model?: string; background?: true }): Promise<Plans> =>
+  savePlan: (body: { model?: string; use?: true }): Promise<Plans> =>
     request("/api/plans/current", { method: "PUT", body: JSON.stringify(body) }),
   getPlanModels: (): Promise<PlanModel[]> => request("/api/plans/current/models"),
   testPlan: (): Promise<ConnectionTestResult> => request("/api/plans/current/test", { method: "POST" }),
@@ -851,8 +851,12 @@ export const api = {
       body: JSON.stringify({ values: {}, resets: keys }),
     }),
 
-  testConnection: (service: TestableService): Promise<ConnectionTestResult> =>
-    request(`/api/settings/test/${service}`, { method: "POST" }),
+  /** `values` tries unsaved AI settings (`llm` only) and stores nothing. */
+  testConnection: (service: TestableService, values?: Settings): Promise<ConnectionTestResult> =>
+    request(`/api/settings/test/${service}`, {
+      method: "POST",
+      ...(values && { body: JSON.stringify({ values }) }),
+    }),
 
   /** Quality profiles + root folders for a connected Sonarr/Radarr (for the request-setup dropdowns). */
   getArrOptions: (service: "radarr" | "sonarr"): Promise<ArrOptions> =>

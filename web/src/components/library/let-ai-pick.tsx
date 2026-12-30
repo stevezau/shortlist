@@ -16,14 +16,12 @@ import { formatDuration, plural } from "@/lib/format";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { personName } from "@/lib/people/user-names";
-import { useUsers } from "@/lib/queries";
+import { useOnPlan, useUsers } from "@/lib/queries";
 import {
   AGENT_PROMPT_MIN,
   agentScopePatch,
   type AgentTool,
-  aiAccess,
   lookUps,
-  needsApiKey,
   runCost,
   toolAvailable,
   tryNote,
@@ -31,7 +29,7 @@ import {
   useAgentTry,
 } from "@/lib/rows/agent";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
-import type { AgentRun, AgentStatus, User } from "@/lib/types";
+import type { AgentRun, AgentStatus } from "@/lib/types";
 
 const TOOLS: AgentTool[] = ["trending", "web", "similar", "popular", "watchlist"];
 /** Roomier than a new row's: a request here can be about anything. A row made from the answer keeps them. */
@@ -50,11 +48,8 @@ const FOR_ONE = [
 ];
 
 /** Why nothing can be asked for now, or null. */
-function blocked(status: AgentStatus, person: User | undefined, gone: boolean): string | null {
+function blocked(status: AgentStatus, gone: boolean): string | null {
   if (gone) return "The person this was for is turned off or gone. Choose who to pick for.";
-  if (person && needsApiKey(status, "person")) {
-    return "Picking for one person needs an API key, OpenRouter or your own AI server. Your AI plan can pick for anyone.";
-  }
   if (!status.library_indexed) return "Shortlist hasn’t read your libraries yet. Press Check now first.";
   return null;
 }
@@ -71,7 +66,7 @@ export function LetAiPick(box: Asking) {
   return (
     <QueryBoundary query={status} skeleton={<Skeleton className="h-48 w-full" />}>
       {(ready) =>
-        aiAccess(ready) === "none" ? (
+        !ready.ai_ready ? (
           <EmptyState
             icon={Sparkles}
             title="Connect an AI to use this"
@@ -96,6 +91,7 @@ function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
   const { state } = useLocation();
   const navigate = useNavigate();
   const everyone = useUsers();
+  const onPlan = useOnPlan();
   const users = (everyone.data ?? []).filter((user) => user.enabled);
   const wanted = params.get("for");
   const person = users.find((user) => String(user.id) === wanted);
@@ -121,7 +117,7 @@ function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
   );
   const who = useId();
   const scope = person ? "person" : "everyone";
-  const reason = blocked(status, person, unknown && everyone.data !== undefined);
+  const reason = blocked(status, unknown && everyone.data !== undefined);
   const lost = run.error instanceof ApiError && run.error.status === 404;
   const short = request.length > 0 && request.length < AGENT_PROMPT_MIN;
   const tools = TOOLS.filter((tool) => toolAvailable(tool, status));
@@ -214,7 +210,7 @@ function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
         ) : (
           <p className="text-sm text-muted-foreground">
             {person && `The AI reads what ${personName(person)} watched and leaves those titles out. `}
-            {tryNote(status, person !== undefined)}
+            {tryNote(onPlan)}
           </p>
         )}
       </form>

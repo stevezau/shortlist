@@ -30,11 +30,11 @@ off, seasonal or shown only on some days are left out.
 | Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
 | Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
 | Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Refresh weekly** sets the row to refresh every 7 days. |
-| Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) filled in. It is saved only when you press **Add row**. |
+| Add a row | You have at least 5 titles that are trending on TMDB. Needs a connected AI. | **Try it** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) filled in. It is saved only when you press **Add row**. |
 
 **Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
 
-The reasons are Shortlist's own counts. With an AI provider set up, the AI does one thing: it suggests a
+The reasons are Shortlist's own counts. With an AI connected, it does one thing: it suggests a
 new row, with one small AI call. It gets your row names and the trending titles you have. It never gets a
 person's name or what anyone watched.
 
@@ -104,8 +104,7 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
 - _AI row_: say what the row should be, then choose whether it [keeps the same list](ai.md#an-ai-row) or gets
-  [a new one every few days](ai.md#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider or an AI
-  plan you choose the genres and titles of a kept list yourself.
+  [a new one every few days](ai.md#ai-rows-with-a-new-list-on-a-schedule). Without a connected AI you choose the genres and titles of a kept list yourself.
 
 <figure class="shot">
   <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1400" loading="lazy"
@@ -125,7 +124,7 @@ One row for the people watching together, hidden from everyone else.
 
 1. On **Rows**, add a row and pick **Movie night together**.
 2. Choose two or more people.
-3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched, and AI web search and AI names similar titles are not used.
+3. Optionally say what you are in the mood for. This needs a connected AI. The AI is not told who is watching or what they have watched, and AI web search and AI names similar titles are not used.
 4. Choose how long to show it: tonight, Sunday, next Sunday or a date within 30 days.
 5. **Preview** shows the films and writes nothing to Plex. **Create row** makes it.
 

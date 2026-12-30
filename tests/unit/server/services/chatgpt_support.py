@@ -36,7 +36,7 @@ def get(state, key: str):
         return SettingsStore(session, state.secrets).get(key)
 
 
-def connect(state, *, expires_in: float = 3600, background: bool = False, saved_at: float | None = None) -> None:
+def connect(state, *, expires_in: float = 3600, in_use: bool = True, saved_at: float | None = None) -> None:
     now = time.time()
     token_set = {
         "access_token": ACCESS,
@@ -48,7 +48,8 @@ def connect(state, *, expires_in: float = 3600, background: bool = False, saved_
     }
     put(state, tokens.CONNECTION_KEY, json.dumps(token_set))
     put(state, tokens.CLIENT_KEY, {"client_id": CLIENT_ID, "subject": SUBJECT, "email": "o@example.com", "used": True})
-    put(state, tokens.CONSENT_KEY, {"background": background})
+    if in_use:
+        put(state, "curator.provider", "plan")
 
 
 def id_token(nonce: str, **claims) -> str:

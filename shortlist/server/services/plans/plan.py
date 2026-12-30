@@ -1,9 +1,8 @@
-"""What may use the owner's AI plan, and the only place a client for one is built, except to try a new sign-in.
+"""The AI plan the owner signed in to, and the only place a client for one is built, except to try a new sign-in.
 
 A plan is what a person already pays a company for, such as ChatGPT Plus or Claude Max, used by signing in instead of
-with an API key. One person's plan must not serve another person's requests, and nobody else's activity may start one
-(https://openai.com/policies/sign-in-with-chatgpt-terms/, and the other companies' terms say the same). So a caller says
-what a call is for, and anything not listed here keeps the provider path. A plan is never a ``curator.provider`` value.
+with an API key. It is the AI when ``curator.provider`` is "plan", and then does everything a provider does. Callers
+reach it through `runs.context_builder.saved_curator`.
 
 The owner has one plan at a time. It is used through its company's own program (`programs`). ChatGPT has a second way
 for when its program can't be used: called directly, with the sign-in OpenAI offers to apps.
@@ -11,44 +10,24 @@ for when its program can't be used: called directly, with the sign-in OpenAI off
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from enum import StrEnum
 from functools import partial
 
-from shortlist.engine.curator.base import Curator, PlanError
+from shortlist.engine.curator import provider_configured
+from shortlist.engine.curator.base import Curator, PlanError, PlanStopped, ThreadLocalTokenCounts
 from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator, plan_models
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection
 from shortlist.server.services.plans.conversation import signed_out
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore, put_plan_in_use
 
 #: ChatGPT called directly. Through its program it is `CODEX`.
 CHATGPT = "chatgpt"
-
-
-class PlanUse(StrEnum):
-    #: The owner's own question, or a connection check they pressed.
-    ASK = "ask"
-    #: A list for everyone that the owner asked for now.
-    OWNER_LIST = "owner_list"
-    #: A list for everyone made on a schedule. Needs the owner's consent, which signing in gives.
-    SCHEDULED_LIST = "scheduled_list"
-
-
-def plan_use(scope: str, cause: str, *, by_api_token: bool = False) -> PlanUse | None:
-    """What an AI row's list counts as, or None when it may not use the plan.
-
-    A script calling with the API token is not the owner pressing a button, so it needs the consent a schedule does.
-    """
-    if scope != "everyone":
-        return None
-    if cause == "schedule" or (by_api_token and cause in ("owner", "try")):
-        return PlanUse.SCHEDULED_LIST
-    if cause in ("owner", "try"):
-        return PlanUse.OWNER_LIST
-    return None
+NOT_SIGNED_IN = "Sign in to a plan first."
 
 
 @dataclass(frozen=True)
@@ -62,8 +41,8 @@ class Plan:
     connected: bool
     account: str
     model: str
-    #: The owner lets scheduled rows for everyone use it.
-    background: bool
+    #: It is the AI Shortlist uses.
+    in_use: bool
 
 
 def chosen_id(store: SettingsStore) -> str:
@@ -76,29 +55,20 @@ def chosen_id(store: SettingsStore) -> str:
 
 def saved_plan(store: SettingsStore) -> Plan | None:
     """The plan the owner signed in to, or None. Reads no token."""
+    in_use = store.get("curator.provider") == PLAN_PROVIDER
     if chosen_id(store) == CHATGPT:
-        status = tokens.connection_status(store)
-        consent = store.get(tokens.CONSENT_KEY) or {}
-        undecided = bool(consent.get("undecided"))  # As in `connection.read`.
         return Plan(
             CHATGPT,
             "ChatGPT",
-            status == tokens.CONNECTED and not undecided,
+            tokens.connection_status(store) == tokens.CONNECTED,
             (store.get(tokens.CLIENT_KEY) or {}).get("email", ""),
             str(store.get(tokens.MODEL_KEY) or ""),
-            bool(consent.get("background")) or undecided,
+            in_use,
         )
     program = connection.read(store)
     if program is None:
         return None
-    return Plan(
-        program.id,
-        program.program.title,
-        not program.ended,
-        program.account,
-        program.model,
-        program.background,
-    )
+    return Plan(program.id, program.program.title, not program.ended, program.account, program.model, in_use)
 
 
 def plan_of(state) -> Plan | None:
@@ -106,78 +76,95 @@ def plan_of(state) -> Plan | None:
         return saved_plan(SettingsStore(session, state.secrets))
 
 
-def connected(state) -> bool:
-    plan = plan_of(state)
-    return plan is not None and plan.connected
+def ai_ready(state) -> bool:
+    """Whether there is an AI to ask: a provider, or a connected plan in use."""
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        provider = str(store.get("curator.provider") or "").strip().lower()
+        if provider != PLAN_PROVIDER:
+            return provider_configured(provider)
+        plan = saved_plan(store)
+        return plan is not None and plan.connected
 
 
-def signed_in(state) -> bool:
-    """Whether the owner chose to use their plan, even if its company has since ended the sign-in."""
-    return plan_of(state) is not None
+def plan_curator(
+    state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False, within_s: float | None = None
+) -> Curator | None:
+    """A client for the owner's plan, or None when they never signed in. Touches no network.
 
-
-def scheduled_allowed(state) -> bool:
-    """Whether the owner lets scheduled rows for everyone use the plan."""
-    plan = plan_of(state)
-    return plan is not None and plan.background
-
-
-def makes_scheduled_lists(store: SettingsStore) -> bool:
-    """Whether the plan, and never the API key, makes an AI row's scheduled lists for everyone.
-
-    The answer `plan_curator` gives for `PlanUse.SCHEDULED_LIST`. Also true while it answers with an error: those
-    lists then stop until the owner signs in again.
-    """
-    if chosen_id(store) == CHATGPT:  # Not `saved_plan`: an assistant's store can't read secrets.
-        consent = store.get(tokens.CONSENT_KEY) or {}
-        return bool(consent.get("background") or consent.get("undecided"))
-    program = connection.read(store)
-    return program is not None and program.background
-
-
-def plan_curator(state, use: PlanUse) -> Curator | None:
-    """A client for the owner's plan, or None when they never signed in or ``use`` is not allowed.
-
-    Touches no network.
+    ``owner`` marks their own question, a test or a model list: it goes ahead of background work, and works for a
+    plan that is signed in but not in use. ``cancelled`` stops a call that is still waiting for its turn, and
+    ``within_s`` is how long all its calls may take together, from the first one: later ones are not sent.
 
     Raises:
-        PlanError: the company ended the sign-in. The caller says so, and must not use the API key instead: that
+        PlanError: the company ended the sign-in. The caller says so, and must not use another AI instead: that
             would send what the owner agreed to share with one company to another, and bill them for it.
     """
-    if not isinstance(use, PlanUse):
-        return None
     plan = plan_of(state)
     if plan is None:
         return None
-    if use is PlanUse.SCHEDULED_LIST and not plan.background:
-        return None
+
+    began: float | None = None
+
+    def still_wanted() -> bool:
+        nonlocal began
+        began = time.monotonic() if began is None else began
+        if within_s is not None and time.monotonic() - began >= within_s:
+            raise PlanStopped(f"Your {plan.title} plan took too long, so the rest was done without it.")
+        now = plan_of(state)
+        if now is None or (now.id, now.account) != (plan.id, plan.account):
+            return False
+        return owner or now.in_use
+
     if plan.id == CHATGPT:
         if not plan.connected:
             raise PlanError(SIGN_IN_AGAIN)
-        return ChatGPTCurator(partial(tokens.access_token, state), plan.model)
+
+        def token(force: bool) -> str:
+            if not still_wanted():
+                raise PlanStopped("You changed the AI while this was going, so the rest was not sent to ChatGPT.")
+            return tokens.access_token(state, force)
+
+        return ChatGPTCurator(token, plan.model)
     program = PROGRAMS[plan.id]
     if not plan.connected:
         raise signed_out(program)
     place = connection.place_of(state, program)
-
-    def still_wanted() -> bool:
-        now = plan_of(state)
-        same = now is not None and (now.id, now.account) == (plan.id, plan.account)
-        return same and (use is not PlanUse.SCHEDULED_LIST or scheduled_allowed(state))
-
     ended = partial(connection.mark_ended, state, program)
-    return ProgramCurator(program, place, plan.model, ended, still_wanted)
+    return ProgramCurator(program, place, plan.model, ended, still_wanted, owner=owner, cancelled=cancelled)
+
+
+class UnusablePlan(ThreadLocalTokenCounts):
+    """What a run holds when the plan in use can't be asked. Every call fails with the reason, so it is reported like
+    any AI provider that failed, and the run goes on."""
+
+    name = PLAN_PROVIDER
+    supports_native_web_search = False
+    can_complete = True
+    supports_tools = True
+    ping_is_status = False
+
+    def __init__(self, why: PlanError):
+        self.stopped = str(why)
+
+    def _fail(self, *_args, **_kwargs):
+        raise PlanStopped(self.stopped)
+
+    complete = converse = ping = recommend_web = _fail
+
+    def list_models(self) -> Sequence[str]:
+        return self._fail()
 
 
 def _asking(state) -> Curator:
-    """A client for the owner's own question.
+    """A client for the owner's own test or model list.
 
     Raises:
         PlanError: they are signed out, perhaps only just.
     """
-    curator = plan_curator(state, PlanUse.ASK)
+    curator = plan_curator(state, owner=True)
     if curator is None:
-        raise PlanError("Sign in to a plan first.")
+        raise PlanError(NOT_SIGNED_IN)
     return curator
 
 
@@ -201,27 +188,29 @@ def models(state, plan: Plan) -> list[tuple[str, str]]:
     return [(name, name) for name in _asking(state).list_models()]
 
 
-def choose(state, plan: Plan, *, model: str | None, allow_background: bool = False) -> None:
-    """Save the model unless it is None, and let scheduled rows for everyone use ``plan`` if ``allow_background``."""
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
+def choose(state, plan: Plan, *, model: str | None, use: bool = False) -> None:
+    """Save the model unless it is None, and make ``plan`` the AI Shortlist uses if ``use``."""
+    if model is not None:
         if plan.id == CHATGPT:
-            if model is not None:
-                store.set_in_transaction(tokens.MODEL_KEY, model)
-            if allow_background:
-                store.set_in_transaction(tokens.CONSENT_KEY, tokens.consent_now())
+            with state.sessions() as session:
+                SettingsStore(session, state.secrets).set(tokens.MODEL_KEY, model)
+        else:
+            connection.change(state, plan.id, lambda saved: replace(saved, model=model))
+    if use:
+        with state.sessions() as session:
+            put_plan_in_use(SettingsStore(session, state.secrets))
             session.commit()
-            return
-
-    def chosen(saved: connection.Connection) -> connection.Connection:
-        if model is not None:
-            saved = replace(saved, model=model)
-        return connection.allow_background(saved) if allow_background else saved
-
-    connection.change(state, plan.id, chosen)
 
 
 def sign_out(state) -> bool:
-    """Forget the owner's plan. False when its company didn't confirm that the sign-in is over."""
+    """Forget the owner's plan. False when its company didn't confirm that the sign-in is over.
+
+    When it was the AI in use, none is from now on.
+    """
     told = connection.sign_out(state)
-    return tokens.sign_out(state) and told
+    revoked = tokens.sign_out(state) and told
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        if store.get("curator.provider") == PLAN_PROVIDER:
+            store.set("curator.provider", "none")
+    return revoked

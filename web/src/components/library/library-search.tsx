@@ -17,7 +17,7 @@ import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery, searchAsRequest } from "@/lib/library-query";
 import { LIBRARY_BOX_ID, parseLike, withYear } from "@/lib/library-titles";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
-import { AGENT_PROMPT_MAX, aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { AGENT_PROMPT_MAX, useAgentStatus } from "@/lib/rows/agent";
 import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
 import type { LibraryFilterOptions, LibraryFound, LibraryMatch } from "@/lib/types";
 
@@ -647,7 +647,7 @@ function LetAiLook() {
   const status = useAgentStatus();
   const [params] = useSearchParams();
   const { state } = useLocation();
-  if (!status.data || aiAccess(status.data) === "none") return null;
+  if (!status.data?.ai_ready) return null;
   const to = letAiPickAddress(params, searchAsRequest(params).slice(0, AGENT_PROMPT_MAX));
   return (
     <Button asChild variant="outline">

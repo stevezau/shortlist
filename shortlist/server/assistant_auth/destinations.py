@@ -23,7 +23,11 @@ if TYPE_CHECKING:
 
 def provider_destination(store: SettingsStore) -> str:
     """Pin the configured endpoint, including when an SDK supports environment overrides."""
+    from shortlist.server.settings_store import PLAN_PROVIDER
+
     provider = str(store.get("curator.provider") or "")
+    if provider == PLAN_PROVIDER:
+        return plan_destination(store).rstrip("/")
     destinations = {"anthropic": ANTHROPIC_API, "openai": OPENAI_API, "google": GOOGLE_API}
     if provider == "openai_compatible":
         from shortlist.engine.curator.openai_compatible import normalize_base_url
@@ -55,7 +59,7 @@ def plan_destination(store: SettingsStore) -> str:
 def configured_destinations(session: Session) -> frozenset[str]:
     """The exact endpoints of the supported services that are configured now."""
     from shortlist.server.services.requests.actions import service_destination
-    from shortlist.server.settings_store import SettingsStore
+    from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 
     store = SettingsStore(session)
     destinations: set[str] = set()
@@ -65,11 +69,10 @@ def configured_destinations(session: Session) -> frozenset[str]:
             destinations.add(destination)
 
     provider = str(store.get("curator.provider") or "")
-    if provider_configured(provider) and (provider == "openai_compatible" or store.has_secret("curator.api_key")):
+    keyed = provider in ("openai_compatible", PLAN_PROVIDER) or store.has_secret("curator.api_key")
+    if provider_configured(provider) and keyed:
         with suppress(ValueError):
             add(provider_destination(store))
-    with suppress(ValueError):
-        add(plan_destination(store))
     for secret, destination in (
         ("exa.apikey", EXA_DESTINATION),
         ("tmdb.apikey", TMDB_API),

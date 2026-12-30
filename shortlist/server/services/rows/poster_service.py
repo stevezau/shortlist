@@ -43,7 +43,7 @@ from shortlist.engine.provider_calls import (
 from shortlist.engine.rows.placeholders import names_a_person
 from shortlist.server.db.models import Collection, PosterAsset, utcnow
 from shortlist.server.services.rows.models import POSTER_TITLE_MAX
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 from shortlist.server.text import without_emoji
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
@@ -86,14 +86,23 @@ def image_provider_status(store: SettingsStore) -> dict:
     same sentence bare, but the button that reaches it is disabled whenever ``capable`` is false.
     """
     provider = (store.get("curator.provider") or "").strip()
+    if provider == PLAN_PROVIDER:
+        return {
+            "capable": False,
+            "provider": provider,
+            "reason": (
+                "Your AI plan can't create images. Connect an OpenAI or Gemini API key in Settings → "
+                "Connections to use AI artwork."
+            ),
+        }
     if provider not in IMAGE_PROVIDERS:
         label = provider or "none"
         return {
             "capable": False,
             "provider": provider,
             "reason": (
-                f"Your AI provider ({label}) can't create images. Switch your AI provider to OpenAI or "
-                "Google in Settings → Connections to use AI artwork."
+                f"Your AI provider ({label}) can't create images. Connect an OpenAI or Gemini "
+                "API key in Settings → Connections to use AI artwork."
             ),
         }
     if not store.get("curator.api_key"):

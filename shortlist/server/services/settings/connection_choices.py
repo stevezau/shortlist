@@ -18,7 +18,7 @@ from shortlist.engine.models import ArrTarget
 from shortlist.engine.plex.marker import has_marker
 from shortlist.server.services.settings.connection_checks import app_address
 from shortlist.server.services.trailers import state as trailer_state
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_pms import PlexClient
@@ -186,12 +186,13 @@ def read_arr_choices(service: str, connection: AppConnection) -> dict[str, list[
     return {"quality_profiles": client.quality_profiles(), "root_folders": client.root_folders()}
 
 
-def read_curator_models(provider: str, kwargs: dict[str, object]) -> CuratorModelChoices:
+def read_curator_models(provider: str, kwargs: dict[str, object], *, state=None) -> CuratorModelChoices:
     """List saved-provider model IDs without generating content or exposing provider failures.
 
     Args:
         provider: The configured provider name, never supplied as an endpoint by a caller.
         kwargs: Server-owned client configuration from the settings store.
+        state: The app's state, which listing an AI plan's models needs. ``kwargs`` don't apply to a plan.
 
     Returns:
         A bounded-status result; unavailable is distinct from a successful empty list.
@@ -200,8 +201,13 @@ def read_curator_models(provider: str, kwargs: dict[str, object]) -> CuratorMode
         return CuratorModelChoices(provider=provider, availability="disabled", models=[])
     try:
         from shortlist.engine.curator import make_curator
+        from shortlist.server.services.runs.context_builder import saved_curator
 
-        models = list(make_curator(provider, **kwargs).list_models())
+        if provider == PLAN_PROVIDER:
+            curator = saved_curator(state, get=lambda _key: provider, owner=True)
+        else:
+            curator = make_curator(provider, **kwargs)
+        models = list(curator.list_models())
     except Exception as error:
         logger.info("curator model list unavailable ({})", type(error).__name__)
         return CuratorModelChoices(provider=provider, availability="unavailable", models=[])

@@ -1,4 +1,4 @@
-"""The AI for something the owner asks for now and reads themselves: their plan, else the provider they saved."""
+"""The AI for something the owner asks for now and reads themselves."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from loguru import logger
 
 from shortlist.engine.curator.base import Curator, PlanError
 from shortlist.server.services.agents.lists import NO_PROVIDER
-from shortlist.server.services.plans.plan import PlanUse, plan_curator
 from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.settings_store import SettingsStore
 
@@ -16,7 +15,8 @@ class NoOwnerAI(RuntimeError):
 
 
 def owner_curator(state) -> Curator:
-    """The owner's AI. Only for a request made in the owner's own browser session: it can spend their plan.
+    """The owner's AI, ahead of background work where a plan makes them wait. Only for a request made in the owner's
+    own browser session: it can spend their money or plan.
 
     Raises:
         NoOwnerAI: none is connected, their plan's sign-in ended, or the saved settings don't work.
@@ -24,7 +24,7 @@ def owner_curator(state) -> Curator:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         try:
-            curator = plan_curator(state, PlanUse.ASK) or saved_curator(store.get, agent=True)
+            curator = saved_curator(state, get=store.get, agent=True, owner=True)
         except PlanError as error:
             raise NoOwnerAI(str(error)) from None
         except Exception as error:

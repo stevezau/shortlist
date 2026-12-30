@@ -22,9 +22,8 @@ from tests.log_support import captured_messages
 BINARY = b"#!/bin/sh\necho made up\n"
 CLAUDE = "https://downloads.claude.ai/claude-code-releases"
 COPILOT = "https://github.com/github/copilot-cli/releases"
-GROK = "https://x.ai/cli"
 CODEX = "https://registry.npmjs.org/@openai/codex"
-GOOGLE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+CODEX_INSIDE = "package/vendor/x86_64-unknown-linux-musl/bin/codex"
 
 
 @pytest.fixture(autouse=True)
@@ -174,13 +173,14 @@ def test_a_packed_program_is_taken_out_of_its_download(place):
 @pytest.mark.parametrize("body", [_packed("something-else"), b"not a tar file"], ids=["another-program", "not-a-tar"])
 @respx.mock
 def test_a_download_without_the_program_in_it_is_refused(place, body):
-    respx.get(f"{GOOGLE}/linux_amd64.json").respond(
-        200, json={"version": "1", "url": "https://dl.test/agy", "sha512": hashlib.sha512(body).hexdigest()}
-    )
-    respx.get("https://dl.test/agy").respond(200, content=body)
+    sums = f"{hashlib.sha256(body).hexdigest()}  copilot-linux-x64.tar.gz\n"
+    respx.get(f"{COPILOT}/latest").respond(302, headers={"location": f"{COPILOT}/tag/v1.0.0"})
+    respx.get(f"{COPILOT}/tag/v1.0.0").respond(200)
+    respx.get(f"{COPILOT}/download/v1.0.0/SHA256SUMS.txt").respond(200, text=sums)
+    respx.get(f"{COPILOT}/download/v1.0.0/copilot-linux-x64.tar.gz").respond(200, content=body)
 
     with pytest.raises(install.InstallError, match="couldn't download"):
-        install.install(PROGRAMS["google"], place)
+        install.install(PROGRAMS["copilot"], place)
 
     assert _left(place) == []
 
@@ -348,47 +348,12 @@ def test_chatgpts_program_says_its_newest_version(arch, name):
     assert release == Release("0.180.0", f"https://dl.test/{arch}.tgz", "sha512", f"{arch}+/==", packed_as=inside)
 
 
-@pytest.mark.parametrize(("arch", "name"), [("x64", "x86_64"), ("arm64", "aarch64")])
-@respx.mock
-def test_grok_says_its_newest_version_and_what_the_file_adds_up_to(arch, name):
-    md5 = base64.b64encode(hashlib.md5(BINARY).digest()).decode()
-    respx.get(f"{GROK}/stable").respond(200, text="1.0.122\n")
-    url = f"{GROK}/grok-1.0.122-linux-{name}"
-    respx.head(url).respond(200, headers=[("x-goog-hash", "crc32c=AAAA=="), ("x-goog-hash", f"md5={md5}")])
-
-    with httpx.Client() as http:
-        release = PROGRAMS["grok"].release(http, arch)
-
-    assert release == Release("1.0.122", url, "md5", md5)
-
-
-@respx.mock
-def test_grok_with_no_checksum_is_not_fetched(place):
-    respx.get(f"{GROK}/stable").respond(200, text="1.0.122")
-    respx.head(f"{GROK}/grok-1.0.122-linux-x86_64").respond(200)
-
-    with pytest.raises(install.InstallError):
-        install.install(PROGRAMS["grok"], place)
-
-
 @respx.mock
 def test_a_checksum_given_in_base64_is_accepted(place):
-    md5 = base64.b64encode(hashlib.md5(BINARY).digest()).decode()
-    respx.get(f"{GROK}/stable").respond(200, text="1.0.122")
-    url = f"{GROK}/grok-1.0.122-linux-x86_64"
-    respx.head(url).respond(200, headers={"x-goog-hash": f"md5={md5}"})
-    respx.get(url).respond(200, content=BINARY)
+    digest = base64.b64encode(hashlib.sha512(_packed(CODEX_INSIDE)).digest()).decode()
+    package = {"dist": {"tarball": "https://dl.test/codex.tgz", "integrity": f"sha512-{digest}"}}
+    respx.get(f"{CODEX}/latest").respond(200, json={"version": "0.180.0"})
+    respx.get(f"{CODEX}/0.180.0-linux-x64").respond(200, json=package)
+    respx.get("https://dl.test/codex.tgz").respond(200, content=_packed(CODEX_INSIDE))
 
-    assert install.install(PROGRAMS["grok"], place).read_bytes() == BINARY
-
-
-@pytest.mark.parametrize(("arch", "name"), [("x64", "amd64"), ("arm64", "arm64")])
-@respx.mock
-def test_google_says_its_newest_version(arch, name):
-    newest = {"version": "1.6.4", "url": "https://dl.test/agy.tar.gz", "sha512": "abc"}
-    respx.get(f"{GOOGLE}/linux_{name}.json").respond(200, json=newest)
-
-    with httpx.Client() as http:
-        release = PROGRAMS["google"].release(http, arch)
-
-    assert release == Release("1.6.4", newest["url"], "sha512", "abc", packed_as="antigravity")
+    assert install.install(PROGRAMS["codex"], place).read_bytes() == BINARY

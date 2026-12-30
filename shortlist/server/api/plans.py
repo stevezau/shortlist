@@ -23,8 +23,7 @@ router = APIRouter(prefix="/plans", tags=["plans"], dependencies=[Depends(requir
 
 class PlanChoiceOut(PassthroughModel):
     id: str = Field(
-        description='"codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or '
-        '"claude", "copilot", "grok" or "google".'
+        description='"codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or "claude" or "copilot".'
     )
     title: str
     available: bool = Field(description="False when the company has no program for this kind of server.")
@@ -43,9 +42,7 @@ class PlanOut(PassthroughModel):
     connected: bool = Field(description="False once the company ended the sign-in.")
     account: str = Field(description="Whose sign-in it is, or blank when the company's program doesn't say.")
     model: str = Field(description='"" means the usual one.')
-    background: bool = Field(
-        description="Scheduled rows for everyone may use the plan. False only on a sign-in from an older version."
-    )
+    in_use: bool = Field(description="It is the AI Shortlist uses: `curator.provider` is plan.")
 
 
 class PlanSignInOut(PassthroughModel):
@@ -69,9 +66,9 @@ class PlanCodeIn(StrictRequestModel):
 
 class PlanIn(StrictRequestModel):
     model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
-    background: Literal[True] | None = Field(
+    use: Literal[True] | None = Field(
         default=None,
-        description="Let scheduled rows for everyone use the plan. Signing in does this too.",
+        description="Make this signed-in plan the AI Shortlist uses, in place of any other. Signing in does this too.",
     )
 
 
@@ -180,9 +177,9 @@ def _mine(state) -> Plan:
 def update_plan(body: PlanIn, request: Request) -> dict:
     state = request.app.state
     mine = _mine(state)
-    if body.background and not mine.connected:
+    if body.use and not mine.connected:
         raise HTTPException(status_code=409, detail=f"Sign in to {mine.title} again first.")
-    plan.choose(state, mine, model=body.model, allow_background=bool(body.background))
+    plan.choose(state, mine, model=body.model, use=bool(body.use))
     return _view(state)
 
 

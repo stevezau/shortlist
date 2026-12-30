@@ -2240,6 +2240,8 @@ class RunReport:
     finished_at: datetime | None = None
     dry_run: bool = False
     users: list[UserRunReport] = field(default_factory=list)
+    # Why the AI plan stopped being asked part-way (a used-up limit, an ended sign-in); "" when it did not.
+    ai_stopped: str = ""
     # Rows deleted because Plex could not hide them, keyed by the slug that owned them. Kept at
     # run level because the sweep covers the whole SERVER: a leaking row belonging to a paused or
     # disabled user is still a leaking row, and nobody would ever see it in a per-user report.

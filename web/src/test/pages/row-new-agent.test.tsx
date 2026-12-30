@@ -87,26 +87,13 @@ describe("RowNewPage: the AI row tile", () => {
     expect(await screen.findByText("full editor ?template=describe-a-row")).toBeInTheDocument();
   });
 
-  it("with an AI plan only, offers both and says a list each needs an API key", async () => {
-    getAgentStatus.mockResolvedValue({ ...status(false), plan_ready: true });
+  it("with a plan in use, offers both and asks for no API key", async () => {
+    getAgentStatus.mockResolvedValue(status(true));
     renderPage();
     await userEvent.click(tiles().getByRole("button", { name: /^AI row/ }));
 
-    expect(await screen.findByText(/A list for each person needs an API key/)).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /^New list every/ })).toBeEnabled();
-    expect(screen.getByRole("textbox", { name: "What should this row be?" })).toBeInTheDocument();
-  });
-
-  it.each([
-    [false, 1],
-    [true, 0],
-  ])("with an AI plan allowed on a schedule: %s, warns that no new list will be made: %d", async (allowed, count) => {
-    getAgentStatus.mockResolvedValue({ ...status(false), plan_ready: true, plan_scheduled: allowed });
-    renderPage();
-    await userEvent.click(tiles().getByRole("button", { name: /^AI row/ }));
-    await userEvent.click(await screen.findByRole("radio", { name: /^New list every/ }));
-
-    expect(screen.queryAllByRole("link", { name: "Allow it in Settings" })).toHaveLength(count);
+    expect(await screen.findByRole("radio", { name: /^New list every/ })).toBeEnabled();
+    expect(screen.queryByText(/API key/)).not.toBeInTheDocument();
   });
 });
 

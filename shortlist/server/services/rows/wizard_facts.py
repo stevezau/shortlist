@@ -12,14 +12,12 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.themes.seasons import next_after, shown_on
 from shortlist.server.catalogs.templates import get_template_definition
 from shortlist.server.db.models import WatchedTitle, WatchlistTitle
 from shortlist.server.db.scopes import people_with_rows
-from shortlist.server.services.agents.lists import unusable
-from shortlist.server.services.plans.plan import signed_in
+from shortlist.server.services.plans.plan import ai_ready
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.runs import context_builder
 from shortlist.server.services.similar_titles import POPULAR_DAYS, watched_recently
@@ -54,7 +52,6 @@ def read_wizard_facts(state: State) -> dict:
         watched = (_watched_by(session, ids, 2), _watched_by(session, ids, 3)) if has_history else None
         watchlists = _watchlists(session, state.secrets, ids)
         next_season = _next_season(session)
-        provider = SettingsStore(session, state.secrets).get("curator.provider")
     # Outside the session above: no database connection is held while Plex answers.
     if watched is None:
         watched = _watched_in_play_log(state, accounts)
@@ -68,7 +65,7 @@ def read_wizard_facts(state: State) -> dict:
         "watched_by_three": watched[1],
         "watchlists": watchlists,
         "next_season": next_season,
-        "ai": _ai_on_schedule(state, provider),
+        "ai": ai_ready(state),
     }
 
 
@@ -131,8 +128,3 @@ def _library_counts(state: State) -> tuple[int | None, int | None]:
     if table is None or not table.section_keys():
         return None, None
     return table.count_media(MediaType.MOVIE), table.count_media(MediaType.SHOW)
-
-
-def _ai_on_schedule(state: State, provider: object) -> bool:
-    # The run's own rule. It only speaks for an install signed in to an AI plan, so the provider is asked about too.
-    return not unusable(state, "everyone", "schedule") and (provider_configured(provider) or signed_in(state))

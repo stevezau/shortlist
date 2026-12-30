@@ -327,7 +327,7 @@ def server_status(state) -> dict:
     since = datetime.now(UTC) - timedelta(days=PROBLEM_DAYS)
     with state.sessions() as session:
         shown = _masking(known_identifiers(session, state.secrets))
-        alerts = build_notifications(session, SettingsStore(session), __version__)
+        alerts = build_notifications(session, SettingsStore(session), __version__, secrets=state.secrets)
         recent = [*service_error_filters(session), Event.ts >= since]
         errors = select(Event).where(*recent).order_by(Event.id.desc()).limit(ERRORS_SHOWN)
         status = {

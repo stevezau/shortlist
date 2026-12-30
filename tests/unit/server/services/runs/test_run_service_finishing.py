@@ -239,7 +239,7 @@ def test_starting_and_cancelling_a_run_commit_off_the_event_loop(service: RunSer
         async with service._lock:  # holds the run back, so only the two requests write
             sa_event.listen(engine, "commit", note)
             try:
-                started = await runs_api.trigger_run(runs_api.RunRequest(), _request_for(service), by_token=False)
+                started = await runs_api.trigger_run(runs_api.RunRequest(), _request_for(service))
                 await runs_api.cancel_run(started["run_id"], _request_for(service))
             finally:
                 sa_event.remove(engine, "commit", note)

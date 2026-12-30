@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -26,7 +27,7 @@ from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.plan import CHATGPT
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.services.plans.programs.base import Program
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SettingsStore, put_plan_in_use
 
 #: How long the owner has to finish at the company's page.
 _PATIENCE_S = 15 * 60
@@ -176,7 +177,7 @@ def _sign_in(state, sign_in: SignIn) -> str:
         if sign_in.cancelled:
             raise PlanError("Cancelled.")
 
-    lock = take_turn(program)
+    turn = take_turn(program)
     try:
         install.install(program, place, on_percent)
         sign_in.phase = "opening"
@@ -206,7 +207,7 @@ def _sign_in(state, sign_in: SignIn) -> str:
             raise PlanError(_why_not(sign_in))
         return account
     finally:
-        lock.release()
+        turn.release()
 
 
 def _follow(sign_in: SignIn) -> str:
@@ -236,7 +237,7 @@ def _try_it(state, program: Program) -> str:
         SignedOut: the company turned the new sign-in away.
     """
     try:
-        ProgramCurator(program, place_of(state, program), "").ping()
+        ProgramCurator(program, place_of(state, program), "", owner=True).ping()
     except SignedOut:
         raise
     except PlanError as error:
@@ -270,9 +271,25 @@ def _end_leftover(state, program: Program, besides: SignIn | None = None) -> Non
     connection.remove(state, program)
 
 
+#: Plans Shortlist no longer offers. Their folders still hold a sign-in.
+_REMOVED = ("google", "grok")
+
+
+def _delete_removed(state) -> None:
+    for name in _REMOVED:
+        folder = state.config_dir / "plans" / name
+        try:
+            if folder.is_symlink() or folder.exists():
+                shutil.rmtree(folder)  # refuses a symlink, and follows none inside
+                logger.info("plans: deleted the folder of the removed {} plan", name)
+        except OSError as error:
+            logger.warning("plans: could not delete the {} folder ({})", name, error.strerror or type(error).__name__)
+
+
 def clear_leftovers(state) -> None:
     """Sign out of every program that isn't the owner's plan, on a thread of its own: a restart or a restored backup
     can leave one signed in."""
+    _delete_removed(state)
     left = [p for p in PROGRAMS.values() if place_of(state, p).root.exists() and not _is_saved(state, p)]
 
     def clear() -> None:
@@ -292,16 +309,16 @@ def _keep(state, sign_in: SignIn, account: str) -> None:
     """Make this the plan Shortlist uses, in place of any other: two plans would leave it unclear which one is used."""
     program = sign_in.program
 
-    def kept(saved: Connection) -> Connection:
-        saved = replace(saved, ended=False)
-        return saved if sign_in.cancelled else connection.allow_background(saved)
-
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         chatgpt = tokens.connection_status(store) != tokens.SIGNED_OUT
-    if connection.change(state, program.id, kept) is None:
-        before = connection.save(state, connection.allow_background(Connection(program.id, account)))
+    if connection.change(state, program.id, lambda saved: replace(saved, ended=False)) is None:
+        before = connection.save(state, Connection(program.id, account))
         if before is not None and before.id != program.id:
             connection.remove(state, before.program)
     if chatgpt:
         tokens.sign_out(state)
+    if not sign_in.cancelled:  # A cancelled sign-in changes nothing about which AI is in use.
+        with state.sessions() as session:
+            put_plan_in_use(SettingsStore(session, state.secrets))
+            session.commit()

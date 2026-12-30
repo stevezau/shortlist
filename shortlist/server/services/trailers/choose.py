@@ -109,7 +109,12 @@ def choose(
     if rows and ready and not dry_run:
         with state.sessions() as session:
             try:
-                curator = saved_curator(SettingsStore(session, state.secrets).get, agent=True)
+                curator = saved_curator(
+                    state,
+                    get=SettingsStore(session, state.secrets).get,
+                    agent=True,
+                    within_s=_ASK_AI_FOR_S,
+                )
             except Exception as e:
                 logger.warning("trailers: the AI provider could not be set up ({})", type(e).__name__)
 

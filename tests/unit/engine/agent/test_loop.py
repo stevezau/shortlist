@@ -12,7 +12,15 @@ from shortlist.engine.agent.loop import NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, 
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator import make_curator
-from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, AgentTurn, CuratorError, UserText
+from shortlist.engine.curator.base import (
+    KEY_REFUSED,
+    LIMIT_REACHED,
+    AgentTurn,
+    CuratorError,
+    PlanError,
+    PlanStopped,
+    UserText,
+)
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.provider_calls import ProviderCallRefused
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
@@ -185,6 +193,13 @@ def test_a_call_that_cannot_be_used_fails_with_one_sentence(tmp_path, turn, erro
 
     assert (result.status, result.error) == ("failed", error)
     assert result.provider_failed is (error in (NO_ANSWER, KEY_REFUSED, LIMIT_REACHED))
+
+
+@pytest.mark.parametrize(("error", "tries_again"), [(PlanError("Down."), True), (PlanStopped("At its limit."), False)])
+def test_only_a_plan_that_may_work_in_a_moment_is_tried_again(tmp_path, error, tries_again):
+    result = run(tmp_path, ScriptedCurator(error))
+
+    assert (result.status, result.error, result.provider_failed) == ("failed", str(error), tries_again)
 
 
 def test_tokens_spent_on_a_call_that_then_fails_are_counted(tmp_path):

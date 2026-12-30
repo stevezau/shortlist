@@ -31,7 +31,7 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, PRE_MIGRATION_LABEL, read_stamp, script_revisions
-from shortlist.server.services.chatgpt.tokens import CONNECTION_KEY, CONSENT_KEY
+from shortlist.server.services.chatgpt.tokens import CONNECTION_KEY
 from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SSO_CONNECTION_KEY
 
 DEFAULT_MAX_BACKUPS = 10
@@ -434,7 +434,6 @@ _CREDENTIAL_SETTINGS = (
     API_TOKEN_KEY,
     "api.token_created_at",
     CONNECTION_KEY,
-    CONSENT_KEY,
     PLAN_CONNECTION_KEY,
 )
 #: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
@@ -465,6 +464,11 @@ def _drop_sign_in_credentials(staged: Path) -> None:
         if _has_settings_table(con):
             marks = ", ".join("?" for _ in _CREDENTIAL_SETTINGS)
             con.execute(f"DELETE FROM {Setting.__tablename__} WHERE key IN ({marks})", _CREDENTIAL_SETTINGS)
+            # With no plan signed in, the plan can't stay the AI in use.
+            con.execute(
+                f"UPDATE {Setting.__tablename__} SET value = json_set(value, '$.v', 'none') "
+                "WHERE key = 'curator.provider' AND json_extract(value, '$.v') = 'plan'"
+            )
         for table in _CREDENTIAL_TABLES:
             if table in tables:
                 con.execute(f"DELETE FROM {table}")

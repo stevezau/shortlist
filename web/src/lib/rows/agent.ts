@@ -26,20 +26,6 @@ const POLL_MS = 2000;
 
 export type AgentTool = NonNullable<CollectionInput["agent_tools"]>[number];
 
-/** What AI lists can run on: an API key, only an AI plan, or nothing. */
-export function aiAccess(status: Pick<AgentStatus, "ai_ready" | "plan_ready">): "none" | "plan" | "key" {
-  if (status.ai_ready) return "key";
-  return status.plan_ready ? "plan" : "none";
-}
-
-/** An AI plan only makes a list everyone shares, so a list for each person then needs an API key. */
-export function needsApiKey(
-  status: Pick<AgentStatus, "ai_ready" | "plan_ready">,
-  scope: CollectionInput["agent_scope"],
-): boolean {
-  return scope === "person" && aiAccess(status) === "plan";
-}
-
 interface ExampleRequest {
   group: "Simple" | "Detailed";
   /** The request, which is also what the button says. */
@@ -187,13 +173,12 @@ export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
   }
 }
 
-/** The examples this install can carry out. An AI plan alone makes no new list for each person. */
+/** The examples this install can carry out. */
 export function offeredExamples(status: AgentStatus): AgentExample[] {
   return AGENT_EXAMPLES.filter(
     (example) =>
       (status.requests_on || !(example.cadence === "new" && example.askMissing)) &&
-      (!example.needs || toolAvailable(example.needs, status)) &&
-      !(example.cadence === "new" && needsApiKey(status, example.scope)),
+      (!example.needs || toolAvailable(example.needs, status)),
   );
 }
 
@@ -263,8 +248,8 @@ export function agentTryBody(input: CollectionInput, collectionId: number | null
 }
 
 /** What a try writes and what it costs. */
-export function tryNote(status: AgentStatus, perPerson: boolean): string {
-  return status.plan_ready && !perPerson
+export function tryNote(onPlan: boolean): string {
+  return onPlan
     ? "Nothing is written to Plex. It uses your AI plan."
     : "Nothing is written to Plex. It uses your AI provider, which may cost money.";
 }

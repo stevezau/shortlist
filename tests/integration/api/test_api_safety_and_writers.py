@@ -46,7 +46,7 @@ class TestTheSavedAiKeyStaysWithItsServer:
     def listed(self, monkeypatch) -> list[dict]:
         calls: list[dict] = []
 
-        def read(provider, kwargs):
+        def read(provider, kwargs, **_):
             calls.append(kwargs)
             return CuratorModelChoices(provider=provider, models=[], availability="unavailable")
 

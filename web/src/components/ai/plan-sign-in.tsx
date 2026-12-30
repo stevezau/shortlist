@@ -15,10 +15,13 @@ import { PasteBackForm } from "./paste-back-form";
 /** Choosing one of the plans and signing in to it. The server runs the sign-in, so leaving the page loses nothing. */
 export function PlanSignIn({
   plans,
+  replaces,
   onBegin,
   onCancel,
 }: {
   plans: Plans;
+  /** The AI in use, and its plan's id when it is one. */
+  replaces?: { name: string; planId?: string };
   onBegin: () => void;
   onCancel: () => void;
 }) {
@@ -78,7 +81,7 @@ export function PlanSignIn({
         ) : (
           <Offer
             choice={choice}
-            replaces={plan && planOf(plan.id) !== choice.id ? plan.title : undefined}
+            replaces={replaces && planOf(replaces.planId) !== choice.id ? replaces.name : undefined}
             starting={start.isPending}
             onContinue={() => begin(choice.id)}
             onOtherWay={otherWay && (() => begin(otherWay.id))}
@@ -106,16 +109,14 @@ function Offer({
   const words = planWords(choice);
   return (
     <div className="max-w-prose space-y-3 text-sm">
-      {words.note && (
-        <p className={words.note.risk ? "text-warning" : "text-muted-foreground"}>{words.note.text}</p>
-      )}
+      {words.note && <p className="text-muted-foreground">{words.note}</p>}
       <p className="text-muted-foreground">
         {words.company} gets titles, plots and your requests, how many people watched a title for ideas and rows that use
         it, and people’s names and what they watched when you ask about them.
       </p>
       <p>
-        Shortlist will use your plan when you ask for something, and for scheduled rows for everyone. Both count towards
-        your plan’s limits.
+        Shortlist will use your plan for all its AI except poster images, including lists for each person. That counts
+        towards your plan’s limits, and the company can limit or suspend accounts it thinks are misused.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" loading={starting} onClick={onContinue}>

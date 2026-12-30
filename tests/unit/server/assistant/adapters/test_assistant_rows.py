@@ -368,47 +368,28 @@ _OPENAI, _ANTHROPIC, _HISTORY = "https://api.openai.com/v1", "https://api.anthro
 
 
 @pytest.mark.parametrize(
-    ("scheduled_ok", "fields", "sent_to", "on_plan", "on_provider"),
+    ("provider", "signed_in", "fields", "sent_to", "on_plan", "on_provider"),
     [
-        pytest.param(True, {}, [_OPENAI], True, False, id="the-plan-makes-it"),
-        pytest.param(False, {}, [_ANTHROPIC], False, True, id="no-ok-for-scheduled-lists"),
-        pytest.param(None, {}, [_ANTHROPIC], False, True, id="never-signed-in"),
-        pytest.param(True, {"agent_scope": "person"}, [_ANTHROPIC], False, True, id="a-list-for-each-person"),
-        pytest.param(True, {"poster": {"mode": "ai"}}, [_ANTHROPIC, _OPENAI], True, True, id="ai-poster"),
-        pytest.param(
-            True, {"triggers": [{"event": "finished_film"}]}, [_ANTHROPIC, _OPENAI], True, True, id="watching"
-        ),
-        pytest.param(True, {"provider": "none"}, [_OPENAI], True, False, id="no-key"),
-        pytest.param(
-            True,
-            {"provider": "none", "triggers": [{"event": "finished_film"}]},
-            [_OPENAI],
-            True,
-            False,
-            id="watching-without-a-key",
-        ),
-        pytest.param(True, {"theme_mode": "fixed"}, [_ANTHROPIC], False, True, id="not-a-row-with-new-lists"),
-        pytest.param(True, {"ai_paused": True}, [], False, False, id="paused"),
+        pytest.param("plan", True, {}, [_OPENAI], True, False, id="the-plan-is-the-ai"),
+        pytest.param("plan", True, {"agent_scope": "person"}, [_OPENAI], True, False, id="a-list-for-each-person"),
+        pytest.param("plan", True, {"triggers": [{"event": "finished_film"}]}, [_OPENAI], True, False, id="watching"),
+        pytest.param("anthropic", True, {}, [_ANTHROPIC], False, True, id="signed-in-but-not-in-use"),
+        pytest.param("anthropic", False, {}, [_ANTHROPIC], False, True, id="never-signed-in"),
+        pytest.param("plan", True, {"ai_paused": True}, [], False, False, id="paused"),
     ],
 )
 def test_an_ai_row_names_the_ai_that_makes_its_lists(
-    recurring_row, scheduled_ok, fields, sent_to, on_plan, on_provider
+    recurring_row, provider, signed_in, fields, sent_to, on_plan, on_provider
 ):
     session, row, adapter, store = recurring_row
-    fields = dict(fields)
-    store.set_in_transaction("curator.provider", fields.pop("provider", "anthropic"))
+    store.set_in_transaction("curator.provider", provider)
     # The server's own sources, which an AI row never uses: they must not add a company or anyone's history.
     store.set_in_transaction("candidates.sources", ["tmdb_similar", "llm_web"])
     store.set_in_transaction("llm_web.search_provider", "exa")
-    if scheduled_ok is not None:
+    if signed_in:
         session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
-        store.set_in_transaction("chatgpt.consent", {"background": scheduled_ok})
     row.candidate_sources, row.build, row.theme_mode, row.agent_prompt = [], "shared", "agent", "Quick comedies"
     row.agent_scope, row.agent_tools = "everyone", ["trending"]
-    if fields.get("theme_mode") == "fixed":
-        session.add(Theme(id=5, slug="quick", name="Quick", brief="Quick comedies"))
-        session.flush()
-        row.build, row.theme_id, row.candidate_sources = "per_person", 5, ["tmdb_similar"]
     if fields.get("agent_scope") == "person":
         row.build = "per_person"
     for field, value in fields.items():
@@ -420,8 +401,7 @@ def test_an_ai_row_names_the_ai_that_makes_its_lists(
     effects = plan.summary["future_effects"]
     assert list(plan.requirements.destination_ids) == effects["destinations"] == sent_to
     assert (effects["chatgpt_plan"], effects["provider_generation"]) == (on_plan, on_provider)
-    reads_history = "agent_scope" in fields or "poster" in fields
-    assert (_HISTORY in plan.requirements.capabilities) is reads_history
+    assert (_HISTORY in plan.requirements.capabilities) is ("agent_scope" in fields)
 
 
 def test_a_search_address_with_a_login_is_planned_without_it(recurring_row):
@@ -444,7 +424,6 @@ def test_disable_paid_row_does_not_require_new_spend_approval(recurring_row):
 
 
 def test_explicit_pause_keeps_saved_picks_and_resume_requires_review(recurring_row):
-    from shortlist.server.db.models import Theme
 
     session, row, adapter, _store = recurring_row
     theme = Theme(slug="fixed", name="Fixed")
@@ -541,7 +520,6 @@ def test_a_row_field_nobody_has_classified_is_taken_to_change_what_is_built():
 
 
 def _saved_theme_row(session, **values):
-    from shortlist.server.db.models import Theme
 
     theme = Theme(slug="saved", name="Saved", picks=[{"tmdb_id": 12, "media": "movie", "title": "Title"}])
     session.add(theme)

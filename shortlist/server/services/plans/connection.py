@@ -1,4 +1,4 @@
-"""Which company's program the owner signed in with, and what they let it do.
+"""Which company's program the owner signed in with.
 
 Only the choice is kept here. The sign-in itself stays with the program, in its own folder.
 """
@@ -10,7 +10,6 @@ import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import UTC, datetime
 
 from loguru import logger
 
@@ -28,10 +27,6 @@ class Connection:
     id: str
     account: str = ""
     model: str = ""
-    #: Scheduled rows for everyone may use the plan, and when the owner agreed. Signing in is agreeing: the page says
-    #: so above the button. False only on a sign-in from before that.
-    background: bool = False
-    background_at: str = ""
     #: The company no longer accepts the sign-in.
     ended: bool = False
 
@@ -44,8 +39,6 @@ def read(store: SettingsStore) -> Connection | None:
     saved = store.get(PLAN_CONNECTION_KEY)
     if not saved or saved.get("id") not in PROGRAMS:
         return None
-    if saved.get("undecided"):  # Saved by a dev build that waited for an answer. Signing in again gives it.
-        saved = {**saved, "background": True, "ended": True}
     # Another version of Shortlist may have saved more.
     return Connection(**{field.name: saved[field.name] for field in fields(Connection) if field.name in saved})
 
@@ -85,10 +78,6 @@ def place_of(state, program: Program) -> Place:
     return Place(state.config_dir / "plans" / program.id)
 
 
-def allow_background(connection: Connection) -> Connection:
-    return replace(connection, background=True, background_at=datetime.now(UTC).isoformat())
-
-
 def mark_ended(state, program: Program) -> None:
     """Remember that the company ended ``program``'s sign-in, unless the owner has moved on since."""
 
@@ -117,17 +106,17 @@ def remove(state, program: Program) -> bool:
     """Sign ``program`` out at its company, as far as it can, and delete its folder. False when it couldn't."""
     place = place_of(state, program)
     stop_running(program)
-    lock, told = None, False
+    turn, told = None, False
     with contextlib.suppress(PlanError):  # Still busy after a long wait: its folder goes all the same.
-        lock = take_turn(program)
+        turn = take_turn(program)
     try:
-        if lock is not None and program.sign_out:
+        if turn is not None and program.sign_out:
             told = run_once(program, place, list(program.sign_out))[0] == 0
     except (NotInstalled, OSError) as error:
         logger.warning("plans: {} could not be signed out by its own program ({})", program.id, type(error).__name__)
     finally:
         shutil.rmtree(place.root, ignore_errors=True)
-        if lock is not None:
-            lock.release()
+        if turn is not None:
+            turn.release()
     logger.info("plans: signed out of {}", program.id)
     return told

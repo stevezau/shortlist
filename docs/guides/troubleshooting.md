@@ -223,12 +223,12 @@ Shortlist and start the sign-in again, so you get a new code. On a work account,
 You signed in, but Shortlist says "GitHub Copilot refused the request". Open
 [your Copilot settings](https://github.com/settings/copilot) and check that you have a Copilot plan and that Copilot
 CLI is turned on. If your Copilot comes from an organisation, its owner decides whether Copilot CLI is allowed. Then
-open **Settings → Connections** and click **Test** on the plan's card.
+open **Settings → Connections** and click **Test** on the **AI** card.
 
 ### An AI plan signed you out
 
-Open **Settings → Connections** and sign in again on the plan's card. Rows that use the plan don't switch to an API
-key in the meantime.
+AI features stop until you act. Open **Settings → Connections** and click **Sign in again** on the **AI** card, or
+change to another AI.
 
 ### Everything broke, get me out
 

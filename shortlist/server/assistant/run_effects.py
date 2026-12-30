@@ -16,7 +16,7 @@ from shortlist.engine.rows.settings import effective_row_sources
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.services.requests.actions import service_destination, target_snapshot
-from shortlist.server.settings_store import DEFAULTS
+from shortlist.server.settings_store import DEFAULTS, PLAN_PROVIDER
 
 
 def _default_model(provider: str) -> str:
@@ -53,6 +53,11 @@ def paid_effect_contract(config, store, *, config_hash):
     images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
+    if provider == PLAN_PROVIDER and (web or matches or agents):
+        raise ChangeError(
+            "invalid_selection",
+            "A paid run can't be limited on an AI plan. Choose an API key, OpenRouter or your own AI server.",
+        )
 
     def append(kind, name, destination, model=None):
         descriptors.append(asdict(ProviderCall(kind, name, destination, model)))

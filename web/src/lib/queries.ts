@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { api, apiErrorMessage } from "./api";
@@ -15,6 +15,7 @@ import { inChunks } from "./requests/request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./runs/run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { signInUnderWay } from "./plans";
+import { usesPlan } from "./rows/sources";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
@@ -267,23 +268,53 @@ export function usePlanSignIn() {
   };
 }
 
-/** After signing in or out, or a consent change: everything that says what the AI can do is read again. */
+/** After signing in or out, or switching to the plan: everything that says what the AI can do is read again. The
+ *  saved provider changes with them, so the settings (and Ask Shortlist, kept under them) are too. */
 export function usePlansChanged() {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [queryKeys.plans, queryKeys.themeCapabilities, queryKeys.ask, queryKeys.agentStatus]) {
+    for (const queryKey of [
+      queryKeys.plans,
+      queryKeys.settings,
+      queryKeys.themeCapabilities,
+      queryKeys.imageProvider,
+      queryKeys.agentStatus,
+    ]) {
       void queryClient.invalidateQueries({ queryKey });
     }
   }, [queryClient]);
 }
 
-/** Saves the plan's model, or lets scheduled rows use the plan. The answer is shown at once, or the old value would
+/** How the AI in use last tested, by AI. */
+export const AI_CHECK = "ai-check";
+
+/** Read again everything a finished sign-in changes. */
+export function useSignInDone(signIn: PlanSignIn | null) {
+  const queryClient = useQueryClient();
+  const changed = usePlansChanged();
+  const phase = signIn?.phase;
+  // The server says "done" until the next sign-in, so only one seen to finish here is news.
+  const before = useRef(phase);
+  useEffect(() => {
+    const finished = before.current && before.current !== "done";
+    before.current = phase;
+    if (phase !== "done") return;
+    // An earlier test was of the old sign-in.
+    if (finished) void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });
+    changed();
+  }, [phase, changed, queryClient]);
+}
+
+/** Saves the plan's model, or makes the signed-in plan the AI. The answer is shown at once, or the old value would
  *  come back until the next read. */
 export function useSavePlan() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: api.savePlan,
-    onSuccess: (plans) => queryClient.setQueryData<Plans>(queryKeys.plans, plans),
+    onSuccess: (plans) => {
+      queryClient.setQueryData<Plans>(queryKeys.plans, plans);
+      void queryClient.resetQueries({ queryKey: [AI_CHECK, "plan"] });  // Another model may answer differently.
+    },
     onSettled: usePlansChanged(),
   });
 }
@@ -500,6 +531,12 @@ export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.getSettings });
 }
 
+/** Whether the AI in use is the owner's plan. False until the settings are read. */
+export function useOnPlan(): boolean {
+  const settings = useSettings();
+  return settings.data !== undefined && usesPlan(settings.data);
+}
+
 /** The built-in default of every setting. They never change while the app runs, so fetch once. */
 export function useSettingDefaults() {
   return useQuery({
@@ -627,7 +664,10 @@ const CONNECTION_DEPENDENTS = [
     setting: /^requests\.(radarr|sonarr|overseerr)\.(url|apikey)$/,
     queries: [queryKeys.arrOptionsAll, queryKeys.seerrOptions, queryKeys.requestRowSourcesAll],
   },
-  { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
+  {
+    setting: /^curator\./,
+    queries: [queryKeys.themeCapabilities, queryKeys.imageProvider, queryKeys.plans, queryKeys.agentStatus],
+  },
 ];
 
 /** Refetches whatever was read from the settings `keys`, after they change. */

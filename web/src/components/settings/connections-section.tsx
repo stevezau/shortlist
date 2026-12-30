@@ -1,7 +1,7 @@
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { AiConnections, PlanConnection } from "@/components/ai/ai-connections";
+import { AiConnection } from "@/components/ai/ai-connections";
 import {
   MdblistGlyph,
   TautulliGlyph,
@@ -260,14 +260,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           ]}
         />
       </ConnectionGroup>
-      <ConnectionGroup
-        id="connections-ai"
-        title="AI"
-        description="The same choices as setup. You can use an AI plan together with one of the others."
-      >
-        <PlanConnection />
-        <AiConnections settings={settings} />
-      </ConnectionGroup>
+      <AiConnection settings={settings} />
       <ConnectionGroup
         id="connections-discovery"
         title="Discovery & watch history"

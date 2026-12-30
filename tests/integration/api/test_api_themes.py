@@ -103,7 +103,7 @@ def author(client: TestClient, monkeypatch) -> _Author:
         return SimpleNamespace(name=provider)
 
     monkeypatch.setattr(themes_api, "library_index", library_index)
-    monkeypatch.setattr("shortlist.engine.curator.make_curator", make_curator)
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", make_curator)
     monkeypatch.setattr(themes_api, "author_theme", recorder)
     with client.app.state.sessions() as session:
         store = SettingsStore(session, client.app.state.secrets)
@@ -323,7 +323,7 @@ class TestPreview:
         def refuse(provider, **kwargs):
             raise ValueError(f"bad key {SECRET}")
 
-        monkeypatch.setattr("shortlist.engine.curator.make_curator", refuse)
+        monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", refuse)
         with captured_messages("DEBUG") as lines:
             if route == "preview":
                 r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
@@ -515,12 +515,12 @@ class TestGuidanceAndPrompts:
 
 class TestCapabilities:
     def test_ai_is_false_without_a_provider_and_true_with_one(self, client: TestClient, author: _Author):
-        assert client.get("/api/themes/capabilities").json() == {"ai": True, "plan": False}
+        assert client.get("/api/themes/capabilities").json() == {"ai": True}
         with client.app.state.sessions() as session:
             SettingsStore(session, client.app.state.secrets).set("curator.provider", "none")
             session.commit()
 
-        assert client.get("/api/themes/capabilities").json() == {"ai": False, "plan": False}
+        assert client.get("/api/themes/capabilities").json() == {"ai": False}
 
 
 class TestOwnerOnly:

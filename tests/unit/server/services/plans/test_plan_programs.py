@@ -76,39 +76,11 @@ ARGS = {
         "--no-color",
         "--usage-output-file={tmp}/used.json",
     ],
-    "grok": [
-        "--no-auto-update",
-        "--output-format=streaming-json",
-        "--tools=search_tool,use_tool",
-        "--allow=MCPTool(shortlist__*)",
-        "--deny=Read(**)",
-        "--no-memory",
-        "--no-subagents",
-        "--no-plan",
-        "--disable-web-search",
-        "--verbatim",
-        "--system-prompt-file={tmp}/system.txt",
-        "--prompt-file={tmp}/message.txt",
-    ],
-    "google": [
-        "--no-server",
-        "--disable-slash-commands",
-        "--agent=shortlist",
-        "--output-format=stream-json",
-        "--input-format=stream-json",
-        "--print=",
-    ],
 }
 WRITTEN = {
     "codex": ["tmp/system.txt", "home/.codex/config.toml"],
     "claude": ["tmp/tools.json", "tmp/system.txt"],
     "copilot": ["tmp/tools.json", "home/.copilot/settings.json"],
-    "grok": ["tmp/system.txt", "tmp/message.txt", "home/.grok/config.toml"],
-    "google": [
-        "home/.gemini/config/mcp_config.json",
-        "home/.gemini/config/agents/shortlist.md",
-        "home/.gemini/antigravity-cli/settings.json",
-    ],
 }
 
 
@@ -190,21 +162,27 @@ def test_its_settings_name_only_shortlists_server_and_deny_the_rest(program, pla
         assert json.loads((place.tmp / "tools.json").read_text()) == {
             "mcpServers": {"shortlist": {"type": "http", "url": url, "tools": ["*"]}}
         }
-        assert json.loads((place.home / ".copilot/settings.json").read_text()) == {"storeTokenPlaintext": True}
-    elif program.id == "grok":
-        assert (place.home / ".grok/config.toml").read_text() == (
-            f'[cli]\nauto_update = false\n[features]\ntelemetry = false\n[mcp_servers.shortlist]\nurl = "{url}"\n'
-        )
+        assert json.loads((place.home / ".copilot/settings.json").read_text()) == {
+            "storeTokenPlaintext": True,
+            "remoteExport": False,
+        }
+
+
+@pytest.mark.parametrize("step", ["before", "after"])
+def test_what_copilot_kept_of_a_request_is_deleted_and_its_sign_in_is_not(tmp_path, step):
+    place = Place(tmp_path)
+    copilot = place.home / ".copilot"
+    for name in ("session-state/one/events.jsonl", "logs/process-1.log", "session-store.db", "session-store.db-wal"):
+        (copilot / name).parent.mkdir(parents=True, exist_ok=True)
+        (copilot / name).write_text("What someone watched.")
+    (copilot / "config.json").write_text("the sign-in")
+
+    if step == "before":
+        PROGRAMS["copilot"].prepare(place)
     else:
-        gemini = place.home / ".gemini"
-        assert json.loads((gemini / "config/mcp_config.json").read_text()) == {
-            "mcpServers": {"shortlist": {"serverUrl": url}}
-        }
-        assert json.loads((gemini / "antigravity-cli/settings.json").read_text()) == {
-            "permissions": {"allow": ["mcp(shortlist/*)"], "deny": ["command(*)", "read_file(*)"]}
-        }
-        agent = (gemini / "config/agents/shortlist.md").read_text()
-        assert agent.startswith("---\nname: shortlist\ndescription: shortlist\ntools: []\n---\nYou are a test.")
+        PROGRAMS["copilot"].finish(place, Reply())
+
+    assert {path.name for path in copilot.iterdir()} - {"settings.json"} == {"config.json"}
 
 
 def test_a_claude_message_that_comes_in_parts_is_counted_once():
@@ -268,7 +246,7 @@ def test_a_line_still_being_printed_is_not_a_link(program):
     assert program.link(_link(program, end="")) is None
 
 
-@pytest.mark.parametrize("program_id", ["codex", "copilot", "grok"])
+@pytest.mark.parametrize("program_id", ["codex", "copilot"])
 def test_a_link_waits_for_its_code(program_id):
     program = PROGRAMS[program_id]
 
@@ -317,13 +295,6 @@ def _answering(code: int, printed: str, asked: list | None = None):
         ("copilot", 0, "", "Signed in successfully as octo-owner.", "octo-owner", None),
         ("copilot", 0, "", "Logged in as user @octo-owner", "octo-owner", None),
         ("copilot", 0, "", "Done.", "", None),
-        ("grok", 0, "You are logged in.", "Logged in as a@example.com", "a@example.com", ["models"]),
-        ("grok", 0, "You are logged in.", "Done.", "", ["models"]),
-        ("grok", 1, "You are Not Authenticated.", "a@example.com", None, ["models"]),
-        ("google", 0, "Signed in as a@example.com", "", "a@example.com", ["login", "--status"]),
-        ("google", 0, "Signed in.", "as b@example.com.", "b@example.com", ["login", "--status"]),
-        ("google", 0, "Signed in.", "", "", ["login", "--status"]),
-        ("google", 1, "Not signed in.", "a@example.com", None, ["login", "--status"]),
     ],
 )
 def test_whose_sign_in_it_holds(program_id, code, printed, said, account, command):
@@ -352,16 +323,10 @@ def test_whose_sign_in_it_holds(program_id, code, printed, said, account, comman
             ["gpt-made-up", "claude-made-up"],
         ),
         ("copilot", "no settings listed", []),
-        ("grok", "Available models:\n  * grok-made-up (default)\n  - grok-code\n", ["grok-made-up", "grok-code"]),
-        ("google", "Models:\n  gemini-made-up\n  * claude-made-up\n  other\n", ["gemini-made-up", "claude-made-up"]),
     ],
 )
 def test_the_models_it_offers(program_id, printed, models):
     assert PROGRAMS[program_id].models(_answering(0, printed)) == models
-
-
-def test_google_offers_no_models_when_it_fails():
-    assert PROGRAMS["google"].models(_answering(1, "  gemini-made-up")) == []
 
 
 @pytest.mark.parametrize(
@@ -373,8 +338,6 @@ def test_google_offers_no_models_when_it_fails():
         ("claude", "#state", False),
         ("claude", "a#b#c", False),
         ("claude", "a b#c", False),
-        ("google", "4/0Ab-made_up", True),
-        ("google", "two words", False),
     ],
 )
 def test_what_a_whole_code_looks_like(program_id, code, whole):
@@ -382,5 +345,5 @@ def test_what_a_whole_code_looks_like(program_id, code, whole):
 
 
 def test_a_program_is_listed_under_its_own_id():
-    assert list(PROGRAMS) == ["codex", "claude", "copilot", "grok", "google"]
+    assert list(PROGRAMS) == ["codex", "claude", "copilot"]
     assert all(connection.Connection(name).program.id == name for name in PROGRAMS)

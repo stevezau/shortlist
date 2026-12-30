@@ -98,7 +98,7 @@ Pick one under **Row editor → Name & look → Poster**:
   subtitle or a `{top_seed}` title it can't draw is left out, and so are emoji. When the title is the row's own
   name, renaming the row changes it too.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
-  provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
+  provider. Needs **OpenAI** or **Gemini**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.
 
 A row starts on **Plex default**. Rows made by [Choose your rows](../rows.md#choose-your-rows) start on

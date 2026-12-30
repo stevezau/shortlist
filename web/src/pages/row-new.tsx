@@ -5,7 +5,6 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Segmented } from "@/components/fields/segmented";
 import { AgentExamples } from "@/components/rows/agent/agent-examples";
-import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { AiNameChoice } from "@/components/rows/ai/ai-name-choice";
@@ -61,7 +60,6 @@ import {
   AGENT_DAYS,
   AGENT_DEFAULT_DAYS,
   agentExamplePatch,
-  aiAccess,
   exampleLine,
   exampleReplaces,
   offeredExamples,
@@ -105,7 +103,7 @@ function KindTiles({
   const agent = useAgentStatus();
   // The movie night tile follows the kinds and counts with them for the odd one out.
   const tileCount = TILE_GROUPS.length + 1;
-  const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
+  const noProvider = agent.data?.ai_ready === false;
   return (
     <div
       // Two columns, every tile the height of the tallest, and an odd one out spans the row.
@@ -183,18 +181,12 @@ function CadenceChoice({
   isNewList,
   days,
   noProvider,
-  planOnly,
-  needsConsent,
   onChange,
   onDays,
 }: {
   isNewList: boolean;
   days: number;
   noProvider: boolean;
-  /** An AI plan and no API key. */
-  planOnly: boolean;
-  /** The plan may not be used on a schedule yet. */
-  needsConsent: boolean;
   onChange: (isNewList: boolean) => void;
   onDays: (days: number) => void;
 }) {
@@ -238,12 +230,6 @@ function CadenceChoice({
         <p className="text-sm text-muted-foreground">
           The AI looks things up and makes a new list each time.
         </p>
-        {planOnly && (
-          <p className="text-sm text-muted-foreground">
-            With your AI plan it is one list for everyone. A list for each person needs an API key, OpenRouter or your own AI server.
-          </p>
-        )}
-        {needsConsent && isNewList && <PlanScheduleNote />}
         {noProvider && (
           <p className="text-sm text-warning">
             Needs an AI provider.{" "}
@@ -343,8 +329,7 @@ export function RowNewPage() {
   }, [kindPresses]);
 
   const agent = useAgentStatus();
-  const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
-  const planOnly = agent.data !== undefined && aiAccess(agent.data) === "plan";
+  const noProvider = agent.data?.ai_ready === false;
   // With no AI provider nothing can make new lists, so an AI row keeps one the owner chooses.
   const picked = inLanguage(
     noProvider && template.kind === "agent" ? findRowTemplate("describe-a-row")! : template,
@@ -557,8 +542,6 @@ export function RowNewPage() {
                 isNewList={isAgent}
                 days={days}
                 noProvider={noProvider}
-                planOnly={planOnly}
-                needsConsent={planOnly && !agent.data?.plan_scheduled}
                 onDays={setDays}
                 onChange={setCadence}
               />

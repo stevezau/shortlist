@@ -24,7 +24,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.agents.owner_ai import NoOwnerAI, owner_curator
 from shortlist.server.services.plans.plan import plan_of
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 
 router = APIRouter(prefix="/assistant/ask", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 
@@ -80,12 +80,12 @@ class _AskStream(StreamingResponse):
 @router.get("", response_model=AskStatusOut)
 def ask_status(request: Request) -> dict:
     state = request.app.state
-    # An ended sign-in still answers here: the question then says to sign in again, and nothing uses the API key.
-    if (plan := plan_of(state)) is not None:
-        # Marked, because Google's plan and its API key would both be "google".
-        return {"available": True, "provider": f"plan:{plan.id}"}
     with state.sessions() as session:
         provider = str(SettingsStore(session, state.secrets).get("curator.provider") or "")
+    # An ended sign-in still answers here: the question then says to sign in again, and no other AI is used.
+    if provider == PLAN_PROVIDER and (plan := plan_of(state)) is not None:
+        # Marked, so a plan is never taken for an API provider.
+        return {"available": True, "provider": f"plan:{plan.id}"}
     return {"available": provider_configured(provider), "provider": provider}
 
 

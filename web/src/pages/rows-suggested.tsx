@@ -5,7 +5,7 @@ import { AI_ITEM } from "@/components/guide/guide-items";
 import { PageHeader } from "@/components/page-header";
 import { RowIdeas, RowIdeasOffer } from "@/components/rows/ideas/row-ideas";
 import { RowWizard } from "@/components/rows/wizard/row-wizard";
-import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { useAgentStatus } from "@/lib/rows/agent";
 import type { WizardAnswers } from "@/lib/rows/row-wizard";
 
 /** "Choose your rows" for a server that is already set up. */
@@ -14,7 +14,7 @@ export function RowsSuggestedPage() {
   const [answers, setAnswers] = useState<WizardAnswers>({});
   // Nothing about ideas until it is known whether there is an AI, and nothing when that can't be read.
   const status = useAgentStatus().data;
-  const withAi = status !== undefined && aiAccess(status) !== "none";
+  const withAi = status?.ai_ready === true;
 
   return (
     <div className="space-y-6">
