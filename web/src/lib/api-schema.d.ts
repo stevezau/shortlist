@@ -814,6 +814,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Email Image */
+        get: operations["get_email_image_api_email_image_get"];
+        put?: never;
+        /**
+         * Upload Email Image
+         * @description Keep an image for every email, a banner or a logo, in place of any there was.
+         *
+         *     It is scaled to at most 1120 pixels wide and saved as a PNG if any of it is see-through, else as a JPEG.
+         */
+        post: operations["upload_email_image_api_email_image_post"];
+        /** Delete Email Image */
+        delete: operations["delete_email_image_api_email_image_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/lookup": {
         parameters: {
             query?: never;
@@ -884,6 +908,28 @@ export interface paths {
          * @description Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used.
          */
         post: operations["email_preview_api_email_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Send
+         * @description Send the email now to these people, whether or not it is switched on or due. The Jobs page says how it went.
+         *
+         *     Someone who pressed the link that stops the emails, or has an age limit on Plex, still gets nothing.
+         */
+        post: operations["email_send_api_email_send_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5233,6 +5279,11 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Body_upload_email_image_api_email_image_post */
+        Body_upload_email_image_api_email_image_post: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_poster_image_api_collections__collection_id__poster_upload_post */
         Body_upload_poster_image_api_collections__collection_id__poster_upload_post: {
             /** File */
@@ -6696,6 +6747,20 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** EmailImageOut */
+        EmailImageOut: {
+            /**
+             * Image Url
+             * @description ``email.image_url`` now. "" once the image changes, as it named the old one.
+             */
+            image_url: string;
+            /** Image Version */
+            image_version: string | null;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** EmailLookupIn */
         EmailLookupIn: {
             /** Address */
@@ -6707,6 +6772,11 @@ export interface components {
             address: string | null;
             /** Chosen */
             chosen: boolean | null;
+            /**
+             * Last Sent
+             * @description The day they were last sent the email, YYYY-MM-DD.
+             */
+            last_sent: string | null;
             /** Name */
             name: string;
             /** Restricted */
@@ -6720,22 +6790,74 @@ export interface components {
         };
         /** EmailPreviewIn */
         EmailPreviewIn: {
+            /** Ask Button */
+            ask_button?: string | null;
+            /** Ask Heading */
+            ask_heading?: string | null;
+            /** Button Color */
+            button_color?: string | null;
+            /** Closing */
+            closing?: string | null;
             /**
              * Count
              * @description Titles the server lacks.
              */
             count?: number | null;
+            /** Descriptions */
+            descriptions?: boolean | null;
+            /** From Name */
+            from_name?: string | null;
+            /** Genres */
+            genres?: boolean | null;
+            /**
+             * Heading
+             * @description {user} is their name.
+             */
+            heading?: string | null;
+            /** Image Position */
+            image_position?: ("full" | "left" | "center" | "right") | null;
+            /** Image Url */
+            image_url?: string | null;
+            /** Imdb Links */
+            imdb_links?: boolean | null;
+            /** Inbox Line */
+            inbox_line?: string | null;
             /** Intro */
             intro?: string | null;
+            /** Kind Labels */
+            kind_labels?: boolean | null;
+            /** Media */
+            media?: ("both" | "movie" | "show") | null;
             /** Note */
             note?: string | null;
+            /** One Of Each */
+            one_of_each?: boolean | null;
+            /**
+             * Public Url
+             * @description Only whether there is one shows.
+             */
+            public_url?: string | null;
+            /** Ready Button */
+            ready_button?: string | null;
             /**
              * Ready Count
              * @description Titles ready to watch.
              */
             ready_count?: number | null;
+            /** Ready Heading */
+            ready_heading?: string | null;
+            /** Ready Text */
+            ready_text?: string | null;
+            /** Reasons */
+            reasons?: boolean | null;
+            /** Request Button Color */
+            request_button_color?: string | null;
             /** Request In */
             request_in?: ("plex" | "overseerr") | null;
+            /** Standard Words */
+            standard_words?: boolean | null;
+            /** Style */
+            style?: ("light" | "dark") | null;
             /** Subject */
             subject?: string | null;
             /** User Id */
@@ -6743,39 +6865,41 @@ export interface components {
         };
         /** EmailPreviewOut */
         EmailPreviewOut: {
-            /** Ask Heading */
-            ask_heading: string;
-            /** Ask Text */
-            ask_text: string;
-            /** Button */
-            button: string;
-            /** Footer */
-            footer: string;
             /** Heading */
             heading: string;
-            /** Intro */
-            intro: string;
-            /** More */
-            more: string;
-            /** Note */
-            note: string;
+            /**
+             * Html
+             * @description The email as it would be sent. Its image and library posters are read from this server.
+             */
+            html: string;
+            /**
+             * Inbox Line
+             * @description What an inbox shows after the subject. "" is the start of the email.
+             */
+            inbox_line: string;
             /**
              * Ready
              * @description Titles from the person's own rows, ready to watch.
              */
             ready: components["schemas"]["EmailTitleOut"][];
-            /**
-             * Ready Heading
-             * @description "" unless the email has both kinds of title, like the next three.
-             */
-            ready_heading: string;
-            /** Ready Text */
-            ready_text: string;
+            /** Standard Ask Button */
+            standard_ask_button: string;
+            /** Standard Ask Heading */
+            standard_ask_heading: string;
             /**
              * Standard Intro
              * @description How to ask for a title, without the owner's own words.
              */
             standard_intro: string;
+            /** Standard Ready Button */
+            standard_ready_button: string;
+            /** Standard Ready Heading */
+            standard_ready_heading: string;
+            /**
+             * Standard Ready Text
+             * @description What is said over titles ready to watch, without the owner's words.
+             */
+            standard_ready_text: string;
             /** Subject */
             subject: string;
             /**
@@ -6783,8 +6907,6 @@ export interface components {
              * @description Titles the server lacks.
              */
             titles: components["schemas"]["EmailTitleOut"][];
-            /** Watch Button */
-            watch_button: string;
         } & {
             [key: string]: unknown;
         };
@@ -6801,6 +6923,18 @@ export interface components {
             name: string;
             /** Password Url */
             password_url: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailSendIn */
+        EmailSendIn: {
+            /** User Ids */
+            user_ids: number[];
+        };
+        /** EmailSendOut */
+        EmailSendOut: {
+            /** Job Id */
+            job_id: number;
         } & {
             [key: string]: unknown;
         };
@@ -6827,6 +6961,13 @@ export interface components {
             connected_as: string | null;
             /** Default Sender Name */
             default_sender_name: string;
+            /** Image Version */
+            image_version: string | null;
+            /**
+             * Next Send
+             * @description When the next scheduled email goes, as a local date and time without a zone. Null when the email is off, paused, unscheduled or nobody gets it.
+             */
+            next_send: string | null;
             /** People */
             people: components["schemas"]["EmailPersonOut"][];
             /** Provider */
@@ -13672,6 +13813,79 @@ export interface operations {
             };
         };
     };
+    get_email_image_api_email_image_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    upload_email_image_api_email_image_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_email_image_api_email_image_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailImageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_email_image_api_email_image_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailImageOut"];
+                };
+            };
+        };
+    };
     email_lookup_api_email_lookup_post: {
         parameters: {
             query?: never;
@@ -13765,6 +13979,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_send_api_email_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSendOut"];
                 };
             };
             /** @description Validation Error */

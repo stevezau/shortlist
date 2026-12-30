@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -45,6 +46,9 @@ from shortlist.server.db.models import Collection, PosterAsset, utcnow
 from shortlist.server.services.rows.models import POSTER_TITLE_MAX
 from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 from shortlist.server.text import without_emoji
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
@@ -625,6 +629,36 @@ def clear_assets(session: Session, collection_id: int) -> None:
 _MAX_UPLOAD_PIXELS = 64_000_000
 
 
+def open_upload(raw: bytes) -> Image.Image:
+    """An uploaded image, decoded and turned the way the camera held it.
+
+    Raises:
+        ValueError: The bytes are not an image that can be decoded, or it has too many pixels, or Pillow is not
+            installed. The message is for the owner.
+    """
+    try:
+        from PIL import Image, ImageOps, UnidentifiedImageError
+    except ImportError as exc:  # pragma: no cover - posters extra missing from the runtime
+        raise ValueError("this install can't read images") from exc
+    # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
+    # once decoded, comfortably inside MAX_UPLOAD_BYTES. `Image.open` is lazy and reads only the header,
+    # so the size is checked before anything is decoded. Pillow's own global limit is left alone:
+    # assigning it would race with another upload running in a parallel thread. The ceiling is generous
+    # for real artwork (a 4K poster is ~35 MP).
+    try:
+        image = Image.open(io.BytesIO(raw))
+        if image.width * image.height > _MAX_UPLOAD_PIXELS:
+            raise ValueError("that image is too large to process")
+        # Turn the pixels as the camera said to: saving it again drops the tag that says so.
+        image = ImageOps.exif_transpose(image)
+        image.load()
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ValueError("that file isn't an image we can read") from exc
+    except Image.DecompressionBombError as exc:
+        raise ValueError("that image is too large to process") from exc
+    return image
+
+
 def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     """Validate + downscale an uploaded image to a sane portrait poster (JPEG).
 
@@ -637,29 +671,15 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         ValueError: the bytes aren't a decodable image (only when Pillow is available to tell).
     """
     try:
-        from PIL import Image, ImageOps, UnidentifiedImageError
+        from PIL import Image
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         return raw, "image/png"
-    # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
-    # once decoded, comfortably inside MAX_UPLOAD_BYTES. `Image.open` is lazy and reads only the header,
-    # so the size is checked before `convert` decodes anything. Pillow's own global limit is left alone:
-    # assigning it would race with another upload running in a parallel thread. The ceiling is generous
-    # for real artwork (a 4K poster is ~35 MP).
-    try:
-        image = Image.open(io.BytesIO(raw))
-        if image.width * image.height > _MAX_UPLOAD_PIXELS:
-            raise ValueError("that image is too large to process")
-        # Turn the pixels as the camera said to: saving as JPEG drops the tag that says so.
-        image = ImageOps.exif_transpose(image)
-        if "A" in image.getbands() or "transparency" in image.info:
-            # JPEG has no alpha, and a plain convert shows whatever colour happens to be stored under it.
-            image = image.convert("RGBA")
-            image = Image.alpha_composite(Image.new("RGBA", image.size, "black"), image)
-        image = image.convert("RGB")
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError("that file isn't an image we can read") from exc
-    except Image.DecompressionBombError as exc:
-        raise ValueError("that image is too large to process") from exc
+    image = open_upload(raw)
+    if "A" in image.getbands() or "transparency" in image.info:
+        # JPEG has no alpha, and a plain convert shows whatever colour happens to be stored under it.
+        image = image.convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", image.size, "black"), image)
+    image = image.convert("RGB")
     image.thumbnail((1000, 1500))  # keep aspect; poster-sized ceiling
     out = io.BytesIO()
     image.save(out, format="JPEG", quality=88)

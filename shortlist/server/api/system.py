@@ -841,6 +841,8 @@ async def run_job(body: RunJobRequest, request: Request) -> dict:
     if body.payload.get("dry_run") and not BY_KIND[body.kind].supports_dry_run:
         previewable = ", ".join(sorted(kind for kind in KINDS if BY_KIND[kind].supports_dry_run))
         raise HTTPException(status_code=422, detail=f"{body.kind} has no dry run. These do: {previewable}")
+    if body.kind == "email.send" and "send" in body.payload:
+        raise HTTPException(status_code=422, detail="Use POST /api/email/send to email people you choose.")
     job = await run_now(request.app.state, body.kind, body.payload, background=body.background)
     return {
         "id": job.id,

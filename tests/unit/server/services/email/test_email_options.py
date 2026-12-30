@@ -52,6 +52,23 @@ def test_every_two_weeks_sends_on_every_second_chosen_day(mailing, monkeypatch, 
     assert sent_on == days_sent
 
 
+def test_a_custom_schedule_decides_the_day_alone(mailing, monkeypatch):
+    mailing.set("email.when", "custom")
+    assert sender.run_email(mailing.state)["detail"] == "It has no schedule yet"
+    # Written past the settings page, which refuses more than once a week.
+    mailing.set("email.send_cron", "0 19 * * 2,4")
+    sent_on = []
+    for days in range(8):
+        monkeypatch.setattr(sender, "local_now", lambda days=days: FRIDAY + timedelta(days=days))
+        before = len(mailing.mail.sent)
+        detail = sender.run_email(mailing.state)["detail"]
+        if "Not due today" not in detail:
+            sent_on.append(days)
+            assert (len(mailing.mail.sent) > before) == (days == 4)
+
+    assert sent_on == [4, 6]
+
+
 def test_another_day_says_it_goes_every_two_weeks(mailing):
     mailing.set("email.when", "fortnightly")
     mailing.set("email.day", 0)
@@ -100,14 +117,16 @@ def test_the_preview_shows_what_is_typed_over_what_is_saved(mailing):
     mailing.set("email.intro", "Saved way to ask")
     alex = person_id(mailing, ALEX)
 
-    saved = sender.preview(mailing.state, alex).words
-    typed = sender.preview(mailing.state, alex, subject="", note="Typed note", intro="Typed way to ask").words
-    standard = sender.preview(mailing.state, alex, intro="").words
+    saved = sender.preview(mailing.state, alex, {}).words
+    typed = sender.preview(
+        mailing.state, alex, {"subject": "", "note": "Typed note", "intro": "Typed way to ask"}
+    ).words
+    standard = sender.preview(mailing.state, alex, {"intro": ""}).words
 
     assert (saved.subject, saved.note) == ("Saved subject", "Saved note")
     assert (saved.intro, typed.intro) == ("Saved way to ask", "Typed way to ask")
     assert standard.intro.startswith("Picked for you, and not on Den yet.")
-    assert sender.preview(mailing.state, alex, intro="Typed way to ask").standard_intro == standard.intro
+    assert sender.preview(mailing.state, alex, {"intro": "Typed way to ask"}).standard_intro == standard.intro
     assert (typed.subject, typed.note) == ("3 films you might want", "Typed note")
     assert saved.footer == "To stop these emails, reply and ask."
 

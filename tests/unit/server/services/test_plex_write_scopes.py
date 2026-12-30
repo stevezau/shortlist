@@ -51,6 +51,7 @@ NOT_PLEX_WRITES = frozenset(
         # A message to a person; nothing on Plex or plex.tv changes.
         "email.connect",
         "email.disconnect",
+        "email.image",
         "email.send",
         "email.stopped",
         "email.test",

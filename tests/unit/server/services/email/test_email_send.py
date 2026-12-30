@@ -220,6 +220,28 @@ def test_a_person_switched_off_is_not_in_the_dry_run_count(mailing):
     assert sender.run_email(mailing.state, dry_run=True)["detail"].startswith("Would have sent 1 email")
 
 
+@pytest.mark.parametrize("why", ["age limit", "restriction profile", "stopped it", "not chosen", None])
+def test_the_page_counts_the_people_the_schedule_sends_to(mailing, why):
+    if why == "age limit":
+        mailing.rated.add(ALEX)
+    with mailing.sessions() as session:
+        alex = session.query(User).filter_by(plex_account_id=ALEX).one()
+        alex.restriction_profile = "teen" if why == "restriction profile" else ""
+        alex.email_picks = False if why in ("stopped it", "not chosen") else None
+        alex.email_stopped_at = datetime.now(UTC) if why == "stopped it" else None
+        session.commit()
+        store = SettingsStore(session, mailing.state.secrets)
+        cfg, everyone = sender.saved_config(store), sender.people(session)
+        accounts = {user.id: user.plex_account_id for user in session.query(User)}
+    contacts = sender.addresses(mailing.state, "token", everyone)
+
+    counted = sender.on_the_schedule(cfg, everyone, contacts)
+    sender.run_email(mailing.state)
+
+    assert sorted(ADDRESSES[accounts[user]] for user in counted) == recipients(mailing)
+    assert len(counted) == (1 if why else 2)
+
+
 def test_a_restriction_profile_and_a_missing_address_get_nothing_and_are_counted(mailing):
     with mailing.sessions() as session:
         session.query(User).filter_by(plex_account_id=ALEX).update({"restriction_profile": "teen"})
@@ -387,12 +409,12 @@ def test_the_preview_is_that_persons_titles(mailing):
     with mailing.sessions() as session:
         sam = session.query(User).filter_by(plex_account_id=SAM).one().id
 
-    preview = sender.preview(mailing.state, sam, count=2)
+    preview = sender.preview(mailing.state, sam, {"count": 2})
 
     assert [t.title for t in preview.titles] == ["sam film 1", "sam film 2"]
     assert preview.words.heading == "sam, want any of these?"
 
-    one = sender.preview(mailing.state, sam, count=1).words
+    one = sender.preview(mailing.state, sam, {"count": 1}).words
 
     assert one.heading == "sam, want this one?"
     # The owner can start from these words and save them, so they have to suit one title as well as several.
@@ -413,3 +435,43 @@ def test_an_age_limit_is_known_without_an_address(monkeypatch):
     found = sender.addresses(SimpleNamespace(client_id="c"), "token", [])
 
     assert found == {7: MailContact("", rated=True), 8: MailContact("")}
+
+
+def test_sending_by_hand_reaches_only_the_ticked_people_and_a_retry_never_mails_twice(sessions, secrets, monkeypatch):
+    """It goes while the email is off, on any day and soon after the last one."""
+    mailing = world(sessions, secrets, monkeypatch, pool=9)
+    sender.run_email(mailing.state)
+    mailing.mail.sent.clear()
+    with mailing.sessions() as session:
+        ids = {user.plex_account_id: user.id for user in session.query(User)}
+        sam = session.get(User, ids[SAM])
+        sam.email_picks, sam.email_stopped_at = False, datetime.now(UTC)
+        session.commit()
+    mailing.set("email.enabled", False)
+    mailing.set("email.audience", "nobody")
+    by_hand = sender.ByHand("one", frozenset(ids.values()))
+
+    first = sender.run_email(mailing.state, by_hand=by_hand)
+    again = sender.run_email(mailing.state, by_hand=by_hand)
+
+    assert recipients(mailing) == [ADDRESSES[ALEX]]
+    assert first["detail"].startswith("Sent 1 email") and "stopped the emails themselves" in first["detail"]
+    assert again["detail"].startswith("Sent 0 emails")
+
+
+def test_an_email_sent_by_hand_leaves_the_schedule_alone_and_repeats_no_title(sessions, secrets, monkeypatch):
+    mailing = world(sessions, secrets, monkeypatch, pool=9)
+    with mailing.sessions() as session:
+        alex = session.query(User).filter_by(plex_account_id=ALEX).one().id
+    sender.run_email(mailing.state, by_hand=sender.ByHand("one", frozenset({alex})))
+    by_hand = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    with mailing.sessions() as session:
+        assert sender.last_sent(SettingsStore(session, secrets)) == {alex: FRIDAY.date().isoformat()}
+
+    # The scheduled one, the same day.
+    assert sender.run_email(mailing.state)["detail"].startswith("Sent 2 emails")
+    scheduled = next(m for m in mailing.mail.sent[1:] if m["To"] == ADDRESSES[ALEX]).get_body(("plain",)).get_content()
+    assert "alex film 1 " in by_hand and "alex film 1 " not in scheduled
+    # One by hand after it does not let the schedule go twice.
+    sender.run_email(mailing.state, by_hand=sender.ByHand("two", frozenset({alex})))
+    assert sender.run_email(mailing.state)["detail"].startswith("Sent 0 emails")

@@ -164,6 +164,7 @@ that every account can be isolated by Plex.
    closed change/action/effect categories, explicit requested usage limits and the review flag.
    It never contains targets, names, setting values, prompts, destinations, effect payloads or
    global counts.
+   Changing `email.send_cron` needs a review while `email.when` is `custom`, as that time alone then emails everyone.
 3. The owner approves that exact content and grant revision. A chat reply does not replace this
    approval. Approval authorizes that one apply and adds no read capability. A changed dependency or plan requires a new review.
 4. Apply reloads current ownership and permissions and validates the plan again. Local changes,

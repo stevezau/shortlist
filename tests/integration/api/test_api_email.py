@@ -184,8 +184,15 @@ def test_the_preview_takes_the_choices_that_are_not_saved_yet(client):
     def preview(**chosen):
         return client.post("/api/email/preview", json={"user_id": person, **chosen})
 
-    assert preview(request_in="overseerr").json()["button"] == "Request it"
+    overseerr = preview(request_in="overseerr").json()
+    assert "Request it</a>" in overseerr["html"] and overseerr["standard_ask_button"] == "Request it"
     ready_only = preview(count=0, ready_count=2).json()
-    assert ready_only["watch_button"] == "Watch on Plex"
-    assert ready_only["intro"].startswith("Picked for you, and ready to play on")
+    assert "Watch on Plex</a>" in ready_only["html"] and ready_only["standard_ready_button"] == "Watch on Plex"
+    assert "Picked for you, and ready to play on" in ready_only["html"]
+    assert (ready_only["standard_ready_heading"], ready_only["standard_ask_heading"]) == (
+        "Ready to watch",
+        "Request these",
+    )
+    typed = preview(count=0, ready_count=2, ready_heading="New here", ready_button="Play").json()["html"]
+    assert ">New here</h2>" in typed and ">Play</a>" in typed
     assert preview(ready_count=9).status_code == preview(request_in="else").status_code == 422

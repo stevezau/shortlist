@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import User
 from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.email.transport import is_mail_address
+from shortlist.server.services.email.transport import MAX_ADDRESSES, joined_addresses, split_addresses
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -154,8 +154,18 @@ def prepare_person_in_session(
     email_address = getattr(patch, "email_address", None)
     if email_address is not None:
         email_address = email_address.strip()
-        if email_address and not is_mail_address(email_address):
-            raise HTTPException(status_code=422, detail="That doesn't look like an email address.")
+        if email_address:
+            # Each part is checked as one plain address, so nothing typed between them reaches a header.
+            kept = joined_addresses(email_address)
+            if kept is None:
+                several = len(split_addresses(email_address)) > 1
+                detail = (
+                    f"One of those doesn't look like an email address. Use up to {MAX_ADDRESSES}, with ; between them."
+                    if several
+                    else "That doesn't look like an email address."
+                )
+                raise HTTPException(status_code=422, detail=detail)
+            email_address = kept
         if email_address != (user.email_address or ""):
             values["email_address"] = email_address or None
     if privacy:

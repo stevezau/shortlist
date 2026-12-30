@@ -121,6 +121,8 @@ class SettingsAdapter:
             paid_capabilities, paid_destinations = paid_generation_access(proposed_settings, web_search=True)
             capabilities.update(paid_capabilities)
             destinations.extend(sorted(paid_destinations - set(destinations)))
+        # On its own schedule the email goes to everyone whenever this says, and it cannot be taken back.
+        moves_email = "email.send_cron" in mutation.changed and proposed("email.when") == "custom"
         recurring_external = bool(capabilities & {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value})
         effects = (
             (EffectIntent("assistant.converge", {"domain": "settings", "steps": list(mutation.steps)}, "settings"),)
@@ -140,7 +142,7 @@ class SettingsAdapter:
                 dynamic_rows=global_effects,
                 dynamic_audience=global_effects,
                 dynamic_libraries=any(not row.library_keys for row in rows),
-                requires_approval=bool(destinations) or recurring_external,
+                requires_approval=bool(destinations) or recurring_external or moves_email,
             ),
             effects=effects,
             summary={

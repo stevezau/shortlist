@@ -1178,6 +1178,8 @@ export type EmailDraft = Required<{
   [K in Exclude<keyof Schemas["EmailPreviewIn"], "user_id">]: NonNullable<Schemas["EmailPreviewIn"][K]>;
 }>;
 export type EmailTestResult = Schemas["EmailTestOut"];
+export type EmailImageSaved = Schemas["EmailImageOut"];
+export type EmailSendStarted = Schemas["EmailSendOut"];
 
 /** GET /api/trailers, and the answer to turning Row in Plex on or off. */
 export type TrailerStatus = Schemas["TrailerStatusOut"];

@@ -91,6 +91,15 @@ def test_switching_new_people_on_needs_approval(app_sessions):
         assert plan.requirements.requires_approval
 
 
+@pytest.mark.parametrize(("when", "approval"), [("custom", True), ("weekly", False)])
+def test_moving_the_email_to_another_time_needs_approval_when_that_alone_sends_it(when, approval, app_sessions):
+    with app_sessions() as session:
+        session.add(Setting(key="email.when", value={"v": when}))
+        session.flush()
+        plan = SettingsAdapter(None).prepare(session, {"values": {"email.send_cron": "5 14 * * 4"}})
+        assert plan.requirements.requires_approval is approval
+
+
 @pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])
 def test_choosing_keenable_names_its_destination_for_approval(backend, destinations, app_sessions):
     """Keenable needs no key or address, so choosing it is the moment a new host starts getting queries."""

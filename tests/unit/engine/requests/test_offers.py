@@ -12,7 +12,7 @@ from shortlist.engine.requests.offers import choose
 
 def title(tmdb_id: int, **kwargs) -> PoolTitle:
     values = {"title": f"Film {tmdb_id}", "votes": 1000, "rating": 7.0, "score": float(100 - tmdb_id)}
-    return PoolTitle(tmdb_id=tmdb_id, media_type=MediaType.MOVIE, **{**values, **kwargs})
+    return PoolTitle(tmdb_id=tmdb_id, **{"media_type": MediaType.MOVIE, **values, **kwargs})
 
 
 class _Curator:
@@ -96,3 +96,31 @@ class TestWithAi:
         offers = choose([title(2), title(1)], 2, curator=_Curator(RuntimeError("down")))
 
         assert ids(offers) == [1, 2]
+
+
+class TestOnlyFilmsOrOnlyShows:
+    POOL = (title(1), title(2, media_type=MediaType.SHOW), title(3), title(4, media_type=MediaType.SHOW))
+
+    @pytest.mark.parametrize(
+        ("media", "kept"), [(None, [1, 2, 3, 4]), (MediaType.MOVIE, [1, 3]), (MediaType.SHOW, [2, 4])]
+    )
+    def test_the_other_kind_is_left_out_before_anything_is_counted(self, media, kept):
+        assert ids(choose(self.POOL, 4, media=media)) == kept
+        assert ids(choose(self.POOL, 1, media=media)) == kept[:1]
+
+    def test_the_ai_is_never_told_of_a_title_it_could_not_use(self):
+        curator = _Curator([{"id": "show:4", "reason": "A quiet one."}, {"id": "movie:1", "reason": "Not asked for."}])
+
+        offers = choose(self.POOL, 2, media=MediaType.SHOW, curator=curator)
+
+        assert [t["id"] for t in json.loads(curator.prompts[0])["titles"]] == ["show:2", "show:4"]
+        assert ids(offers) == [4, 2]
+
+    def test_the_ai_words_as_many_as_it_is_asked_for_and_the_rest_follow_in_score_order(self):
+        curator = _Curator([{"id": "movie:3", "reason": "A quiet one."}])
+
+        offers = choose(self.POOL, 4, curator=curator, ask_for=2)
+
+        assert json.loads(curator.prompts[0])["pick"] == 2
+        assert ids(offers) == [3, 1, 2, 4]
+        assert [o.reason for o in offers] == ["A quiet one.", *["Picked from what you watch."] * 3]

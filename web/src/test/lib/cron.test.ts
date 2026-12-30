@@ -4,6 +4,7 @@ import {
   cronFromTime,
   dailyCronTime,
   describeCron,
+  isAtMostWeekly,
   isPresetCron,
   isValidCron,
   neverRuns,
@@ -13,6 +14,16 @@ import {
 
 import scheduleWords from "./schedule-words.json";
 import cases from "./schedules-never-run.json";
+
+describe("isAtMostWeekly", () => {
+  it.each(["0 19 * * 2", "0 19 * * tue", "0 6 1 * *", "0 6 1,15 * *", "30 18 1,8,15,22 * *", "0 19 * * 0", "0 6 * * 7"])("allows %s", (cron) =>
+    expect(isAtMostWeekly(cron)).toBe(true),
+  );
+  it.each(["*/30 * * * *", "0 6 * * *", "0 6 * * 1,4", "0 6 * * 1-5", "0 6,18 * * 2", "0 6 1,5 * *", "0 6 1,28 * *", "0 6 1 * 2", "0 6 1 * tue", "0 6 * * mon,thu"])(
+    "refuses %s",
+    (cron) => expect(isAtMostWeekly(cron)).toBe(false),
+  );
+});
 
 describe("isValidCron", () => {
   it.each([

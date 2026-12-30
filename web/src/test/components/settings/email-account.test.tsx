@@ -9,6 +9,8 @@ import type * as Api from "@/lib/api";
 import { REDACTED } from "@/lib/constants";
 import type { Settings } from "@/lib/types";
 
+import { openTab } from "./email-preview-support";
+
 const mocks = vi.hoisted(() => ({
   getEmailStatus: vi.fn(),
   getEmailPreview: vi.fn(),
@@ -160,6 +162,7 @@ describe("Settings, Email: connect an account", () => {
     mocks.getEmailStatus.mockResolvedValue(status("gmail", "sam@example.com"));
     mocks.sendEmailTest.mockResolvedValue({ ok: true, message: "Sent to you." });
     show({ "email.enabled": true });
+    await openTab("Sending");
     expect(await screen.findByText("Sending from sam@example.com with Gmail")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Send a test to me" }));
     expect(await screen.findByText("Sent to you.")).toBeVisible();
@@ -178,6 +181,7 @@ describe("Settings, Email: connect an account", () => {
   it("keeps the saved password when nothing new is typed", async () => {
     mocks.getEmailStatus.mockResolvedValue(status("gmail", "sam@example.com"));
     show();
+    await openTab("Sending");
     await userEvent.click(await screen.findByRole("button", { name: "Change" }));
     await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(mocks.connectEmail.mock.calls[0]?.[0]).toEqual({
@@ -190,6 +194,7 @@ describe("Settings, Email: connect an account", () => {
   it("reads an install with a typed-in server as connected", async () => {
     mocks.getEmailStatus.mockResolvedValue(status("other", "movies@example.com"));
     show({ "email.server": "smtp.example.com" });
+    await openTab("Sending");
     expect(await screen.findByText("Sending from movies@example.com with smtp.example.com")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(screen.getByRole("radio", { name: "Other" })).toBeChecked();
@@ -301,6 +306,7 @@ describe("Settings, Email: a saved password and a changed server", () => {
   it.each(["Mail server", "Port"])("clears the dots and asks again when the %s is edited", async (field) => {
     mocks.getEmailStatus.mockResolvedValue(status("other", "alex@example.com"));
     show(saved);
+    await openTab("Sending");
     await userEvent.click(await screen.findByRole("button", { name: "Change" }));
     const password = screen.getByLabelText("Password");
     expect(password).toHaveValue(REDACTED);

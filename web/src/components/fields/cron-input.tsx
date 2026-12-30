@@ -16,9 +16,16 @@ export function CronInput({
   onChange,
   id,
   ariaLabel,
+  example = "every 4 hours",
+  hint = "Try “every 30 minutes” or “mondays at 9pm”. Cron works too.",
+  refuse,
 }: {
   value: string;
   onChange: (cron: string) => void;
+  example?: string;
+  hint?: string;
+  /** Why a schedule that can be read is still not one to save here, or null. */
+  refuse?: (cron: string) => string | null;
 } & (
   | { id: string; ariaLabel?: never }
   | { id?: never; ariaLabel: string }
@@ -28,9 +35,10 @@ export function CronInput({
   const cron = parseNaturalSchedule(draft);
   const description = cron ? describeCron(cron) : "";
   const impossible = cron !== null && neverRuns(cron);
+  const refused = cron && !impossible ? refuse?.(cron) : null;
 
   const commit = () => {
-    if (!cron || impossible) return;
+    if (!cron || impossible || refused) return;
     setDraft(cron);
     // Leaving the box without changing it must write nothing: on a job still on its built-in
     // schedule, saving the time it shows would pin it there.
@@ -45,7 +53,7 @@ export function CronInput({
         id={id}
         aria-label={ariaLabel}
         className="h-8 w-52 font-mono text-xs"
-        placeholder="every 4 hours"
+        placeholder={example}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -59,6 +67,8 @@ export function CronInput({
           <p className="text-xs text-destructive-text">
             This schedule never runs: that day doesn’t exist in that month. Pick another date. It isn’t saved.
           </p>
+        ) : refused ? (
+          <p className="text-xs text-destructive-text">{refused} It isn’t saved.</p>
         ) : cron ? (
           <p className="text-xs text-muted-foreground">
             {description || `Runs on ${cron}`}
@@ -76,9 +86,7 @@ export function CronInput({
         ))}
       {/* Always visible, never state-dependent: the box normally opens with a cron already in it,
           so a hint that only showed when empty was a hint nobody ever saw. */}
-      <p className="text-xs text-muted-foreground">
-        Try “every 30 minutes” or “mondays at 9pm”. Cron works too.
-      </p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }
