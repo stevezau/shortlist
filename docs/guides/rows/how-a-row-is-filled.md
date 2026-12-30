@@ -100,6 +100,9 @@ show who needs more history.
 | **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
 | **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
+On an [AI row with a new list on a schedule](../ai.md#ai-rows-with-a-new-list-on-a-schedule) these settings are
+under **Rules for every list**, and **Best match** is called **The AI's order**.
+
 **Highest rated** uses TMDB by default. For IMDb, Trakt, Rotten Tomatoes or Metacritic, set **Rated by** in
 the row editor (it applies to every row). Those come from MDBList and need its API key. Without one, or when
 MDBList is out of quota or unreachable, the row is sorted by TMDB.

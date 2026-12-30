@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 import type { KindChange } from "@/lib/rows/row-kinds";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 import type { AgentRun, AgentStatus, AgentStep, AgentTryInput, Collection, CollectionInput } from "@/lib/types";
 
 /** The API's limits on what a row is asked to do and what one list may cost. */
@@ -40,25 +41,34 @@ export function needsApiKey(
 }
 
 /** A ready request with the settings that suit it. */
-export interface AgentIdea {
-  title: string;
-  /** What it makes, in one line. */
-  line: string;
+export interface AgentExample {
+  group: "Simple" | "Detailed";
+  /** The request, which is also what the button says. */
   prompt: string;
+  /** One list the row keeps, or a new one every `days`. */
+  cadence: "kept" | "new";
   scope: CollectionInput["agent_scope"];
   tools: AgentTool[];
   days: number;
   history: number;
   askMissing: boolean;
-  /** A tool the request is nothing without: the idea is offered only where it works. */
+  /** A tool the request is nothing without: the example is offered only where it works. */
   needs?: AgentTool;
 }
 
-export const AGENT_IDEAS: readonly AgentIdea[] = [
+/** A list the AI writes once. It has no look-ups or schedule to set. */
+function kept(prompt: string): AgentExample {
+  const none = { tools: [], days: AGENT_DEFAULT_DAYS, history: 50, askMissing: false };
+  return { group: "Simple", prompt, cadence: "kept", scope: "person", ...none };
+}
+
+export const AGENT_EXAMPLES: readonly AgentExample[] = [
+  kept("Heist films"),
+  kept("Feel-good comedies under 2 hours"),
   {
-    title: "What everyone’s talking about",
-    line: "One list for everyone of what is popular right now, new every day.",
-    prompt: "Films and shows people are talking about right now that we already have.",
+    group: "Simple",
+    prompt: "What people are talking about right now that we already have",
+    cadence: "new",
     scope: "everyone",
     tools: ["trending", "web"],
     days: 1,
@@ -66,9 +76,9 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     askMissing: false,
   },
   {
-    title: "A pick for tonight",
-    line: "A list for each person of things to watch this evening, new every day.",
-    prompt: "Pick films and shows this person would enjoy tonight, going by what they have watched lately.",
+    group: "Simple",
+    prompt: "Films and shows this person would enjoy tonight",
+    cadence: "new",
     scope: "person",
     tools: ["similar", "popular"],
     days: 1,
@@ -76,19 +86,21 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     askMissing: false,
   },
   {
-    title: "Hidden gems",
-    line: "A list for each person of titles they may have missed, new every week.",
-    prompt: "Find good titles here that this person has probably overlooked, not the famous ones.",
-    scope: "person",
+    group: "Detailed",
+    prompt:
+      "Adventure and comedy from the 80s and 90s for a family night. Nothing scary, nothing over 2 hours, and at most two from the same series.",
+    cadence: "new",
+    scope: "everyone",
     tools: ["similar"],
     days: 7,
-    history: 200,
+    history: 50,
     askMissing: false,
   },
   {
-    title: "Someone in the news",
-    line: "One list for everyone around a director or actor, new every 3 days.",
-    prompt: "Pick one director or actor who is in the news right now and build the row around their work.",
+    group: "Detailed",
+    prompt:
+      "Look up this week’s film news, pick one director or actor in it, and build the row from their work. Choose someone different each time.",
+    cadence: "new",
     scope: "everyone",
     tools: ["web"],
     days: 3,
@@ -97,9 +109,20 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     needs: "web",
   },
   {
-    title: "From their Watchlist",
-    line: "A list for each person that grows from what they saved, new every week.",
+    group: "Detailed",
+    prompt:
+      "Start from what this person finished lately. Skip the famous titles and find well-rated ones they have probably never noticed.",
+    cadence: "new",
+    scope: "person",
+    tools: ["similar"],
+    days: 7,
+    history: 200,
+    askMissing: false,
+  },
+  {
+    group: "Detailed",
     prompt: "Start from this person’s Watchlist and add titles like the ones on it.",
+    cadence: "new",
     scope: "person",
     tools: ["watchlist", "similar"],
     days: 7,
@@ -107,9 +130,9 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     askMissing: false,
   },
   {
-    title: "What we’re missing",
-    line: "One list for everyone, plus titles to ask for, new every week.",
+    group: "Detailed",
     prompt: "Films and shows people are talking about right now. Name the good ones we don’t have yet.",
+    cadence: "new",
     scope: "everyone",
     tools: ["trending", "web"],
     days: 7,
@@ -117,6 +140,21 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     askMissing: true,
   },
 ];
+
+/** What an example sets, in one line. */
+export function exampleLine(example: AgentExample): string {
+  if (example.cadence === "kept") return "One list, kept";
+  const who = example.scope === "person" ? "A list for each person" : "Same list for everyone";
+  const every = example.days === 1 ? "day" : example.days === 7 ? "week" : `${example.days} days`;
+  return `${who}, new every ${every}${example.askMissing ? ", and titles to ask for" : ""}`;
+}
+
+/** Whether the request is the owner's own: neither an example's nor the one a new row starts with. */
+export function isOwnWords(request: string): boolean {
+  const words = request.trim();
+  if (words === "" || words === findRowTemplate("ai-agent")?.values.agent_prompt) return false;
+  return !AGENT_EXAMPLES.some((example) => example.prompt === words);
+}
 
 /** Whether this install has what a tool needs. */
 export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
@@ -134,22 +172,25 @@ export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
   }
 }
 
-/** The ideas this install can carry out. */
-export function offeredIdeas(status: AgentStatus): AgentIdea[] {
-  return AGENT_IDEAS.filter(
-    (idea) => (status.requests_on || !idea.askMissing) && (!idea.needs || toolAvailable(idea.needs, status)),
+/** The examples this install can carry out. An AI plan alone makes no new list for each person. */
+export function offeredExamples(status: AgentStatus): AgentExample[] {
+  return AGENT_EXAMPLES.filter(
+    (example) =>
+      (status.requests_on || !example.askMissing) &&
+      (!example.needs || toolAvailable(example.needs, status)) &&
+      !(example.cadence === "new" && needsApiKey(status, example.scope)),
   );
 }
 
-/** Everything a starting idea fills in. */
-export function agentIdeaPatch(idea: AgentIdea, status: AgentStatus): Partial<CollectionInput> {
-  const tools = idea.tools.filter((tool) => toolAvailable(tool, status));
+/** Everything an example with new lists fills in. */
+export function agentExamplePatch(example: AgentExample, status: AgentStatus): Partial<CollectionInput> {
+  const tools = example.tools.filter((tool) => toolAvailable(tool, status));
   return {
-    agent_prompt: idea.prompt,
-    theme_days: idea.days,
-    agent_history: idea.history,
-    agent_ask_missing: idea.askMissing,
-    ...agentScopePatch(idea.scope, tools),
+    agent_prompt: example.prompt,
+    theme_days: example.days,
+    agent_history: example.history,
+    agent_ask_missing: example.askMissing,
+    ...agentScopePatch(example.scope, tools),
   };
 }
 

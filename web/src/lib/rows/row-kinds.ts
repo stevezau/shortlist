@@ -612,6 +612,9 @@ export const PICK_ORDER_LABELS: Record<CollectionInput["pick_order"], string> = 
   rotate: "Taking turns",
 };
 
+/** "Best match" on an AI agent row, whose list arrives in the order the AI chose. */
+export const AI_ORDER_LABEL = "The AI’s order";
+
 export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
   shortlist: "Shortlist",
   plex: "Plex",
