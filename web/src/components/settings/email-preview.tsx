@@ -21,24 +21,42 @@ import { dayTime, midSentence } from "@/lib/when";
 /** How wide the preview draws the email. */
 type Width = "computer" | "phone";
 
+const TALLEST_PX = 20_000;
+
 /** The email itself, drawn by the same code that sends it. It runs no script and takes no click or key. */
 function EmailFrame({ html, title }: { html: string; title: string }) {
-  const [height, setHeight] = useState(0);
-  const watching = useRef<ResizeObserver | null>(null);
-  useEffect(() => () => watching.current?.disconnect(), []);
+  const watching = useRef<(() => void) | null>(null);
+  useEffect(() => () => watching.current?.(), []);
   // As tall as what it holds, which grows as its pictures arrive and as the page narrows.
   const fit = (frame: HTMLIFrameElement) => {
-    const page = frame.contentDocument?.documentElement;
-    const body = frame.contentDocument?.body;
-    if (!page || !body) return;
+    const box = frame.parentElement;
+    const doc = frame.contentDocument;
+    const page = doc?.documentElement;
+    const body = doc?.body;
+    if (!box || !doc || !page || !body) return;
     // A scroll bar of its own would take width from the email, which makes it taller than was measured.
     page.style.overflow = "hidden";
-    const measure = () => setHeight(Math.ceil(Math.max(page.getBoundingClientRect().height, body.scrollHeight)));
+    const measure = () => {
+      // Measured with the frame at no height: a template sized in viewport heights would otherwise grow with every
+      // height given to it. The card around it keeps its height meanwhile, so the page does not lose its scroll
+      // position.
+      box.style.height = `${box.offsetHeight}px`;
+      frame.style.height = "0px";
+      const height = Math.max(page.getBoundingClientRect().height, page.scrollHeight, body.scrollHeight);
+      frame.style.height = `${Math.min(Math.ceil(height), TALLEST_PX)}px`;
+      box.style.height = "";
+    };
     measure();
-    watching.current?.disconnect();
-    watching.current = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    watching.current?.observe(page);
-    watching.current?.observe(body);
+    watching.current?.();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(page);
+    observer?.observe(body);
+    // A page fixed to the frame's height does not resize when a picture loads inside it.
+    doc.addEventListener("load", measure, true);
+    watching.current = () => {
+      observer?.disconnect();
+      doc.removeEventListener("load", measure, true);
+    };
   };
   return (
     <iframe
@@ -48,7 +66,6 @@ function EmailFrame({ html, title }: { html: string; title: string }) {
       tabIndex={-1}
       scrolling="no"
       className="pointer-events-none block w-full border-0"
-      style={{ height }}
       onLoad={(event) => fit(event.currentTarget)}
     />
   );
@@ -159,7 +176,7 @@ export function Preview({
   leftOut: SetupStep | null;
 }) {
   const [width, setWidth] = useState<Width>("computer");
-  const { candidates, person, preview, choose, draft, email, problem, checking } = shown;
+  const { candidates, person, preview, choose, live, email, mistake, unfilled, checking } = shown;
   const test = useSendEmailDraft();
   // Spaces collapsed as the message's own header has them.
   const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
@@ -202,11 +219,17 @@ export function Preview({
         />
       </div>
       {preview.isLoading && <Skeleton className="h-64 w-full" />}
-      {problem &&
+      {unfilled && (
+        <p className="text-sm text-warning">
+          {person.name} gets the Standard email, because your template can’t be filled in for them:{" "}
+          {problemText(unfilled)}
+        </p>
+      )}
+      {mistake &&
         (email ? (
           <p className="text-sm text-warning">This is from before the mistake in your template.</p>
         ) : (
-          <p className="text-sm text-destructive-text">{problemText(problem)}</p>
+          <p className="text-sm text-destructive-text">{problemText(mistake)}</p>
         ))}
       {email && held && held.ask + held.ready > 0 && (
         <PreviewCard preview={email} sender={sender} address={status.connected_as} width={width} />
@@ -228,8 +251,8 @@ export function Preview({
           variant="outline"
           size="sm"
           loading={test.isPending}
-          disabled={!status.connected_as || problem !== null || checking}
-          onClick={() => test.mutate({ userId: person.user_id, draft })}
+          disabled={!status.connected_as || mistake !== null || checking}
+          onClick={() => test.mutate({ userId: person.user_id, draft: live })}
         >
           Send this to me
         </Button>

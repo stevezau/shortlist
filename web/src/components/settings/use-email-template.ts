@@ -30,6 +30,9 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
   const wantsStarter = useRef(false);
 
   const starter = info.data?.starter;
+  // The last starter the box has held. The server's own moves with the saved colours.
+  const [filled, setFilled] = useState<string | null>(null);
+  if (starter !== undefined && form.template === starter && filled !== starter) setFilled(starter);
   useEffect(() => {
     if (!wantsStarter.current || starter === undefined) return;
     wantsStarter.current = false;
@@ -58,6 +61,7 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
     setChange,
     answer,
     snapshots,
+    filled,
     choose: (mode: Form["templateMode"]) => {
       if (mode === "own" && !form.template) wantsStarter.current = true;
       set("templateMode", mode);

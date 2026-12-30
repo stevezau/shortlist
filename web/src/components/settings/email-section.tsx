@@ -87,13 +87,14 @@ export function EmailSection({ settings }: { settings: Settings }) {
     setForm((current) => ({ ...current, [key]: value }));
   };
   const template = useEmailTemplate(form, set, showing);
-  // Only the owner's own template can hold a save back.
-  const blocked = shown.problem !== null || shown.checking;
   const patch = changes(form, saved);
+  // Only a save that sends the owner's template, or switches to it, waits on the template.
+  const sendsTemplate = "email.template" in patch || "email.template_mode" in patch;
+  const blocked = sendsTemplate && (shown.mistake !== null || shown.checking);
   const unsaved = Object.keys(patch).length;
   const dirty = unsaved > 0;
   // A template written and then left behind the Standard look is not saved, though nothing here can save it.
-  const draftLeft = form.template !== saved.template && form.template !== template.info.data?.starter;
+  const draftLeft = form.template !== saved.template && form.template !== template.filled;
   useReportUnsaved(dirty || draftLeft);
   // Disconnecting switches the email off on the server, so the form must not still show it on.
   const switchedOff = () => {
@@ -118,7 +119,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
         // The server trims addresses copied from the browser's address bar.
         const { publicUrl, overseerrUrl } = formFrom(stored);
         // A template left out of the save, behind the Standard look, is still unsaved.
-        const sentTemplate = form.templateMode === "own" ? form.template : saved.template;
+        const sentTemplate = "email.template" in patch ? form.template : saved.template;
         setSavedForm({ ...form, publicUrl, overseerrUrl, template: sentTemplate });
         setForm((current) => ({
           ...current,
@@ -225,7 +226,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
                       settings={settings}
                       form={form}
                       template={template}
-                      problem={shown.problem}
+                      problem={shown.mistake}
+                      stopLineAdded={shown.preview.data?.stop_line_added ?? false}
                     />
                   }
                 />
@@ -266,7 +268,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
           {dirty && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <p role="status" className="flex-1 basis-32 text-sm text-muted-foreground">
-                {shown.problem
+                {sendsTemplate && shown.mistake
                   ? "Fix the template before you save."
                   : `${unsaved} ${unsaved === 1 ? "change" : "changes"} not saved`}
               </p>

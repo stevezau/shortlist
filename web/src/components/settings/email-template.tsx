@@ -203,11 +203,14 @@ export function EmailTemplate({
   form,
   template,
   problem,
+  stopLineAdded,
 }: {
   settings: Settings;
   form: Form;
   template: EmailTemplateState;
   problem: EmailTemplateProblem | null;
+  /** The server put its own stop link at the end of the email, as the template has none. */
+  stopLineAdded: boolean;
 }) {
   const [open, setOpen] = useState<"values" | "versions" | null>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -239,7 +242,6 @@ export function EmailTemplate({
     box.scrollTop = Math.max(0, (line - 4) * EDITOR_LINE_PX);
     box.scrollLeft = 0;
   };
-  const noStopLink = Boolean(form.publicUrl.trim()) && Boolean(form.template) && !form.template.includes("stop_link");
 
   return (
     <div className="min-w-0 space-y-5 p-4 sm:px-5">
@@ -315,7 +317,7 @@ export function EmailTemplate({
               {problem.message}
             </p>
           ) : (
-            noStopLink && (
+            stopLineAdded && (
               <p className="text-muted-foreground">The template has no stop link, so Shortlist adds one at the end.</p>
             )
           )}

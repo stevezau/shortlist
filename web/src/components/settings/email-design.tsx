@@ -206,14 +206,14 @@ export function EmailDesign({
   set,
   imageVersion,
   onImageChanged,
-  onMode = (mode) => set("templateMode", mode),
+  onMode,
   own,
 }: {
   form: Form;
   set: SetField;
   imageVersion: string | null;
   onImageChanged: () => void;
-  onMode?: (mode: Form["templateMode"]) => void;
+  onMode: (mode: Form["templateMode"]) => void;
   /** The template's editor, shown while the owner's own template is chosen. */
   own?: ReactNode;
 }) {

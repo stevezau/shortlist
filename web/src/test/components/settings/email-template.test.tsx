@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,8 @@ const getEmailTemplate = vi.fn();
 const askEmailTemplate = vi.fn();
 const sendEmailDraft = vi.fn();
 const putSettings = vi.fn();
+const ALEX = { user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com" };
+let listed = [ALEX];
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
@@ -33,7 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
           provider: "other",
           connected_as: "movies@example.com",
           providers: [{ id: "other", name: "Other", how: "manual", password_url: null }],
-          people: [{ user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com" }],
+          people: listed,
           image_version: null,
         }),
       getEmailPreview: (userId: number, draft: EmailDraft) => getEmailPreview(userId, draft),
@@ -51,19 +53,28 @@ const READY = { "requests.enabled": true, "requests.watchlist_mode": "wait" };
 const AI = { ...READY, "curator.provider": "openai" };
 const OWN = { ...AI, "email.template_mode": "own", "email.template": STARTER };
 
-/** As the server: a template holding "BROKEN" has a mistake on line 2, and draws nothing. */
+/**
+ * As the server: a template holding "BROKEN" has a mistake on line 2, and draws nothing. One holding "UNFILLED" can't
+ * be filled in for this person, who gets the Standard email.
+ */
 function built(draft: EmailDraft) {
   const broken = draft.template_mode === "own" && draft.template.includes("BROKEN");
+  const unfilled = draft.template_mode === "own" && draft.template.includes("UNFILLED");
   const email = withHtml({
     subject: "1 film you might want",
-    heading: draft.template_mode === "own" ? `Own ${draft.template.replace(/[<>]/g, "")}` : "Standard email",
+    heading: draft.template_mode === "own" && !unfilled ? `Own ${draft.template.replace(/[<>]/g, "")}` : "Standard email",
     titles: [{ title: "Aftersun", year: 2022 }],
     ready: [],
   });
   return {
     ...email,
     html: broken ? "" : email.html,
-    template_problem: broken ? { line: 2, message: "There is no “BROKEN”." } : null,
+    template_problem: broken
+      ? { line: 2, message: "There is no “BROKEN”.", refused: true }
+      : unfilled
+        ? { line: 12, message: "This title has no year.", refused: false }
+        : null,
+    stop_line_added: draft.template_mode === "own" && !broken && !draft.template.includes("stop_link"),
   };
 }
 
@@ -103,7 +114,12 @@ const typeInto = async (text: string) => {
   await userEvent.paste(text);
 };
 
+const sendButton = () => screen.getByRole("button", { name: "Send this to me" });
+const choose = (design: "Standard" | "Own template") =>
+  userEvent.click(screen.getByRole("radio", { name: new RegExp(design) }));
+
 beforeEach(() => {
+  listed = [ALEX];
   getEmailPreview.mockReset().mockImplementation((_id: number, draft: EmailDraft) => Promise.resolve(built(draft)));
   getEmailTemplate.mockReset().mockResolvedValue({
     starter: STARTER,
@@ -303,5 +319,152 @@ describe("Settings, Email, own template", () => {
 
     expect(editor()).toHaveValue(STARTER);
     expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["has a mistake", () => Promise.resolve(built({ template_mode: "own", template: "BROKEN" } as EmailDraft))],
+    ["is still being checked", () => new Promise(() => {})],
+  ])("saves a change that sends no template while the saved one %s", async (_why, answer) => {
+    getEmailPreview.mockImplementation(answer);
+    show({ ...OWN, "email.enabled": true });
+
+    await userEvent.click(await screen.findByRole("switch", { name: "Send people the email" }));
+
+    expect(save()).toBeEnabled();
+    expect(screen.queryByText("Fix the template before you save.")).not.toBeInTheDocument();
+    await userEvent.click(save());
+    expect(putSettings).toHaveBeenCalledWith({ "email.enabled": false });
+  });
+
+  it("says who gets the Standard email when the template can't be filled in for them, and holds nothing back", async () => {
+    await openOwn();
+
+    await typeInto("UNFILLED");
+
+    expect(
+      await screen.findByText(
+        "Alex gets the Standard email, because your template can’t be filled in for them: Line 12: This title has no year.",
+      ),
+    ).toBeVisible();
+    await emailShows("Standard email");
+    expect(save()).toBeEnabled();
+    expect(sendButton()).toBeEnabled();
+    expect(screen.queryByText("Fix the template before you save.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Line 12" })).not.toBeInTheDocument();
+    expect(document.querySelector("pre b")).toBeNull();
+  });
+
+  it("does not offer the Standard email as the template's last good one", async () => {
+    show({ ...AI, "email.template": "BROKEN" });
+    await openTab("Look");
+    await emailShows("Standard email");
+
+    await choose("Own template");
+
+    expect(await screen.findByText("Line 2: There is no “BROKEN”.", { selector: "p.text-sm" })).toBeVisible();
+    expect(screen.queryByTitle(/^The email: /)).not.toBeInTheDocument();
+  });
+
+  it("forgets the last good email when the person changes", async () => {
+    listed = [ALEX, { ...ALEX, user_id: 2, name: "Sam" }];
+    await openOwn();
+    await emailShows("Own p{{ headline }}/p");
+    await typeInto("BROKEN");
+    expect(await screen.findByText("This is from before the mistake in your template.")).toBeVisible();
+    const person = screen.getByRole("combobox", { name: "Preview for" });
+
+    await userEvent.selectOptions(person, "2");
+    await waitFor(() => expect(screen.queryByTitle(/^The email: /)).not.toBeInTheDocument());
+    await userEvent.selectOptions(person, "1");
+
+    expect(screen.queryByTitle(/^The email: /)).not.toBeInTheDocument();
+  });
+
+  it("holds Save and the test email until the template has been checked", async () => {
+    await openOwn();
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    let answer: () => void = () => {};
+    getEmailPreview.mockImplementation(
+      (_id: number, draft: EmailDraft) => new Promise((resolve) => (answer = () => resolve(built(draft)))),
+    );
+    const asked = getEmailPreview.mock.calls.length;
+
+    await typeInto("x");
+
+    expect(save()).toBeDisabled();
+    expect(sendButton()).toBeDisabled();
+    await waitFor(() => expect(getEmailPreview.mock.calls.length).toBeGreaterThan(asked));
+    expect(save()).toBeDisabled();
+    expect(sendButton()).toBeDisabled();
+    answer();
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(sendButton()).toBeEnabled();
+  });
+
+  it("sends the words as they stand, before the preview has caught up", async () => {
+    show();
+    await openTab("Words");
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Subject" }), "Friday");
+    await userEvent.click(sendButton());
+
+    expect(sendEmailDraft).toHaveBeenCalledWith(1, expect.objectContaining({ subject: "Friday" }));
+  });
+
+  it("asks the AI about the template as edited, with the words typed", async () => {
+    await openOwn();
+    await typeInto("x");
+
+    await askFor("Blue headings");
+
+    expect(askEmailTemplate).toHaveBeenCalledWith({ template: `${STARTER}x`, change: "Blue headings" });
+  });
+
+  it("drops the AI's answer when the changes were discarded while it worked", async () => {
+    let answer: (value: unknown) => void = () => {};
+    askEmailTemplate.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await openOwn();
+    await typeInto("x");
+    await askFor("Blue headings");
+
+    await press("Discard");
+    await act(async () => answer({ template: "<h1>blue</h1>", said: "Made the headings blue." }));
+
+    expect(editor()).toHaveValue(STARTER);
+    expect(screen.queryByText("Made the headings blue.")).not.toBeInTheDocument();
+  });
+
+  it("does not warn about an untouched starter after the server's starter has moved on", async () => {
+    let unsaved = false;
+    show(AI, (_id, held) => (unsaved = held));
+    await openTab("Look");
+    await choose("Own template");
+    await waitFor(() => expect(editor()).toHaveValue(STARTER));
+    await choose("Standard");
+    getEmailTemplate.mockResolvedValue({ starter: "<p>new colours</p>", values: [], title_values: [], versions: [] });
+    await press("Dark");
+    await userEvent.click(save());
+    const reads = getEmailTemplate.mock.calls.length;
+    await choose("Own template");
+    await waitFor(() => expect(getEmailTemplate.mock.calls.length).toBeGreaterThan(reads));
+
+    await choose("Standard");
+
+    await waitFor(() => expect(unsaved).toBe(false));
+  });
+
+  it("says Shortlist adds a stop link only when the server did", async () => {
+    getEmailPreview.mockImplementation((_id: number, draft: EmailDraft) =>
+      Promise.resolve({ ...built(draft), stop_line_added: draft.template.includes("x") }),
+    );
+    await openOwn();
+    const words = "The template has no stop link, so Shortlist adds one at the end.";
+    await emailShows("Own p{{ headline }}/p");
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+
+    await typeInto("x stop_link");
+
+    expect(await screen.findByText(words)).toBeVisible();
   });
 });
