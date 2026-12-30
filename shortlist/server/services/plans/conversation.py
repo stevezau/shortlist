@@ -32,7 +32,7 @@ _BUSY_S = 90.0
 _TOGETHER_S = 0.3
 
 #: Waiting does not fix this one, unlike a limit.
-_OUT_OF_CREDITS = re.compile(r"out of credits|spending.?limit", re.IGNORECASE)
+_OUT_OF_CREDITS = re.compile(r"out of credits", re.IGNORECASE)
 _LIMIT = re.compile(
     r"usage limit|rate.?limit|limit (?:was |has been )?reached|hit your|quota|too many requests|\b429\b|out of .{0,20}"
     r"(?:credit|usage|request)|exceeded",
