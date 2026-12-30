@@ -587,6 +587,20 @@ describe("PlanPanel: signed in", () => {
     expect(screen.queryByRole("alert") !== null).toBe(!result.ok);
   });
 
+  it("forgets how the test went once another model is picked", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude") });
+    api.testPlan.mockResolvedValue({ ok: true, message: "Claude answered." });
+    api.savePlan.mockResolvedValue(plans({ plan: plan("claude", { model: "model-a" }) }));
+    renderWithProviders(<PlanPanel />);
+    await user.click(await screen.findByRole("button", { name: "Test" }));
+    await screen.findByText("Claude answered.");
+
+    await user.selectOptions(await modelBox(), "model-a");
+
+    expect(screen.queryByText("Claude answered.")).not.toBeInTheDocument();
+  });
+
   it("offers a plan that isn't in use, and takes it on with one press", async () => {
     const user = userEvent.setup();
     serve({ plan: plan("claude", { in_use: false }) });

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -84,8 +85,8 @@ def test_a_plan_makes_one_persons_list_without_being_asked(state, monkeypatch, t
     assert scripted.seen
 
 
-def test_a_run_with_a_plan_and_exa_asks_the_plan(state, monkeypatch, mock_tmdb):
-    _switched(state, monkeypatch)
+def _build(state, monkeypatch) -> SimpleNamespace:
+    """What a dry run is given, with no Plex behind it."""
     for key, value in {
         "plex.url": "http://plex.invalid",
         "plex.token": "tok",
@@ -99,7 +100,12 @@ def test_a_run_with_a_plan_and_exa_asks_the_plan(state, monkeypatch, mock_tmdb):
     monkeypatch.setattr(context_builder, "_refuse_a_different_server", lambda session, machine_id: None)
     monkeypatch.setattr(context_builder, "EngineContext", lambda **kw: SimpleNamespace(**kw))
     builder = context_builder.ContextBuilder(state.sessions, state.secrets, EventBus(), app_state=lambda: state)
-    ctx = builder.build(dry_run=True)
+    return builder.build(dry_run=True)
+
+
+def test_a_run_with_a_plan_and_exa_asks_the_plan(state, monkeypatch, mock_tmdb):
+    _switched(state, monkeypatch)
+    ctx = _build(state, monkeypatch)
     asked: list[str] = []
     monkeypatch.setattr(ChatGPTCurator, "complete", lambda _self, system, user, **_: asked.append(user) or "[]")
 
@@ -117,6 +123,19 @@ def test_a_run_with_a_plan_and_exa_asks_the_plan(state, monkeypatch, mock_tmdb):
     assert asked
 
 
+def test_a_run_waits_only_minutes_for_a_busy_plan_since_it_holds_up_every_plex_write(state, monkeypatch, fake):
+    fake.install(connection.place_of(state, PROGRAMS["claude"]))
+    connection.save(state, Connection("claude", "o@example.com"))
+    chatgpt_support.put(state, "curator.provider", "plan")
+    waits: list[float] = []
+    monkeypatch.setattr(plan_module, "ProgramCurator", lambda *_a, wait_s, **_k: waits.append(wait_s) or MagicMock())
+
+    _build(state, monkeypatch)
+    context_builder.saved_curator(state)
+
+    assert waits == [300.0, 3600.0]
+
+
 def test_a_program_plan_at_its_limit_is_not_started_again_in_the_same_run(state, fake):
     program = PROGRAMS["claude"]
     place = connection.place_of(state, program)
@@ -130,6 +149,44 @@ def test_a_program_plan_at_its_limit_is_not_started_again_in_the_same_run(state,
 
     assert len(fake.runs()) == 1
     assert "reached a limit" in client.stopped
+
+
+def test_a_program_plan_that_keeps_failing_is_given_up_on(state, fake):
+    program = PROGRAMS["claude"]
+    place = connection.place_of(state, program)
+    fake.install(place)
+    client = ProgramCurator(program, place, "")
+
+    refused = "FAIL refused"
+    # The answer in between starts the count again.
+    for how in (refused, refused, "", refused, refused, refused):
+        assert not client.stopped
+        fake.steer(run=how)
+        with pytest.raises(PlanError) if how else nullcontext():
+            client.complete("s", "u")
+    with pytest.raises(PlanStopped, match="refused the request"):
+        client.complete("s", "u")
+
+    assert len(fake.runs()) == 6
+
+
+@pytest.mark.parametrize("change", ["another AI", "signed out"])
+def test_a_run_stops_sending_to_chatgpt_once_the_owner_changes_the_ai(state, monkeypatch, change):
+    chatgpt_support.connect(state)
+    forced: list[bool] = []
+    monkeypatch.setattr(tokens, "access_token", lambda _state, force: forced.append(force) or "made-up-token")
+    client = context_builder.saved_curator(state)
+    before = client._token(True)
+
+    if change == "another AI":
+        _old_provider(state)
+    else:
+        chatgpt_support.put(state, tokens.CONNECTION_KEY, "")
+
+    assert before == "made-up-token"
+    with pytest.raises(PlanStopped, match="You changed the AI"):
+        client._token(False)
+    assert forced == [True]
 
 
 def test_an_ended_sign_in_makes_every_call_of_a_run_fail_with_the_reason():

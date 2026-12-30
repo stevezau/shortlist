@@ -131,3 +131,24 @@ def test_asking_again_on_the_thread_that_has_the_turn_fails_at_once(clock):
 
     held.release()
     take_turn(PROGRAM).release()
+
+
+def test_background_work_gives_up_sooner_when_it_says_so(clock):
+    held = take_turn(PROGRAM)
+    caller = Caller([], "run", background=True, wait_s=300.0)
+    wait_until(lambda: _waiting() == 1)
+
+    clock.now += 299
+    caller.thread.join(timeout=0.2)
+    assert caller.thread.is_alive()
+    clock.now += 2
+
+    assert caller.done() == "Claude is busy with another request. Try again in a minute."
+    held.release()
+
+
+def test_nobody_gets_a_turn_while_the_server_shuts_down():
+    conversation.closing.set()
+
+    with pytest.raises(PlanError, match="busy"):
+        take_turn(PROGRAM)

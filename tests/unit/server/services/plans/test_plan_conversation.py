@@ -190,7 +190,7 @@ def test_a_program_nobody_comes_back_to_is_stopped(client, program, fake, monkey
 
 
 def test_a_second_request_waits_its_turn_and_then_says_busy(client, program, monkeypatch):
-    monkeypatch.setattr(conversation, "_QUEUED_S", 0.05)  # The client is background work.
+    monkeypatch.setattr(client, "_wait_s", 0.05)  # The client is background work.
     held = client.converse("You are a test.", [UserText("Build a row.")], TOOLS)
     started = time.monotonic()
     said: list[str] = []

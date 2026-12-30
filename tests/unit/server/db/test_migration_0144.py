@@ -81,3 +81,20 @@ def test_going_back_leaves_no_provider_in_place_of_the_plan(tmp_path):
     command.downgrade(alembic_config(tmp_path), "0143")
 
     assert _settings(tmp_path)["curator.provider"] == "none"
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"chatgpt.connection": "ciphertext", "chatgpt.consent": {"undecided": True}},
+        {"plans.program": {"id": "claude", "undecided": True}},
+    ],
+    ids=["chatgpt", "claude"],
+)
+def test_an_undecided_sign_in_is_not_made_the_ai_by_going_back_and_forward(tmp_path, plan):
+    _upgraded(tmp_path, plan)
+
+    command.downgrade(alembic_config(tmp_path), "0143")
+    run_migrations(tmp_path)
+
+    assert _settings(tmp_path).get("curator.provider", "none") == "none"

@@ -16,6 +16,7 @@ const { putSettings, resetSettings, testConnection, getRuns, getCuratorModels, f
     signOutOfPlan: vi.fn(),
     startPlanSignIn: vi.fn(),
     getPlanModels: vi.fn(),
+    savePlan: vi.fn(),
   },
   getCuratorModels: vi.fn((_body: unknown) => Promise.resolve({ provider: "openai_compatible", models: [] as string[] })),
   finishOpenRouter: vi.fn((_code: string) => Promise.resolve({ ok: true, message: "ok" })),
@@ -196,6 +197,34 @@ describe("ConnectionsSection", () => {
     expect(aiCard().getByRole("heading", { name: "AI" })).toHaveFocus();
   });
 
+  it("says that a key from another provider replaces the one in use", async () => {
+    renderSection(openAi);
+    await change();
+    expect(aiCard().queryByText(/This replaces/)).not.toBeInTheDocument();
+
+    await provider("Claude");
+
+    expect(aiCard().getByText("This replaces OpenAI.")).toBeInTheDocument();
+  });
+
+  it("closes once a new key is saved, though the owner typed while it was being saved", async () => {
+    let finishSaving = () => {};
+    putSettings.mockImplementationOnce(() => new Promise((done) => (finishSaving = () => done({}))));
+    renderSection(openAi);
+    await change();
+    await userEvent.click(keyBox("OpenAI"));
+    await userEvent.paste("sk-new");
+    await waitFor(() => expect(putSettings).toHaveBeenCalled());
+
+    await userEvent.type(keyBox("OpenAI"), "x");
+    await act(async () => finishSaving());
+
+    await waitFor(() =>
+      expect(aiCard().queryByRole("group", { name: "Which AI to connect" })).not.toBeInTheDocument(),
+    );
+    expect(aiCard().getByText("OpenAI, connected")).toBeInTheDocument();
+  });
+
   it("returns focus to Change after Cancel", async () => {
     renderSection(openAi);
     await change();
@@ -211,6 +240,7 @@ describe("ConnectionsSection", () => {
     renderSection({ "curator.provider": "plan" });
 
     expect(await aiCard().findByRole("alert")).toHaveTextContent("Claude signed you out, so AI features have stopped.");
+    expect(aiCard().getByText("Claude plan, signed out")).toBeInTheDocument();
     await userEvent.click(aiCard().getByRole("button", { name: "Sign in again" }));
 
     expect(picker().getByRole("radio", { name: "AI plan" })).toBeChecked();
@@ -231,6 +261,36 @@ describe("ConnectionsSection", () => {
 
     expect(await aiCard().findByText("Claude answered.")).toBeInTheDocument();
     expect(testConnection).not.toHaveBeenCalledWith("llm");
+  });
+
+  it("forgets a plan's test result once its model changes", async () => {
+    plans.getPlans.mockResolvedValue(signedIn(true));
+    plans.getPlanModels.mockResolvedValue([{ id: "opus", name: "Opus" }]);
+    plans.savePlan.mockResolvedValue({ ...signedIn(true), plan: { ...signedIn(true).plan, model: "opus" } });
+    renderSection({ "curator.provider": "plan" });
+    await userEvent.click(await aiCard().findByRole("button", { name: "Test" }));
+    await aiCard().findByText("Claude answered.");
+
+    await aiCard().findByRole("option", { name: "Opus" });
+    await userEvent.selectOptions(aiCard().getByRole("combobox", { name: "Model" }), "opus");
+
+    await waitFor(() => expect(aiCard().queryByText("Claude answered.")).not.toBeInTheDocument());
+    expect(plans.testPlan).toHaveBeenCalledOnce();
+  });
+
+  it("forgets a plan's test result once it is signed in to again", async () => {
+    plans.getPlans.mockResolvedValue(signedIn(true));
+    plans.testPlan.mockResolvedValue({ ok: false, message: "Claude didn’t accept the sign-in." });
+    const { client } = renderSection({ "curator.provider": "plan" });
+    await userEvent.click(await aiCard().findByRole("button", { name: "Test" }));
+    await aiCard().findByText("Claude didn’t accept the sign-in.");
+
+    const done = { id: "claude", phase: "done", percent: 0, url: "", code: "", message: "" };
+    plans.getPlans.mockResolvedValue({ ...signedIn(true), sign_in: done });
+    await act(() => client.refetchQueries());
+
+    await waitFor(() => expect(aiCard().queryByText("Claude didn’t accept the sign-in.")).not.toBeInTheDocument());
+    expect(aiCard().getByText("Claude plan, connected")).toBeInTheDocument();
   });
 
   it("asks before removing a plan in use, then signs out of it", async () => {

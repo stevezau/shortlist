@@ -159,6 +159,16 @@ def test_a_list_that_could_not_be_made_builds_nothing(client: TestClient, agent,
     builds.assert_not_awaited()
 
 
+def test_a_list_made_now_goes_ahead_of_background_work(client: TestClient, agent, builds, monkeypatch):
+    asked: list[dict] = []
+    stand_in = lists.deps_from
+    monkeypatch.setattr(lists, "deps_from", lambda state, **how: asked.append(how) or stand_in(state, **how))
+
+    client.post(f"/api/collections/{create(client)['id']}/agent-runs")
+
+    assert asked == [{"owner": True}]
+
+
 @pytest.mark.parametrize(("dry_run", "made"), [(False, ["owner"]), (True, [])])
 def test_run_now_on_a_row_with_no_list_makes_one_first(client: TestClient, agent, dry_run, made):
     row = create(client)

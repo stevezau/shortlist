@@ -113,10 +113,10 @@ def plan_curator(
         if not plan.connected:
             raise PlanError(SIGN_IN_AGAIN)
 
-        def token() -> str:
+        def token(force: bool) -> str:
             if not still_wanted():
                 raise PlanStopped("You changed the AI while this was going, so the rest was not sent to ChatGPT.")
-            return tokens.access_token(state)
+            return tokens.access_token(state, force)
 
         return ChatGPTCurator(token, plan.model)
     program = PROGRAMS[plan.id]

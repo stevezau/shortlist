@@ -179,7 +179,10 @@ function Connected({
             id={modelId}
             value={plan.model}
             disabled={save.isPending}
-            onChange={(event) => save.mutate({ model: event.target.value })}
+            onChange={(event) => {
+              test.reset(); // Another model may answer differently.
+              save.mutate({ model: event.target.value });
+            }}
           >
             <option value="">Sensible default</option>
             {gone && <option value={plan.model}>{plan.model}</option>}
