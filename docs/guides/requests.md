@@ -477,35 +477,31 @@ one out:
 
 Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
 
-**Movies or shows** chooses what it holds: **Movies**, **Shows** or **Both**. With **Both**, each kind of title above
-holds at least one movie and one show when you chose two or more and the person has one of each: the last place goes
-to their best title of the other kind.
+The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
+person's email.
 
-1. Open **Settings → Requests → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month, and at what **Time**), who gets it and how
-   many titles of each kind it holds. **Custom** takes a schedule of your own, like "tuesdays at 7pm" or a cron. It goes
-   once a week at most.
-3. For titles to request, turn on **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
+1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
+   from.
+2. On **Sending**, choose **Who gets it** and **When**: **Every week**, **Every 2 weeks** or **First of the month**, at
+   the **Time** you set. **Custom** takes a schedule of your own, like "tuesdays at 7pm" or a cron. It goes once a
+   week at most.
+3. On **What's in it**, [choose the titles](#choose-whats-in-it). For titles to request, turn on
+   **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
    [**Watchlist requests**](#titles-from-plex-watchlists). **Overseerr** needs the **Web address of Overseerr** (or
    Jellyseerr or Seerr) that people can open away from your home.
-4. Under **Change the wording** you can write your own **Subject** and **Headline**, put **Your message** at the top
-   and a **Closing line** under the titles, change **How to watch** (the words above titles ready to watch), and change **How to ask**: how to request a title and what happens then,
-   including whether it is approved first. **Inbox line** is what an inbox shows after the subject. In the subject, the
-   inbox line and the headline you can use `{user}` (each person's name), `{title}` (their first pick), `{titles}`
-   (their picks, like "Heat, Alien and 3 more"), `{date}` (the day it is sent, like Jan 8) and `{month}` (January).
-   Put `{date}` or `{title}` in the subject so that it changes with each email: Gmail can join emails with one subject
-   and hide the end of the later ones.
-   Turn off **Use standard words for empty boxes** to leave out the opening line that counts the titles, and the
-   lines for **How to watch** and **How to ask** while their boxes are empty.
-5. Under **Change the design** you can [choose how it looks](#change-how-the-email-looks).
-6. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page
-   under **Users**, or your Plex account's if that is empty. A part with nothing for you yet shows a sample title.
-7. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
+4. Change the [words](#write-your-own-words) and [the look](#change-how-the-email-looks) if you like.
+5. Press **Save email**, then **Send a test to me** on **Sending**. It goes to your own address: the **Email address**
+   on your page under **Users**, or your Plex account's if that is empty. A part with nothing for you yet shows a
+   sample title.
+6. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
    list under **Who gets it**.
 
+**Skip people who have gone quiet**, on **Sending**, leaves out anyone who has watched nothing since the day of their
+last email. It is off until you turn it on.
+
 To send one at any other time, press **Send now…**, tick who gets it and confirm. It goes even while **Send people the
-email** is off, but never to someone who pressed **Stop these emails**. It changes nothing about the schedule:
-the next one still goes.
+email** is off and to people who have gone quiet, but never to someone who pressed **Stop these emails**. It changes
+nothing about the schedule: the next one still goes.
 
 If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
 **Run rows now** starts one.
@@ -544,7 +540,7 @@ turns the email off.
 What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
-- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
+- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
 - Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
@@ -554,72 +550,70 @@ What to know:
 - If there is nothing of one kind, that part is left out. If there is nothing at all, no email goes. In safe mode nothing is sent.
 - Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
 
-### Change how the email looks
+### Choose what's in it
 
-Under **Settings → Requests → Email → Change the design**:
+On the **What's in it** tab:
 
-- **Style** is **Light** or **Dark**.
-- **Button colour** changes the main button. **Request button colour** changes the button on a title to request.
-  Left standard, that button is grey beside titles ready to watch, and the main colour on its own.
-- **Link each title to IMDb** shows or leaves out **More on IMDb**.
-- **Say what each title is about** adds a sentence or two about each title, from your library or from TMDB. A
-  title with no such text goes without. The email is then set closer: a bigger poster, smaller words and buttons,
-  and each of its two parts in a panel. On a phone the sentence and the button go under the poster.
-- **Label movies and shows** puts **Movie** or **Show** beside each title's genres, in an email that holds both.
-- **Image** adds a banner or a logo. **Full width** puts it across the top, 560 pixels wide. **Left**, **Centre** and
-  **Right** show it as a logo above the headline, at most 240 pixels wide and 80 high. It travels inside each email,
-  so it works even when Shortlist can't be opened from outside your home.
+- **Titles ready to watch** and **Titles to request** set the most of each.
+- **Movies or shows** is **Both**, **Movies** or **Shows**.
+- **At least one of each**, with **Both**, swaps the last title when a part would be all movies or all shows. It needs
+  two or more titles in that part, and is off until you turn it on.
+- **What it's about** adds a sentence or two about each title, from your library or from TMDB. A title with no such
+  text, or whose text holds a link, goes without. The email is then set closer: a bigger poster, smaller words and
+  buttons, and each of its two parts in a panel.
+- **Why it was picked** and **Genres** show under each title. Both are on until you turn them off.
+- **Movie or Show label** marks each title, in an email that holds both.
+- **Link to IMDb** shows or leaves out **More on IMDb**.
 
-### Format your own words
+### Write your own words
 
-The buttons above **Your message**, **How to watch**, **How to ask** and **Closing line** format the words you select. **Align** puts the lines you select on the left, in the centre, on the right or out to both edges. You can also type
-the marks. Inside a line:
+On the **Words** tab you can set the **Sender name**, **Subject**, **Inbox line** (what an inbox shows after the
+subject), **Headline**, **Your message**, **How to watch**, **How to ask** and **Closing line**. Titles ready to watch
+and titles to request each have a **Section title** and a **Button**, up to 60 characters. A section title you write
+shows even when the email has only one part.
+
+These names work in the subject, inbox line, headline and every message box:
+
+| You type | Each person sees |
+| --- | --- |
+| `{user}` | their name |
+| `{title}` | their first pick |
+| `{titles}` | their picks, like "Heat, Alien and 3 more" |
+| `{date}` | the day it is sent, like Jan 8 |
+| `{month}` | the month, like January |
+
+Put `{date}` or `{title}` in the subject so that it changes with each email: Gmail can join emails with one subject and
+hide the end of the later ones.
+
+Turn off **Use standard words for empty boxes** to leave out the opening line that counts the titles, and the lines for
+**How to watch** and **How to ask** while their boxes are empty.
+
+The buttons above **Your message**, **How to watch**, **How to ask** and **Closing line** format the words you select.
+You can also type the marks:
 
 | You type | The email shows |
 | --- | --- |
 | `**new this week**` | bold |
 | `*slowly*` | italic |
 | `[our page](https://example.com)` | a link that says "our page" |
-| `https://example.com` | a link |
+| `- ` at the start of a line | a list item |
+| `# ` at the start of a line | a heading |
+| a line of only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons |
 
-A whole line:
+Each line you type is its own paragraph. Anything else stays as you typed it, and nothing you type is read as HTML.
 
-| You type | The email shows |
-| --- | --- |
-| `- ` at the start | a list item |
-| `## ` at the start | a heading |
-| `> ` at the start | a highlight box. Lines in a row share one box |
-| `---` | a divider |
-| `-> words <-` | the line centred. It works for a paragraph, a heading, buttons and a picture |
-| `-> words ->` | the line on the right, for the same four |
-| `<- words ->` | a paragraph whose lines reach both edges. A heading, buttons or a picture stay on the left |
-| only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons. The first of a row is in your button colour and the rest are outlines; in the **Closing line** all are outlines |
-| `![what it shows](https://example.com/sea.jpg)` | a picture. Two or three on one line sit side by side |
-| `[![what it shows](https://example.com/sea.jpg)](https://example.com)` | a picture that opens a page |
+### Change how the email looks
 
-A picture needs an `https` address that opens from outside your home, because each person's mail app fetches it.
-Shortlist never downloads it.
+On the **Look** tab:
 
-Lines written with `|` make a table of up to four columns:
-
-```text
-| Night | Film |
-| --- | --- |
-| Friday | **Heat** |
-```
-
-A line in a cell that holds only links is buttons, as outside a table. Colons in the `| --- |` line place a
-column: `:---:` centres it and `---:` puts it on the right.
-
-Leave out the `| --- |` line and each cell becomes a tile, for a picture with a name and a line under it. `<br>`
-starts a new line inside a cell, and arrows place a line of it as they do outside a table:
-
-```text
-| ![Radio](https://example.com/radio.jpg)<br>**[Radio](https://example.com/radio)**<br>Music all day | ![Books](https://example.com/books.jpg)<br>**[Books](https://example.com/books)**<br>Something to read |
-```
-
-Each line you type is its own paragraph, and an empty line between two leaves room, up to three in a row. An empty line also ends a list, a box or a table, so two of them can follow each other. Anything else stays as you typed it, and nothing you type is read as HTML.
-The preview beside the settings is the email itself, so what you see there is what people get.
+- **Style** is **Light** or **Dark**.
+- **Watch button** and **Request button** set the two button colours. Left standard, the request button is grey beside
+  titles ready to watch, and the main colour on its own.
+- **Image** adds a banner or a logo, as JPG or PNG up to 8 MB. **Full width** puts it across the top. **Left**,
+  **Centre** and **Right** show it as a logo above the headline. It travels inside each email, so it works even when
+  Shortlist can't be opened from outside your home.
+- **Web address of this image** is for the same image online, as an `https` address. The email then links to it.
+  Replacing or removing the image clears it.
 
 ### Let people stop the emails themselves
 
