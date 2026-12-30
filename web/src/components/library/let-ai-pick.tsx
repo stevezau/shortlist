@@ -1,5 +1,5 @@
 import { ChevronRight, Sparkles } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
@@ -19,7 +18,6 @@ import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { personName } from "@/lib/people/user-names";
 import { useUsers } from "@/lib/queries";
 import {
-  AGENT_PROMPT_MAX,
   AGENT_PROMPT_MIN,
   agentScopePatch,
   type AgentTool,
@@ -61,8 +59,14 @@ function blocked(status: AgentStatus, person: User | undefined, gone: boolean): 
   return null;
 }
 
+/** The box's words are the request, and `onText` fills the box. */
+interface Asking {
+  text: string;
+  onText: (text: string) => void;
+}
+
 /** Ask for titles in your own words, watch what the AI looks up, and turn the answer into a row. */
-export function LetAiPick() {
+export function LetAiPick(box: Asking) {
   const status = useAgentStatus();
   return (
     <QueryBoundary query={status} skeleton={<Skeleton className="h-48 w-full" />}>
@@ -79,7 +83,7 @@ export function LetAiPick() {
             }
           />
         ) : (
-          <Picker status={ready} />
+          <Picker status={ready} {...box} />
         )
       }
     </QueryBoundary>
@@ -87,7 +91,7 @@ export function LetAiPick() {
 }
 
 /** The request, who it is for and the answer live in the address, so another page and a reload keep them. */
-function Picker({ status }: { status: AgentStatus }) {
+function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
   const navigate = useNavigate();
@@ -99,7 +103,6 @@ function Picker({ status }: { status: AgentStatus }) {
   const unknown = wanted !== null && person === undefined;
   const chosen = params.get("media");
   const media: Media = chosen === "movie" || chosen === "show" ? chosen : "both";
-  const [text, setText] = useState(params.get("ask") ?? "");
   const change = (values: Record<string, string | null>) =>
     setParams(
       (current) => {
@@ -116,7 +119,6 @@ function Picker({ status }: { status: AgentStatus }) {
   const { start, run, running, tried, runFailed, go, clear } = useAgentTry(Number(params.get("run")) || null, (id) =>
     change({ ask: request, run: String(id) }),
   );
-  const box = useId();
   const who = useId();
   const scope = person ? "person" : "everyone";
   const reason = blocked(status, person, unknown && everyone.data !== undefined);
@@ -142,13 +144,6 @@ function Picker({ status }: { status: AgentStatus }) {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Try out your AI</h2>
-        <p className="max-w-3xl text-sm text-muted-foreground">
-          A place to experiment. Ask for anything and watch how the AI finds it. Nothing goes on Plex. Like the answer?
-          Turn it into a row.
-        </p>
-      </div>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -156,39 +151,26 @@ function Picker({ status }: { status: AgentStatus }) {
           ask();
         }}
       >
-        <div className="space-y-2">
-          <Label htmlFor={box}>What are you looking for?</Label>
-          <Textarea
-            id={box}
-            rows={2}
-            maxLength={AGENT_PROMPT_MAX}
-            value={text}
-            className="min-h-16 bg-card text-base"
-            onChange={(event) => setText(event.target.value)}
-            // Kept for coming back, but never put in place of the request an answer was for.
-            onBlur={() => !running && !params.has("run") && change({ ask: request })}
-          />
-          {!running && !tried && (
-            <ul aria-label="Examples" className="flex flex-wrap gap-2">
-              {(person ? FOR_ONE : FOR_ANYONE).map((example) => (
-                <li key={example} className="min-w-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-auto min-h-8 whitespace-normal text-left font-normal"
-                    onClick={() => {
-                      setText(example);
-                      change({ ask: example });
-                    }}
-                  >
-                    {example}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {!request && !running && (
+          <ul aria-label="Examples" className="flex flex-wrap gap-2">
+            {(person ? FOR_ONE : FOR_ANYONE).map((example) => (
+              <li key={example} className="min-w-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-auto min-h-8 whitespace-normal text-left font-normal"
+                  onClick={() => {
+                    onText(example);
+                    change({ ask: example });
+                  }}
+                >
+                  {example}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
           <div className="flex items-center gap-3">
             <Label htmlFor={who}>Pick for</Label>

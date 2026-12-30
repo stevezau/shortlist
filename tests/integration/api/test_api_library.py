@@ -173,6 +173,19 @@ def test_alike_titles_of_one_the_library_holds(client: TestClient, monkeypatch):
     assert (gone.status_code, gone.json()["detail"]) == (409, "This title is not in your libraries any more.")
 
 
+def test_a_title_typed_by_its_name_answers_with_the_ones_like_it(client: TestClient, monkeypatch):
+    rain = _title(3, "Rain")
+    _hold(client, _title(1, "Harbour"), rain)
+    similar = SimpleNamespace(nearest=lambda to, **_: [rain], matching=lambda words, **_: [])
+    monkeypatch.setattr(type(client.app.state.run_service), "similar_titles", lambda self: similar)
+
+    found = client.get("/api/library/search", params={"words": "harbour"}).json()
+
+    assert ([t["title"] for t in found["alike"]], found["alike_to"]) == (["Rain"], {"title": "Harbour", "year": None})
+    other = client.get("/api/library/search", params={"words": "by the sea"}).json()
+    assert (other["alike"], other["alike_to"]) == ([], None)
+
+
 def test_a_blank_search_is_refused(client: TestClient):
     assert client.get("/api/library/search", params={"words": "   "}).status_code == 422
 

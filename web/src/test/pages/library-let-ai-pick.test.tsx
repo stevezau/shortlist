@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,7 +77,8 @@ function renderAt(at: string) {
   return router;
 }
 
-const box = () => screen.findByRole("textbox", { name: "What are you looking for?" });
+const box = () => screen.findByRole("searchbox", { name: "What are you looking for?" });
+const press = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
 const find = () => screen.getByRole("button", { name: "Find titles" });
 
 beforeEach(() => {
@@ -234,38 +235,89 @@ describe("Let AI pick on the Library page", () => {
   it("says why it could not start", async () => {
     api.tryAgentRow.mockRejectedValue(new ApiError(409, "Another try is still running. Wait for it to finish."));
     renderAt("/library?tab=ai&ask=Clever+thrillers");
-    await box();
-    await userEvent.click(find());
+    await press("Find titles");
 
     expect(await screen.findByText(/Another try is still running/)).toBeInTheDocument();
     expect(find()).toBeEnabled();
   });
 
-  it("keeps what was typed while looking at the search", async () => {
-    renderAt("/library?tab=ai");
+  it("takes the place of the filters and results, and sends nothing until Find titles", async () => {
+    renderAt("/library?q=heists");
+    await press("Let AI pick");
+
+    expect(await box()).toHaveValue("heists");
+    expect(screen.queryByRole("button", { name: /^Filters/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing in your library matches.")).not.toBeInTheDocument();
+    await userEvent.type(await box(), " gone wrong{Enter}");
+    expect(api.tryAgentRow).not.toHaveBeenCalled();
+    expect(find()).toBeEnabled();
+  });
+
+  it("offers examples for an empty box, and pressing one fills it", async () => {
+    renderAt("/library");
+    await press("Let AI pick");
+    await press("Short, funny films for a weeknight");
+
+    expect(await box()).toHaveValue("Short, funny films for a weeknight");
+    expect(screen.queryByRole("list", { name: "Examples" })).not.toBeInTheDocument();
+    expect(api.tryAgentRow).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the search with the words kept", async () => {
+    const router = renderAt("/library?tab=ai");
     await userEvent.type(await box(), "Quiet films for Sunday");
-    await userEvent.click(screen.getByRole("tab", { name: "Search" }));
-    await userEvent.click(await screen.findByRole("tab", { name: "Let AI pick" }));
+    await press("Back to search");
+
+    expect(screen.getByRole("searchbox")).toHaveValue("Quiet films for Sunday");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(new URLSearchParams(router.state.location.search).has("tab")).toBe(false);
+    await press("Let AI pick");
+    expect(await box()).toHaveValue("Quiet films for Sunday");
+  });
+
+  it("holds the request again when Back returns to Let AI pick after a search", async () => {
+    const router = renderAt("/library?tab=ai");
+    await userEvent.type(await box(), "Quiet films for Sunday");
+    await press("Search");
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).has("tab")).toBe(false));
+
+    await act(() => router.navigate(-1));
 
     expect(await box()).toHaveValue("Quiet films for Sunday");
   });
 
+  it("keeps the answer for the same words and drops it for others", async () => {
+    const router = renderAt("/library?tab=ai&ask=Clever+thrillers&run=5");
+    await screen.findByRole("heading", { name: "Clever Thrillers" });
+    await press("Back to search");
+    await press("Let AI pick");
+    expect(await screen.findByRole("heading", { name: "Clever Thrillers" })).toBeInTheDocument();
+
+    await press("Back to search");
+    await userEvent.clear(screen.getByRole("searchbox"));
+    await userEvent.type(screen.getByRole("searchbox"), "Quiet films for Sunday");
+    await press("Let AI pick");
+
+    expect(screen.queryByRole("heading", { name: "Clever Thrillers" })).not.toBeInTheDocument();
+    expect(new URLSearchParams(router.state.location.search).has("run")).toBe(false);
+  });
+
   it("starts from what was searched for", async () => {
     renderAt("/library?q=heists&genre=Crime&from=1995&media=movie");
-    await userEvent.click(await screen.findByRole("tab", { name: "Let AI pick" }));
+    await press("Let AI pick");
 
     expect(await box()).toHaveValue("heists, released 1995 or later, Crime");
     expect(screen.getByRole("button", { name: "Films" })).toHaveAttribute("aria-pressed", "true");
     expect(api.tryAgentRow).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole("tab", { name: "Search" }));
-    const search = await screen.findByRole("searchbox");
+    await press("Back to search");
+    const search = screen.getByRole("searchbox");
     expect(search).toHaveValue("heists");
 
     // Untouched, it follows the next search.
     await userEvent.clear(search);
     await userEvent.type(search, "comedies{Enter}");
-    await userEvent.click(screen.getByRole("tab", { name: "Let AI pick" }));
+    await press("Let AI pick");
     expect(await box()).toHaveValue("comedies, released 1995 or later, Crime");
   });
 
@@ -274,6 +326,13 @@ describe("Let AI pick on the Library page", () => {
     await userEvent.click(await screen.findByRole("link", { name: "Let AI look for it" }));
 
     expect(await box()).toHaveValue("slow sad heists");
+  });
+
+  it("keeps the answer already made for the same words when a search finds nothing", async () => {
+    renderAt("/library?q=slow+sad+heists&ask=slow+sad+heists&run=5");
+    await userEvent.click(await screen.findByRole("link", { name: "Let AI look for it" }));
+
+    expect(await screen.findByRole("heading", { name: "Clever Thrillers" })).toBeInTheDocument();
   });
 
   it("is not offered after an empty search with no AI connected", async () => {

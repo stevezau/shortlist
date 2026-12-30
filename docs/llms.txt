@@ -33,7 +33,7 @@ In the `:dev` image until the next release:
 - An email with a few titles for each person.
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
-- Library search by title, person or description, such as "films like The Matrix but not Inception". Nothing leaves your
+- Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
   server.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI), and single sign-on for the owner.
