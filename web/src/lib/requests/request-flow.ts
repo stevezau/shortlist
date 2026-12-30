@@ -47,7 +47,7 @@ interface RequestFlow {
   doubleApproval?: string;
 }
 
-const HERE = "waits here for your yes";
+const WAITS = "waits on the Requests page for your yes";
 
 export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
   const { viaSeerr, autoSend, everythingAutoSends, seerrApproves, maxPerRun } =
@@ -55,17 +55,17 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
 
   // What goes without asking, ending at the per-run cap: the overflow waits whatever the bars say.
   const sentWithoutAsking = (destination: string) =>
-    `Titles that clear the higher numbers under Which titles ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes, with everything else that clears your rules.`;
+    `Titles that clear the higher numbers under Which titles ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait on the Requests page.`;
 
   if (!viaSeerr) {
     // The Arr route has only ever had one gate, so there is nothing to disentangle.
     if (!autoSend)
       return {
-        summary: `Every title that clears your rules ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+        summary: `Every title that clears your rules ${WAITS}. Nothing is sent to Radarr or Sonarr without you.`,
       };
     return {
       summary: everythingAutoSends
-        ? `Your numbers match your rules, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes.`
+        ? `Your numbers match your rules, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait on the Requests page.`
         : sentWithoutAsking("go to Radarr or Sonarr"),
     };
   }
@@ -95,12 +95,12 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
           : "are filed in Overseerr for you to approve there";
 
   if (!autoSend) {
-    const summary = `Every title that clears your rules ${HERE}. Nothing reaches Overseerr until you approve it. Once you do, it ${landsIn}.`;
+    const summary = `Every title that clears your rules ${WAITS}. Nothing reaches Overseerr until you approve it. Once you do, it ${landsIn}.`;
     return seerrApproves === "none"
       ? {
           summary,
           doubleApproval:
-            "You will approve each title twice (here and in Overseerr). Choose to request the strongest ones and match those numbers to your rules under Which titles, or pick an account under Download options that approves automatically.",
+            "You will approve each title twice (on the Requests page and in Overseerr). Choose to request the strongest ones and match those numbers to your rules under Which titles, or pick an account under Download options that approves automatically.",
         }
       : { summary };
   }
@@ -113,7 +113,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     // default cap of 5 left SEVEN waiting, each with reason "over your per-run limit of 5", under
     // a sentence promising the inbox would be empty.
     return {
-      summary: `Your numbers match your rules, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,
+      summary: `Your numbers match your rules, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait on the Requests page.`,
     };
   }
 
@@ -122,7 +122,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     ? {
         summary,
         doubleApproval:
-          "Titles that wait here need approving again in Overseerr. To approve once, match the numbers under Which titles to your rules.",
+          "Titles that wait on the Requests page need approving again in Overseerr. To approve once, match the numbers under Which titles to your rules.",
       }
     : { summary };
 }

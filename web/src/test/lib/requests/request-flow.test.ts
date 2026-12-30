@@ -68,8 +68,8 @@ describe("describeRequestFlow", () => {
       // the bars say. Measured against the real engine, 12 qualifying titles at the default cap of
       // 5 left seven waiting, under a sentence promising the inbox would be empty.
       expect(flow.summary).toMatch(/up to 5 per run/);
-      expect(flow.summary).toMatch(/The rest wait here/);
-      expect(flow.summary).not.toMatch(/Nothing waits here/);
+      expect(flow.summary).toMatch(/The rest wait on the Requests page/);
+      expect(flow.summary).not.toMatch(/nothing waits/i);
       expect(flow.doubleApproval).toBeUndefined();
     });
 
@@ -100,7 +100,7 @@ describe("describeRequestFlow", () => {
     ])("is stated for %s, with the overflow left waiting", (_case, over) => {
       const { summary } = seerr({ ...over, maxPerRun: 3 });
 
-      expect(summary).toMatch(/up to 3 per run\. The rest wait here/);
+      expect(summary).toMatch(/up to 3 per run\. The rest wait on the Requests page/);
     });
 
     it("never speaks of higher bars on Radarr/Sonarr when the bars match the guardrails", () => {
