@@ -1855,6 +1855,20 @@
         "title": "BlockedSeedsOut",
         "type": "object"
       },
+      "Body_upload_email_image_api_email_image_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_email_image_api_email_image_post",
+        "type": "object"
+      },
       "Body_upload_poster_image_api_collections__collection_id__poster_upload_post": {
         "properties": {
           "file": {
@@ -5205,6 +5219,38 @@
         "title": "EmailConnectIn",
         "type": "object"
       },
+      "EmailImageOut": {
+        "additionalProperties": true,
+        "properties": {
+          "image_url": {
+            "description": "``email.image_url`` now. \"\" once the image changes, as it named the old one.",
+            "title": "Image Url",
+            "type": "string"
+          },
+          "image_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Version"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "image_version",
+          "image_url"
+        ],
+        "title": "EmailImageOut",
+        "type": "object"
+      },
       "EmailLookupIn": {
         "additionalProperties": false,
         "properties": {
@@ -5245,6 +5291,18 @@
             ],
             "title": "Chosen"
           },
+          "last_sent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day they were last sent the email, YYYY-MM-DD.",
+            "title": "Last Sent"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5268,7 +5326,8 @@
           "chosen",
           "restricted",
           "address",
-          "stopped"
+          "stopped",
+          "last_sent"
         ],
         "title": "EmailPersonOut",
         "type": "object"
@@ -5276,6 +5335,54 @@
       "EmailPreviewIn": {
         "additionalProperties": false,
         "properties": {
+          "ask_button": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Button"
+          },
+          "ask_heading": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Heading"
+          },
+          "button_color": {
+            "anyOf": [
+              {
+                "pattern": "^(#[0-9a-fA-F]{6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Button Color"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "maxLength": 1500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing"
+          },
           "count": {
             "anyOf": [
               {
@@ -5290,6 +5397,105 @@
             "description": "Titles the server lacks.",
             "title": "Count"
           },
+          "descriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptions"
+          },
+          "from_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Name"
+          },
+          "genres": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genres"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "{user} is their name.",
+            "title": "Heading"
+          },
+          "image_position": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "left",
+                  "center",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Position"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "imdb_links": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Links"
+          },
+          "inbox_line": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inbox Line"
+          },
           "intro": {
             "anyOf": [
               {
@@ -5302,10 +5508,37 @@
             ],
             "title": "Intro"
           },
+          "kind_labels": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind Labels"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "both",
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media"
+          },
           "note": {
             "anyOf": [
               {
-                "maxLength": 600,
+                "maxLength": 1500,
                 "type": "string"
               },
               {
@@ -5313,6 +5546,42 @@
               }
             ],
             "title": "Note"
+          },
+          "one_of_each": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Of Each"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only whether there is one shows.",
+            "title": "Public Url"
+          },
+          "ready_button": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready Button"
           },
           "ready_count": {
             "anyOf": [
@@ -5328,6 +5597,53 @@
             "description": "Titles ready to watch.",
             "title": "Ready Count"
           },
+          "ready_heading": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready Heading"
+          },
+          "ready_text": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready Text"
+          },
+          "reasons": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasons"
+          },
+          "request_button_color": {
+            "anyOf": [
+              {
+                "pattern": "^(#[0-9a-fA-F]{6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Button Color"
+          },
           "request_in": {
             "anyOf": [
               {
@@ -5342,6 +5658,32 @@
               }
             ],
             "title": "Request In"
+          },
+          "standard_words": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Words"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light",
+                  "dark"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
           },
           "subject": {
             "anyOf": [
@@ -5369,36 +5711,18 @@
       "EmailPreviewOut": {
         "additionalProperties": true,
         "properties": {
-          "ask_heading": {
-            "title": "Ask Heading",
-            "type": "string"
-          },
-          "ask_text": {
-            "title": "Ask Text",
-            "type": "string"
-          },
-          "button": {
-            "title": "Button",
-            "type": "string"
-          },
-          "footer": {
-            "title": "Footer",
-            "type": "string"
-          },
           "heading": {
             "title": "Heading",
             "type": "string"
           },
-          "intro": {
-            "title": "Intro",
+          "html": {
+            "description": "The email as it would be sent. Its image and library posters are read from this server.",
+            "title": "Html",
             "type": "string"
           },
-          "more": {
-            "title": "More",
-            "type": "string"
-          },
-          "note": {
-            "title": "Note",
+          "inbox_line": {
+            "description": "What an inbox shows after the subject. \"\" is the start of the email.",
+            "title": "Inbox Line",
             "type": "string"
           },
           "ready": {
@@ -5409,18 +5733,30 @@
             "title": "Ready",
             "type": "array"
           },
-          "ready_heading": {
-            "description": "\"\" unless the email has both kinds of title, like the next three.",
-            "title": "Ready Heading",
+          "standard_ask_button": {
+            "title": "Standard Ask Button",
             "type": "string"
           },
-          "ready_text": {
-            "title": "Ready Text",
+          "standard_ask_heading": {
+            "title": "Standard Ask Heading",
             "type": "string"
           },
           "standard_intro": {
             "description": "How to ask for a title, without the owner's own words.",
             "title": "Standard Intro",
+            "type": "string"
+          },
+          "standard_ready_button": {
+            "title": "Standard Ready Button",
+            "type": "string"
+          },
+          "standard_ready_heading": {
+            "title": "Standard Ready Heading",
+            "type": "string"
+          },
+          "standard_ready_text": {
+            "description": "What is said over titles ready to watch, without the owner's words.",
+            "title": "Standard Ready Text",
             "type": "string"
           },
           "subject": {
@@ -5434,28 +5770,21 @@
             },
             "title": "Titles",
             "type": "array"
-          },
-          "watch_button": {
-            "title": "Watch Button",
-            "type": "string"
           }
         },
         "required": [
           "subject",
+          "inbox_line",
           "heading",
-          "intro",
-          "button",
-          "more",
-          "footer",
-          "note",
-          "watch_button",
-          "ready_heading",
-          "ready_text",
-          "ask_heading",
-          "ask_text",
           "standard_intro",
+          "standard_ready_text",
+          "standard_ready_heading",
+          "standard_ready_button",
+          "standard_ask_heading",
+          "standard_ask_button",
           "titles",
-          "ready"
+          "ready",
+          "html"
         ],
         "title": "EmailPreviewOut",
         "type": "object"
@@ -5499,6 +5828,39 @@
           "password_url"
         ],
         "title": "EmailProviderOut",
+        "type": "object"
+      },
+      "EmailSendIn": {
+        "additionalProperties": false,
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "EmailSendIn",
+        "type": "object"
+      },
+      "EmailSendOut": {
+        "additionalProperties": true,
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "EmailSendOut",
         "type": "object"
       },
       "EmailServerOut": {
@@ -5563,6 +5925,29 @@
             "title": "Default Sender Name",
             "type": "string"
           },
+          "image_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Version"
+          },
+          "next_send": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the next scheduled email goes, as a local date and time without a zone. Null when the email is off, paused, unscheduled or nobody gets it.",
+            "title": "Next Send"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/EmailPersonOut"
@@ -5610,7 +5995,9 @@
           "addresses_read",
           "people",
           "default_sender_name",
-          "send_time"
+          "send_time",
+          "image_version",
+          "next_send"
         ],
         "title": "EmailStatusOut",
         "type": "object"
@@ -20685,6 +21072,84 @@
         ]
       }
     },
+    "/api/email/image": {
+      "delete": {
+        "operationId": "delete_email_image_api_email_image_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailImageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Email Image",
+        "tags": [
+          "email"
+        ]
+      },
+      "get": {
+        "operationId": "get_email_image_api_email_image_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Email Image",
+        "tags": [
+          "email"
+        ]
+      },
+      "post": {
+        "description": "Keep an image for every email, a banner or a logo, in place of any there was.\n\nIt is scaled to at most 1120 pixels wide and saved as a PNG if any of it is see-through, else as a JPEG.",
+        "operationId": "upload_email_image_api_email_image_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_email_image_api_email_image_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailImageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Email Image",
+        "tags": [
+          "email"
+        ]
+      }
+    },
     "/api/email/lookup": {
       "post": {
         "description": "The mail server for an address, or null. Only its domain is ever sent anywhere.\n\nA POST so the address stays out of the web server's access log.",
@@ -20814,6 +21279,48 @@
           }
         },
         "summary": "Email Preview",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/send": {
+      "post": {
+        "description": "Send the email now to these people, whether or not it is switched on or due. The Jobs page says how it went.\n\nSomeone who pressed the link that stops the emails, or has an age limit on Plex, still gets nothing.",
+        "operationId": "email_send_api_email_send_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailSendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailSendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Send",
         "tags": [
           "email"
         ]

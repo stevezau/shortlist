@@ -2657,23 +2657,37 @@ one out:
 
 Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
 
-1. Open **Settings → Requests → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles of each
-   kind it holds.
-3. For titles to request, turn on **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
+The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
+person's email.
+
+1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
+   from.
+2. On **Sending**, choose **Who gets it** and **When**: **Every week**, **Every 2 weeks** or **First of the month**, at
+   the **Time** you set. **Custom** takes a schedule of your own, like "tuesdays at 7pm" or a cron. It goes once a
+   week at most.
+3. On **What's in it**, [choose the titles](#choose-whats-in-it). For titles to request, turn on
+   **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
    [**Watchlist requests**](#titles-from-plex-watchlists). **Overseerr** needs the **Web address of Overseerr** (or
    Jellyseerr or Seerr) that people can open away from your home.
-4. Under **Change the wording** you can write your own **Subject**, put **Your message** at the top, and change **How to
-   ask**: how to request a title and what happens then, including whether it is approved first.
-5. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page
-   under **Users**, or your Plex account's if that is empty. A part with nothing for you yet shows a sample title.
+4. Change the [words](#write-your-own-words) and [the look](#change-how-the-email-looks) if you like.
+5. Press **Save email**, then **Send a test to me** on **Sending**. It goes to your own address: the **Email address**
+   on your page under **Users**, or your Plex account's if that is empty. A part with nothing for you yet shows a
+   sample title.
 6. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
    list under **Who gets it**.
+
+**Skip people who have gone quiet**, on **Sending**, leaves out anyone who has watched nothing since the day of their
+last email. It is off until you turn it on.
+
+To send one at any other time, press **Send now…**, tick who gets it and confirm. It goes even while **Send people the
+email** is off and to people who have gone quiet, but never to someone who pressed **Stop these emails**. It changes
+nothing about the schedule. With **Skip people who have gone quiet** on, it counts as their last email. Nothing is sent
+while **Pause all people** is on.
 
 If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
 **Run rows now** starts one.
 
-The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.
+The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.
 Settings → Requests → Email, with a preview for one person.
 
 ### Connect an email account
@@ -2704,7 +2718,7 @@ turns the email off.
 What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
-- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
+- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
 - Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
@@ -2713,6 +2727,71 @@ What to know:
 - In Overseerr, its own approvals and limits decide what happens. After a sign-in it opens its home page, so the email tells people to tap **Request it** again. The **Who asked** tab counts only titles added to a Plex Watchlist.
 - If there is nothing of one kind, that part is left out. If there is nothing at all, no email goes. In safe mode nothing is sent.
 - Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
+
+### Choose what's in it
+
+On the **What's in it** tab:
+
+- **Titles ready to watch** and **Titles to request** set the most of each.
+- **Movies or shows** is **Both**, **Movies** or **Shows**.
+- **At least one of each**, with **Both**, swaps the last title when a part would be all movies or all shows. It needs
+  two or more titles in that part, and is off until you turn it on.
+- **What it's about** adds a sentence or two about each title, from your library or from TMDB. A title with no such
+  text, or whose text holds a link, goes without. The email is then set closer: a bigger poster, smaller words and
+  buttons, and each of its two parts in a panel.
+- **Why it was picked** and **Genres** show under each title. Both are on until you turn them off.
+- **Movie or Show label** marks each title, in an email that holds both.
+- **Link to IMDb** shows or leaves out **More on IMDb**.
+
+### Write your own words
+
+On the **Words** tab you can set the **Sender name**, **Subject**, **Inbox line** (what an inbox shows after the
+subject), **Headline**, **Your message**, **How to watch**, **How to ask** and **Closing line**. Titles ready to watch
+and titles to request each have a **Section title** and a **Button**, up to 60 characters. A section title you write
+shows even when the email has only one part.
+
+These names work in the subject, inbox line, headline and every message box:
+
+| You type | Each person sees |
+| --- | --- |
+| `{user}` | their name |
+| `{title}` | their first pick |
+| `{titles}` | their picks, like "Heat, Alien and 3 more" |
+| `{date}` | the day it is sent, like Jan 8 |
+| `{month}` | the month, like January |
+
+Put `{date}` or `{title}` in the subject so that it changes with each email: Gmail can join emails with one subject and
+hide the end of the later ones.
+
+Turn off **Use standard words for empty boxes** to leave out the opening line that counts the titles, and the lines for
+**How to watch** and **How to ask** while their boxes are empty.
+
+The buttons above **Your message**, **How to watch**, **How to ask** and **Closing line** format the words you select.
+You can also type the marks:
+
+| You type | The email shows |
+| --- | --- |
+| `**new this week**` | bold |
+| `*slowly*` | italic |
+| `[our page](https://example.com)` | a link that says "our page" |
+| `- ` at the start of a line | a list item |
+| `# ` at the start of a line | a heading |
+| a line of only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons |
+
+Each line you type is its own paragraph. Anything else stays as you typed it, and nothing you type is read as HTML.
+
+### Change how the email looks
+
+On the **Look** tab:
+
+- **Style** is **Light** or **Dark**.
+- **Watch button** and **Request button** set the two button colours. Left standard, the request button is grey beside
+  titles ready to watch, and the main colour on its own.
+- **Image** adds a banner or a logo, as JPG or PNG up to 8 MB. **Full width** puts it across the top. **Left**,
+  **Centre** and **Right** show it as a logo above the headline. It travels inside each email, so it works even when
+  Shortlist can't be opened from outside your home.
+- **Web address of this image** is for the same image online, as an `https` address. The email then links to it.
+  Replacing or removing the image clears it.
 
 ### Let people stop the emails themselves
 
@@ -3869,13 +3948,35 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.password` | `""` | Stored encrypted. It is cleared if you change the provider, or an `other` account's server, port or encryption, without entering it again. |
 | `email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
-| `email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
-| `email.note` | `""` | Your own message, up to 600 characters, at the top. |
-| `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. |
+| `email.subject` | `""` | Your own subject, one line of up to 150 characters. `{user}` becomes the person's name, `{title}` their first pick, `{titles}` their picks, `{date}` the day it is sent (Jan 8) and `{month}` its month (January). Empty writes one from the titles. |
+| `email.heading` | `""` | **Headline**: the line at the top, one line of up to 150 characters. Takes the same names in braces as the subject. Empty uses the standard one. |
+| `email.inbox_line` | `""` | **Inbox line**: what an inbox shows after the subject, one line of up to 150 characters. Takes the same names in braces as the subject. Empty shows the start of the email. |
+| `email.note` | `""` | Your own message, up to 1500 characters, at the top. It takes the same names in braces as the subject, and [formatting](https://shortlistapp.dev/guides/requests/#write-your-own-words). |
+| `email.standard_words` | `true` | **Use standard words for empty boxes**. `false` leaves out the opening line that counts the titles, and writes nothing for `email.ready_text` and `email.intro` while they are empty. |
+| `email.ready_text` | `""` | **How to watch**: your own words above the titles ready to watch, up to 600 characters, with the same names and formatting. Empty uses the standard words. With no titles to request it follows the opening line. Left out of an email with no titles ready to watch. |
+| `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. It takes the same names and formatting. |
+| `email.closing` | `""` | **Closing line**: your own words under the titles, up to 1500 characters, with the same names and formatting. |
+| `email.style` | `light` | **Style**: `light` or `dark`. |
+| `email.button_color` | `""` | **Watch button** colour, as `#rrggbb`, such as `#d92b40`. Empty uses the standard amber. |
+| `email.request_button_color` | `""` | **Request button** colour, as `#rrggbb`, for the button on a title to request. Empty uses the standard one. |
+| `email.imdb_links` | `true` | **Link to IMDb**. `false` leaves **More on IMDb** out. |
+| `email.image_position` | `full` | **Where the image sits**: `full` is a banner across the top. `left`, `center` and `right` show it as a logo. It applies once you have added an image. |
+| `email.image_url` | `""` | **Web address of this image**: where the image you uploaded is also online, `https` only. The email then links to it, as it does to the posters. Empty puts the image inside each email, which some mail apps show late. Replacing or removing the image clears it. |
 | `email.public_url` | `""` | **Web address of Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](https://shortlistapp.dev/guides/requests/#let-people-stop-the-emails-themselves). |
-| `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
+| `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, `monthly` on the first, or `custom`, when `email.send_cron` alone decides, at most once a week. |
 | `email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | `email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
+| `email.media` | `both` | **Movies or shows**: `both`, `movie` or `show`. |
+| `email.one_of_each` | `false` | **At least one of each**: with `email.media` at `both`, a part of two or more titles that would be all movies or all shows swaps its last one for the other kind, when the person has one. |
+| `email.descriptions` | `false` | **What it's about**: a sentence or two about each title, from your library for a title ready to watch and from TMDB for one to request. |
+| `email.kind_labels` | `false` | **Movie or Show label**: each title says **Movie** or **Show**, in an email that holds both. |
+| `email.reasons` | `true` | **Why it was picked**: each title says why. |
+| `email.genres` | `true` | **Genres**: each title shows its genres. |
+| `email.ready_heading` | `""` | **Section title** over titles ready to watch, one line of up to 60 characters. Empty uses "Ready to watch", shown only when the email has both parts. |
+| `email.ready_button` | `""` | **Button** on a title ready to watch, one line of up to 60 characters. Empty uses "Watch on Plex". |
+| `email.ask_heading` | `""` | **Section title** over titles to request, one line of up to 60 characters. Empty uses "Request these" or "Request this one", shown only when the email has both parts. |
+| `email.ask_button` | `""` | **Button** on a title to request, one line of up to 60 characters. Empty uses "Open in Plex", or "Request it" for Overseerr. |
+| `email.skip_quiet` | `false` | **Skip people who have gone quiet**: the schedule leaves out anyone who has watched nothing since the day of their last email. **Send now…** ignores it. |
 | `email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
 | `email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
 | `email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |
@@ -3920,7 +4021,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | `sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| `email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. It sends only on the day chosen under Settings → Requests → Email. |
+| `email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. **Time** or **Custom** under Settings → Requests → Email sets it. Unless `email.when` is `custom`, it sends only on the chosen day. With `custom`, a schedule that fires more than once a week is refused. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
@@ -4829,12 +4930,16 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 
 ## Email
 
-The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address; `""` clears it, and anything that is not one address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address: one address, or up to 5 with `;` or `,` between them, kept with `; ` between. `""` clears it, and a part that is not an address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
 
 ```text
 GET  /api/email
 POST /api/email/preview        # {"user_id": 1, "ready_count": 3, "count": 2}
 POST /api/email/test
+POST /api/email/send           # {"user_ids": [1, 2]}
+POST /api/email/image         # multipart: file
+GET  /api/email/image
+DELETE /api/email/image
 POST /api/email/lookup
 POST /api/email/connect
 POST /api/email/disconnect
@@ -4844,10 +4949,12 @@ GET  /api/email/stop?t=<token>
 POST /api/email/stop?t=<token>
 ```
 
-- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request. `ready_count`, `count`, `request_in`, `subject`, `note` and `intro` preview values you have not saved.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped, last_sent}], default_sender_name, send_time, image_version, next_send}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. `last_sent` is the day of their last email, or null. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`. `image_version` is null without an image, and changes when the image does. `next_send` is when the next scheduled email goes, from the saved settings, as a local date and time without a zone, like `2027-01-01T06:00`. It is null when the email is off, paused, unscheduled or nobody gets it.
+- `POST /api/email/preview {user_id, ...}` -> `{subject, inbox_line, heading, standard_intro, standard_ready_text, standard_ready_heading, standard_ready_button, standard_ask_heading, standard_ask_button, titles, ready, html}`, what one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request, each `{title, year, media, reason, poster_url, genres, rating_key}`. The `standard_*` fields are the words used where yours are empty. `html` is the email as it would be sent, with its image and library posters read from this server. No title is looked up for it, so each **More on IMDb** link in it goes nowhere. Besides `user_id`, send any of these to preview values you have not saved: `ready_count`, `count`, `media`, `one_of_each`, `reasons`, `genres`, `request_in`, `subject`, `inbox_line`, `heading`, `note`, `standard_words`, `ready_heading`, `ready_button`, `ready_text`, `ask_heading`, `ask_button`, `intro`, `closing`, `style`, `button_color`, `request_button_color`, `imdb_links`, `kind_labels`, `descriptions`, `image_position`, `image_url`, `from_name` and `public_url`.
+- `POST /api/email/image` takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. It returns `{ok, image_version, image_url}`. Uploading or removing the image clears `email.image_url`, so `image_url` is `""`. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it and returns the same three fields.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
+- `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
 - `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
@@ -5221,6 +5328,7 @@ that every account can be isolated by Plex.
    closed change/action/effect categories, explicit requested usage limits and the review flag.
    It never contains targets, names, setting values, prompts, destinations, effect payloads or
    global counts.
+   Changing `email.send_cron` needs a review while `email.when` is `custom`, as that time alone then emails everyone.
 3. The owner approves that exact content and grant revision. A chat reply does not replace this
    approval. Approval authorizes that one apply and adds no read capability. A changed dependency or plan requires a new review.
 4. Apply reloads current ownership and permissions and validates the plan again. Local changes,

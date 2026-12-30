@@ -47,12 +47,21 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.services.email.message import COUNTS as EMAIL_COUNTS
-from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
+from shortlist.server.services.email.message import (
+    IMAGE_POSITIONS,
+    MAX_MESSAGE_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_SECTION_CHARS,
+    MAX_SUBJECT_CHARS,
+    STYLES,
+)
+from shortlist.server.services.email.mix import KINDS as EMAIL_KINDS
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
 from shortlist.server.settings_store import (
+    DEFAULTS,
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
@@ -480,9 +489,18 @@ def _one_line(longest: int) -> Callable[[object], str | None]:
     return check
 
 
-def _email_note(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > MAX_NOTE_CHARS:
-        return f"must be at most {MAX_NOTE_CHARS} characters"
+def _text_up_to(longest: int) -> Callable[[object], str | None]:
+    def check(value: object) -> str | None:
+        if not isinstance(value, str) or len(value) > longest:
+            return f"must be at most {longest} characters"
+        return None
+
+    return check
+
+
+def _button_color(value: object) -> str | None:
+    if not isinstance(value, str) or (value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value)):
+        return "must be a colour such as #d92b40, or empty for the standard one"
     return None
 
 
@@ -504,6 +522,13 @@ def _public_url(value: object) -> str | None:
     if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
         return message
     return None
+
+
+def _https_url(value: object) -> str | None:
+    # A mail app may refuse a picture that is not https.
+    if isinstance(value, str) and value.strip() and not value.strip().lower().startswith("https://"):
+        return "must be an https address such as https://example.com/banner.jpg"
+    return _public_url(value)
 
 
 #: The wizard has a handful of steps; this only refuses nonsense.
@@ -593,17 +618,39 @@ VALIDATORS = {
     "email.username": _header_text,
     "email.from_name": _header_text,
     "email.from_address": _mail_address,
-    "email.when": _one_of("weekly", "fortnightly", "monthly"),
+    "email.when": _one_of("weekly", "fortnightly", "monthly", "custom"),
     "email.subject": _one_line(MAX_SUBJECT_CHARS),
-    "email.note": _email_note,
-    "email.intro": _email_note,
+    "email.note": _text_up_to(MAX_MESSAGE_CHARS),
+    "email.standard_words": _is_bool,
+    "email.ready_text": _text_up_to(MAX_NOTE_CHARS),
+    "email.intro": _text_up_to(MAX_NOTE_CHARS),
     "email.public_url": _public_url,
+    "email.style": _one_of(*STYLES),
+    "email.button_color": _button_color,
+    "email.request_button_color": _button_color,
+    "email.imdb_links": _is_bool,
+    "email.image_position": _one_of(*IMAGE_POSITIONS),
+    "email.image_url": _https_url,
+    "email.heading": _one_line(MAX_SUBJECT_CHARS),
+    "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
+    "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
     "email.count": _one_of_ints(*EMAIL_COUNTS),
     "email.ready_count": _one_of_ints(*EMAIL_COUNTS),
+    "email.media": _one_of(*EMAIL_KINDS),
+    "email.kind_labels": _is_bool,
+    "email.descriptions": _is_bool,
+    "email.one_of_each": _is_bool,
+    "email.reasons": _is_bool,
+    "email.genres": _is_bool,
+    "email.ready_heading": _one_line(MAX_SECTION_CHARS),
+    "email.ready_button": _one_line(MAX_SECTION_CHARS),
+    "email.ask_heading": _one_line(MAX_SECTION_CHARS),
+    "email.ask_button": _one_line(MAX_SECTION_CHARS),
+    "email.skip_quiet": _is_bool,
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,
@@ -758,6 +805,50 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+_PLAIN_NUMBER = re.compile(r"[0-9]+")
+_ONE_A_WEEK = "An email goes once a week at most. Choose one day a week, or dates 7 days or more apart."
+
+
+def _at_most_weekly(cron: str) -> bool:
+    """Whether a cron leaves at least a week between two days it fires: one time, on one weekday or on dates 7 days
+    apart. The web's `isAtMostWeekly`, in `web/src/lib/cron.ts`."""
+    try:
+        crontab_trigger(cron)
+    except ValueError:
+        return False
+    minute, hour, day, _month, weekday = cron.split()
+    if not (_PLAIN_NUMBER.fullmatch(minute) and _PLAIN_NUMBER.fullmatch(hour)):
+        return False
+    if weekday != "*":
+        return day == "*" and re.fullmatch(r"[0-9]|[A-Za-z]{3}", weekday) is not None
+    if not re.fullmatch(r"[0-9]+(,[0-9]+)*", day):
+        return False
+    dates = sorted({int(date) for date in day.split(",")})
+    # The shortest month has 28 days.
+    return all(later - date >= 7 for date, later in zip(dates, [*dates[1:], dates[0] + 28], strict=True))
+
+
+def _refuse_email_more_than_weekly(store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...]) -> None:
+    """422 for a change that leaves a custom email schedule firing more than once a week. A change that moves
+    neither setting passes, so saved values can always be sent back."""
+    keys = ("email.when", "email.send_cron")
+    if not set(keys) & (set(values) | set(resets)):
+        return
+    saved = [store.get(key) for key in keys]
+    after = []
+    for key, held in zip(keys, saved, strict=True):
+        # None resets a schedule, as naming it in `resets` does.
+        if key in resets or (key in values and values[key] is None):
+            after.append(DEFAULT_CRONS.get(key, DEFAULTS.get(key)))
+        else:
+            after.append(values.get(key, held))
+    when, cron = after
+    cron = str(cron or "").strip()
+    # A blank one never sends, under "custom".
+    if after != saved and when == "custom" and cron and not _at_most_weekly(cron):
+        raise HTTPException(status_code=422, detail=f"email.send_cron: {_ONE_A_WEEK}")
+
+
 def check_settings_change(
     store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...] = ()
 ) -> dict[str, object]:
@@ -776,6 +867,7 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
+    _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():
         raise HTTPException(status_code=422, detail="Enter your Plex server's address.")

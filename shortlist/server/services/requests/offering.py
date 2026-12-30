@@ -89,6 +89,8 @@ def offers_for(
     cfg: RequestConfig | None = None,
     tmdb=None,
     curator: Curator | None = None,
+    media: MediaType | None = None,
+    ask_for: int | None = None,
 ) -> list[Offer]:
     """Up to ``count`` titles to put in front of ``user``. Writes nothing.
 
@@ -103,6 +105,8 @@ def offers_for(
         cfg: The request settings, to ask the download apps; None skips that check.
         tmdb: The TMDB client, needed with ``cfg``.
         curator: The AI, or None for score order.
+        media: Only films, or only shows.
+        ask_for: How many the AI is asked to pick and word, when that is fewer than ``count``.
     """
     pool = pool_of(session, user.id)
     if not pool:
@@ -122,4 +126,6 @@ def offers_for(
         watched=watched,
         curator=curator,
         allow=_app_check(cfg, tmdb, mode) if cfg is not None else None,
+        media=media,
+        ask_for=ask_for,
     )

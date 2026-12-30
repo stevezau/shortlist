@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { REDACTED } from "@/lib/constants";
 import {
@@ -40,6 +41,35 @@ export function Field({ id, label, children }: { id: string; label: string; chil
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {children}
+    </div>
+  );
+}
+
+/** A switch beside its name, with a line under the name where one helps. */
+export function SwitchRow({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0 space-y-0.5">
+        <Label htmlFor={id}>{label}</Label>
+        {hint && (
+          <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+            {hint}
+          </p>
+        )}
+      </div>
+      <Switch id={id} checked={checked} aria-describedby={hint ? `${id}-hint` : undefined} onCheckedChange={onChange} />
     </div>
   );
 }
@@ -587,7 +617,7 @@ export function EmailAccount({
               Change
             </Button>
           </div>
-          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send yourself a test.</p>}
+          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send.</p>}
         </>
       )}
       {answer && (
