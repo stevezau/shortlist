@@ -93,6 +93,9 @@ export function findRowTemplate(id: string): RowTemplate | undefined {
   return ALL_TEMPLATES.find((template) => template.id === id);
 }
 
+/** The request a new AI agent row starts with. */
+export const AGENT_STARTER_PROMPT = findRowTemplate("ai-agent")!.values.agent_prompt!;
+
 /** The name an AI row takes from its list: `agent` is the row whose AI makes new lists on a schedule. */
 export function aiRowNameTemplate(agent: boolean): string {
   return findRowTemplate(agent ? "ai-agent" : "describe-a-row")!.values.name!;

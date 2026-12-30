@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { people, plural, settingString } from "@/lib/format";
 import { SETTINGS_LINK } from "@/components/requests/request-parts";
+import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import {
   AGENT_DAYS,
   AGENT_DEFAULT_DAYS,
@@ -98,7 +99,17 @@ export function AgentSettings({
     : [...AGENT_HISTORY, input.agent_history].sort((a, b) => a - b);
   // A row whose scope was just switched has lists of the other kind, which say nothing about the new one.
   const saved = collection !== null && collection.agent_scope === input.agent_scope ? collection.id : null;
-  const lastList = useAgentRuns(saved).data?.runs.find((run) => run.status === "ok");
+  const runs = useAgentRuns(saved).data?.runs;
+  const lastList = runs?.find((run) => run.status === "ok");
+  const lookingAt = [
+    "Your library",
+    ...(perPerson ? ["what they watched"] : []),
+    ...(perPerson && tools.includes("watchlist") ? ["their Watchlist"] : []),
+    ...(tools.includes("similar") ? ["similar titles"] : []),
+    ...(tools.includes("popular") ? ["what people here watch"] : []),
+    ...(tools.includes("trending") ? ["trending charts"] : []),
+    ...(tools.includes("web") ? ["web search"] : []),
+  ].join(", ");
 
   const toolSwitch = (tool: AgentTool, label: string) => (
     <Switch
@@ -168,103 +179,108 @@ export function AgentSettings({
         {planOnly && !perPerson && !status.plan_scheduled && <PlanScheduleNote />}
       </div>
 
-      <div>
-        <h3 className="text-base font-semibold">What it can look at</h3>
-        <ul className="divide-y">
-          <Source id={`${id}-library`} name="Your library" hint="Only titles on your server can go in the row.">
-            <span className="shrink-0 text-sm text-muted-foreground">Always on</span>
-          </Source>
-          {perPerson && (
-            <Source
-              id={`${id}-watched`}
-              name="What they watched"
-              hint="Titles, dates, how much they watched and their ratings go to your AI provider without their name."
-              below={
-                <Segmented
-                  legend="Newest"
-                  value={String(input.agent_history)}
-                  onChange={(value) => set({ agent_history: Number(value) })}
-                  options={history.map((count) => ({ value: String(count), label: `${count} titles` }))}
-                />
-              }
-            >
+      <div className="rounded-md border">
+        <SettingDisclosure
+          title="What it can look at"
+          value={lookingAt}
+          openWhen={tools.some((tool) => !toolAvailable(tool, status))}
+        >
+          <ul className="divide-y">
+            <Source id={`${id}-library`} name="Your library" hint="Only titles on your server can go in the row.">
               <span className="shrink-0 text-sm text-muted-foreground">Always on</span>
             </Source>
-          )}
-          {perPerson && (
-            <Source
-              id={`${id}-watchlist`}
-              name="Their Watchlist"
-              hint="Titles on your server that they saved to their Plex Watchlist."
-            >
-              {toolSwitch("watchlist", "Their Watchlist")}
-            </Source>
-          )}
-          <Source
-            id={`${id}-similar`}
-            name="Similar titles"
-            hint={status.trending_available ? "Titles on your server like one it names." : needsTmdbKey}
-          >
-            {toolSwitch("similar", "Similar titles")}
-          </Source>
-          <Source
-            id={`${id}-popular`}
-            name="What people here watch"
-            hint={
-              !status.popular_available
-                ? "No two people here have watched the same title yet."
-                : perPerson
-                  ? "What two or more people here watched in the last 30 days. Nobody is named."
-                  : "What two or more people here have watched, and how many of them. Nobody is named."
-            }
-          >
-            {toolSwitch("popular", "What people here watch")}
-          </Source>
-          <Source
-            id={`${id}-trending`}
-            name="Trending charts"
-            hint={status.trending_available ? "What is popular on TMDB today and this week." : needsTmdbKey}
-          >
-            {toolSwitch("trending", "Trending charts")}
-          </Source>
-          <Source
-            id={`${id}-web`}
-            name="Web search"
-            hint={
-              status.web_search_available ? (
-                `Uses your ${backend || (searxng ? "SearXNG" : "web")} search from Settings.${
-                  perPerson ? " A search can name titles they watched, never the person." : ""
-                }`
-              ) : (
-                <>
-                  Needs a search provider.{" "}
-                  <Link to={WEB_SEARCH_SETTINGS} className={LINK}>
-                    Set one up in Settings
-                  </Link>
-                  .
-                </>
-              )
-            }
-            below={
-              tools.includes("web") && (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span aria-hidden="true">Up to</span>
-                  <NumberInput
-                    aria-label="Searches a list, at most"
-                    value={input.agent_max_searches}
-                    min={AGENT_SEARCHES.min}
-                    max={AGENT_SEARCHES.max}
-                    onCommit={(agent_max_searches) => set({ agent_max_searches })}
-                    className="w-20"
+            {perPerson && (
+              <Source
+                id={`${id}-watched`}
+                name="What they watched"
+                hint="Titles, dates, how much they watched and their ratings go to your AI provider without their name."
+                below={
+                  <Segmented
+                    legend="Newest"
+                    value={String(input.agent_history)}
+                    onChange={(value) => set({ agent_history: Number(value) })}
+                    options={history.map((count) => ({ value: String(count), label: `${count} titles` }))}
                   />
-                  <span aria-hidden="true">searches a list</span>
-                </div>
-              )
-            }
-          >
-            {toolSwitch("web", "Web search")}
-          </Source>
-        </ul>
+                }
+              >
+                <span className="shrink-0 text-sm text-muted-foreground">Always on</span>
+              </Source>
+            )}
+            {perPerson && (
+              <Source
+                id={`${id}-watchlist`}
+                name="Their Watchlist"
+                hint="Titles on your server that they saved to their Plex Watchlist."
+              >
+                {toolSwitch("watchlist", "Their Watchlist")}
+              </Source>
+            )}
+            <Source
+              id={`${id}-similar`}
+              name="Similar titles"
+              hint={status.trending_available ? "Titles on your server like one it names." : needsTmdbKey}
+            >
+              {toolSwitch("similar", "Similar titles")}
+            </Source>
+            <Source
+              id={`${id}-popular`}
+              name="What people here watch"
+              hint={
+                !status.popular_available
+                  ? "No two people here have watched the same title yet."
+                  : perPerson
+                    ? "What two or more people here watched in the last 30 days. Nobody is named."
+                    : "What two or more people here have watched, and how many of them. Nobody is named."
+              }
+            >
+              {toolSwitch("popular", "What people here watch")}
+            </Source>
+            <Source
+              id={`${id}-trending`}
+              name="Trending charts"
+              hint={status.trending_available ? "What is popular on TMDB today and this week." : needsTmdbKey}
+            >
+              {toolSwitch("trending", "Trending charts")}
+            </Source>
+            <Source
+              id={`${id}-web`}
+              name="Web search"
+              hint={
+                status.web_search_available ? (
+                  `Uses your ${backend || (searxng ? "SearXNG" : "web")} search from Settings.${
+                    perPerson ? " A search can name titles they watched, never the person." : ""
+                  }`
+                ) : (
+                  <>
+                    Needs a search provider.{" "}
+                    <Link to={WEB_SEARCH_SETTINGS} className={LINK}>
+                      Set one up in Settings
+                    </Link>
+                    .
+                  </>
+                )
+              }
+              below={
+                tools.includes("web") && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span aria-hidden="true">Up to</span>
+                    <NumberInput
+                      aria-label="Searches a list, at most"
+                      value={input.agent_max_searches}
+                      min={AGENT_SEARCHES.min}
+                      max={AGENT_SEARCHES.max}
+                      onCommit={(agent_max_searches) => set({ agent_max_searches })}
+                      className="w-20"
+                    />
+                    <span aria-hidden="true">searches a list</span>
+                  </div>
+                )
+              }
+            >
+              {toolSwitch("web", "Web search")}
+            </Source>
+          </ul>
+        </SettingDisclosure>
       </div>
 
       <div className="flex items-start justify-between gap-4">
@@ -288,8 +304,13 @@ export function AgentSettings({
         />
       </div>
 
-      <fieldset className="space-y-3">
-        <legend className="text-base font-semibold">Limits</legend>
+      <div className="rounded-md border">
+        <SettingDisclosure
+          title="AI use"
+          value={`Stops after ${input.agent_max_steps} replies or ${input.agent_max_tokens.toLocaleString()} tokens a list`}
+          // A list that hit a limit is fixed by raising it.
+          openWhen={runs?.[0]?.status === "capped"}
+        >
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <div className="space-y-2">
             <Label htmlFor={`${id}-steps`}>Stop after</Label>
@@ -331,7 +352,8 @@ export function AgentSettings({
             {monthlyTokens(lastList.tokens, days, perPerson ? reach : 1).toLocaleString()} a month.
           </p>
         )}
-      </fieldset>
+        </SettingDisclosure>
+      </div>
 
       <AgentInstructions input={input} />
     </div>

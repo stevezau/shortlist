@@ -1,9 +1,10 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Segmented } from "@/components/fields/segmented";
+import { AgentExamples } from "@/components/rows/agent/agent-examples";
 import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
@@ -49,14 +50,28 @@ import {
   ROW_TEMPLATES,
   type RowTemplate,
 } from "@/lib/rows/row-templates";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass } from "@/lib/selected";
 import type { NewRowAnswers } from "@/components/rows/editor/row-editor";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
-import { AGENT_DAYS, AGENT_DEFAULT_DAYS, aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import {
+  AGENT_DAYS,
+  AGENT_DEFAULT_DAYS,
+  agentExamplePatch,
+  aiAccess,
+  exampleLine,
+  exampleReplaces,
+  offeredExamples,
+  useAgentStatus,
+  type AgentExample,
+} from "@/lib/rows/agent";
 import { MAX_BRIEF } from "@/lib/rows/theme-build";
+
+/** Clear of the phone's sticky header when scrolled to. */
+const SCROLL_TARGET = "scroll-mt-20 md:scroll-mt-8";
 
 /** The templates of one kind, in the gallery's order. */
 function templatesOfKind(kind: string): RowTemplate[] {
@@ -308,6 +323,24 @@ export function RowNewPage() {
   const [days, setDays] = useState(AGENT_DEFAULT_DAYS);
   const [audience, setAudience] = useState<CollectionInput["audience"]>("everyone");
   const [chosen, setChosen] = useState<number[]>([]);
+  // The example last pressed: its settings go with its words into the full editor, until the box is emptied.
+  const [example, setExample] = useState<AgentExample | null>(null);
+  const [kindPresses, setKindPresses] = useState(0);
+  const questionRef = useRef<HTMLElement>(null);
+  const kindExtraRef = useRef<HTMLDivElement>(null);
+  const cadenceRef = useRef<HTMLElement>(null);
+  const nameRef = useRef<HTMLElement>(null);
+
+  // After the render, because the pressed kind decides what there is to scroll to.
+  useEffect(() => {
+    if (kindPresses === 0) return;
+    const question = questionRef.current;
+    // The first step below the tiles. With no AI provider an AI row has no question, only the cadence.
+    const next = question ?? kindExtraRef.current ?? cadenceRef.current ?? nameRef.current;
+    // Optional call: jsdom has no scrollIntoView.
+    next?.scrollIntoView?.({ behavior: scrollBehavior(), block: "start" });
+    question?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [kindPresses]);
 
   const agent = useAgentStatus();
   const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
@@ -334,9 +367,15 @@ export function RowNewPage() {
     setTypedName(null);
   };
 
+  // An example's settings apply only while the list changes the way the example's does.
+  const exampleInForce = asked && example && (example.cadence === "new") === isAgent ? example : null;
+  const exampleFields =
+    exampleInForce?.cadence === "new" && agent.data ? agentExamplePatch(exampleInForce, agent.data) : {};
+
   const input: CollectionInput = {
     ...blankInput(),
     ...picked.values,
+    ...exampleFields,
     ...(isAgent ? { theme_days: days, ...(asked ? { agent_prompt: asked } : {}) } : {}),
     name: name.trim(),
     audience,
@@ -369,6 +408,7 @@ export function RowNewPage() {
       }))
     : [];
   const variants = templatesOfKind(picked.kind);
+  const hasKindExtra = picked.kind === "trailers" || picked.kind === "seasonal" || variants.length > 1;
   const nameStep = isAiTile ? (noProvider ? 3 : 4) : 2;
   const schedule = describeCron(input.schedule) || "At the next scheduled run";
   // What to fill in, said by the button. A missing request source has its own note, with a link.
@@ -383,10 +423,24 @@ export function RowNewPage() {
     ...(input.name ? { name: input.name } : {}),
     audience: input.audience,
     audience_user_ids: input.audience_user_ids,
+    ...exampleFields,
     ...(isAgent ? { theme_days: days, ...(asked ? { agent_prompt: asked } : {}) } : {}),
     ...(isAi && asked ? { brief: asked } : {}),
   };
   const fullEditor = `/rows/new/full?template=${picked.id}`;
+
+  // Not `pickTemplate`: a name the owner typed stays. A name for the AI to fill is each template's own.
+  const setCadence = (isNewList: boolean) => {
+    setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!);
+    if (isAiNamed(name)) setTypedName(null);
+  };
+
+  const applyExample = (next: AgentExample) => {
+    setExample(next);
+    setQuestion(next.prompt);
+    if (next.cadence === "new") setDays(next.days);
+    setCadence(next.cadence === "new");
+  };
 
   const submit = () => {
     if (isAiTile) {
@@ -424,44 +478,47 @@ export function RowNewPage() {
             </h2>
             <KindTiles
               selectedKind={isAiTile ? "ai" : picked.kind}
-              // The AI tile again would drop the cadence already chosen.
               onPick={(kind) => {
+                // The AI tile again would drop the cadence already chosen.
                 if (kind !== "ai" || !isAiTile) pickTemplate(templatesOfKind(kind)[0]!);
+                setKindPresses((presses) => presses + 1);
               }}
             />
-            {picked.kind === "trailers" && (
-              <div className="mt-4">
+            {hasKindExtra && (
+              <div ref={kindExtraRef} className={cn("mt-4", SCROLL_TARGET)}>
+              {picked.kind === "trailers" && (
                 <RowTrailerNote settings={settings.data} />
-              </div>
-            )}
-            {picked.kind === "seasonal" && (
-              <p className="mt-4 text-sm text-muted-foreground">
-                Starts with films for Valentine’s Day, Halloween and Christmas, and stays hidden in between. Change the
-                seasons after you add it.
-              </p>
-            )}
-            {variants.length > 1 && (
-              <div className="mt-4 space-y-2">
-                <p className="text-sm font-medium text-muted-foreground">Kinds of “{kindHeading(picked.kind)}”</p>
-                <div className="[&_button]:text-sm">
-                <Segmented
-                  ariaLabel="Starting point"
-                  value={picked.id}
-                  onChange={(id) => pickTemplate(findRowTemplate(id) ?? picked)}
-                  options={variants.map((variant) => ({
-                    value: variant.id,
-                    label: `${variant.emoji} ${variant.title}`,
-                  }))}
-                />
+              )}
+              {picked.kind === "seasonal" && (
+                <p className="text-sm text-muted-foreground">
+                  Starts with films for Valentine’s Day, Halloween and Christmas, and stays hidden in between. Change the
+                  seasons after you add it.
+                </p>
+              )}
+              {variants.length > 1 && (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground">Kinds of “{kindHeading(picked.kind)}”</p>
+                  <div className="[&_button]:text-sm">
+                  <Segmented
+                    ariaLabel="Starting point"
+                    value={picked.id}
+                    onChange={(id) => pickTemplate(findRowTemplate(id) ?? picked)}
+                    options={variants.map((variant) => ({
+                      value: variant.id,
+                      label: `${variant.emoji} ${variant.title}`,
+                    }))}
+                  />
+                  </div>
+                  <p className="text-sm text-muted-foreground">{picked.blurb}</p>
                 </div>
-                <p className="text-sm text-muted-foreground">{picked.blurb}</p>
+              )}
               </div>
             )}
           </section>
 
           {isAiTile && !noProvider && (
-            <section>
-              <h2 className="mb-3 text-lg font-semibold">
+            <section ref={questionRef} className={cn("space-y-3", SCROLL_TARGET)}>
+              <h2 className="text-lg font-semibold">
                 <span className="mr-2 text-muted-foreground">2</span>What should this row be?
               </h2>
               <Textarea
@@ -469,14 +526,30 @@ export function RowNewPage() {
                 rows={3}
                 maxLength={MAX_BRIEF}
                 value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                placeholder="e.g. Films with a twist ending that make you want to watch them again"
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                  // An empty box starts a new request, which the example's settings are no part of.
+                  if (event.target.value.trim() === "") setExample(null);
+                }}
+                placeholder="Say it in your own words, or start from an example"
               />
+              {exampleInForce && (
+                <p className="text-sm text-muted-foreground">{exampleLine(exampleInForce.cadence === "new" ? { ...exampleInForce, days } : exampleInForce)}</p>
+              )}
+              {agent.data && (
+                <AgentExamples
+                  examples={offeredExamples(agent.data)}
+                  limit={3}
+                  grid
+                  replaces={() => exampleReplaces(question)}
+                  onUse={applyExample}
+                />
+              )}
             </section>
           )}
 
           {isAiTile && (
-            <section aria-labelledby="new-row-cadence">
+            <section ref={cadenceRef} aria-labelledby="new-row-cadence" className={SCROLL_TARGET}>
               <h2 id="new-row-cadence" className="mb-3 text-lg font-semibold">
                 <span className="mr-2 text-muted-foreground">{noProvider ? 2 : 3}</span>When does the list change?
               </h2>
@@ -487,16 +560,12 @@ export function RowNewPage() {
                 planOnly={planOnly}
                 needsConsent={planOnly && !agent.data?.plan_scheduled}
                 onDays={setDays}
-                // Not `pickTemplate`: a name the owner typed stays. A name for the AI to fill is each template's own.
-                onChange={(isNewList) => {
-                  setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!);
-                  if (isAiNamed(name)) setTypedName(null);
-                }}
+                onChange={setCadence}
               />
             </section>
           )}
 
-          <section aria-labelledby="new-row-name">
+          <section ref={nameRef} aria-labelledby="new-row-name" className={SCROLL_TARGET}>
             <h2 id="new-row-name" className="mb-3 text-lg font-semibold">
               <span className="mr-2 text-muted-foreground">{nameStep}</span>Name it
             </h2>

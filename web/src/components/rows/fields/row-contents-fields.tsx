@@ -49,6 +49,7 @@ export function RowContentsFields({
   fill,
   takeTurns = null,
   limitsNote = null,
+  rules = false,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
@@ -59,6 +60,8 @@ export function RowContentsFields({
   takeTurns?: ReactNode;
   /** When the limits take effect, where that is not the next run. */
   limitsNote?: string | null;
+  /** An agent row's "Rules for every list": what is refused comes first, then what is only a preference. */
+  rules?: boolean;
 }) {
   const fillUpId = useId();
   const isSeasonal = input.seasons.length > 0;
@@ -245,6 +248,21 @@ export function RowContentsFields({
     );
   }
 
+  const limits = shown.has("limits") && <RowLimitsFields input={input} set={set} note={limitsNote} />;
+  if (rules) {
+    return (
+      <>
+        {limits}
+        {watched}
+        <div className="space-y-2 border-t pt-4 [&>[data-setting]]:border-t-0 [&>[data-setting]]:py-0">
+          <h3 className="text-sm font-semibold">A preference</h3>
+          <p className="text-sm text-muted-foreground">Your request wins if it says otherwise.</p>
+          {recency}
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       {sources}
@@ -255,7 +273,7 @@ export function RowContentsFields({
       {/* Defensive: every kind that shows this also shows the cap it sits under. */}
       {!shown.has("watched_pct") && unstarted}
       {recency}
-      {shown.has("limits") && <RowLimitsFields input={input} set={set} note={limitsNote} />}
+      {limits}
     </>
   );
 }

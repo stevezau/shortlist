@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { stepWords, aiAccess } from "@/lib/rows/agent";
+import { stepWords, aiAccess, isOwnWords } from "@/lib/rows/agent";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 
 describe("a look-up in words", () => {
   it("tells titles held apart from titles the row can use", () => {
@@ -35,5 +36,16 @@ describe("aiAccess", () => {
     [true, true, "key"],
   ] as const)("reads ai_ready %s and plan_ready %s as %s", (ai_ready, plan_ready, access) => {
     expect(aiAccess({ ai_ready, plan_ready })).toBe(access);
+  });
+});
+
+describe("whether a request is the owner's own words", () => {
+  it.each([
+    ["the request a new row starts with", findRowTemplate("ai-agent")!.values.agent_prompt!, false],
+    ["whitespace only", "  \n ", false],
+    ["an example's words", " Heist films ", false],
+    ["words of their own", "Films about trains", true],
+  ])("%s", (_name, request, own) => {
+    expect(isOwnWords(request)).toBe(own);
   });
 });
