@@ -236,15 +236,26 @@ CATALOG: tuple[JobKind, ...] = (
         kind="trailers.prepare",
         label="Make clips",
         description=(
-            "Chooses titles for each person's Titles to ask for row, adds their clips to your clip libraries and "
-            "removes the ones no longer needed. In safe mode it only lists what it would do."
-            "\n\nRuns at 02:00 by default. With no Titles to ask for row on, it only deletes clips Shortlist wrote."
+            "Chooses titles for each person's Titles to ask for row, adds their clips to your libraries and removes "
+            "the ones no longer needed. In safe mode it only lists what it would do."
+            "\n\nRuns at 02:00 by default. While Row in Plex is off, it only deletes clips Shortlist wrote."
         ),
         manual=True,
         writes_plex=True,
         schedule_job_id="trailers-prepare",
         schedule_setting="trailers.prepare_cron",
         later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="trailers.remove",
+        label="Remove clips",
+        description=(
+            "Takes away the clip of a film or show that has arrived, so Plex plays the real one."
+            "\n\nQueued when a title lands in your libraries. There is nothing to schedule or run by hand."
+        ),
+        manual=False,
+        writes_plex=True,
+        trigger="Runs when a title with a clip lands in your libraries. Make clips also removes any this one missed.",
     ),
     JobKind(
         kind="trailers.unwatch",

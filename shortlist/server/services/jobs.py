@@ -1303,9 +1303,12 @@ def _index_library(state, payload: dict) -> dict:
 def _update_library(state, payload: dict) -> dict:
     """Read again the titles Plex said were added, changed or removed. Writes nothing to Plex."""
     from shortlist.server.services.library import index
+    from shortlist.server.services.trailers.prepare import queue_arrivals
 
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
-    return index.run_update(state, ctx, payload.get("sections") or {})
+    result = index.run_update(state, ctx, payload.get("sections") or {})
+    queue_arrivals(state)
+    return result
 
 
 @handler("rows.suggest")
@@ -1337,11 +1340,22 @@ def _read_watchlists(state, payload: dict) -> dict:
 
 
 @handler("trailers.prepare")
-def _prepare_trailers(state, payload: dict) -> dict:
-    """Prepare the trailer row's clips. Writes files in the trailer folders, and dates and labels their items."""
+async def _prepare_trailers(state, payload: dict) -> dict:
+    """Prepare the trailer row's clips. Writes files in the clips folder, and dates and labels their items."""
     from shortlist.server.services.trailers.prepare import run_prepare
 
-    return _heard_if_asked_for(payload, run_prepare(state))
+    result = await asyncio.get_running_loop().run_in_executor(None, run_prepare, state)
+    if rows := result.pop("start_rows", None):
+        await state.run_service.start_run(trigger="manual", dry_run=False, collection_ids=rows)
+    return _heard_if_asked_for(payload, result)
+
+
+@handler("trailers.remove")
+def _remove_trailers(state, payload: dict) -> dict:
+    """Take away the clips of titles that need none any more, such as ones that just arrived."""
+    from shortlist.server.services.trailers.prepare import run_remove
+
+    return run_remove(state, payload)
 
 
 @handler("trailers.unwatch")
@@ -1883,13 +1897,13 @@ def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, s
         row = session.query(Collection).filter_by(slug=payload["slug"]).first()
         if row is None:
             return []
-        media, library_keys, trailer_row = row.media, list(row.library_keys or []), row.trailer_row
+        media, library_keys = row.media, list(row.library_keys or [])
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
     if not plex.sections():
         raise RuntimeError("Plex listed no libraries, so the ones this row left are unknown")
-    left = row_sections(plex, **payload["left_scope"], trailer_row=trailer_row)
-    now = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    left = row_sections(plex, **payload["left_scope"])
+    now = row_sections(plex, media=media, library_keys=library_keys)
     kept = {str(section.key) for section in now}
     stranded = {str(section.key) for section in left} - kept
     return [(None, stranded)] if stranded else []
@@ -1930,10 +1944,9 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
         built_for = {user_id for (user_id,) in people.filter(User.id.not_in(muted))}
         everyone = {user_id for (user_id,) in session.query(User.id)}
         shared, media, library_keys = row.build == "shared", row.media, list(row.library_keys or [])
-        trailer_row = row.trailer_row
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
-    builds_in = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    builds_in = row_sections(plex, media=media, library_keys=library_keys)
     built_in = {str(section.key) for section in builds_in}
     stranded = (sections if sections is not None else {str(section.key) for section in plex.sections()}) - built_in
     if shared:

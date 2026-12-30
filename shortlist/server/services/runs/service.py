@@ -53,6 +53,7 @@ from shortlist.server.services.runs.log import RunLogBuffer, capture_warnings, p
 from shortlist.server.services.setup.plex_reachability import error_text, log_failure
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
+from shortlist.server.services.trailers.prepare import queue_first
 from shortlist.server.services.watching import refresh as watch_refresh
 from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
@@ -950,6 +951,7 @@ class RunService:
         if self.state is None:
             return
         try:
+            await asyncio.to_thread(queue_first, self.state)
             await jobs.drain_now(self.state, f"run {run_id} finished")
         except Exception as e:  # defensive: drain_now already swallows, this is the belt
             log_failure(f"run {run_id}: could not drain the job queue", e, "WARNING")

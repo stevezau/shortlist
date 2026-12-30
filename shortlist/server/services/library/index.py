@@ -9,7 +9,6 @@ from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.library import meaning, reader
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType
@@ -79,7 +78,7 @@ def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -
     ``relist`` names libraries to list in full whatever Plex says about them; ``full`` is all of them.
     """
     table = _table(ctx)
-    sections = content_sections(ctx.plex.sections())
+    sections = ctx.plex.sections()
     if full:
         relist = {str(section.key) for section in sections}
     listed = reader.refresh_library(table, ctx.plex, sections, relist=relist, by_changes=True)
@@ -116,7 +115,7 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     table = _table(ctx)
     held = table.section_keys()
     wanted = {key: ids for key, ids in sections.items() if key in held}
-    found = {str(section.key): section for section in content_sections(ctx.plex.sections())}
+    found = {str(section.key): section for section in ctx.plex.sections()}
     if new := sections.keys() & found.keys() - held:
         live.queue_index(state.sessions)
     if not wanted:

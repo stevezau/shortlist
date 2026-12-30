@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.clients.plex_pms import SectionNotShared, content_sections, section_kind
+from shortlist.engine.clients.plex_pms import SectionNotShared, section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.rows.settings import builds_anything_for
 from shortlist.engine.threads import map_in_context
@@ -197,7 +197,7 @@ class WatchSync:
         failed: list[str] = []
         # Read once and keep: this is also the authority for which libraries still EXIST, and asking
         # twice risks sweeping against a different answer than the one just synced against.
-        sections = content_sections(ctx.plex.sections())
+        sections = ctx.plex.sections()
         # The PMS reads happen before taking `_cache_writes`, so people read in parallel overlap on the
         # slow part and queue only for the write.
         read_ahead = self._read_ahead(token_source, profile, sections)

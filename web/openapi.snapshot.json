@@ -3250,7 +3250,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library.",
+            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -16174,69 +16174,6 @@
         "title": "TraceRequestOut",
         "type": "object"
       },
-      "TrailerCheckOut": {
-        "additionalProperties": true,
-        "properties": {
-          "media": {
-            "enum": [
-              "movie",
-              "show"
-            ],
-            "title": "Media",
-            "type": "string"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Notes",
-            "type": "array"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          },
-          "steps": {
-            "description": "In the order proved; stops at the first that failed.",
-            "items": {
-              "$ref": "#/components/schemas/TrailerStepOut"
-            },
-            "title": "Steps",
-            "type": "array"
-          }
-        },
-        "required": [
-          "media",
-          "ok",
-          "steps",
-          "notes"
-        ],
-        "title": "TrailerCheckOut",
-        "type": "object"
-      },
-      "TrailerChecksOut": {
-        "additionalProperties": true,
-        "properties": {
-          "checks": {
-            "description": "One per kind with both folders set.",
-            "items": {
-              "$ref": "#/components/schemas/TrailerCheckOut"
-            },
-            "title": "Checks",
-            "type": "array"
-          },
-          "safe_mode": {
-            "title": "Safe Mode",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "checks",
-          "safe_mode"
-        ],
-        "title": "TrailerChecksOut",
-        "type": "object"
-      },
       "TrailerLastOut": {
         "additionalProperties": true,
         "properties": {
@@ -16269,6 +16206,137 @@
         "title": "TrailerLastOut",
         "type": "object"
       },
+      "TrailerLibraryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "title": "TrailerLibraryOut",
+        "type": "object"
+      },
+      "TrailerLookOut": {
+        "additionalProperties": true,
+        "properties": {
+          "film_library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one in use or suggested, by key.",
+            "title": "Film Library"
+          },
+          "films": {
+            "description": "The film libraries to choose from.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerLibraryOut"
+            },
+            "title": "Films",
+            "type": "array"
+          },
+          "folder": {
+            "description": "A folder Shortlist and Plex can both open, as Shortlist sees it. Blank for none.",
+            "title": "Folder",
+            "type": "string"
+          },
+          "needs": {
+            "description": "What has to be sorted out before the row can be turned on.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "show_library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Library"
+          },
+          "shows": {
+            "description": "The TV libraries to choose from.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerLibraryOut"
+            },
+            "title": "Shows",
+            "type": "array"
+          },
+          "to_share": {
+            "description": "With no such folder: one of Plex's to add to Shortlist.",
+            "title": "To Share",
+            "type": "string"
+          }
+        },
+        "required": [
+          "films",
+          "shows",
+          "film_library",
+          "show_library",
+          "folder",
+          "to_share",
+          "needs"
+        ],
+        "title": "TrailerLookOut",
+        "type": "object"
+      },
+      "TrailerOnIn": {
+        "properties": {
+          "film_library": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By key. None leaves films out.",
+            "title": "Film Library"
+          },
+          "folder": {
+            "default": "",
+            "description": "The shared folder as Shortlist sees it, if typed.",
+            "maxLength": 500,
+            "title": "Folder",
+            "type": "string"
+          },
+          "show_library": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "By key. None leaves TV out.",
+            "title": "Show Library"
+          }
+        },
+        "title": "TrailerOnIn",
+        "type": "object"
+      },
       "TrailerStatusOut": {
         "additionalProperties": true,
         "properties": {
@@ -16276,6 +16344,11 @@
             "description": "Film clips on disk.",
             "title": "Films",
             "type": "integer"
+          },
+          "folder": {
+            "description": "The clips folder, as Shortlist sees it.",
+            "title": "Folder",
+            "type": "string"
           },
           "last": {
             "anyOf": [
@@ -16287,25 +16360,37 @@
               }
             ]
           },
+          "libraries": {
+            "description": "The libraries the clips are in, by name.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
           "missing_on_file": {
             "description": "Rows have found missing titles, which clips are made from.",
             "title": "Missing On File",
             "type": "boolean"
           },
           "no_access": {
-            "description": "People with no access to a clip library, at the last preparation.",
+            "description": "People who can open none of the libraries, at the last preparation.",
             "title": "No Access",
             "type": "integer"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
           },
           "preparing": {
             "description": "A preparation is waiting or running.",
             "title": "Preparing",
             "type": "boolean"
           },
-          "rows": {
-            "description": "Titles to ask for rows that are switched on.",
-            "title": "Rows",
-            "type": "integer"
+          "removing": {
+            "description": "The row is off, and its clips are still being taken away.",
+            "title": "Removing",
+            "type": "boolean"
           },
           "safe_mode": {
             "title": "Safe Mode",
@@ -16315,12 +16400,21 @@
             "description": "TV clips on disk.",
             "title": "Shows",
             "type": "integer"
+          },
+          "waiting": {
+            "description": "Clips on disk that Plex has not listed yet.",
+            "title": "Waiting",
+            "type": "integer"
           }
         },
         "required": [
-          "rows",
+          "on",
+          "libraries",
+          "folder",
           "films",
           "shows",
+          "waiting",
+          "removing",
           "missing_on_file",
           "no_access",
           "safe_mode",
@@ -16328,30 +16422,6 @@
           "last"
         ],
         "title": "TrailerStatusOut",
-        "type": "object"
-      },
-      "TrailerStepOut": {
-        "additionalProperties": true,
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "ok": {
-            "title": "Ok",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "label",
-          "ok",
-          "message"
-        ],
-        "title": "TrailerStepOut",
         "type": "object"
       },
       "TransferIn": {
@@ -26617,7 +26687,7 @@
     },
     "/api/trailers": {
       "get": {
-        "description": "What the Titles to ask for row has on file. Reads Shortlist's own database only.",
+        "description": "What Row in Plex has on file. Reads Shortlist's own database only.",
         "operationId": "trailer_status_api_trailers_get",
         "responses": {
           "200": {
@@ -26632,28 +26702,6 @@
           }
         },
         "summary": "Trailer Status",
-        "tags": [
-          "trailers"
-        ]
-      }
-    },
-    "/api/trailers/check": {
-      "post": {
-        "description": "Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder.",
-        "operationId": "check_trailer_setup_api_trailers_check_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrailerChecksOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Check Trailer Setup",
         "tags": [
           "trailers"
         ]
@@ -26706,6 +26754,117 @@
           }
         },
         "summary": "Clip Picture",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/off": {
+      "post": {
+        "description": "Turn Row in Plex off. Queues the removal of the row, every clip and the clips folder.",
+        "operationId": "turn_trailers_off_api_trailers_off_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Turn Trailers Off",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/on": {
+      "post": {
+        "description": "Turn Row in Plex on, or change its libraries. Queues the first clips.",
+        "operationId": "turn_trailers_on_api_trailers_on_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrailerOnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn Trailers On",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/setup": {
+      "get": {
+        "description": "Find the libraries and a folder Plex and Shortlist can both open. Writes nothing.",
+        "operationId": "look_for_trailer_setup_api_trailers_setup_get",
+        "parameters": [
+          {
+            "description": "The shared folder as Shortlist sees it, if typed.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The shared folder as Shortlist sees it, if typed.",
+              "maxLength": 500,
+              "title": "Folder",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerLookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Look For Trailer Setup",
         "tags": [
           "trailers"
         ]

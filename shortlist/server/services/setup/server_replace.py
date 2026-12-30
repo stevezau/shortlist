@@ -49,8 +49,6 @@ from shortlist.server.services.setup.old_server_records import (
 )
 from shortlist.server.services.setup.server_link import ServerChoice, confirm_choice, write_link
 from shortlist.server.services.themes import library_index
-from shortlist.server.services.trailers import check as trailer_check
-from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.watching.cache import PREVIOUS_SECTION
 from shortlist.server.settings_store import SettingsStore
 
@@ -74,7 +72,6 @@ _STILL_HAS_ROWS = (
     "it, then try again."
 )
 _BUSY = "Shortlist is busy. Wait for the run or job in progress to finish, then try again."
-_TRAILER_LIBRARY = {"movie": "Clip library for films", "show": "Clip library for shows"}
 
 
 class ReplaceRefused(Exception):
@@ -108,8 +105,6 @@ class _Planned:
     plan: ReplacePlan
     #: Old section key -> new section key.
     libraries: dict[str, str]
-    #: ``movie``/``show`` -> the new server's trailer library.
-    trailer_libraries: dict[str, str]
 
 
 async def replace_server(
@@ -223,7 +218,7 @@ def _old_identity(url: str) -> httpx.Response:
 
 
 def _plan(state: State, choice: ServerChoice, token: str) -> _Planned:
-    sections, trailer_libraries, missing_trailers = _read_new_server(state, choice, token)
+    sections = _read_new_server(choice, token)
     people = _people_without_access(state, choice, token)
     with state.sessions() as session:
         configured = configured_library_keys(session)
@@ -231,39 +226,22 @@ def _plan(state: State, choice: ServerChoice, token: str) -> _Planned:
         libraries = _match(old, sections)
         missing = {(old[key] or (UNKNOWN_LIBRARY, None))[0] for key in configured if key not in libraries}
         plan = ReplacePlan(
-            libraries_missing=[*sorted(missing), *missing_trailers],
+            libraries_missing=sorted(missing),
             rows_switched_off=rows_switched_off(session, libraries),
             rows_off=session.query(Collection).filter(Collection.enabled.is_(False)).count(),
             people_without_access=people,
         )
-    return _Planned(plan, libraries, trailer_libraries)
+    return _Planned(plan, libraries)
 
 
-def _read_new_server(state: State, choice: ServerChoice, token: str) -> tuple[list[tuple], dict[str, str], list[str]]:
-    """The new server's libraries as ``(key, name, type)``, the trailer libraries that pass their check, and the
-    names to report for kinds that have clips on disk but no such library.
-    """
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        on_disk = set(
-            session.scalars(select(TrailerFile.media).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct())
-        )
-        uses_trailers = bool(on_disk or trailer_state.read(session).get("libraries"))
-        folders = trailer_check.folders_of(store) if uses_trailers else {}
+def _read_new_server(choice: ServerChoice, token: str) -> list[tuple]:
+    """The new server's libraries as ``(key, name, type)``."""
     try:
         plex = PlexClient(choice.plex_url, token, follow_redirects=False)
-        sections = [(str(s.key), s.title, s.type) for s in plex.sections()]
+        return [(str(s.key), s.title, s.type) for s in plex.sections()]
     except Exception as e:
         logger.warning("replace server: the new server's libraries could not be read ({})", type(e).__name__)
         raise ReplaceRefused("server_unreachable", "Couldn't read the new server's libraries. Try again.") from e
-    accepted = {}
-    for media, folder in folders.items():
-        if not folder.set:
-            continue
-        result = trailer_check.check_media(plex, media, folder, seerr=None, set_up=False)
-        if result.ok:
-            accepted[media.value] = result.section_key
-    return sections, accepted, [name for kind, name in _TRAILER_LIBRARY.items() if kind in on_disk - set(accepted)]
 
 
 def _people_without_access(state: State, choice: ServerChoice, token: str) -> list[str]:
@@ -357,7 +335,7 @@ def _commit(state: State, old: _Linked, choice: ServerChoice, token: str, planne
         if server is None or server.machine_id != old.machine_id:
             raise ReplaceRefused("changed", "The linked server changed while this was being checked. Try again.")
         _refuse_if_busy(state, session)
-        retire_old_server(session, old.machine_id, planned.libraries, trailer_libraries=planned.trailer_libraries)
+        retire_old_server(session, old.machine_id, planned.libraries)
         # An older version's setup could link a second server, and it may be this one: `machine_id` is unique.
         session.execute(delete(Server).where(Server.id != server.id))
         write_link(session, state.secrets, server, choice, token)
@@ -388,11 +366,9 @@ def _drop_library_table(state: State) -> None:
 
 def _queue_trailers(state: State) -> None:
     with state.sessions() as session:
-        row_on = session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first()
-        clips = session.query(TrailerFile.id).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).first()
-        if row_on is None and clips is None:
+        if session.query(TrailerFile.id).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).first() is None:
             return
-    jobs.enqueue(state.sessions, "trailers.prepare")
+    jobs.enqueue(state.sessions, "trailers.prepare")  # Row in Plex is off now, so this deletes the clips
 
 
 async def _catch_up(state: State, rebuild_schedule: Callable[[], None]) -> None:

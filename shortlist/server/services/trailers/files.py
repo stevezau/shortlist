@@ -1,4 +1,4 @@
-"""The stand-in files on disk. Every write and delete stays inside a folder the owner named for trailers.
+"""The stand-in files on disk. Every write and delete stays inside the clips folder Shortlist made (`folder.py`).
 
 A film is ``<name> {tmdb-N} {edition-Trailer}/<the same>.mp4``. A show is
 ``<name> {tmdb-N}/Season 00/<name> - S00E00.Trailer.mp4``. Only the first folder's name is stored; the file is
@@ -30,8 +30,6 @@ _TITLE_BYTES = 120
 #: A half-written clip, left when Shortlist was stopped mid-write.
 _PARTIAL = re.compile(r"\.[0-9a-f]{32}\.part")
 _UNSAFE = re.compile(r'[/\\:*?"<>|{}\x00-\x1f\x7f]')
-_MOVIE_FILE = re.compile(r"/(?P<n>[^/]+ \{tmdb-\d+\} \{edition-Trailer\})/(?P=n)\.mp4$")
-_SHOW_FILE = re.compile(r"/[^/]+ \{tmdb-\d+\}/Season 00/[^/]+ - S00E00\.Trailer\.mp4$")
 
 
 class TrailerFileError(RuntimeError):
@@ -60,67 +58,48 @@ def file_in(media: MediaType, folder: str) -> str:
 
 
 def plex_dir(path: str) -> str:
-    """A folder as Plex names it, with forward slashes and none at the end, as `library_files` gives its paths."""
+    """A folder as Plex names it, with forward slashes and none at the end, as `files_added_since` gives its paths."""
     return path.replace("\\", "/").rstrip("/")
 
 
-def is_ours(media: MediaType, file: str) -> bool:
-    """Whether a file Plex lists has the shape of a stand-in, in whichever folder of the library it is.
-
-    Another tool's trailers can have it too, so this never decides what may be deleted.
-    """
-    return bool((_MOVIE_FILE if media is MediaType.MOVIE else _SHOW_FILE).search(file))
-
-
-def folder_of(media: MediaType, file: str) -> str:
-    """The title folder of a stand-in Plex lists, as `folder_name` made it."""
-    return file.split("/")[-2 if media is MediaType.MOVIE else -3]
-
-
-def is_below(path: str, folder: str) -> bool:
-    """Whether Plex's ``path`` is ``folder`` or inside it."""
-    base, path = plex_dir(folder), plex_dir(path)
-    return path == base or path.startswith(base + "/")
-
-
 def folder_problem(root: str) -> str:
-    """Why nothing may be written to or read from ``root``, or "" when it is a set-up trailer folder."""
+    """Why nothing may be written to or read from ``root``, or "" when it is a clips folder Shortlist made."""
     path = Path(root)
-    if not root or not path.is_absolute():
-        return "Give the folder's full path."
-    if not path.is_dir():
-        return "Shortlist can't find this folder. Check that it is mounted into the container."
+    if not root or not path.is_dir():
+        return f"Shortlist can't open the clips folder {root}. Check that its disk is connected"
     if not (path / MARKER).is_file():
-        return (
-            f"The {MARKER} file is missing, so this folder may not be mounted. "
-            "For a new folder, press Check. In safe mode, first remove SHORTLIST_DRY_RUN and restart Shortlist."
-        )
+        return f"The {MARKER} file is missing from {root}, so its disk may not be connected"
     if not os.access(path, os.W_OK | os.X_OK):
         return "Shortlist can't write to this folder."
     return ""
 
 
-def set_up(root: str) -> str:
-    """Write the marker into an empty folder. Returns why it could not, or ""."""
+def set_up(root: str) -> None:
+    """Make a clips folder. The marker also keeps it from being empty: Plex takes an empty folder for a disk that is
+    not connected, and then leaves deleted clips in the library (PMS 1.43.6).
+
+    Raises:
+        OSError: The folder can't be written to.
+    """
     path = Path(root)
-    if not root or not path.is_absolute() or not path.is_dir() or (path / MARKER).exists():
-        return ""
-    if any(path.iterdir()):
-        return "This folder has other files in it. Use a new, empty folder."
-    try:
-        (path / MARKER).write_text("Shortlist keeps its clips here.\n")
-    except OSError:
-        return "Shortlist can't write to this folder."
-    return ""
+    path.mkdir(parents=True, exist_ok=True)
+    (path / MARKER).write_text("Shortlist keeps its clips here.\n")
 
 
-def can_write(root: str) -> bool:
-    probe = Path(root) / f".write-test-{uuid.uuid4().hex}"
-    try:
-        probe.write_bytes(b"")
-        probe.unlink()
-    except OSError:
+def leftover_clips(root: str, media: MediaType) -> list[str]:
+    """The title folders under ``root`` that hold a clip of ours, such as an earlier install left."""
+    return [entry.name for entry in Path(root).iterdir() if entry.is_dir() and holds_clip(root, media, entry.name)]
+
+
+def take_down(root: str) -> bool:
+    """Remove a clips folder that holds nothing but our marker. Returns whether it is gone."""
+    path = Path(root)
+    if not path.is_dir():
+        return True
+    if any(entry.name != MARKER for entry in path.iterdir()):
         return False
+    (path / MARKER).unlink(missing_ok=True)
+    path.rmdir()
     return True
 
 
@@ -154,6 +133,7 @@ def write(root: str, media: MediaType, folder: str, video: bytes | None = None) 
     if others or (target.exists() and not _is_our_clip(target)):
         raise TrailerFileError("A file of this title is already in the folder.")
     if target.exists():
+        os.utime(target)  # Plex dates a new title by its file, and `files_added_since` looks for new ones
         return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)

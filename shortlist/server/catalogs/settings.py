@@ -851,30 +851,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     *(
-        _setting(
-            key,
-            label,
-            description,
-            SettingGroup.REQUESTS,
-            assistant_writable=False,
-            effects=(LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.FUTURE_RUN, "Changes where clips are kept.")),
-        )
-        for key, label, description in (
-            ("trailers.movie_path", "Film clip folder", "The folder for film clips, as Shortlist sees it."),
-            ("trailers.movie_plex_path", "Film clip folder in Plex", "The same folder, as Plex sees it."),
-            ("trailers.show_path", "TV clip folder", "The folder for TV clips, as Shortlist sees it."),
-            ("trailers.show_plex_path", "TV clip folder in Plex", "The same folder, as Plex sees it."),
-        )
-    ),
-    _setting(
-        "trailers.max_titles",
-        "Most clips kept",
-        "The most clips Shortlist keeps at once.",
-        SettingGroup.REQUESTS,
-        range=NumericRange(minimum=1, maximum=500, unit="titles"),
-        assistant_writable=False,
-    ),
-    *(
         _setting(key, label, description, SettingGroup.REQUESTS, assistant_writable=False)
         for key, label, description in (
             (

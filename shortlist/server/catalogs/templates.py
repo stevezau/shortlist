@@ -327,18 +327,15 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist "
             "asks for it."
         ),
-        "highlights": ("Clip libraries",),
+        "highlights": ("In your own libraries",),
         "values": {
             "name": "{library_name}: add to your Watchlist to get it",
             "build": "per_person",
             "trailer_row": True,
-            "size": 15,
+            "size": 10,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": (
-            "Watchlist requests switched on under Settings, Requests, Basics, "
-            "and a clip library set up under Settings, Requests, Row in Plex.",
-        ),
+        "prerequisites": ("Row in Plex turned on under Settings, Requests.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

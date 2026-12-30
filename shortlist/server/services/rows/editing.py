@@ -228,7 +228,7 @@ def validate_trailer_row(body: CollectionIn) -> None:
         )
     if body.media != "both" or body.library_keys:
         raise RuleError(
-            "A Titles to ask for row always builds in your clip libraries. Leave its libraries as they are.",
+            "A Titles to ask for row builds in the libraries chosen under Settings, Requests, Row in Plex.",
             safe_to_show=True,
         )
 

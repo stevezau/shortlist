@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.library.reader import refresh_library
 from shortlist.engine.models import TRAILER_SOURCE, MediaType
 from shortlist.server.db.models import PickRow, RequestCandidate, WatchedTitle
@@ -30,16 +29,17 @@ def owned_titles(state: State, keys: Iterable[Key], *, refresh: bool = True, fol
     try:
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
         table = ctx.library_table
-        sections = content_sections(ctx.plex.sections())
+        sections = ctx.plex.sections()
         if refresh and refresh_library(table, ctx.plex, sections, followed=followed).failed:
             return None
-        if not sections or not {str(s.key) for s in sections} <= table.section_keys():
+        libraries = {str(s.key) for s in sections}
+        if not libraries or not libraries <= table.section_keys():
             return None
         keys = list(keys)
         return {
             (media.value, row.tmdb_id)
             for media in MediaType
-            for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value])
+            for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value], libraries)
         }
     except Exception as e:
         logger.warning("requests: the libraries could not be read ({})", describe_error(e))

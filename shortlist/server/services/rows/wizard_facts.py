@@ -94,7 +94,8 @@ def _watched_in_play_log(state: State, accounts: set[int]) -> tuple[int | None, 
     watchers: dict[int, set[int]] = defaultdict(set)
     for event in events:
         account = canonical_account_id(event.plex_account_id, owner)
-        if account in accounts:
+        a_clip = not plex.clip_keys.isdisjoint((event.rating_key, event.show_rating_key))
+        if account in accounts and not a_clip:
             watchers[event.show_rating_key or event.rating_key].add(account)
     return (
         sum(1 for seen in watchers.values() if len(seen) >= 2),
