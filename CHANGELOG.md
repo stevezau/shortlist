@@ -218,6 +218,7 @@ All notable changes to this project are documented here. This project follows
 - A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
 - Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
 - The dashboard opens faster on a server with a long history. ([#400](https://github.com/stevezau/shortlist/pull/400))
+- On a server with a long history, a row's page shows sooner when the row was built and how many picks were watched. ([#403](https://github.com/stevezau/shortlist/pull/403))
 - Switching the dashboard's time range is quicker: the other ranges load in the background. ([#400](https://github.com/stevezau/shortlist/pull/400))
 - A first run for a lot of people finishes much sooner.
 - If Shortlist stops in the middle of a run, everyone's share filters are put right as soon as it starts again.

@@ -219,7 +219,8 @@ before they watched it doesn't count. Once credited, a pick stays credited, and 
 upgrades it from started to finished.
 
 - **Watched from rows** is picks started in the window. Under it is the share of everything enabled people
-  watched in Plex that had been in one of their rows, then the change in picks started on the period before.
+  watched in Plex that had been in one of their rows, then how many more or fewer titles they watched from rows
+  than in the period before.
 - **Finished** is picks seen out: a film played, or a series with every episode watched. A series counts as
   watched from its first finished episode, so read the two together.
 - Under Finished, "gave up part-way" counts films started and left for 24 hours, and "still going" counts
@@ -227,8 +228,8 @@ upgrades it from started to finished.
   starts empty.
 - **People watching from rows** is how many enabled people watched at least one title from a row.
 - **Typical time to watch** is the days from a title joining someone's row to them first watching it. Half of the
-  titles took longer and half took less. A title that left the row and came back counts from its return. Rows that
-  are the same for everyone aren't included.
+  titles took longer and half took less. A title that left the row and came back counts from its return. Shared
+  rows aren't included.
 
 People with no picks yet aren't counted, and viewing from before someone had a row is left out. The
 dashboard can't show that a row caused a watch.
@@ -242,5 +243,7 @@ for 90 days, and weeks or months for all time. Days start at midnight in the ser
 when someone finishes a series.
 
 **Most watched from your rows** is the titles the most people watched in the window, with the row or rows each
-came from. A long window changes slowly, because a new title has to catch up with weeks of watching. **Recently watched** is titles watched from a row, newest first by that person's latest play. A
-series started months ago moves back to the top when they play another episode.
+came from. A long window changes slowly, because a new title has to catch up with weeks of watching.
+
+**Recently watched** is titles watched from a row, newest first by that person's latest play. A series started
+months ago moves back to the top when they play another episode.

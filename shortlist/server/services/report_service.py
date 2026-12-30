@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from statistics import median
 
-from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_, union_all
+from sqlalchemy import String, and_, cast, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy.orm import Session, aliased
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
@@ -52,11 +52,18 @@ MAX_TREND_WEEKS = 52
 #: Lines in the recent-watches feed.
 RECENT_LIMIT = 20
 
-# A title within one person's set: (tmdb_id, media_type). `.concat()` (SQL `||`), never func.concat —
-# the latter needs SQLite >= 3.44 and the runtime image ships 3.40.
-_TITLE = cast(PickRow.tmdb_id, String).concat("-").concat(PickRow.media_type)
-# A title across everyone: prefix the person, so one film recommended to two people counts twice.
-_PERSON_TITLE = cast(PickRow.user_id, String).concat("-").concat(_TITLE)
+
+def _person_title(table):
+    """SQL: one person's title, so one film recommended to two people counts twice.
+
+    `.concat()` (SQL `||`), never func.concat: that needs SQLite >= 3.44 and the runtime image ships 3.40.
+    """
+    return (
+        cast(table.user_id, String).concat("-").concat(cast(table.tmdb_id, String)).concat("-").concat(table.media_type)
+    )
+
+
+_PERSON_TITLE = _person_title(PickRow)
 #: A trailer row's picks are titles the server lacks: nobody could have watched one, so none counts as shown.
 _PLAYABLE = PickRow.sources != TRAILER_SOURCE
 
@@ -64,8 +71,7 @@ _PLAYABLE = PickRow.sources != TRAILER_SOURCE
 # `shared_row_watches` — and the headline counts must include them, because `overall.bounced` and
 # `overall.dropped` already do (they come off `resolve_outcomes`). Leaving them out of `watched` let
 # the Dropped tile exceed the Watched tile beside it: an abandonment with no start.
-_SHARED_TITLE = cast(SharedRowWatch.tmdb_id, String).concat("-").concat(SharedRowWatch.media_type)
-_SHARED_PERSON_TITLE = cast(SharedRowWatch.user_id, String).concat("-").concat(_SHARED_TITLE)
+_SHARED_PERSON_TITLE = _person_title(SharedRowWatch)
 
 
 def _monday_of(column):
@@ -429,6 +435,7 @@ def _median_days_to_watch(session: Session, start: datetime | None) -> float | N
     # stamps every delivery up to the watch (`pick_outcomes._apply_outcomes`), so the credited picks are all of them.
     first_watch: dict[tuple, datetime] = {}
     held: dict[tuple, dict[tuple, dict[str, datetime]]] = {}
+    # All of them, whatever the window: a first watch before it is what rules a title out.
     for user_id, slug, library, tmdb_id, media_type, at, created, watched in session.query(
         PickRow.user_id,
         PickRow.collection_slug,
@@ -1754,24 +1761,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
     now = now or datetime.now(UTC)
     mine = [PickRow.collection_slug == slug]
 
-    def counts(extra: list) -> tuple[int, int, int]:
-        delivered = session.query(func.count(func.distinct(_PERSON_TITLE))).filter(*mine, *extra).scalar() or 0
-        watched = (
-            session.query(func.count(func.distinct(_PERSON_TITLE)))
-            .filter(PickRow.watched_at.isnot(None), *mine, *extra)
-            .scalar()
-            or 0
-        )
-        finished = (
-            session.query(func.count(func.distinct(_PERSON_TITLE)))
-            # See `_finished_in`: finished is drawn inside watched, so the subset is enforced here.
-            .filter(PickRow.finished_at.isnot(None), PickRow.watched_at.isnot(None), *mine, *extra)
-            .scalar()
-            or 0
-        )
-        return delivered, watched, finished
-
-    delivered_all = counts([])[0]
+    delivered_all = _count_all_titles(session, *mine)
     first, last = _delivery_span(session, [slug]).get(slug, (None, None))
 
     # SHARED rows, which write no `picks` at all. Without this the panel reported 0/0/0 and no first
@@ -1786,12 +1776,12 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
     # A union, not a sum: a row whose build type changed holds both kinds of history, and one person and title
     # credited under each is still one.
     watched_all = _distinct_across_both(
-        session, _PERSON_TITLE, [PickRow.watched_at.isnot(None), *mine], _SHARED_PERSON_TITLE, shared_watch
+        session, _PERSON_TITLE, [*_watched_in(None), *mine], _SHARED_PERSON_TITLE, shared_watch
     )
     finished_all = _distinct_across_both(
         session,
         _PERSON_TITLE,
-        [PickRow.finished_at.isnot(None), PickRow.watched_at.isnot(None), *mine],
+        [*_finished_in(None), *mine],
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
@@ -1803,31 +1793,26 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
     runs = session.query(func.count(Run.id)).filter(Run.id.in_(runs_that_built(slug))).scalar() or 0
 
     matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
-    cohort = [_PLAYABLE, PickRow.created_at < matured_until]
-    cohort_delivered, cohort_watched, cohort_finished = counts(cohort)
+    cohort = [*mine, _PLAYABLE, PickRow.created_at < matured_until]
+    cohort_delivered = _count_all_titles(session, *cohort)
+    cohort_watched = _count_all_titles(session, *_watched_in(None), *cohort)
+    cohort_finished = _count_all_titles(session, *_finished_in(None), *cohort)
 
     per_library: list[dict] = []
     if cohort_delivered:
-        rows = (
-            session.query(
-                PickRow.library,
-                func.count(func.distinct(_PERSON_TITLE)),
-                # COUNT(DISTINCT ...) skips NULLs, so an unwatched pick contributes nothing —
-                # which is what makes one GROUP BY answer both halves of the ratio per library.
-                func.count(func.distinct(case((PickRow.watched_at.isnot(None), _PERSON_TITLE)))),
-                func.count(
-                    func.distinct(
-                        case(((PickRow.finished_at.isnot(None)) & (PickRow.watched_at.isnot(None)), _PERSON_TITLE))
-                    )
-                ),
-            )
-            .filter(*mine, *cohort)
-            .group_by(PickRow.library)
-            .all()
-        )
+        by_library = (PickRow.library,)
+        delivered = _count_titles(session, *cohort, by=by_library)
+        watched = _count_titles(session, *_watched_in(None), *cohort, by=by_library)
+        finished = _count_titles(session, *_finished_in(None), *cohort, by=by_library)
         per_library = [
-            {"library": lib or "", "delivered": d, "watched": w, "finished": f, "rate": _rate(w, d)}
-            for lib, d, w, f in sorted(rows, key=lambda r: -r[1])
+            {
+                "library": lib or "",
+                "delivered": count,
+                "watched": watched.get(lib, 0),
+                "finished": finished.get(lib, 0),
+                "rate": _rate(watched.get(lib, 0), count),
+            }
+            for lib, count in sorted(delivered.items(), key=lambda entry: (-entry[1], entry[0] or ""))
         ]
 
     return {
