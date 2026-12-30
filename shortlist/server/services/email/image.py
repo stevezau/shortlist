@@ -33,6 +33,9 @@ def normalize(raw: bytes) -> bytes:
         ValueError: The bytes are not an image that can be read, with words for the owner.
     """
     image = open_upload(raw)
+    if image.mode in ("1", "P"):
+        # Pillow resizes these by dropping pixels, which leaves a banner's lettering ragged.
+        image = image.convert("RGBA")
     if image.width > _MAX_WIDTH:
         image = image.resize((_MAX_WIDTH, max(1, round(image.height * _MAX_WIDTH / image.width))))
     out = io.BytesIO()

@@ -120,8 +120,11 @@ class Connection:
         except Exception:
             return False
 
-    def send(self, message: EmailMessage) -> None:
+    def send(self, message: EmailMessage) -> bool:
         """Hand one message over.
+
+        Returns:
+            Whether the server took it but refused one or more of its addresses.
 
         Raises:
             NotSent: the server refused every recipient, or this message.
@@ -133,6 +136,7 @@ class Connection:
             refused = self._smtp.send_message(message)
             if refused:
                 logger.warning("email: a message went, without {} of its addresses the server refused", len(refused))
+            return bool(refused)
         except smtplib.SMTPSenderRefused:
             raise ServerUnreachable("The mail server refused the address the email comes from.") from None
         except (

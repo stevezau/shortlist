@@ -142,8 +142,8 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
 LIBRARY_READS = frozenset({"library.index", "library.update"})
 
 #: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
-#: plex.tv for every list twice.
-_ONE_AT_A_TIME = (LIBRARY_READS, frozenset({"watchlists.read"}))
+#: plex.tv for every list twice, and two email sends would pick the same titles for one person.
+_ONE_AT_A_TIME = (LIBRARY_READS, frozenset({"watchlists.read"}), frozenset({"email.send"}))
 
 
 async def drain_now(state, reason: str) -> None:
@@ -287,6 +287,25 @@ class JobReport:
     result: dict
 
 
+class AlreadyQueued(Exception):
+    """A job of this kind is queued or running, so another may not be added."""
+
+
+def _enqueue_alone(sessions, kind: str, payload: dict) -> int:
+    """`enqueue`, unless one of ``kind`` is queued or running: looked for and added in one write transaction.
+
+    Raises:
+        AlreadyQueued: one is.
+    """
+    with sessions() as session:
+        session.execute(text("BEGIN IMMEDIATE"))
+        if session.query(Job.id).filter(Job.kind == kind, Job.status.in_(("queued", "running"))).first():
+            raise AlreadyQueued(kind)
+        job = enqueue_in_session(session, kind, payload)
+        session.commit()
+        return job.id
+
+
 async def run_now(state, kind: str, payload: dict | None = None, *, background: bool = False) -> JobReport:
     """Queue a job, run the queue, and report what became of that job.
 
@@ -301,11 +320,15 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
 
     Returns:
         The job's row. Its `error` is already redacted.
+
+    Raises:
+        AlreadyQueued: an email sent by hand (``payload["send"]``) while another is queued or running.
     """
     if kind == "library.index":
         # Whoever starts it by hand has changed something it did not notice by itself.
         payload = {"full": True, **(payload or {})}
-    job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
+    add = _enqueue_alone if kind == "email.send" and (payload or {}).get("send") else enqueue
+    job_id = await asyncio.to_thread(add, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
     if kind in LIBRARY_READS:
         reading = asyncio.create_task(drain_kind(state, kind))

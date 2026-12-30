@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import re
 
+from shortlist.engine.requests.offers import may_link
+
 #: Whole sentences are added while they fit in the first. One sentence alone, or a cut one, may run to the second.
 ABOUT_CHARS, LONGEST = 150, 200
 #: A line shorter than this says too little ("New York, 1896."), so the next sentence goes with it.
 _TOO_SHORT = 40
+#: As much of a text as is read. Finding where its sentences end takes seconds on one of many thousands.
+_MOST_READ = 1000
 #: A cut is made at a comma, a semicolon or a dash when that keeps this much, and else at a word.
 _KEEP = 120
 _SHORT_FORMS = frozenset(
@@ -45,8 +49,12 @@ def _cut(text: str) -> str:
 
 def about(text: str) -> str:
     """A line of ``text`` for under a title: its first sentences while they fit in about 150 characters, its first
-    sentence alone up to 200, or that sentence cut with "…". "" for no text."""
-    text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    sentence alone up to 200, or that sentence cut with "…". "" for no text, or for one with a link in it.
+
+    Only the first 1,000 characters are read."""
+    text = " ".join("".join(c if c.isprintable() else " " for c in text[:_MOST_READ]).split())
+    if may_link(text):
+        return ""
     if len(text) <= ABOUT_CHARS:
         return text
     ends = [found.end() for found in _END.finditer(text) if _ends_a_sentence(text, found.start())] or [len(text)]

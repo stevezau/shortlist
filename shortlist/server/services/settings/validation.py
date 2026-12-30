@@ -61,6 +61,7 @@ from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
 from shortlist.server.settings_store import (
+    DEFAULTS,
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
@@ -803,6 +804,49 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+_PLAIN_NUMBER = re.compile(r"[0-9]+")
+
+
+def _at_most_weekly(cron: str) -> bool:
+    """Whether a cron leaves at least a week between two days it fires: one time, on one weekday or on dates 7 days
+    apart. The web's `isAtMostWeekly`, in `web/src/lib/cron.ts`."""
+    try:
+        crontab_trigger(cron)
+    except ValueError:
+        return False
+    minute, hour, day, _month, weekday = cron.split()
+    if not (_PLAIN_NUMBER.fullmatch(minute) and _PLAIN_NUMBER.fullmatch(hour)):
+        return False
+    if weekday != "*":
+        return day == "*" and re.fullmatch(r"[0-9]|[A-Za-z]{3}", weekday) is not None
+    if not re.fullmatch(r"[0-9]+(,[0-9]+)*", day):
+        return False
+    dates = sorted({int(date) for date in day.split(",")})
+    # The shortest month has 28 days.
+    return all(later - date >= 7 for date, later in zip(dates, [*dates[1:], dates[0] + 28], strict=True))
+
+
+def _refuse_email_more_than_weekly(store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...]) -> None:
+    """422 for a change that leaves a custom email schedule firing more than once a week. A change that moves
+    neither setting passes, so saved values can always be sent back."""
+    keys = ("email.when", "email.send_cron")
+    if not set(keys) & (set(values) | set(resets)):
+        return
+    saved = [store.get(key) for key in keys]
+    after = []
+    for key, held in zip(keys, saved, strict=True):
+        # None resets a schedule, as naming it in `resets` does.
+        if key in resets or (key in values and values[key] is None):
+            after.append(DEFAULT_CRONS.get(key, DEFAULTS.get(key)))
+        else:
+            after.append(values.get(key, held))
+    when, cron = after
+    cron = str(cron or "").strip()
+    # A blank one never sends, under "custom".
+    if after != saved and when == "custom" and cron and not _at_most_weekly(cron):
+        raise HTTPException(status_code=422, detail="email.send_cron: An email goes once a week at most.")
+
+
 def check_settings_change(
     store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...] = ()
 ) -> dict[str, object]:
@@ -821,6 +865,7 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
+    _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():
         raise HTTPException(status_code=422, detail="Enter your Plex server's address.")

@@ -17,7 +17,7 @@ from typing import Any
 
 from apscheduler.triggers.base import BaseTrigger
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
@@ -27,7 +27,7 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
-from shortlist.server.db.models import MissingPick, PickOffer, User
+from shortlist.server.db.models import MissingPick, PickOffer, User, UtcDateTime, WatchedTitle, WatchSyncState
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
@@ -413,25 +413,45 @@ def sender_name(from_name: str, server: str) -> str:
     return from_name.strip() or server or "Shortlist"
 
 
-def _state(store: SettingsStore) -> dict:
-    return dict((store.get(EMAIL_STATE_KEY) or {}).get("people") or {})
+def _state(store: SettingsStore) -> tuple[dict, dict]:
+    """What is on record, by user id: the scheduled sends, and the ones sent by hand.
+
+    They are kept under separate keys because an earlier version reads ``on`` from every entry in ``people``, and
+    someone only ever sent the email by hand has no scheduled one.
+    """
+    saved = store.get(EMAIL_STATE_KEY) or {}
+    return dict(saved.get("people") or {}), dict(saved.get("hand") or {})
+
+
+def _save_state(store: SettingsStore, people_sent: dict, hand: dict) -> None:
+    value = {"people": people_sent, **({"hand": hand} if hand else {})}
+    store.set_in_transaction(EMAIL_STATE_KEY, value)
+
+
+def _ready_sent(store: SettingsStore, user_id: int, today: date) -> dict[str, str]:
+    """The ready titles an email to this person held lately, scheduled or by hand."""
+    merged: dict[str, str] = {}
+    for record in _state(store):
+        for key, day in still_recent(record.get(str(user_id), {}).get("ready"), today).items():
+            merged[key] = max(day, merged.get(key, day))
+    return merged
 
 
 def last_sent(store: SettingsStore) -> dict[int, str]:
     """The day each person was last sent the email, on its schedule or by hand, by user id. One the mail server
     refused does not count."""
-    days = {
-        int(user): [
-            send["on"] for send in (entry, entry.get("hand") or {}) if send.get("on") and send["status"] != "failed"
-        ]
-        for user, entry in _state(store).items()
-    }
-    return {user: max(sent) for user, sent in days.items() if sent}
+    days: dict[int, str] = {}
+    for record in _state(store):
+        for user, send in record.items():
+            if send.get("on") and send.get("status") != "failed":
+                days[int(user)] = max(send["on"], days.get(int(user), send["on"]))
+    return days
 
 
 def scheduled_on(store: SettingsStore) -> dict[int, date]:
     """The day each person was last tried by the schedule, by user id. A send by hand is not one."""
-    return {int(user): date.fromisoformat(entry["on"]) for user, entry in _state(store).items() if entry.get("on")}
+    people_sent, _ = _state(store)
+    return {int(user): date.fromisoformat(entry["on"]) for user, entry in people_sent.items() if entry.get("on")}
 
 
 def next_send(
@@ -473,9 +493,10 @@ def next_send(
 def forget_person_in_session(session: Session, user_id: int) -> None:
     """Drop when a removed person was last emailed. The caller owns the transaction."""
     store = SettingsStore(session)
-    sent = _state(store)
-    if sent.pop(str(user_id), None) is not None:
-        store.set_in_transaction(EMAIL_STATE_KEY, {"people": sent})
+    people_sent, hand = _state(store)
+    found = [record.pop(str(user_id), None) for record in (people_sent, hand)]
+    if any(entry is not None for entry in found):
+        _save_state(store, people_sent, hand)
 
 
 def _recently_sent(entry: dict | None, today: date, gap_days: int) -> bool:
@@ -493,8 +514,9 @@ class ByHand:
 
 
 def _had_already(entry: dict | None, today: date, cfg: EmailConfig, by_hand: ByHand | None) -> bool:
+    """``entry`` is the person's record of the same sort: by hand for ``by_hand``, else scheduled."""
     if by_hand:
-        return ((entry or {}).get("hand") or {}).get("send") == by_hand.id
+        return (entry or {}).get("send") == by_hand.id
     return _recently_sent(entry, today, cfg.min_gap_days)
 
 
@@ -548,7 +570,7 @@ class _Claimed:
     """What a claim wrote, so that a message that never left can be undone."""
 
     offers: list[int]
-    #: This person's record before the claim.
+    #: This person's record of the same sort (scheduled, or by hand) before the claim.
     before: dict | None
     by_hand: bool
 
@@ -560,8 +582,9 @@ def _claim(
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
-        sent = _state(store)
-        before = sent.get(str(person.id))
+        people_sent, hand = _state(store)
+        record = hand if by_hand else people_sent
+        before = record.get(str(person.id))
         if _had_already(before, today, saved_config(store), by_hand):
             _count_recent(before, counts)
             return None
@@ -585,11 +608,9 @@ def _claim(
         # Kept apart from the offers, which are titles the server lacks and which count as asking for them.
         ready = still_recent((before or {}).get("ready"), today)
         ready |= {title.key: today.isoformat() for title, _ in contents.ready}
-        send = {"on": today.isoformat(), "status": "sending"}
-        # One sent by hand is kept apart, so the next scheduled one still goes.
-        send = {"hand": {**send, "send": by_hand.id}} if by_hand else send
-        sent[str(person.id)] = {**(before or {}), **send, "ready": ready}
-        store.set_in_transaction(EMAIL_STATE_KEY, {"people": sent})
+        send = {"on": today.isoformat(), "status": "sending", **({"send": by_hand.id} if by_hand else {})}
+        record[str(person.id)] = {**(before or {}), **send, "ready": ready}
+        _save_state(store, people_sent, hand)
         session.commit()
         return _Claimed([row.id for row in rows], before, by_hand is not None)
 
@@ -600,17 +621,17 @@ def _settle(state: State, person: Person, status: str | None, claimed: _Claimed)
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
-        sent = _state(store)
-        entry = sent.pop(str(person.id), {})
+        people_sent, hand = _state(store)
+        record = hand if claimed.by_hand else people_sent
+        entry = record.pop(str(person.id), {})
         if status is not None:
             unseen = {"ready": (claimed.before or {}).get("ready", {})} if status == "failed" else {}
-            ended = {"hand": {**entry["hand"], "status": status}} if claimed.by_hand else {"status": status}
-            sent[str(person.id)] = {**entry, **ended, **unseen}
+            record[str(person.id)] = {**entry, "status": status, **unseen}
         elif claimed.before is not None:
-            sent[str(person.id)] = claimed.before
+            record[str(person.id)] = claimed.before
         if status in (None, "failed") and claimed.offers:
             session.query(PickOffer).filter(PickOffer.id.in_(claimed.offers)).delete(synchronize_session=False)
-        store.set_in_transaction(EMAIL_STATE_KEY, {"people": sent})
+        _save_state(store, people_sent, hand)
         session.commit()
 
 
@@ -728,6 +749,8 @@ class _Counts:
     opted_out: int = 0
     switched_off: int = 0
     not_prepared: int = 0
+    partly_refused: int = 0
+    quiet: int = 0
 
 
 def run_email(state: State, *, dry_run: bool = False, by_hand: ByHand | None = None) -> dict:
@@ -742,7 +765,9 @@ def run_email(state: State, *, dry_run: bool = False, by_hand: ByHand | None = N
         cfg = saved_config(store)
         paused = bool(store.get("paused_all"))
         token = store.get("plex.token")
-        sent_to = _state(store)
+        people_sent, hand = _state(store)
+        sent_to = hand if by_hand else people_sent
+        last_on = last_sent(store)
         everyone = people(session)
     today = local_now().date()
     for skip, why in (
@@ -770,8 +795,25 @@ def run_email(state: State, *, dry_run: bool = False, by_hand: ByHand | None = N
             _count_recent(sent_to[str(person.id)], counts)
         else:
             wanted.append(person)
+    if cfg.skip_quiet and not by_hand and wanted:
+        with state.sessions() as session:
+            quiet = _quiet(session, last_on, [person.id for person in wanted])
+        counts.quiet = len(quiet)
+        wanted = [person for person in wanted if person.id not in quiet]
     stopped = _send_to(state, cfg, token, wanted, today, counts, dry_run, by_hand) if wanted else ""
     return _finish(state, counts, dry_run, stopped)
+
+
+def _quiet(session: Session, last_on: Mapping[int, str], wanted: Collection[int]) -> set[int]:
+    """Who of ``wanted`` has watched nothing since the day they were last sent the email (``last_on``), by user id.
+    Someone never emailed, or whose history was never read from Plex, is not one."""
+    watched = func.max(func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at), type_=UtcDateTime())
+    latest = session.query(WatchedTitle.user_id, watched).filter(WatchedTitle.user_id.in_(wanted))
+    # `astimezone` gives the server's day, which is the one `local_now` records a send on.
+    days = {user: at.astimezone().date().isoformat() for user, at in latest.group_by(WatchedTitle.user_id)}
+    read = session.query(WatchSyncState.user_id).filter(WatchSyncState.user_id.in_(wanted)).distinct()
+    known = {user for (user,) in read} | set(days)
+    return {user for user in known if user in last_on and days.get(user, "") < last_on[user]}
 
 
 def _design(state: State, cfg: EmailConfig) -> Design:
@@ -846,8 +888,7 @@ def _ready_next(
     state: State, session: Session, user: User, count: int, today: date, cfg: EmailConfig
 ) -> list[ReadyTitle]:
     """The titles ready to watch for this person's next email: none an email held lately."""
-    entry = _state(SettingsStore(session, state.secrets)).get(str(user.id)) or {}
-    sent = still_recent(entry.get("ready"), today)
+    sent = _ready_sent(SettingsStore(session, state.secrets), user.id, today)
     return ready_for(session, state.run_service.library_table, user, count, sent=sent, media=cfg.only, mixed=cfg.mixes)
 
 
@@ -968,7 +1009,7 @@ def _send_one(
     if claimed is None:
         return ""
     try:
-        mail.send(message)
+        partly_refused = mail.send(message)
     except transport.NotSent:
         _settle(state, person, "failed", claimed)
         counts.refused += 1
@@ -982,6 +1023,7 @@ def _send_one(
     else:
         _settle(state, person, "sent", claimed)
         counts.sent += 1
+        counts.partly_refused += partly_refused
     return ""
 
 
@@ -997,6 +1039,8 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.opted_out, "who stopped the emails themselves"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),
+        (counts.partly_refused, "with an address the mail server refused"),
+        (counts.quiet, "who haven't watched anything since their last email"),
     ):
         if count:
             parts.append(f"{count} {words}")

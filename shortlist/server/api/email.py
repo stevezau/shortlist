@@ -20,7 +20,6 @@ from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import Job
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -34,7 +33,7 @@ from shortlist.server.services.email.message import (
     STANDARD_READY_TEXT,
     MailTitle,
 )
-from shortlist.server.services.jobs import run_now
+from shortlist.server.services.jobs import AlreadyQueued, run_now
 from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
 from shortlist.server.services.runs.context_builder import local_now
 from shortlist.server.settings_store import SettingsStore
@@ -417,9 +416,6 @@ async def email_send(request: Request, body: EmailSendIn) -> dict:
         with state.sessions() as session:
             cfg = sender.saved_config(SettingsStore(session, state.secrets))
             known = {p.id for p in sender.people(session)}
-            waiting = session.query(Job.id).filter(Job.kind == "email.send", Job.status.in_(("queued", "running")))
-            if waiting.first():
-                return "An email is being sent already. Try again when it has finished."
         if not cfg.connected_as:
             return "Connect your email account first."
         return "" if known.issuperset(body.user_ids) else "One of those people can't be emailed now. Reload the page."
@@ -427,7 +423,12 @@ async def email_send(request: Request, body: EmailSendIn) -> dict:
     if problem := await asyncio.to_thread(refusal):
         raise HTTPException(status_code=409, detail=problem)
     payload = {"send": uuid4().hex, "user_ids": sorted(set(body.user_ids))}
-    job = await run_now(state, "email.send", payload, background=True)
+    try:
+        job = await run_now(state, "email.send", payload, background=True)
+    except AlreadyQueued:
+        raise HTTPException(
+            status_code=409, detail="An email is being sent already. Try again when it has finished."
+        ) from None
     return {"job_id": job.id}
 
 

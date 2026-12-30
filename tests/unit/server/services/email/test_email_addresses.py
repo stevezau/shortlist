@@ -112,7 +112,7 @@ def test_an_address_the_server_refuses_does_not_stop_the_other_or_send_it_twice(
         result = sender.run_email(mailing.state)
     again = sender.run_email(mailing.state)
 
-    assert result["detail"] == "Sent 2 emails"
+    assert result["detail"] == "Sent 2 emails, 1 with an address the mail server refused"
     assert logged == ["email: a message went, without 1 of its addresses the server refused"]
     assert DEBRA not in str(logged)
     assert again["detail"].startswith("Sent 0 emails") and len(mailing.mail.sent) == 2
