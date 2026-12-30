@@ -46,7 +46,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.watchlists import effective_mode, waiting_reasons
+from shortlist.server.services.requests.watchlists import effective_mode, read_for, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -471,8 +471,8 @@ def watchlist_status(request: Request) -> WatchlistsOut:
             on_schedule_only=sorted(
                 (
                     u.display_name or u.username
-                    for u in session.query(User).filter(*BUILT_FOR)
-                    if checked_at and not feed.covers(u.plex_account_id) and not (u.prefs or {}).get("paused")
+                    for u in read_for(session)
+                    if checked_at and not feed.covers(u.plex_account_id)
                 ),
                 key=str.lower,
             ),

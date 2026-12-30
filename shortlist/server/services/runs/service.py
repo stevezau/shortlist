@@ -53,6 +53,7 @@ from shortlist.server.services.runs.log import RunLogBuffer, capture_warnings, p
 from shortlist.server.services.setup.plex_reachability import error_text, log_failure
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
+from shortlist.server.services.trailers import overseerr
 from shortlist.server.services.trailers.prepare import queue_first
 from shortlist.server.services.watching import refresh as watch_refresh
 from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
@@ -691,6 +692,9 @@ class RunService:
                 # would otherwise change what this run had read, or merge a share filter straight through
                 # the start of it, and the second of two read-modify-write merges drops the first's
                 # `label!=shortlist_<slug>` excludes with nothing left to catch it.
+                if self.state is not None and not dry_run and trigger != watch_refresh.TRIGGER:
+                    # Or a film Overseerr takes a clip for reads as one the server has, and is not asked for.
+                    await loop.run_in_executor(None, overseerr.put_right, self.state)
                 async with jobs.plex_writer_lock():
                     ctx, profiles, report, live_picks, reached = await self._build_and_deliver(
                         run_id,

@@ -2573,9 +2573,10 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 Other tools do this too: see [Plex Watchlist requests](https://shortlistapp.dev/plex-watchlist-requests/).
 
 If your account has Plex Pass, Shortlist notices a title you or a Plex friend adds within seconds. It also reads
-every list every 30 minutes. People who aren't your Plex friends are only checked at each of those scheduled reads.
+every list every 30 minutes by default. People who aren't your Plex friends are only checked at each of those
+scheduled reads.
 
-It reads your own list and your friends' lists from Plex, and others
+Shortlist reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
@@ -2650,7 +2651,9 @@ A title Agregarr already has a trailer for in the same library is not offered.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
 on the Requests page, when it arrives in your libraries, or 14 days after it was first offered. The row changes on
-its next run. When the real title arrives, its clip is removed, usually within a few minutes, and Plex shows the title as usual.
+its next run. Its clip goes within a few minutes once the title is sent or asked for in
+Overseerr, or when the real one arrives, and Plex then shows that as usual. If Overseerr counts a clip as a film you
+have, Shortlist sets the film back to not available there.
 Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
@@ -6366,13 +6369,13 @@ Home screen picked from what they've watched. It can also show people titles you
 email, and treat adding one to their Watchlist as asking for it.
 
 Turn on **Find missing titles**, then choose what happens under **Settings → Requests → Basics**.
-A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. With Plex Pass, Shortlist notices a new title from you or a Plex friend within seconds. Otherwise it checks every 30 minutes.
+A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes by default, and with Plex Pass it notices a new title from you or a Plex friend within seconds.
 [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) has the details.
 
 Watchlist requests come with the next release. Until then they are in the
 [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels).
 
-If you only want Watchlists turned into requests, use Pulsarr or Seerr. They check far more often.
+If you only want Watchlists turned into requests, use Pulsarr or Seerr.
 
 An email titled 4 films and shows you might like. Fight Club, Severance and Parasite have a Watch on Plex button. Under Request this one, Anatomy of a Fall says to open it in Plex and add it to the Watchlist.
 Shortlist's email to one person: titles to watch now, then titles to ask for. Pictures here are from a test library.

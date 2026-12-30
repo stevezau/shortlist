@@ -1,14 +1,16 @@
-"""Keep Overseerr from taking a trailer clip for the film itself.
+"""Keep Overseerr from taking a trailer clip for the title itself.
 
 Overseerr's full scan of Plex marks every film it finds as available, the film of a clip included. It then answers a
-request for that film without sending it on. Each one is put back to "unknown", which leaves it open to ask for. A
-show's clip is a special, which Overseerr never counts.
+request for that film without sending it on. A show's clip is a special, which it counts only with its "special
+episodes" setting on, and the show is then partly available. Each one is put back to "unknown", which leaves it open to
+ask for.
 
 A request already waiting in Overseerr is closed by the same scan, so a clip goes as soon as its title is asked for.
 """
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
@@ -22,12 +24,14 @@ from shortlist.engine.models import MediaType, TitleKey
 from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.library import index as library_index
 from shortlist.server.services.requests.title_state import owned_titles
+from shortlist.server.services.trailers.removal import on_record
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.settings_store import SettingsStore
+from shortlist.server.text import count_of
 
-#: A film stays marked after its clip has gone, until Overseerr's own daily check.
+#: A title stays marked after its clip has gone, until Overseerr's own daily check.
 _MARK_OUTLASTS_CLIP = timedelta(days=2)
 _ASKED = ("awaiting_approval", "queued", "downloading")
 
@@ -50,25 +54,31 @@ def _put_right(state: State, only: set[Key] | None) -> None:
             return
         records = session.query(TrailerFile).filter(or_(TrailerFile.state.in_((*TRAILER_ON_DISK, "leaving")), recent))
         clips = {(r.media, r.tmdb_id): r for r in records if only is None or (r.media, r.tmdb_id) in only}
-    if not clips:
-        return
-    sources = state.run_service.build_request_sources_only()[0]
-    if not (sources and sources.overseerr) or (owned := owned_titles(state, clips, refresh=False)) is None:
+    sources = state.run_service.build_request_sources_only()[0] if clips else None
+    if not (sources and sources.overseerr):
         return
     client = SeerrClient(sources.overseerr)
     held = client.media_state()
-    for key, record in clips.items():
-        media_id = client.available_id(_title_key(key))
-        if media_id is None or key in owned or key[0] != MediaType.MOVIE.value:
-            continue
-        dry_run = force_dry_run()
-        if not dry_run:
-            client.mark_unknown(media_id)
-        with state.sessions() as session:
-            details = {"title": record.title, "tmdb_id": record.tmdb_id, "dry_run": dry_run}
-            add_audit(session, "trailers.overseerr", "info", **details)
-            session.commit()
-    drop_clips(state, [key for key in clips if held.get(_title_key(key)) in _ASKED])
+    marked = {key: media_id for key in clips if (media_id := client.available_id(_title_key(key))) is not None}
+    if marked and force_dry_run():
+        logger.info("trailers: safe mode, so Overseerr still takes {} for the title", count_of(len(marked), "clip"))
+    elif marked:
+        _put_back(state, client, marked, clips)
+    drop_clips(state, [key for key in clips if key not in marked and held.get(_title_key(key)) in _ASKED])
+
+
+def _put_back(state: State, client: SeerrClient, marked: dict[Key, int], clips: dict[Key, TrailerFile]) -> None:
+    """Put back the marked titles no library holds."""
+    owned = owned_titles(state, marked, followed=library_index.is_followed(state))
+    if owned is None:
+        return
+    for key in marked.keys() - owned:
+        record = clips[key]
+        write = functools.partial(client.mark_unknown, marked[key])
+        try:
+            on_record(state, "trailers.overseerr", write, title=record.title, tmdb_id=record.tmdb_id)
+        except Exception as e:  # the others still get theirs
+            logger.warning("trailers: Overseerr may still have '{}' as available ({})", record.title, describe_error(e))
 
 
 def _title_key(key: Key) -> TitleKey:

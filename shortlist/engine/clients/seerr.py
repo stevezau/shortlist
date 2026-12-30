@@ -57,7 +57,7 @@ _STATUS_BY_CODE = {
     4: "queued",  # PARTIALLY_AVAILABLE — some of a show has landed; the rest is still wanted
     5: "downloaded",  # AVAILABLE
 }
-_AVAILABLE = 5
+_ON_THE_SERVER = (4, 5)
 
 #: What "downloading" is actually decided by. ``PROCESSING`` is not it: on a real server 76 rows were
 #: PROCESSING and exactly ONE was downloading — the rest are approved-but-unreleased films and airing
@@ -418,8 +418,8 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         return self._media_state
 
     def available_id(self, title: TitleKey) -> int | None:
-        """This instance's own id for a title it counts as available, else None. From the same read as
-        `media_state`."""
+        """This instance's own id for a title it counts as on the server, in whole or in part, else None. From the same
+        read as `media_state`."""
         self.media_state()
         return self._available.get(title)
 
@@ -449,7 +449,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             status = _STATUS_BY_CODE.get(code)
             if status is not None:
                 state[TitleKey(tmdb_id, media_type)] = status
-            if code == _AVAILABLE and (media_id := int_or_none(row.get("id"))) is not None:
+            if code in _ON_THE_SERVER and (media_id := int_or_none(row.get("id"))) is not None:
                 self._available[TitleKey(tmdb_id, media_type)] = media_id
         if typed < rows:
             # `mediaType` is on the live response but NOT in the published `MediaInfo` schema, so a

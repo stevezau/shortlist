@@ -387,9 +387,10 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 Other tools do this too: see [Plex Watchlist requests](../plex-watchlist-requests.md).
 
 If your account has Plex Pass, Shortlist notices a title you or a Plex friend adds within seconds. It also reads
-every list every 30 minutes. People who aren't your Plex friends are only checked at each of those scheduled reads.
+every list every 30 minutes by default. People who aren't your Plex friends are only checked at each of those
+scheduled reads.
 
-It reads your own list and your friends' lists from Plex, and others
+Shortlist reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
@@ -464,7 +465,9 @@ A title Agregarr already has a trailer for in the same library is not offered.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
 on the Requests page, when it arrives in your libraries, or 14 days after it was first offered. The row changes on
-its next run. When the real title arrives, its clip is removed, usually within a few minutes, and Plex shows the title as usual.
+its next run. Its clip goes within a few minutes once the title is sent or asked for in
+Overseerr, or when the real one arrives, and Plex then shows that as usual. If Overseerr counts a clip as a film you
+have, Shortlist sets the film back to not available there.
 Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for

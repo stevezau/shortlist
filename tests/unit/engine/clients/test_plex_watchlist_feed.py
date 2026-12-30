@@ -56,6 +56,16 @@ def test_the_address_is_asked_for_with_the_token_and_the_feed_read_as_json(plex)
     assert "X-Plex-Token" not in fetched.headers
 
 
+def test_the_token_is_sent_nowhere_plex_redirects_to(plex):
+    elsewhere = plex.post("https://elsewhere.test/rss").mock(return_value=_named())
+    plex["address"].mock(return_value=httpx.Response(307, headers={"location": "https://elsewhere.test/rss"}))
+
+    with pytest.raises(FeedError):
+        WatchlistFeed(TOKEN, FRIENDS).read()
+
+    assert not elsewhere.called
+
+
 def test_each_item_says_who_added_what_and_when(plex):
     items = sorted(WatchlistFeed(TOKEN, FRIENDS).read(), key=lambda added: added.at, reverse=True)
 

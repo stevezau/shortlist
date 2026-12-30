@@ -9,6 +9,8 @@ Pass has none, so the half-hourly read stays for them and for anything missed he
 from __future__ import annotations
 
 import asyncio
+import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,8 +28,22 @@ from shortlist.server.text import count_of
 CHECK_EVERY_S = 10
 #: The wait after a failed check, and while nothing needs the Watchlists.
 RETRY_S = 60
-#: How long before an account Plex gives no feed is tried again.
+#: How long before an account Plex gives no feed is tried again, once it has refused `_REFUSALS` times in a row.
 NO_FEED_RETRY_S = 6 * 3600
+_REFUSALS = 3
+
+
+@dataclass(frozen=True)
+class _Refused:
+    """An account Plex gives no feed: usually one without Plex Pass, and now and then a hiccup of Plex's."""
+
+    token: str = field(default="", repr=False)
+    times: int = 0
+    until: float = 0.0  # `time.monotonic`
+
+    def again(self, token: str) -> _Refused:
+        times = self.times + 1 if token == self.token else 1
+        return _Refused(token, times, time.monotonic() + NO_FEED_RETRY_S if times >= _REFUSALS else 0.0)
 
 
 class WatchlistFeedWatch:
@@ -38,6 +54,9 @@ class WatchlistFeedWatch:
         self._task: asyncio.Task[None] | None = None
         #: When both feeds last answered; None while they are not being watched.
         self.checked_at: datetime | None = None
+        #: Whether the last check worked; None before the first. An outage is logged once.
+        self._working: bool | None = None
+        self._refused = _Refused()
         self._forget()
 
     def _forget(self) -> None:
@@ -49,7 +68,8 @@ class WatchlistFeedWatch:
         self._friends: dict[str, int] | None = None
         #: Whose additions the feeds show, by account id.
         self._covered: frozenset[int] = frozenset()
-        self._working: bool | None = None
+        #: The full read the friend list was read after: each one reads it again, for a friend who came or went.
+        self._friends_as_of: datetime | None = None
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
@@ -81,13 +101,13 @@ class WatchlistFeedWatch:
             wait = float(CHECK_EVERY_S)
             try:
                 if await in_thread(self.check):
-                    self._wake()
+                    jobs.drain_kind_in_background(self._state, JOB_KIND)  # only that kind: it writes nothing to Plex
                 elif self.checked_at is None:
                     wait = RETRY_S  # nothing needs the Watchlists
             except NoFeedError as e:
-                logger.info("watchlist feed: {}, so Watchlists are read every half hour only", e)
+                logger.info("watchlist feed: {}, so Watchlists are read on their schedule only", e)
                 self._close()
-                wait = NO_FEED_RETRY_S
+                wait = RETRY_S
             except Exception as e:
                 level = "DEBUG" if self._working is False else "INFO"
                 logger.log(level, "watchlist feed: not watching; trying again ({})", describe_error(e))
@@ -96,22 +116,22 @@ class WatchlistFeedWatch:
                 wait = RETRY_S
             await asyncio.sleep(wait)
 
-    def _wake(self) -> None:
-        """Run the queued read now. Only that kind: it writes nothing to Plex."""
-        task = asyncio.create_task(jobs.drain_kind(self._state, JOB_KIND))
-        task.add_done_callback(lambda done: done.cancelled() or done.exception())
-
     def check(self) -> bool:
         """Ask both feeds once. Returns whether anybody's list is to be read."""
         reader = feed_reader(self._state)
-        if reader is None:
+        if reader is None or (reader.token == self._refused.token and time.monotonic() < self._refused.until):
             self._close()
             return False
         if reader.token != self._token:
             self._close()
             self._token = reader.token
             self._feeds = {kind: WatchlistFeed(reader.token, kind) for kind in (OWN, FRIENDS)}
-        fresh = {kind: self._fresh(kind, reader) for kind in self._feeds}
+        try:
+            fresh = {kind: self._fresh(kind, reader) for kind in self._feeds}
+        except NoFeedError:
+            self._refused = self._refused.again(reader.token)
+            raise
+        self._refused = _Refused()
         people = self._people(reader, {added.who for added in fresh[FRIENDS]})
         if fresh[OWN]:
             people |= reader.people & {reader.owner}
@@ -137,8 +157,9 @@ class WatchlistFeedWatch:
 
     def _people(self, reader: FeedReader, names: set[str]) -> set[int]:
         """The switched-on people behind these community ids."""
-        if self._friends is None or names - self._friends.keys():
+        if self._friends is None or self._friends_as_of != reader.read_at or names - self._friends.keys():
             friends = PlexWatchlistClient(reader.token).friends()
             self._friends = {community: account for account, community in friends.items()}
+            self._friends_as_of = reader.read_at
         self._covered = reader.people & {reader.owner, *self._friends.values()}
         return {self._friends[name] for name in names if name in self._friends} & reader.people

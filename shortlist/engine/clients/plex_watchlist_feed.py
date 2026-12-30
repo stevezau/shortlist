@@ -46,7 +46,7 @@ class WatchlistFeed:
         self._kind = kind
         self._address = ""
         self._etag = ""
-        self._client = httpx.Client(timeout=_TIMEOUT_S, follow_redirects=True)
+        self._client = httpx.Client(timeout=_TIMEOUT_S)
 
     def close(self) -> None:
         self._client.close()
@@ -60,7 +60,8 @@ class WatchlistFeed:
         """
         address = self._address or self._open()
         headers = {"If-None-Match": self._etag} if self._etag else {}
-        response = self._ask("GET", address, params={"format": "json"}, headers=headers)
+        # Followed here only: this request carries no token.
+        response = self._ask("GET", address, params={"format": "json"}, headers=headers, follow_redirects=True)
         if response.status_code == 304:
             return None
         if response.status_code != 200:

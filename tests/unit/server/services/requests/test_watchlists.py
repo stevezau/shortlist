@@ -365,6 +365,19 @@ class TestRecording:
         assert set(_listed(world, "alex")) == {1}
         assert _inbox(world) == {}
 
+    def test_overseerr_is_put_right_with_watchlist_requests_off_too(self, world, monkeypatch):
+        """The clips stay for days, and people can still ask in Overseerr."""
+        world.mode("off")
+        with world.sessions() as session:
+            session.add(Collection(slug="clips", name="Clips", enabled=True, trailer_row=True))
+            session.commit()
+        asked = []
+        monkeypatch.setattr(overseerr, "put_right", asked.append)
+
+        _run(world)
+
+        assert asked == [world.state]
+
     @pytest.mark.parametrize("mode", ["wait", "off"])
     def test_only_what_was_there_at_the_first_read_has_no_date(self, world, mode):
         world.mode(mode)

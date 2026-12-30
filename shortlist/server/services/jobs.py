@@ -265,6 +265,16 @@ def drain_in_background(state, reason: str) -> asyncio.Task[None] | None:
 _ANSWER_WITHIN_S = 20.0
 
 
+def drain_kind_in_background(state, kind: str) -> asyncio.Task[None] | None:
+    """`drain_kind`, without making the caller wait for it. None when the app is closing."""
+    lifecycle = _drain_lifecycle(state)
+    if lifecycle.closing:
+        return None
+    drain = asyncio.create_task(drain_kind(state, kind))
+    _track_drain(lifecycle, drain)
+    return drain
+
+
 async def drain_briefly(state, reason: str) -> None:
     """`drain_now`, but stop waiting after `_ANSWER_WITHIN_S`. The work itself goes on."""
     if (drain := drain_in_background(state, reason)) is not None:
@@ -331,9 +341,8 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     job_id = await asyncio.to_thread(add, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
     if kind in LIBRARY_READS:
-        reading = asyncio.create_task(drain_kind(state, kind))
-        _track_drain(_drain_lifecycle(state), reading)
-        if not background:
+        reading = drain_kind_in_background(state, kind)
+        if reading and not background:
             await asyncio.wait({reading})  # a failure is logged there, and the job stays queued
     elif background:
         drain_in_background(state, reason)

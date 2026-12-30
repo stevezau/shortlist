@@ -140,13 +140,15 @@ def _needed(session: Session, mode: str) -> bool:
     return any("watchlist" in (tools or []) for (tools,) in agents)
 
 
+def read_for(session: Session) -> list[User]:
+    """Whose Watchlists are read: everyone switched on, on the server and not paused."""
+    return [u for u in session.query(User).filter(*BUILT_FOR) if not (u.prefs or {}).get("paused")]
+
+
 def _people(session: Session) -> list[_Person]:
-    """Everyone switched on, on the server and not paused."""
-    users = session.query(User).filter(*BUILT_FOR)
     return [
         _Person(u.id, u.plex_account_id, u.username, u.slug, u.user_type == UserType.OWNER.value)
-        for u in users
-        if not (u.prefs or {}).get("paused")
+        for u in read_for(session)
     ]
 
 
@@ -217,8 +219,8 @@ def run_watchlists(state: State, accounts: Sequence[int] = ()) -> dict:
         detail += f" ({', '.join(f'{unread[why]} {words}' for why, words in _UNREAD_WORDS.items() if unread[why])})"
     detail += f"; {added} added, {gone} taken off"
     filed = sent = 0
+    overseerr.put_right(state)  # first, or a film Overseerr takes for available is never asked for
     if mode != "off":
-        overseerr.put_right(state)  # first, or a film Overseerr takes for available is never asked for
         filed, sent, note = _request(state, people, mode, _seen(people, reads), everyone=not accounts)
         detail += f"; {filed} added to Requests, {sent} sent"
         if note:

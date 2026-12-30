@@ -254,11 +254,48 @@ def test_a_failed_look_starts_again_from_the_last_full_read_so_nothing_is_lost(w
     assert world.queued() == [{"accounts": [ALEX]}] * 2
 
 
-def test_an_account_with_no_feed_waits_hours(world, monkeypatch):
+def test_an_outage_is_said_once_and_so_is_its_end(world, monkeypatch):
+    def between(look: int) -> None:
+        world.plex.fail = httpx.Response(500) if look < 4 else None
+
+    with captured_messages("INFO") as logged:
+        _run(world, monkeypatch, 5, between)
+
+    said = [line for line in logged if "not watching" in line or "watching for new titles" in line]
+    assert ["not watching" in line for line in said] == [False, True, False]
+
+
+def test_each_full_read_reads_the_friend_list_again(world):
+    """Somebody who is a friend now is watched before they add anything, and one who has left no longer is."""
+    world.watch.check()
+    world.plex.friends["data"]["allFriendsV2"] = [
+        friend for friend in world.plex.friends["data"]["allFriendsV2"] if friend["user"]["idRaw"] != ALEX
+    ]
+    world.set(WATCHLIST_STATE_KEY, {"read_at": "2026-12-30T20:00:00+00:00"})
+
+    world.watch.check()
+
+    assert not world.watch.covers(ALEX) and world.watch.covers(SAM)
+
+
+def test_an_account_with_no_feed_is_left_for_hours_after_three_refusals(world, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(watchlist_feed.time, "monotonic", lambda: now[0])
     world.plex.address.mock(side_effect=None, return_value=httpx.Response(403))
 
-    assert _run(world, monkeypatch, 1) == [watchlist_feed.NO_FEED_RETRY_S]
-    assert world.watch.checked_at is None
+    assert _run(world, monkeypatch, 5) == [watchlist_feed.RETRY_S] * 5
+    assert world.watch.checked_at is None and world.plex.address.call_count == 3
+
+    now[0] += watchlist_feed.NO_FEED_RETRY_S
+    with pytest.raises(NoFeedError):
+        world.watch.check()
+
+
+def test_another_plex_token_is_tried_at_once_after_the_last_was_refused(world, monkeypatch):
+    world.plex.address.mock(side_effect=None, return_value=httpx.Response(403))
+    _run(world, monkeypatch, 4)
+    world.set("plex.token", "another-token")
+
     with pytest.raises(NoFeedError):
         world.watch.check()
 

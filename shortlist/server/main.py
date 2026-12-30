@@ -544,8 +544,7 @@ async def _shutdown_services(
     # cancelling immediately makes that unreachable — every open session would survive the
     # restart with no `ended_at`, reading as "still playing" for ever.
     try:
-        for watch in watches:
-            await watch.stop()
+        await asyncio.gather(*(watch.stop() for watch in watches))
         if resume_task is not None:
             await asyncio.gather(resume_task, return_exceptions=True)
         if stream_task is not None:
