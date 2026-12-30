@@ -508,7 +508,7 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1399" loading="lazy"
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1443" loading="lazy"
        alt="The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.">
   <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
@@ -605,7 +605,7 @@ Each line you type is its own paragraph. Anything else stays as you typed it, an
 
 ### Change how the email looks
 
-On the **Look** tab:
+On the **Look** tab, with **Standard** chosen:
 
 - **Style** is **Light** or **Dark**.
 - **Watch button** and **Request button** set the two button colours. Left standard, the request button is grey beside
@@ -615,6 +615,52 @@ On the **Look** tab:
   Shortlist can't be opened from outside your home.
 - **Web address of this image** is for the same image online, as an `https` address. The email then links to it.
   Replacing or removing the image clears it.
+
+### Use your own template
+
+On **Look**, choose **Own template** to change anything about the email's page. It starts out like the
+Standard email, in your colours. **What's in it** and **Words** still decide the titles and the text, and the subject and the
+plain-text copy stay as they are.
+
+To change it with AI, [connect one](ai.md#connect-an-ai), type what you want under **Tell the AI what to change**, such
+as "Bigger posters and blue headings", and press **Change with AI**. It takes up to a minute, and **Undo** puts back the
+template from before. The AI is sent your template, never your people or what they watch.
+
+To change it yourself, edit the **HTML**:
+
+- **Insert a value** lists every value you can use, with what it holds.
+- **Versions** goes back to an earlier template. The last 10 you replaced are kept.
+- **Start from Standard** begins again.
+
+A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
+under the preview and open the email in the mail apps your people use: each one draws a page differently.
+
+<!-- {% raw %} -->
+
+A value goes in double braces, and `{% for %}` repeats a part for each title:
+
+```html
+<h1>{{ headline }}</h1>
+{% for t in ready %}
+  <p>
+    <img src="{{ t.poster }}" width="96" alt="">
+    <b>{{ t.title }}</b> {{ t.why }}
+    <a href="{{ t.link }}">{{ t.button }}</a>
+  </p>
+{% endfor %}
+```
+
+- `ready` holds the titles to watch and `ask` the ones to request. `{% for t in ready[0:1] %}` takes the first one and
+  `{% for t in ready[1:] %}` the rest.
+- `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
+- `{{ banner }}` is your image's address, for an `<img>`.
+- Put quotes around every value inside a tag, as above.
+- Write styles in each tag's own `style`. Mail apps drop scripts, and many drop web fonts.
+- Without `{{ stop_link }}`, the [stop link](#let-people-stop-the-emails-themselves) is added at the end.
+
+<!-- {% endraw %} -->
+
+If your template can't be filled in for someone, they get the Standard email and the Jobs page says so.
 
 ### Let people stop the emails themselves
 
