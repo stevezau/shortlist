@@ -10,8 +10,9 @@ import type { usePreview } from "@/components/settings/use-email-preview";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { problemText } from "@/lib/template-problem";
 import { nextRowRun } from "@/lib/dashboard-status";
-import { queryKeys, useRecentRuns, useSchedule, useStartRun } from "@/lib/queries";
+import { queryKeys, useRecentRuns, useSchedule, useSendEmailDraft, useStartRun } from "@/lib/queries";
 import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -158,13 +159,14 @@ export function Preview({
   leftOut: SetupStep | null;
 }) {
   const [width, setWidth] = useState<Width>("computer");
-  const { candidates, person, preview, choose } = shown;
+  const { candidates, person, preview, choose, draft, email, problem, checking } = shown;
+  const test = useSendEmailDraft();
   // Spaces collapsed as the message's own header has them.
   const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
   const wantsAsk = form.count !== "0";
   const wantsReady = form.readyCount !== "0";
-  const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
+  const held = email && { ask: email.titles.length, ready: email.ready.length };
   const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
   const choice = candidates.length > 1;
   return (
@@ -200,8 +202,14 @@ export function Preview({
         />
       </div>
       {preview.isLoading && <Skeleton className="h-64 w-full" />}
-      {preview.data && held && held.ask + held.ready > 0 && (
-        <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} width={width} />
+      {problem &&
+        (email ? (
+          <p className="text-sm text-warning">This is from before the mistake in your template.</p>
+        ) : (
+          <p className="text-sm text-destructive-text">{problemText(problem)}</p>
+        ))}
+      {email && held && held.ask + held.ready > 0 && (
+        <PreviewCard preview={email} sender={sender} address={status.connected_as} width={width} />
       )}
       {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
       {leftOut?.to && (
@@ -214,6 +222,25 @@ export function Preview({
         </p>
       )}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          loading={test.isPending}
+          disabled={!status.connected_as || problem !== null || checking}
+          onClick={() => test.mutate({ userId: person.user_id, draft })}
+        >
+          Send this to me
+        </Button>
+        {/* An answer about one person is not shown under another's email. */}
+        {test.data && test.variables.userId === person.user_id && (
+          <p role="status" className={cn("text-sm", test.data.ok ? "text-muted-foreground" : "text-destructive-text")}>
+            {test.data.message}
+          </p>
+        )}
+        {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send it. Try again." />}
+      </div>
       {wantsAsk && (
         <p className="text-sm text-muted-foreground">
           With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched

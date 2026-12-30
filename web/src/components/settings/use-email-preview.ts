@@ -4,7 +4,7 @@ import type { Form } from "@/components/settings/email-form";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview } from "@/lib/queries";
-import type { EmailStatus } from "@/lib/types";
+import type { EmailDraft, EmailPreview, EmailStatus } from "@/lib/types";
 
 /** Who the preview is for, and their email as the form stands now. */
 export function usePreview(status: EmailStatus | undefined, form: Form) {
@@ -18,7 +18,10 @@ export function usePreview(status: EmailStatus | undefined, form: Form) {
     candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(person?.user_id ?? null, {
+  // The first template goes at once, so switching to it never checks an empty one.
+  const debouncedTemplate = useDebouncedValue(form.template, 400);
+  const template = debouncedTemplate || form.template;
+  const draft: EmailDraft = {
     count: Number(form.count),
     ready_count: Number(form.readyCount),
     media: form.media,
@@ -49,6 +52,21 @@ export function usePreview(status: EmailStatus | undefined, form: Form) {
     closing: useDebouncedValue(form.closing, 400),
     from_name: useDebouncedValue(form.fromName, 400),
     public_url: useDebouncedValue(form.publicUrl.trim(), 400),
-  });
-  return { candidates, person, preview, choose: setChosenId };
+    template_mode: form.templateMode,
+    template,
+  };
+  const preview = useEmailPreview(person?.user_id ?? null, draft);
+
+  const own = form.templateMode === "own";
+  const problem = own ? (preview.data?.template_problem ?? null) : null;
+  // Whether the check has yet to see what is in the box. With nobody to preview for, or no preview, the save checks.
+  const checking =
+    own && Boolean(person) && !preview.isError && (template !== form.template || !preview.data || preview.isPlaceholderData);
+  // The last email that could be drawn, shown while the template has a mistake.
+  const [good, setGood] = useState<{ userId: number; email: EmailPreview } | null>(null);
+  if (person && preview.data && !preview.data.template_problem && good?.email !== preview.data) {
+    setGood({ userId: person.user_id, email: preview.data });
+  }
+  const email = problem ? (good && good.userId === person?.user_id ? good.email : undefined) : preview.data;
+  return { candidates, person, preview, choose: setChosenId, draft, email, problem, checking };
 }

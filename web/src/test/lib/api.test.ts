@@ -355,6 +355,8 @@ describe("api — a reverse proxy's own error page", () => {
       image_url: "",
       from_name: "Films",
       public_url: "https://shortlist.example.com",
+      template_mode: "own" as const,
+      template: "<p>{{ headline }}</p>",
     };
     await api.getEmailPreview(3, draft);
 

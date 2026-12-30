@@ -31,7 +31,7 @@ font-size:12px;font-weight:bold">{{ t.kind }}</span>{% endif %}
                 <a href="{{ t.link }}" style="display:inline-block;background:$button;color:$button_text;\
 border-radius:8px;padding:9px 15px;font-weight:bold;text-decoration:none">{{ t.button }}</a>
                 {% if t.imdb %}<a href="{{ t.imdb }}" style="margin-left:12px;color:$muted;\
-font-size:13px">More on IMDb</a>{% endif %}
+font-size:13px;white-space:nowrap">More on IMDb</a>{% endif %}
               </p>
             </td>
           </tr>

@@ -42,6 +42,8 @@ export interface Form {
   /** `email.send_cron`, "" for the standard time. */
   sendCron: string;
   closing: string;
+  templateMode: "standard" | "own";
+  template: string;
 }
 
 /** Changes one box of the form. */
@@ -86,6 +88,8 @@ export function formFrom(settings: Settings): Form {
     inboxLine: text("email.inbox_line"),
     sendCron: text("email.send_cron"),
     closing: text("email.closing"),
+    templateMode: text("email.template_mode", "standard") as Form["templateMode"],
+    template: text("email.template"),
   };
 }
 
@@ -128,9 +132,14 @@ export function changes(form: Form, saved: Form): Settings {
     inboxLine: ["email.inbox_line", form.inboxLine],
     sendCron: ["email.send_cron", form.sendCron],
     closing: ["email.closing", form.closing],
+    templateMode: ["email.template_mode", form.templateMode],
+    template: ["email.template", form.template],
   };
+  // The server checks a template whenever it is sent, so one with a mistake, kept in the form behind the Standard
+  // look, would refuse every other change.
+  const sent = (key: keyof Form) => form[key] !== saved[key] && (key !== "template" || form.templateMode === "own");
   return Object.fromEntries(
-    (Object.keys(keys) as (keyof Form)[]).filter((key) => form[key] !== saved[key]).map((key) => keys[key]),
+    (Object.keys(keys) as (keyof Form)[]).filter(sent).map((key) => keys[key]),
   ) as Settings;
 }
 
