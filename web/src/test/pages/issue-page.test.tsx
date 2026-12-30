@@ -8,7 +8,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +23,7 @@ import type {
 import { IssuePage } from "@/pages/issue";
 
 const {
+  getAsk,
   supportStatus,
   enableSupport,
   disableSupport,
@@ -52,6 +53,7 @@ const {
   supportDatabase,
   supportConfig,
 } = vi.hoisted(() => ({
+  getAsk: vi.fn(),
   supportStatus: vi.fn(),
   enableSupport: vi.fn(),
   disableSupport: vi.fn(),
@@ -88,6 +90,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getVersion: () => Promise.reject(new Error("no version")),
+      getAsk: () => getAsk(),
       supportStatus: () => supportStatus(),
       enableSupport: () => enableSupport(),
       disableSupport: () => disableSupport(),
@@ -199,6 +202,7 @@ async function openAllChecks() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getAsk.mockResolvedValue({ available: false, provider: "none" });
   supportStatus.mockResolvedValue(ON);
   enableSupport.mockResolvedValue(ON);
   disableSupport.mockResolvedValue(OFF);
@@ -264,32 +268,58 @@ beforeEach(() => {
 });
 
 describe("IssuePage — the mode", () => {
-  it("offers a single button to turn it on, and hides the tools until it is", async () => {
+  it("shows every problem while the checks are off, and runs none of them", async () => {
     supportStatus.mockResolvedValue(OFF);
     renderPage();
 
-    expect(
-      await screen.findByRole("button", { name: /switch on the checks/i }),
-    ).toBeTruthy();
-    // No tools while it's off — a wall of 403s would be the alternative.
-    expect(screen.queryByText(/what's the problem/i)).toBeNull();
+    expect(await screen.findByRole("heading", { name: /what's the problem/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /rows aren't updating at all/i })).toBeTruthy();
+    expect(screen.getByText(/using one switches them on for 24 hours/i)).toBeTruthy();
+    // A check asked for now would be refused.
     expect(supportHealth).not.toHaveBeenCalled();
+    expect(enableSupport).not.toHaveBeenCalled();
   });
 
   it("says when the mode will switch itself off, in plain words", async () => {
     renderPage();
     expect(
-      await screen.findByText(/switch themselves off in 23h 41m/i),
+      await screen.findByText(/the checks are on for another 23h 41m/i),
     ).toBeTruthy();
   });
 
-  it("turns the mode on when asked", async () => {
+  it("switches the checks on for the problem picked, and only then runs it", async () => {
+    supportStatus.mockResolvedValue(OFF);
+    let switchedOn: (status: SupportStatus) => void = () => {};
+    enableSupport.mockReturnValue(new Promise<SupportStatus>((resolve) => (switchedOn = resolve)));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+
+    expect(await screen.findByRole("status", { name: "Switching on the checks" })).toBeTruthy();
+    expect(supportErrors).not.toHaveBeenCalled();
+
+    switchedOn(ON);
+    expect(await screen.findByRole("heading", { name: "Logged errors" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Recent runs" })).toBeTruthy();
+    expect(await screen.findByText(/the checks are on for/i)).toBeTruthy();
+    expect(enableSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches them on for a check picked from the full list too", async () => {
     supportStatus.mockResolvedValue(OFF);
     renderPage();
-    await userEvent.click(
-      await screen.findByRole("button", { name: /switch on the checks/i }),
-    );
-    await waitFor(() => expect(enableSupport).toHaveBeenCalledTimes(1));
+    await openAllChecks();
+    await userEvent.click(screen.getByRole("button", { name: /^background jobs/i }));
+
+    expect(await screen.findByRole("heading", { name: "Background jobs" })).toBeTruthy();
+    expect(enableSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing of the server to open another problem once they are on", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+
+    expect(await screen.findByRole("heading", { name: "Logged errors" })).toBeTruthy();
+    expect(enableSupport).not.toHaveBeenCalled();
   });
 
   it("explains a failure to reach the server instead of rendering nothing", async () => {
@@ -334,11 +364,9 @@ describe("IssuePage — the title check", () => {
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
     await screen.findByText(/robin_test \(Teacup\)/i);
 
-    const copyButtons = await screen.findAllByRole("button", {
-      name: /copy for support/i,
-    });
-    // The last panel on the page is the title tool; health owns the first button.
-    await userEvent.click(copyButtons[copyButtons.length - 1]!);
+    // Health has a button of its own, so this one is found in the title check's panel.
+    const panel = document.getElementById("issue-check-title")!;
+    await userEvent.click(within(panel).getByRole("button", { name: /copy for support/i }));
 
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(TEACUP_BUG.text),
@@ -531,7 +559,8 @@ describe("IssuePage — filing the report", () => {
     // for the next person searching, which General cannot do.
     renderPage();
 
-    const ask = await screen.findByRole("link", { name: /ask a question/i });
+    // It names GitHub: "Ask" on its own is Ask Shortlist, which is somewhere else.
+    const ask = await screen.findByRole("link", { name: /ask on github/i });
     expect(ask.getAttribute("href")).toBe(
       "https://github.com/stevezau/shortlist/discussions/categories/q-a",
     );
@@ -539,7 +568,7 @@ describe("IssuePage — filing the report", () => {
     // question that already has an accepted answer.
     expect(ask.getAttribute("href")).not.toContain("discussions/new");
     // And the copy has to sort people BEFORE they click, or the second button is decoration.
-    expect(screen.getByText(/ask a question if you.re not sure it.s broken/i)).toBeTruthy();
+    expect(screen.getByText(/ask on github if you.re not sure/i)).toBeTruthy();
   });
 
   it("says what the report masks, what it keeps, and that masking is not a guarantee", async () => {
@@ -927,22 +956,82 @@ describe("IssuePage — a problem runs every check it promises", () => {
 });
 
 describe("IssuePage — reporting without the checks switched on", () => {
-  it("still offers the GitHub link, and says how to attach diagnostics", async () => {
-    // The whole page used to render nothing below the toggle until Support Mode was on — including
-    // the report section. Someone who only wanted to file a bug was shown a lone switch and no way
-    // to report anything.
+  beforeEach(() => {
     supportStatus.mockResolvedValue(OFF);
+    getSupportBundle.mockReset().mockResolvedValue("=== the report ===");
+    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("still offers the GitHub link", async () => {
+    // Someone who only wants to file a bug needs nothing switched on.
     renderPage();
 
     const link = await screen.findByRole("link", {
       name: /report a bug on github/i,
     });
     expect(link.getAttribute("href")).toContain("github.com");
-    expect(screen.getByText(/switch the checks on above first/i)).toBeTruthy();
-    // The two buttons that read the GATED endpoints are absent rather than present and 403ing.
-    expect(
-      screen.queryByRole("button", { name: /copy the summary/i }),
-    ).toBeNull();
+    expect(enableSupport).not.toHaveBeenCalled();
+  });
+
+  it("switches the checks on before it reads the summary, which is refused without them", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /copy the summary/i }));
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("=== the report ==="));
+    expect(enableSupport).toHaveBeenCalledTimes(1);
+    expect(enableSupport.mock.invocationCallOrder[0]!).toBeLessThan(getSupportBundle.mock.invocationCallOrder[0]!);
+  });
+
+  it("switches the checks on before the download too", async () => {
+    const fetched = vi.fn().mockResolvedValue(new Response("zip", { headers: { "content-type": "text/html" } }));
+    vi.stubGlobal("fetch", fetched);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /download everything/i }));
+
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
+    expect(enableSupport.mock.invocationCallOrder[0]!).toBeLessThan(fetched.mock.invocationCallOrder[0]!);
+  });
+
+  it("switches them on once for a problem picked and a report asked for together", async () => {
+    let switchedOn: (status: SupportStatus) => void = () => {};
+    enableSupport.mockReturnValue(new Promise<SupportStatus>((resolve) => (switchedOn = resolve)));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+    await userEvent.click(screen.getByRole("button", { name: /copy the summary/i }));
+    switchedOn(ON);
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("=== the report ==="));
+    expect(enableSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays at the report button when a problem picked earlier opens late", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      enableSupport.mockRejectedValueOnce(new Error("boom"));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+      await screen.findByRole("alert");
+      await userEvent.click(screen.getByRole("button", { name: /copy the summary/i }));
+
+      expect(await screen.findByRole("heading", { name: "Logged errors" })).toBeTruthy();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(scrolled).toEqual([]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it("reads nothing when they can't be switched on, and says so on the button", async () => {
+    enableSupport.mockRejectedValue(new Error("boom"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /copy the summary/i }));
+
+    expect(await screen.findByText(/use the download instead/i)).toBeTruthy();
+    expect(getSupportBundle).not.toHaveBeenCalled();
   });
 });
 
@@ -1356,11 +1445,13 @@ describe("IssuePage — failures are announced", () => {
     supportStatus.mockResolvedValue(OFF);
     enableSupport.mockRejectedValue(new Error("boom"));
     renderPage();
-    await userEvent.click(
-      await screen.findByRole("button", { name: /switch on the checks/i }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: /rows aren't updating at all/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/change that/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/switch on the checks/i);
+    expect(supportJobs).not.toHaveBeenCalled();
+    enableSupport.mockResolvedValue(ON);
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(await screen.findByRole("heading", { name: "Background jobs" })).toBeTruthy();
   });
 
   it("does not tell you to select the health text, which isn't on screen", async () => {

@@ -691,6 +691,15 @@ class TestSourcesFailed:
 
         assert notif._sources_failed(seeded_session)["id"] == "sources-failed-1"
 
+    def test_an_ai_that_stopped_partway_is_said_though_no_source_failed(self, seeded_session):
+        """At its limit, AI web search still fills rows with what the searches named, so no source has failed."""
+        limit = "You've reached a limit of your Claude plan. Wait a while, then try again."
+        self._run(seeded_session, 1, {"failed_sources": {}, "ai_stopped": limit}, minutes_ago=5)
+        alert = notif._sources_failed(seeded_session)
+        assert alert["id"] == "ai-stopped-1"
+        assert limit in alert["body"]
+        assert notif._sources_failed(seeded_session, signed_out=True) is None
+
 
 class TestRowsWeCannotHide:
     """Plex refuses a hide-list for a managed account with a parental profile. Shortlist skipped those

@@ -66,15 +66,15 @@ class AgentTools:
     file_missing: Callable[..., int] | None = None
 
 
-def agent_tools(state, *, cancelled: Callable[[], bool] = lambda: False) -> AgentTools:
+def agent_tools(state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False) -> AgentTools:
     """The AI (on the agent rows' model), TMDB and the owner's web search. Touches no network.
 
-    ``cancelled`` stops a call on the owner's plan that is still waiting for its turn.
+    ``owner`` and ``cancelled`` are `saved_curator`'s.
     """
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         try:
-            curator = saved_curator(state, get=store.get, agent=True, cancelled=cancelled)
+            curator = saved_curator(state, get=store.get, agent=True, owner=owner, cancelled=cancelled)
             search = make_search_client(store.get)
         except PlanError as error:
             return AgentTools(unavailable=str(error))
@@ -100,12 +100,12 @@ class AgentDeps:
     similar_titles: SimilarTitles | None = None
 
 
-def deps_from(state, *, cancelled: Callable[[], bool] = lambda: False) -> AgentDeps:
-    """``cancelled`` is the run's, when a run is making the lists."""
+def deps_from(state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False) -> AgentDeps:
+    """``owner`` is a list the owner waits for on screen. ``cancelled`` is the run's, when a run is making the lists."""
     return AgentDeps(
         sessions=state.sessions,
         secrets=state.secrets,
-        tools=lambda: agent_tools(state, cancelled=cancelled),
+        tools=lambda: agent_tools(state, owner=owner, cancelled=cancelled),
         library=state.run_service.library_table,
         profile_for=state.run_service.profile_with_history,
         similar_titles=state.run_service.similar_titles(),

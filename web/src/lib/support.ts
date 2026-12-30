@@ -41,7 +41,7 @@ export const STAR_ASK_ID = "star-on-github";
  *  Sponsors is still offered on the repo, via FUNDING.yml, to the people who arrive there. */
 export const COFFEE_URL = "https://ko-fi.com/stevezau";
 
-/** Where "Ask a question" goes: the Q&A category, NOT `discussions/new`.
+/** Where "Ask on GitHub" goes: the Q&A category, NOT `discussions/new`.
  *
  *  The new-discussion form does not search anything, so linking it straight would ask every person
  *  to type a question that may already have an accepted answer two rows down. The category page
@@ -82,7 +82,7 @@ export function newBugReportUrl(
     "1. ",
     "2. ",
     "",
-    "**Diagnostics** (In Have an issue?, select Switch on the checks, then Copy the summary at the bottom. It includes Plex usernames, so check it before posting.)",
+    "**Diagnostics** (In Have an issue?, press Copy the summary at the bottom, then paste it here. It includes Plex usernames, so check it before posting.)",
     "",
     "",
     "---",

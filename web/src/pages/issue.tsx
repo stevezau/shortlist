@@ -5,7 +5,9 @@
  * someone else's server only ever sees what that person pastes into a chat window, and everything
  * here is shaped by that:
  *
- *   - the page opens on the PROBLEM, not on a list of every inspector;
+ *   - the page opens on the PROBLEM, not on a list of every inspector: Ask Shortlist first when an AI is
+ *     connected, then the common problems, which need none;
+ *   - whatever needs the checks switches them on itself, so nobody meets a switch before their answer;
  *   - each check states its verdict in a sentence, because the operator cannot read a table and the
  *     maintainer is not there to read it for them;
  *   - the exact text that will be sent is shown on screen, so "copy" holds no surprises;
@@ -16,32 +18,38 @@
  * here, so the format is decided and unit-tested in one place.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Bug,
   Check,
   ChevronDown,
+  MessageCircle,
   MessagesSquare,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
+import { Link } from "react-router";
 
 import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
+import { useShell } from "@/components/layout/shell-context";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { PrivateReportLink } from "@/components/private-report-link";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
-import { queryKeys, useVersion } from "@/lib/queries";
+import { ASK_MESSAGE_MAX } from "@/lib/hooks/use-ask";
+import { queryKeys, useAskAvailability, useVersion } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { DISCUSSIONS_URL, newBugReportUrl, SECURITY_POLICY_URL } from "@/lib/support";
+import { textLinkClass } from "@/lib/text-link";
+import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
 import type {
   SupportHealth,
@@ -331,34 +339,81 @@ export function IssuePage() {
   const [scrollTo, setScrollTo] = useState<{ id: string } | null>(null);
   const visibleChecks = CHECKS.filter((check) => `${check.label} ${check.blurb}`.toLocaleLowerCase().includes(checkSearch.trim().toLocaleLowerCase()));
 
+  const status = useQuery({
+    queryKey: queryKeys.supportStatus,
+    queryFn: api.supportStatus,
+    // The mode expires on its own, so a page left open would otherwise go on claiming the checks
+    // are usable long after they started refusing.
+    refetchInterval: 60_000,
+  });
+  const enabled = status.data?.enabled ?? false;
+
+  // A read already on its way would put the old answer back.
+  const onMutate = () => queryClient.cancelQueries({ queryKey: queryKeys.supportStatus });
+  const settled = (next: SupportStatus) => {
+    queryClient.setQueryData(queryKeys.supportStatus, next);
+    // Every check asks afresh the next time it opens. Not now: one still on screen would be refused.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.support, refetchType: "none" });
+  };
+  const switchOn = useMutation({ mutationFn: api.enableSupport, onMutate, onSuccess: settled });
+  const switchOff = useMutation({
+    mutationFn: api.disableSupport,
+    onMutate,
+    onSuccess: (next) => {
+      settled(next);
+      setOpenIds([]);
+      setOpenFrom(null);
+      setScrollTo(null);
+    },
+  });
+  const switching = useRef<Promise<unknown> | null>(null);
+  /** The checks refuse until they are switched on, so whatever needs one waits for this first. */
+  const needChecks = async () => {
+    if (enabled) return;
+    // Shared, so two clicks at once switch them on once.
+    switching.current ??= switchOn.mutateAsync().finally(() => {
+      switching.current = null;
+    });
+    await switching.current;
+  };
+  /** For a list, which shows a failure where its results would be. */
+  const startChecks = () => void needChecks().catch(() => undefined);
+  // A list whose checks are neither showing nor on their way has nothing open, whatever was picked before.
+  const shownFrom = enabled || switchOn.isPending ? openFrom : null;
+
+  const availability = useAskAvailability();
+  const shell = useShell();
+
   /** A problem card: show exactly its checks, or close them all if they are already showing. */
   const pickProblem = (checks: string[]) => {
     const showing =
-      openFrom === "problems" &&
+      shownFrom === "problems" &&
       checks.length === openIds.length &&
       checks.every((id) => openIds.includes(id));
     setOpenIds(showing ? [] : checks);
     setOpenFrom(showing ? null : "problems");
     const [first] = checks;
     setScrollTo(showing || !first ? null : { id: first });
+    if (!showing) startChecks();
   };
 
   /** A single check from the full list: add it to what's open, or take it away again. */
   const pickCheck = (id: string) => {
     // Switching lists starts a fresh set — the panels live under whichever list was used, so
     // carrying a problem's checks into the all-checks slot would move them out from under it.
-    const base = openFrom === "all" ? openIds : [];
+    const base = shownFrom === "all" ? openIds : [];
     const closing = base.includes(id);
     setOpenFrom("all");
     setOpenIds(closing ? base.filter((other) => other !== id) : [...base, id]);
     setScrollTo(closing ? null : { id });
+    if (!closing) startChecks();
   };
 
   // One scroll per click: each new smooth scroll cancels the one before it, so panels scrolling
   // themselves would always end on the last. On a short window a panel can open below the fold, and
   // a check that needs typing is useless if its input is off-screen.
   useEffect(() => {
-    if (!scrollTo) return;
+    if (!scrollTo || !enabled) return;
     // Deferred a frame: straight from the effect the just-committed panel is not laid out yet and the
     // scroll does nothing. `scrollIntoView` is missing in jsdom.
     const frame = requestAnimationFrame(() => {
@@ -367,72 +422,76 @@ export function IssuePage() {
         block: "start",
         behavior: scrollBehavior(),
       });
+      // Done with, or the checks switching on again later would scroll away from what was clicked then.
+      setScrollTo(null);
     });
     return () => cancelAnimationFrame(frame);
-  }, [scrollTo]);
+  }, [scrollTo, enabled]);
 
-  const openChecks = (from: "problems" | "all") =>
-    openFrom === from
-      ? openIds
-          .map((id) => CHECKS.find((check) => check.id === id))
-          .filter((check): check is Check => check !== undefined)
-      : [];
-
-  const status = useQuery({
-    queryKey: queryKeys.supportStatus,
-    queryFn: api.supportStatus,
-    // The mode expires on its own, so a page left open would otherwise go on claiming the checks
-    // are usable long after they started refusing.
-    refetchInterval: 60_000,
-  });
-
-  const toggle = useMutation({
-    mutationFn: (on: boolean) =>
-      on ? api.enableSupport() : api.disableSupport(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.support }),
-  });
-
-  const enabled = status.data?.enabled ?? false;
+  /** What was opened from one list: its checks, or how switching them on is going. */
+  const results = (from: "problems" | "all") => {
+    if (openFrom !== from) return null;
+    if (enabled) {
+      return openIds.map((id) => {
+        const check = CHECKS.find((each) => each.id === id);
+        return check && <CheckPanel key={id} check={check} />;
+      });
+    }
+    if (switchOn.isPending) {
+      return <Skeleton role="status" aria-label="Switching on the checks" className="h-28" />;
+    }
+    return switchOn.isError ? (
+      <ErrorPanel
+        error={switchOn.error}
+        fallback="Couldn’t switch on the checks. Try again."
+        onRetry={startChecks}
+      />
+    ) : null;
+  };
+  const readForReport = () => {
+    // A problem picked before they were on may open now, but the report button keeps its place.
+    setScrollTo(null);
+    return needChecks();
+  };
+  const canAsk = availability.data?.available === true;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader
         className="mb-0"
         title="Have an issue?"
-        subtitle={
-          <span className="block max-w-[65ch]">
-            Read-only checks to diagnose a problem, then a bug report you can paste. Nothing here changes your server, rows or settings.
-          </span>
-        }
+        subtitle="Find out what's wrong, then fix it or report it."
       />
 
-      {status.isLoading ? (
+      {/* Both, so the problems don't move down when the Ask box turns up above them. */}
+      {status.isLoading || availability.isLoading ? (
         <Skeleton role="status" aria-label="Checking" className="h-24" />
-      ) : status.isError ? (
+      ) : canAsk ? (
+        <AskSection onAsk={shell.askAbout} />
+      ) : null}
+
+      {status.isError && (
         <ErrorPanel
           error={status.error}
           fallback="Couldn’t reach the Shortlist server. Try again."
           onRetry={() => void status.refetch()}
         />
-      ) : (
-        <ModeBanner
-          status={status.data}
-          busy={toggle.isPending}
-          onToggle={(on) => toggle.mutate(on)}
-          error={toggle.error}
-        />
       )}
 
-      {enabled ? (
+      {status.data && !availability.isLoading ? (
         <>
-          <HealthStrip />
-
           <section className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold">What's the problem?</h2>
+            <div className="flex flex-col gap-0.5">
+              <h2 className="text-lg font-semibold">{canAsk ? "Or pick a problem" : "What's the problem?"}</h2>
+              <ModeLine status={status.data} busy={switchOff.isPending} onSwitchOff={() => switchOff.mutate()} />
+              {switchOff.isError && (
+                <MutationAlert error={switchOff.error} fallback="Couldn’t switch off the checks. Try again." />
+              )}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {PROBLEMS.map((problem) => {
                 const showing =
-                  openFrom === "problems" &&
+                  shownFrom === "problems" &&
                   problem.checks.every((id) => openIds.includes(id)) &&
                   problem.checks.length === openIds.length;
                 return (
@@ -464,13 +523,23 @@ export function IssuePage() {
                 );
               })}
             </div>
+            {availability.data?.available === false && (
+              <p className="text-sm text-muted-foreground">
+                <Link to="/settings/connections#connections-ai" className={textLinkClass}>
+                  Connect an AI
+                </Link>{" "}
+                to ask in your own words.
+              </p>
+            )}
           </section>
 
-          <div id={PROBLEM_RESULTS_ID} className="flex flex-col gap-4">
-            {openChecks("problems").map((check) => (
-              <CheckPanel key={check.id} check={check} />
-            ))}
+          <div id={PROBLEM_RESULTS_ID} className="flex flex-col gap-4 empty:hidden">
+            {results("problems")}
           </div>
+
+          {/* Below the results: it turns up when the checks switch on, and above them it would push
+              down the card that was just clicked. */}
+          {enabled && <HealthStrip />}
 
           <section className="flex flex-col gap-3">
             <button
@@ -495,7 +564,7 @@ export function IssuePage() {
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {visibleChecks.map((check) => {
                   const showing =
-                    openFrom === "all" && openIds.includes(check.id);
+                    shownFrom === "all" && openIds.includes(check.id);
                   return (
                     <button
                       key={check.id}
@@ -525,71 +594,80 @@ export function IssuePage() {
               rendering it in the slot above meant the click scrolled nothing into view and looked
               like it had failed. Several can stack: answering "what is wrong with my server" takes
               more than one, and opening the next used to destroy the last. */}
-          <div id={ALL_RESULTS_ID} className="flex flex-col gap-4">
-            {openChecks("all").map((check) => (
-              <CheckPanel key={check.id} check={check} />
-            ))}
+          <div id={ALL_RESULTS_ID} className="flex flex-col gap-4 empty:hidden">
+            {results("all")}
           </div>
         </>
       ) : null}
 
-      {/* OUTSIDE the `enabled` gate. Filing a bug is the one thing on this page that should never
-          have needed a diagnostics mode switched on first — someone who just wants to report
-          something used to be shown a lone toggle and no way to report anything. The two buttons
-          that read the gated endpoints still say so; the GitHub link does not need them.
-          Held back only while the mode is still UNKNOWN, so it can't flash "switch the checks on
-          first" at someone who already has. */}
-      {!status.isLoading && <ReportSection diagnosticsAvailable={enabled} />}
+      {/* Not behind the checks: someone who only wants to report a bug needs nothing switched on. Its two
+          buttons that read the checks switch them on themselves, and are left out only when the server
+          can't be reached. */}
+      {!status.isLoading && <ReportSection needChecks={status.data ? readForReport : null} />}
     </div>
   );
 }
 
-function ModeBanner({
+/** The question box at the top. The answer comes in the Ask Shortlist panel. */
+function AskSection({ onAsk }: { onAsk: (question: string) => void }) {
+  const [question, setQuestion] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onAsk(question.trim());
+    setQuestion("");
+  };
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-sm font-semibold">Ask Shortlist</h2>
+        <p className="text-sm text-muted-foreground">
+          It checks your server and the docs, and can write a bug report for you.
+        </p>
+      </div>
+      <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          aria-label="What's going wrong?"
+          placeholder="What's going wrong?"
+          autoComplete="off"
+          maxLength={ASK_MESSAGE_MAX}
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+        />
+        <Button type="submit">
+          <MessageCircle aria-hidden="true" />
+          Ask
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+/** Whether the checks are on, and the way to switch them off early. */
+function ModeLine({
   status,
   busy,
-  onToggle,
-  error,
+  onSwitchOff,
 }: {
-  status: SupportStatus | undefined;
+  status: SupportStatus;
   busy: boolean;
-  onToggle: (on: boolean) => void;
-  error: unknown;
+  onSwitchOff: () => void;
 }) {
-  const enabled = status?.enabled ?? false;
-  const seconds = status?.seconds_remaining ?? 0;
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-
+  if (!status.enabled) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        The checks only read. Using one switches them on for 24 hours.
+      </p>
+    );
+  }
+  const hours = Math.floor(status.seconds_remaining / 3600);
+  const minutes = Math.floor((status.seconds_remaining % 3600) / 60);
   return (
-    <section
-      className={cn(
-        "flex flex-col gap-3 rounded-lg border p-4",
-        enabled ? "border-primary/40 bg-accent" : "border-border bg-card",
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-semibold">
-            {enabled ? "Checks are switched on" : "Checks are off"}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {enabled
-              ? `They switch themselves off in ${hours}h ${minutes}m. You can switch them off sooner.`
-              : "They switch themselves off again after 24 hours."}
-          </p>
-        </div>
-        <Button
-          onClick={() => onToggle(!enabled)}
-          disabled={busy}
-          variant={enabled ? "outline" : "default"}
-        >
-          {enabled ? "Switch off" : "Switch on the checks"}
-        </Button>
-      </div>
-      {error ? (
-        <MutationAlert error={error} fallback="Couldn’t change that. Try again." />
-      ) : null}
-    </section>
+    <p className="text-sm text-muted-foreground">
+      The checks are on for another {hours}h {minutes}m.{" "}
+      <button type="button" disabled={busy} onClick={onSwitchOff} className={textLinkClass}>
+        Switch off
+      </button>
+    </p>
   );
 }
 
@@ -624,7 +702,6 @@ function CheckAgainButton({
     <Button size="sm" variant="ghost" onClick={onClick} disabled={fetching}>
       <RefreshCw
         className={cn(
-          "mr-2 h-4 w-4",
           // Spins only while it is actually fetching, and not for anyone who asked for less
           // movement — the disabled button already says something is happening.
           fetching && "animate-spin motion-reduce:animate-none",
@@ -922,7 +999,7 @@ function CheckPanel({ check }: { check: Check }) {
           ) : null}
           <Button type="submit" disabled={!ready} loading={result.isFetching}>
             {!result.isFetching && (
-              <Search className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Search aria-hidden="true" />
             )}
             Check
           </Button>
@@ -1042,55 +1119,44 @@ function HealthStrip() {
 /** The last step: turn what the checks found into a report someone can act on. The report names the
  *  people on the server and a GitHub issue is public, so the page says to review it before posting. */
 function ReportSection({
-  diagnosticsAvailable,
+  needChecks,
 }: {
-  /** Support Mode is on, so the two buttons that read the gated endpoints will actually work. */
-  diagnosticsAvailable: boolean;
+  /** Switches on the checks that the summary and the download read. Null when the server can't be reached. */
+  needChecks: (() => Promise<void>) | null;
 }) {
   const version = useVersion();
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-      <h2 className="text-sm font-semibold">Still stuck? Ask, or report it</h2>
-      {/* Two doors, and the sentence has to sort people into the right one BEFORE they click.
-          Everyone who reaches the bottom of this page is stuck, but only some of them are looking at
-          a bug — the rest are looking at Shortlist working exactly as designed and not understanding
-          why. Offering only "Report a bug" files those as bugs, because it is the only button there.
-          The distinction is stated as behaviour ("wrong" vs "not sure"), not as a category name,
-          since nobody classifies their own problem correctly on the way in. */}
-      <p className="text-sm text-muted-foreground">
-        Ask a question if you're not sure it's broken.
-        {diagnosticsAvailable
-          ? " If something is wrong, open an issue and attach the report below."
-          : " If something is wrong, open an issue. To attach diagnostics, switch the checks on above first."}
-      </p>
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-sm font-semibold">Still stuck?</h2>
+        {/* Two doors, and the sentence has to sort people into the right one BEFORE they click. Everyone
+            who reaches the bottom of this page is stuck, but only some of them are looking at a bug. The
+            rest are looking at Shortlist working as designed, and would file that as a bug if it were the
+            only button. The second one names GitHub, or it reads as Ask Shortlist. */}
+        <p className="text-sm text-muted-foreground">
+          Report a bug if something is broken, and paste the summary into it. Ask on GitHub if you're not sure.
+        </p>
+      </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button asChild variant="outline">
-          <a href={DISCUSSIONS_URL} target="_blank" rel="noopener noreferrer">
-            <MessagesSquare className="mr-2 h-4 w-4" aria-hidden="true" />
-            Ask a question
-          </a>
-        </Button>
         <Button asChild variant="outline">
           <a
             href={newBugReportUrl(version.data)}
             target="_blank"
             rel="noopener noreferrer"
           >
-            <Bug className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Bug aria-hidden="true" />
             Report a bug on GitHub
           </a>
         </Button>
-        {/* Both the fetch (a 500 building the report) and the clipboard write can fail — useCopy
-            surfaces either as an error state rather than a silently dead button. Hidden entirely
-            when the mode is off, rather than shown and 403ing: a button that always fails is worse
-            than one that isn't there, and the sentence above says how to get it back. */}
-        {diagnosticsAvailable && (
+        {/* Switching on the checks, building the report (a 500) and the clipboard write can each fail.
+            useCopy surfaces any of them as an error state rather than a silently dead button. */}
+        {needChecks && (
           <>
             <CopyButton
               size="default"
-              text={api.getSupportBundle}
+              text={() => needChecks().then(api.getSupportBundle)}
               label="Copy the summary"
               copiedLabel="Copied. Paste it into the issue."
               pendingLabel="Building the report…"
@@ -1099,24 +1165,23 @@ function ReportSection({
             <DownloadButton
               url={api.supportReportZipUrl()}
               filename="shortlist-report.zip"
+              before={needChecks}
             >
               Download everything (with logs)
             </DownloadButton>
           </>
         )}
+        <Button asChild variant="outline">
+          <a href={DISCUSSIONS_URL} target="_blank" rel="noopener noreferrer">
+            <MessagesSquare aria-hidden="true" />
+            Ask on GitHub
+          </a>
+        </Button>
       </div>
 
       <p className="text-xs text-muted-foreground">
         Can someone see a row or data that isn&rsquo;t theirs? Don&rsquo;t open a public issue.{" "}
-        <a
-          href={SECURITY_POLICY_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Report it privately
-        </a>
-        .
+        <PrivateReportLink />.
       </p>
 
       {/* Specific about what IS and ISN'T in there, and honest that it is best effort. "No passwords
@@ -1128,7 +1193,7 @@ function ReportSection({
           Split into three, with the thing to DO first. It was one ~100-word paragraph doing four
           jobs, and the only instruction in it — skim before posting — sat in the middle where it
           read as background. */}
-      {diagnosticsAvailable && (
+      {needChecks && (
         <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
           <p>
             <strong className="font-medium text-foreground">

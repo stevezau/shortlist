@@ -1791,7 +1791,8 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
-Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
+Christmas row". The button is in the sidebar, or at the top of the screen on a phone. When something is wrong, you can
+also ask from **Have an issue?**.
 
 It needs a [connected AI](#connect-an-ai), and the panel says how to connect one.
 The model must be able to use tools.
@@ -1810,6 +1811,9 @@ A new row is for everyone, in every library that suits it, and switched on, unle
 If something fails and neither your settings nor these docs explain it, Ask Shortlist writes a bug report. Read it and
 change what you like. **See if it’s already reported** looks for the same problem on GitHub. Then press **Open on GitHub**. Names, addresses and keys are
 taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
+
+If someone can see a row or data that isn't theirs, or you find another security problem, it shows you how to report
+that privately.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
@@ -2694,18 +2698,20 @@ The common failures and what causes them, plus what Shortlist backs up and what 
 
 ## Start here: "Have an issue?"
 
-**Have an issue?** in the sidebar runs read-only checks against your own server. For most problems below
-it names the cause. It changes nothing.
+**Have an issue?** in the sidebar runs read-only checks against your own server. Pick the problem you have. For
+most problems below it names the cause. It changes nothing.
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release: with an AI connected, you can also
+describe the problem there in your own words, and [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist) looks for the cause.
 
 If someone can see a row or watch history that isn't theirs, don't open a public issue.
 [Report it privately](https://github.com/stevezau/shortlist/security/policy).
 
-- The checks are off until you switch them on, and switch off after 24 hours. Filing a bug doesn't need
-  them on. Attaching the diagnostics does.
+- The checks are off until you use one, and switch off again after 24 hours. If the page shows **Switch on the
+  checks**, select it first.
 - Every check has a **Copy for support** button. The last section opens a pre-filled GitHub issue and
   gives you the full diagnostic to attach.
-- To get a report from someone else, send them to `/issue` to switch the checks on and press **Copy for
-  support**.
+- To get a report from someone else, send them to `/issue` to press **Copy the summary** at the bottom.
 
 Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex tokens,
 API keys, e-mail addresses, IP addresses and your server's machine id. A URL keeps only its scheme and

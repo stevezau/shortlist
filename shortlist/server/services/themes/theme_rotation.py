@@ -219,14 +219,17 @@ class AuthoringTools:
     status: int = 503
 
 
-def authoring_tools(state) -> AuthoringTools:
-    """The AI, TMDB client and Plex reader the way the themes API builds them. Connects to Plex."""
+def authoring_tools(state, *, owner: bool = False) -> AuthoringTools:
+    """The AI, TMDB client and Plex reader the way the themes API builds them. Connects to Plex.
+
+    ``owner`` is a theme the owner waits for on screen (`saved_curator`).
+    """
     from shortlist.server.settings_store import SettingsStore
 
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         try:
-            curator = saved_curator(state, get=store.get)
+            curator = saved_curator(state, get=store.get, owner=owner)
         except PlanError as error:
             return AuthoringTools(unavailable=str(error), status=409)
         except Exception as e:

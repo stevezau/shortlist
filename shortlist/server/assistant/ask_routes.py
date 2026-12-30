@@ -43,6 +43,8 @@ class AskIn(StrictRequestModel):
 
     messages: list[AskMessage] = Field(min_length=1, max_length=500)
     page: str = Field(default="", max_length=200)
+    #: Whether an earlier answer in this conversation showed the private report.
+    private_report: bool = False
 
 
 class AskStatusOut(PassthroughModel):
@@ -116,6 +118,7 @@ async def ask_question(body: AskIn, request: Request) -> StreamingResponse:
                 body.page,
                 lambda line: queue.put_nowait({"type": "status", "text": line}),
                 cancelled,
+                private_already=body.private_report,
             )
         except Exception as error:
             logger.warning("ask: the question failed ({})", type(error).__name__)
@@ -128,6 +131,7 @@ async def ask_question(body: AskIn, request: Request) -> StreamingResponse:
                 "tokens": result.tokens,
                 "error": result.error,
                 "bug_report": None if result.bug_report is None else result.bug_report.view(),
+                "private_report": result.private_report,
             }
         )
 

@@ -317,7 +317,7 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
         limits=RowLimits(body.max_runtime, body.min_year, body.max_year, body.min_rating),
         recency=recency,
     )
-    background.add_task(lists.try_it, lists.deps_from(state), run_id, brief, user_id)
+    background.add_task(lists.try_it, lists.deps_from(state, owner=True), run_id, brief, user_id)
     return {"run_id": run_id}
 
 

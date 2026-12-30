@@ -26,10 +26,13 @@ export function DownloadButton({
   children,
   variant = "outline",
   className,
+  before,
 }: {
   url: string;
   filename: string;
   children: React.ReactNode;
+  /** Runs first. If it fails, so does the download. */
+  before?: () => Promise<unknown>;
   variant?: "outline" | "default" | "secondary";
   className?: string;
 }) {
@@ -64,6 +67,7 @@ export function DownloadButton({
     // renders besides.
     let href: string | null = null;
     try {
+      await before?.();
       const response = await fetch(url, { credentials: "same-origin" });
       if (!response.ok) throw new Error(String(response.status));
       // An auth proxy (Authelia, nginx auth_request) answers an expired session with a 302 to a

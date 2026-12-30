@@ -173,7 +173,7 @@ def _by_mood(state, mood: str, titles: list[movie_night.NightTitle]) -> Preview:
     by_id = {t.tmdb_id: t for t in titles}
     toolbox = Toolbox(table, media=(MediaType.MOVIE,), only={(MediaType.MOVIE, key) for key in by_id})
     result = run_agent(
-        lists.agent_tools(state).curator,
+        lists.agent_tools(state, owner=True).curator,
         toolbox,
         system=system_prompt(today=local_now().date(), size=SIZE, person=False),
         message=first_message(

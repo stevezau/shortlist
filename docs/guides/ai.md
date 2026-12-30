@@ -122,7 +122,8 @@ In the [`:dev` image](../getting-started.md#release-channels) until the next rel
 
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
 ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
-Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
+Christmas row". The button is in the sidebar, or at the top of the screen on a phone. When something is wrong, you can
+also ask from **Have an issue?**.
 
 It needs a [connected AI](#connect-an-ai), and the panel says how to connect one.
 The model must be able to use tools.
@@ -141,6 +142,9 @@ A new row is for everyone, in every library that suits it, and switched on, unle
 If something fails and neither your settings nor these docs explain it, Ask Shortlist writes a bug report. Read it and
 change what you like. **See if it’s already reported** looks for the same problem on GitHub. Then press **Open on GitHub**. Names, addresses and keys are
 taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
+
+If someone can see a row or data that isn't theirs, or you find another security problem, it shows you how to report
+that privately.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name

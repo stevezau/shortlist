@@ -96,9 +96,10 @@ def _skip_history(page: Page) -> None:
 
 
 def _choose_no_curator(page: Page) -> None:
-    """Step 3: "No AI for now" is already chosen, so nobody has to decide about AI to finish setup."""
+    """Step 3 opens on an API key. "No AI for now" is one press, and setup goes on without one."""
     expect(page.get_by_role("heading", name="Connect an AI (optional)")).to_be_visible()
-    expect(page.get_by_role("radio", name="No AI for now")).to_be_checked(timeout=LOAD)
+    expect(page.get_by_role("radio", name="API key")).to_be_checked(timeout=LOAD)
+    page.get_by_role("radio", name="No AI for now").check()
     expect(page.get_by_text("Everyone still gets their own rows.")).to_be_visible()
     expect(page.get_by_role("button", name="Next")).to_be_enabled(timeout=LOAD)
 
@@ -348,9 +349,10 @@ def test_choosing_a_local_curator_saves_its_url(fresh_page: Page, fresh_app: Sho
     _connect_plex(page, pms_url)
     _skip_history(page)
 
-    page.get_by_role("radio", name="Your own AI server").check()
+    page.get_by_role("radio", name="Your own server").check()
     page.get_by_label("Server URL").fill("http://127.0.0.1:11434")
     page.get_by_role("button", name="Save & test").click()
+    page.get_by_role("button", name="Save anyway").click(timeout=LOAD)  # Nothing answers there.
 
     app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
     settings = app.api("GET", "/api/settings").json()
@@ -371,7 +373,7 @@ def test_wizard_resumes_on_the_same_step_after_a_reload(fresh_page: Page, fresh_
     def saved() -> dict:
         return fresh_app.api("GET", "/api/setup/state").json()
 
-    # The choice is made for the owner as the step opens, so nothing on screen says when it has been saved.
+    # Nothing on screen says when the choice has been saved.
     fresh_app.wait_for(lambda: saved()["state"].get("curator_provider") == "none", lambda: f"never saved: {saved()}")
     assert saved()["step"] == 3
     assert saved()["completed"] is False

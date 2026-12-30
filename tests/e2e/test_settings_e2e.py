@@ -64,8 +64,8 @@ class TestConnectionCards:
 
         # With no AI there is nothing to test, only ways to add one.
         llm = page.get_by_test_id("connection-llm")
-        for choice in ("Continue with OpenRouter", "Add a key", "Add a server"):
-            expect(llm.get_by_role("button", name=choice)).to_be_visible(timeout=LOAD)
+        for choice in ("API key", "OpenRouter", "AI plan", "Your own server"):
+            expect(llm.get_by_role("radio", name=choice)).not_to_be_checked(timeout=LOAD)
         expect(llm.get_by_role("button", name="Test")).to_have_count(0)
 
         # An unconfigured connection says so plainly and never claims a connection it doesn't have —
@@ -96,12 +96,18 @@ class TestDefaults:
         it persist under the right key (#7).
         """
         page.goto("/settings")
-        card = page.get_by_test_id("connection-ai-server")
-        card.get_by_role("button", name=re.compile("^(Edit|Add a server)$")).click(timeout=LOAD)
+        card = page.get_by_test_id("connection-llm")
+        card.get_by_role("radio", name="Your own server").check(timeout=LOAD)
         url = page.get_by_label("Server URL")
         expect(url).to_be_visible(timeout=LOAD)
         url.fill("http://llama.local:8080")
-        card.get_by_role("button", name="Save").click()
+        card.get_by_role("button", name="Save & test").click()
+
+        # Nothing answers there, so nothing is saved until the owner says so.
+        anyway = card.get_by_role("button", name="Save anyway")
+        expect(anyway).to_be_visible(timeout=LOAD)
+        assert app.api("GET", "/api/settings").json()["curator.provider"] == "none"
+        anyway.click()
 
         app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
         settings = app.api("GET", "/api/settings").json()

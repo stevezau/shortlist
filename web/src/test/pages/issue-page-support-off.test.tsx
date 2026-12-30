@@ -7,7 +7,10 @@ import { expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { IssuePage } from "@/pages/issue";
 
-const { supportStatus, disableSupport } = vi.hoisted(() => ({
+const { getAsk, supportHealth, supportJobs, supportStatus, disableSupport } = vi.hoisted(() => ({
+  getAsk: vi.fn().mockResolvedValue({ available: false, provider: "none" }),
+  supportHealth: vi.fn(() => new Promise(() => {})),
+  supportJobs: vi.fn(() => new Promise(() => {})),
   supportStatus: vi.fn(),
   disableSupport: vi.fn(),
 }));
@@ -18,7 +21,15 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const unanswered = Object.fromEntries(Object.keys(actual.api).map((name) => [name, () => new Promise(() => {})]));
   return {
     ...actual,
-    api: { ...unanswered, supportReportZipUrl: () => "/api/support/report.zip", supportStatus, disableSupport },
+    api: {
+      ...unanswered,
+      supportReportZipUrl: () => "/api/support/report.zip",
+      getAsk,
+      supportHealth,
+      supportJobs,
+      supportStatus,
+      disableSupport,
+    },
   };
 });
 
@@ -37,8 +48,17 @@ it("switches Support Mode off", async () => {
     </QueryClientProvider>,
   );
 
-  await userEvent.click(await screen.findByRole("button", { name: "Switch off" }));
+  const problem = await screen.findByRole("button", { name: /rows aren't updating at all/i });
+  await userEvent.click(problem);
+  expect(await screen.findByRole("heading", { name: "Background jobs" })).toBeInTheDocument();
 
-  expect(await screen.findByRole("button", { name: "Switch on the checks" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Switch off" }));
+
+  expect(await screen.findByText(/using one switches them on/i)).toBeInTheDocument();
   expect(disableSupport).toHaveBeenCalledOnce();
+  // What was open closes, and nothing on screen asks again: the server would refuse it.
+  expect(screen.queryByRole("heading", { name: "Background jobs" })).not.toBeInTheDocument();
+  expect(problem).toHaveAttribute("aria-expanded", "false");
+  expect(supportHealth).toHaveBeenCalledOnce();
+  expect(supportJobs).toHaveBeenCalledOnce();
 });

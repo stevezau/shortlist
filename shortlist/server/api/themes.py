@@ -171,7 +171,7 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
             raise HTTPException(status_code=422, detail="Describe the row first.")
 
     def write() -> tuple:
-        tools = authoring_tools(state)
+        tools = authoring_tools(state, owner=True)
         if tools.unavailable:
             raise HTTPException(status_code=tools.status, detail=tools.unavailable)
         index = library_index(tools.plex, state.sessions, media=body.media, library_keys=library_keys)

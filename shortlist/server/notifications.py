@@ -1531,18 +1531,32 @@ SOURCE_NAMES = {
 }
 
 
-def _sources_failed(session: Session) -> dict | None:
+def _sources_failed(session: Session, signed_out: bool = False) -> dict | None:
     """A candidate source that failed in the last run that searched. The rows are built from the others, so
-    nothing else says it: a revoked AI key would go unnoticed for as long as the other sources work."""
+    nothing else says it: a revoked AI key would go unnoticed for as long as the other sources work.
+
+    ``signed_out``: the plan's sign-in ended, which `_plan_signed_out` already says."""
     run = newest_run_with(session, "failed_sources")
     failed = ((run.stats or {}).get("failed_sources") or {}) if run else {}
+    stopped = str((run.stats or {}).get("ai_stopped") or "") if run else ""
+    if (
+        stopped and not failed and not signed_out
+    ):  # The searches themselves worked, so the rows were filled without the AI's choice.
+        return {
+            "id": f"ai-stopped-{run.id}",
+            "severity": "warning",
+            "title": "The AI stopped during the last run",
+            "body": f"{stopped}\n\nThe rest of that run went on without AI.",
+            "action_url": f"/runs/{run.id}",
+            "action_label": "See the run",
+            "dismissable": True,
+        }
     if not failed:
         return None
     lines = "\n".join(
         f"• {SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
         for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
     )
-    stopped = (run.stats or {}).get("ai_stopped")
     if stopped:
         lines += f"\n\n{stopped}"
     return {
@@ -1563,11 +1577,12 @@ def _candidates(
     session: Session, store: SettingsStore, current_version: str, dismissed: set[str], secrets=None
 ) -> list[dict | None]:
     """What every builder has to say, None for one that isn't firing."""
+    signed_out = _plan_signed_out(session, secrets)
     return [
         _update_available(current_version),
         _runs_paused(store),
         _secrets_we_cannot_read(store),
-        _plan_signed_out(session, secrets),
+        signed_out,
         _last_run_problem(session),
         _failed_jobs(session),
         _scheduled_jobs_missed(session),
@@ -1576,7 +1591,7 @@ def _candidates(
         _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
-        _sources_failed(session),
+        _sources_failed(session, signed_out is not None),
         _titles_not_compared(session, store),
         _rows_with_no_name_for_newcomers(session, store),
         _rows_we_cannot_hide(session),

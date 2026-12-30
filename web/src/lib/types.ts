@@ -744,6 +744,8 @@ export interface RunStats {
   exa_cache_hits?: number;
   /** Candidate source id to how many people it failed for. Absent when the run searched for nobody. */
   failed_sources?: Record<string, number>;
+  /** Why the AI stopped answering partway, such as a plan at its limit. */
+  ai_stopped?: string;
   /** Smart collections in a big TV library whose rule makes every row change slow. Absent when the run did
    *  not look; empty when it looked and found none. */
   slow_smart_collections?: {

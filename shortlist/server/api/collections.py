@@ -1149,7 +1149,7 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
             raise HTTPException(status_code=422, detail=str(error)) from None
 
     def write() -> dict:
-        tools = theme_rotation.authoring_tools(state)
+        tools = theme_rotation.authoring_tools(state, owner=True)
         if tools.unavailable:
             raise HTTPException(status_code=tools.status, detail=tools.unavailable)
         spent: list[int] = []

@@ -1,6 +1,7 @@
 import { ExternalLink, Search } from "lucide-react";
 import { useId, useState } from "react";
 
+import { PrivateReportLink } from "@/components/private-report-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -78,6 +79,10 @@ export function AskBugReportCard({ report }: { report: AskBugReport }) {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">Nothing is posted until you press Submit on GitHub.</p>
+        <p className="text-xs text-muted-foreground">
+          Can someone see a row or data that isn’t theirs?{" "}
+          <PrivateReportLink /> instead.
+        </p>
       </CardContent>
     </Card>
   );
