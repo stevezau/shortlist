@@ -797,6 +797,8 @@ class _Words:
     first_solid: bool = True
     #: In an email set closer the buttons are the smaller size its titles' buttons have.
     close: bool = False
+    #: A link has the colour of the words around it, and is underlined to show it is one.
+    plain_links: bool = False
 
     def button(self, at: int) -> str:
         """The look of the button at ``at`` in a row the owner typed."""
@@ -810,6 +812,8 @@ class _Words:
 
     @property
     def link(self) -> str:
+        if self.plain_links:
+            return "color:inherit;text-decoration:underline"
         return f"color:{readable(self.c.button, self.on)};font-weight:600;text-decoration:none"
 
     def line(self, typed: str) -> str:
@@ -840,7 +844,16 @@ def _html_buttons(links: Sequence[tuple[str, str]], words: _Words) -> str:
     return f'<div style="margin:0 0 8px">{row}</div>'
 
 
-def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool = True, *, close: bool = False) -> str:
+def _html_lines(
+    text: str,
+    colour: str,
+    c: Palette,
+    on: str,
+    first_solid: bool = True,
+    *,
+    close: bool = False,
+    plain_links: bool = False,
+) -> str:
     """The owner's words, or the standard ones, as HTML.
 
     Args:
@@ -850,8 +863,9 @@ def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool =
         on: The colour the words sit on, ``c.card`` or ``c.panel``.
         first_solid: The first of a row of buttons is the main button. False draws every one as an outline.
         close: The email is set closer, so its buttons are the smaller size.
+        plain_links: A link has the colour of the words around it.
     """
-    words = _Words(c, on, first_solid, close)
+    words = _Words(c, on, first_solid, close, plain_links)
     look = f"font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour};{_WRAP}"
 
     parts = []
@@ -875,19 +889,45 @@ def _html_lines(text: str, colour: str, c: Palette, on: str, first_solid: bool =
 
 def _html_box(
     words: Words,
-    text: str,
-    own: bool,
+    box: str,
     colour: str,
     c: Palette,
     on: str,
-    first_solid: bool = True,
     *,
     close: bool = False,
+    plain_links: bool = False,
 ) -> str:
-    """`_html_lines`, with what the box names filled in once it is drawn when the owner wrote it (``own``), so a
-    name or a title is never read as formatting."""
-    drawn = _html_lines(text, colour, c, on, first_solid, close=close)
-    return _fill(drawn, words.names, html.escape) if own else drawn
+    """`_html_lines` for one box of ``words``: "note", "intro" (with `Words.intro_more`), "ready_text", "ask_text" or
+    "closing". What a box names is filled in once it is drawn when the owner wrote it, so a name or a title is never
+    read as formatting."""
+    if box == "intro":
+        texts = [(words.intro, "intro" in words.own), (words.intro_more, True)]
+    else:
+        texts = [(getattr(words, box), box in ("note", "closing") or box in words.own)]
+    drawn = ""
+    for text, own in texts:
+        # Under the titles nothing competes with their buttons, so a button typed there is an outline.
+        lines = _html_lines(text, colour, c, on, box != "closing", close=close, plain_links=plain_links)
+        drawn += _fill(lines, words.names, html.escape) if own else lines
+    return drawn
+
+
+def box_for_template(words: Words, box: str, design: Design) -> str:
+    """One box of the owner's words, or of the standard ones, as HTML for the owner's own template.
+
+    Its words, headings and links take the colour of the template around it, and a row of buttons is drawn with the
+    design's button colour.
+
+    Args:
+        words: The words of one email.
+        box: "note", "intro" (with `Words.intro_more`), "ready_text", "ask_text" or "closing".
+        design: Where the button colour comes from.
+
+    Returns:
+        The HTML, already escaped, or "" for an empty box.
+    """
+    c = replace(design.palette, heading="inherit", muted="currentColor")
+    return _html_box(words, box, "inherit", c, design.palette.card, plain_links=True)
 
 
 def _html_heading(text: str, colour: str, *, alone: bool = False) -> str:
@@ -920,24 +960,24 @@ def _html_parts(page: _Page, titles: Sequence[MailTitle], ready: Sequence[MailTi
         return own + (watch if ready else _html_titles(page, titles, words.button, page.request(both=False)))
     ask = _html_titles(page, titles, words.button, page.request(both=True), on_panel=True)
 
-    def box(key: str, text: str, on: str) -> str:
-        return _html_box(words, text, key in words.own, c.muted, c, on, close=words.descriptions)
+    def box(key: str, on: str) -> str:
+        return _html_box(words, key, c.muted, c, on, close=words.descriptions)
 
     if words.descriptions:
         return (
-            f"{_html_panel(page, words.ready_heading, box('ready_text', words.ready_text, c.panel), watch, 16)}"
-            f"{_html_panel(page, words.ask_heading, box('ask_text', words.ask_text, c.panel), ask, 20)}"
+            f"{_html_panel(page, words.ready_heading, box('ready_text', c.panel), watch, 16)}"
+            f"{_html_panel(page, words.ask_heading, box('ask_text', c.panel), ask, 20)}"
         )
     return (
         f"{_html_heading(words.ready_heading, c.heading, alone=not words.ready_text)}"
-        f"{box('ready_text', words.ready_text, c.card)}{watch}"
+        f"{box('ready_text', c.card)}{watch}"
         f'<div {_PANEL_CLASS} style="background:{c.panel};border-radius:12px;padding:20px 20px 4px;margin:8px 0 24px">'
         f"{_html_heading(words.ask_heading, c.heading, alone=not words.ask_text)}"
-        f"{box('ask_text', words.ask_text, c.panel)}{ask}</div>"
+        f"{box('ask_text', c.panel)}{ask}</div>"
     )
 
 
-def _html_inbox_line(text: str) -> str:
+def html_inbox_line(text: str) -> str:
     """The line for an inbox, which the opened email hides. The blanks after it keep the inbox from going on with the
     start of the email."""
     if not text:
@@ -1022,12 +1062,10 @@ def html_for(
     body = (
         f"{'' if banner else image}"
         f'<h1 style="{headline};color:{c.heading};{_WRAP}">{e(words.heading)}</h1>'
-        f"{_html_box(words, words.note, True, c.text, c, c.card, close=close)}"
-        f"{_html_box(words, words.intro, 'intro' in words.own, c.muted, c, c.card, close=close)}"
-        f"{_html_box(words, words.intro_more, True, c.muted, c, c.card, close=close)}"
+        f"{_html_box(words, 'note', c.text, c, c.card, close=close)}"
+        f"{_html_box(words, 'intro', c.muted, c, c.card, close=close)}"
         f"{_html_parts(page, titles, ready)}"
-        # Under the titles nothing competes with their buttons, so a button typed there is an outline.
-        f"{_html_box(words, words.closing, True, c.muted, c, c.card, first_solid=False, close=close)}"
+        f"{_html_box(words, 'closing', c.muted, c, c.card, close=close)}"
         f'<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid {c.rule};color:{c.muted}">'
         f"{footer}</p>"
     )
@@ -1046,7 +1084,7 @@ def html_for(
         f"{scheme}<title>{e(words.subject)}</title>{style}</head>"
         f'<body style="margin:0;padding:16px;background:{c.page};font-family:Arial,Helvetica,sans-serif;'
         f'{_NO_RESIZE}">'
-        f"{_html_inbox_line(words.inbox_line)}{body}</body></html>"
+        f"{html_inbox_line(words.inbox_line)}{body}</body></html>"
     )
 
 
@@ -1060,6 +1098,7 @@ def build_message(
     from_address: str,
     stop_url: str = "",
     design: Design | None = None,
+    html_part: Callable[[str], str | None] | None = None,
 ) -> EmailMessage:
     """One message with a plain-text part and an HTML part. ``from_address`` is a single address. ``to`` is one too,
     or several the caller has checked, with commas between.
@@ -1067,6 +1106,9 @@ def build_message(
     ``titles`` and ``ready`` are the ones ``words`` was made for. ``stop_url`` is this person's own link that stops
     the emails, "" when there is none. ``design`` is how it looks, None for the light style. Its
     image travels inside the message, so no mail app has to fetch it from this server.
+
+    ``html_part`` draws the HTML in place of `html_for`, given where the image is read from ("" for none), or
+    answers None to leave it to `html_for`. The plain-text part and the headers are the same either way.
     """
     message = EmailMessage(policy=_MailPolicy())
     message["Subject"] = _line(words.subject)
@@ -1085,19 +1127,21 @@ def build_message(
     image = design.image if design else None
     linked = design.image_url if image and design else ""
     picture = make_msgid(domain=domain) if image and not linked else ""
-    message.add_alternative(
-        html_for(
+    cid = f"cid:{picture[1:-1]}" if picture else ""
+    page = html_part(linked or cid) if html_part else None
+    if page is None:
+        page = html_for(
             words,
             titles,
             ready,
             stop_url=stop_url,
             design=design,
-            image_src=linked or (f"cid:{picture[1:-1]}" if picture else ""),
+            image_src=linked or cid,
             image_alt=from_name,
-        ),
-        subtype="html",
-    )
-    if image and picture:
+        )
+    message.add_alternative(page, subtype="html")
+    # A template of the owner's own may leave the image out, and it must not travel as a loose attachment then.
+    if image and picture and cid in page:
         message.get_payload()[1].add_related(
             image.data, "image", image.subtype, cid=picture, disposition="inline", filename=f"image.{image.subtype}"
         )

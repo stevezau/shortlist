@@ -11,11 +11,13 @@ import { changes, type Form, formFrom, named, type SetField } from "@/components
 import { Preview } from "@/components/settings/email-preview";
 import { EmailSendNow } from "@/components/settings/email-send-now";
 import { EmailSending } from "@/components/settings/email-sending";
+import { EmailTemplate } from "@/components/settings/email-template";
 import { EmailWords } from "@/components/settings/email-words";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { resolveSettingsAnchor } from "@/components/settings/sections";
 import { useReportUnsaved } from "@/components/settings/unsaved";
 import { usePreview } from "@/components/settings/use-email-preview";
+import { useEmailTemplate } from "@/components/settings/use-email-template";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,9 +66,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const save = useSaveSettings();
   const queryClient = useQueryClient();
   // Read only while this page is showing: it asks plex.tv for addresses, and every page stays mounted.
-  const status = useEmailStatus(
-    pathname.startsWith("/settings/requests") && resolveSettingsAnchor(hash.slice(1))?.page === "email",
-  );
+  const showing = pathname.startsWith("/settings/requests") && resolveSettingsAnchor(hash.slice(1))?.page === "email";
+  const status = useEmailStatus(showing);
   const connected = Boolean(status.data?.connected_as);
   // Chosen once, so connecting an account does not move the owner off the tab they did it on.
   if (tab === null && (status.data || status.isError)) setTab(connected ? "in" : "send");
@@ -85,10 +86,16 @@ export function EmailSection({ settings }: { settings: Settings }) {
     setJustSaved(false);
     setForm((current) => ({ ...current, [key]: value }));
   };
+  const template = useEmailTemplate(form, set, showing);
   const patch = changes(form, saved);
+  // Only a save that sends the owner's template, or switches to it, waits on the template.
+  const sendsTemplate = "email.template" in patch || "email.template_mode" in patch;
+  const blocked = sendsTemplate && (shown.mistake !== null || shown.checking);
   const unsaved = Object.keys(patch).length;
   const dirty = unsaved > 0;
-  useReportUnsaved(dirty);
+  // A template written and then left behind the Standard look is not saved, though nothing here can save it.
+  const draftLeft = form.template !== saved.template && form.template !== template.filled;
+  useReportUnsaved(dirty || draftLeft);
   // Disconnecting switches the email off on the server, so the form must not still show it on.
   const switchedOff = () => {
     setSavedForm((current) => ({ ...current, enabled: false }));
@@ -104,13 +111,16 @@ export function EmailSection({ settings }: { settings: Settings }) {
     setForm(saved);
     setRevision((current) => current + 1);
     save.reset();
+    template.reset();
   };
   const submit = () =>
     save.mutate(patch, {
       onSuccess: (stored) => {
         // The server trims addresses copied from the browser's address bar.
         const { publicUrl, overseerrUrl } = formFrom(stored);
-        setSavedForm({ ...form, publicUrl, overseerrUrl });
+        // A template left out of the save, behind the Standard look, is still unsaved.
+        const sentTemplate = "email.template" in patch ? form.template : saved.template;
+        setSavedForm({ ...form, publicUrl, overseerrUrl, template: sentTemplate });
         setForm((current) => ({
           ...current,
           publicUrl: current.publicUrl === form.publicUrl ? publicUrl : current.publicUrl,
@@ -210,6 +220,16 @@ export function EmailSection({ settings }: { settings: Settings }) {
                   set={set}
                   imageVersion={status.data?.image_version ?? null}
                   onImageChanged={imageChanged}
+                  onMode={template.choose}
+                  own={
+                    <EmailTemplate
+                      settings={settings}
+                      form={form}
+                      template={template}
+                      problem={shown.mistake}
+                      stopLineAdded={shown.preview.data?.stop_line_added ?? false}
+                    />
+                  }
                 />
               </TabPanel>
               <TabPanel id="email" value="send" hidden={tab !== "send"}>
@@ -243,17 +263,24 @@ export function EmailSection({ settings }: { settings: Settings }) {
       {(dirty || save.isError) && (
         <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background py-3">
           {save.isError && (
-            <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} />
+            <MutationAlert
+              error={named(save.error)}
+              fallback="Couldn’t save. Nothing changed."
+              onRetry={submit}
+              retryDisabled={blocked}
+            />
           )}
           {dirty && (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <p role="status" className="flex-1 basis-32 text-sm text-muted-foreground">
-                {unsaved} {unsaved === 1 ? "change" : "changes"} not saved
+                {sendsTemplate && shown.mistake
+                  ? "Fix the template before you save."
+                  : `${unsaved} ${unsaved === 1 ? "change" : "changes"} not saved`}
               </p>
               <Button type="button" variant="ghost" onClick={discard} disabled={save.isPending}>
                 Discard
               </Button>
-              <Button type="button" onClick={submit} disabled={save.isPending}>
+              <Button type="button" onClick={submit} disabled={save.isPending || blocked}>
                 Save email
               </Button>
             </div>

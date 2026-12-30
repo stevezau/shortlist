@@ -11,33 +11,52 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
-import { queryKeys, useRecentRuns, useSchedule, useStartRun } from "@/lib/queries";
+import { queryKeys, useRecentRuns, useSchedule, useSendEmailDraft, useStartRun } from "@/lib/queries";
 import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus } from "@/lib/types";
+import { problemText } from "@/lib/template-problem";
 import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
 
 /** How wide the preview draws the email. */
 type Width = "computer" | "phone";
 
+const TALLEST_PX = 20_000;
+
 /** The email itself, drawn by the same code that sends it. It runs no script and takes no click or key. */
 function EmailFrame({ html, title }: { html: string; title: string }) {
-  const [height, setHeight] = useState(0);
-  const watching = useRef<ResizeObserver | null>(null);
-  useEffect(() => () => watching.current?.disconnect(), []);
+  const watching = useRef<(() => void) | null>(null);
+  useEffect(() => () => watching.current?.(), []);
   // As tall as what it holds, which grows as its pictures arrive and as the page narrows.
   const fit = (frame: HTMLIFrameElement) => {
-    const page = frame.contentDocument?.documentElement;
-    const body = frame.contentDocument?.body;
-    if (!page || !body) return;
+    const box = frame.parentElement;
+    const doc = frame.contentDocument;
+    const page = doc?.documentElement;
+    const body = doc?.body;
+    if (!box || !doc || !page || !body) return;
     // A scroll bar of its own would take width from the email, which makes it taller than was measured.
     page.style.overflow = "hidden";
-    const measure = () => setHeight(Math.ceil(Math.max(page.getBoundingClientRect().height, body.scrollHeight)));
+    const measure = () => {
+      // Measured with the frame at no height: a template sized in viewport heights would otherwise grow with every
+      // height given to it. The card around it keeps its height meanwhile, so the page does not lose its scroll
+      // position.
+      box.style.height = `${box.offsetHeight}px`;
+      frame.style.height = "0px";
+      const height = Math.max(page.getBoundingClientRect().height, page.scrollHeight, body.scrollHeight);
+      frame.style.height = `${Math.min(Math.ceil(height), TALLEST_PX)}px`;
+      box.style.height = "";
+    };
     measure();
-    watching.current?.disconnect();
-    watching.current = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    watching.current?.observe(page);
-    watching.current?.observe(body);
+    watching.current?.();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(page);
+    observer?.observe(body);
+    // A page fixed to the frame's height does not resize when a picture loads inside it.
+    doc.addEventListener("load", measure, true);
+    watching.current = () => {
+      observer?.disconnect();
+      doc.removeEventListener("load", measure, true);
+    };
   };
   return (
     <iframe
@@ -47,7 +66,6 @@ function EmailFrame({ html, title }: { html: string; title: string }) {
       tabIndex={-1}
       scrolling="no"
       className="pointer-events-none block w-full border-0"
-      style={{ height }}
       onLoad={(event) => fit(event.currentTarget)}
     />
   );
@@ -158,13 +176,14 @@ export function Preview({
   leftOut: SetupStep | null;
 }) {
   const [width, setWidth] = useState<Width>("computer");
-  const { candidates, person, preview, choose } = shown;
+  const { candidates, person, preview, choose, live, email, mistake, unfilled, checking } = shown;
+  const test = useSendEmailDraft();
   // Spaces collapsed as the message's own header has them.
   const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
   const wantsAsk = form.count !== "0";
   const wantsReady = form.readyCount !== "0";
-  const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
+  const held = email && { ask: email.titles.length, ready: email.ready.length };
   const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
   const choice = candidates.length > 1;
   return (
@@ -200,8 +219,20 @@ export function Preview({
         />
       </div>
       {preview.isLoading && <Skeleton className="h-64 w-full" />}
-      {preview.data && held && held.ask + held.ready > 0 && (
-        <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} width={width} />
+      {unfilled && (
+        <p className="text-sm text-warning">
+          {person.name} gets the Standard email, because your template can’t be filled in for them:{" "}
+          {problemText(unfilled)}
+        </p>
+      )}
+      {mistake &&
+        (email ? (
+          <p className="text-sm text-warning">This is from before the mistake in your template.</p>
+        ) : (
+          <p className="text-sm text-destructive-text">{problemText(mistake)}</p>
+        ))}
+      {email && held && held.ask + held.ready > 0 && (
+        <PreviewCard preview={email} sender={sender} address={status.connected_as} width={width} />
       )}
       {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
       {leftOut?.to && (
@@ -214,6 +245,25 @@ export function Preview({
         </p>
       )}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
+      <div className="space-y-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          loading={test.isPending}
+          disabled={!status.connected_as || mistake !== null || checking}
+          onClick={() => test.mutate({ userId: person.user_id, draft: live })}
+        >
+          Send this to me
+        </Button>
+        {/* An answer about one person is not shown under another's email. */}
+        {test.data && test.variables.userId === person.user_id && (
+          <p role="status" className={cn("text-sm", test.data.ok ? "text-muted-foreground" : "text-destructive-text")}>
+            {test.data.message}
+          </p>
+        )}
+        {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send it. Try again." />}
+      </div>
       {wantsAsk && (
         <p className="text-sm text-muted-foreground">
           With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched

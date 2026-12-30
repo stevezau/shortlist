@@ -4,7 +4,7 @@ the audit diff of a change. No request handling here, so services can use it wit
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from urllib.parse import urlsplit
 
 import httpx
@@ -57,6 +57,8 @@ from shortlist.server.services.email.message import (
 )
 from shortlist.server.services.email.mix import KINDS as EMAIL_KINDS
 from shortlist.server.services.email.providers import PROVIDERS
+from shortlist.server.services.email.template import TemplateProblem
+from shortlist.server.services.email.template import check as check_template
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
@@ -79,10 +81,18 @@ SECRET_CLEARED = "cleared"
 _MAX_AUDIT_VALUE_CHARS = 200
 
 
+def template_summary(value: object) -> str:
+    """The owner's email template for a reader who does not need its text: pages of HTML."""
+    return f"{len(str(value or '')):,} characters"
+
+
 def _audit_value(key: str, value: object) -> object:
     """One settings value as it may be written to the audit log."""
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
+    # The log says that it changed and how long it is.
+    if key == "email.template":
+        return template_summary(value)
     if key in FETCHED_URL_KEYS and isinstance(value, str):
         value = without_url_credentials(value)
     text = repr(value)
@@ -550,6 +560,18 @@ _TEXT_KEYS = (
 )
 
 
+def _email_template(value: object) -> str | None:
+    if not isinstance(value, str):
+        return "Enter the template as text."
+    if not value.strip():
+        return None
+    try:
+        check_template(value)
+    except TemplateProblem as problem:
+        return str(problem)
+    return None
+
+
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
 # reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
 # an earlier one.
@@ -634,6 +656,8 @@ VALIDATORS = {
     "email.heading": _one_line(MAX_SUBJECT_CHARS),
     "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
     "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
+    "email.template_mode": _one_of("standard", "own"),
+    "email.template": _email_template,
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
@@ -735,15 +759,18 @@ def _sent_back(key: str, value: object, stored: Mapping[str, object]) -> bool:
     return key in stored and type(stored[key]) is type(value) and stored[key] == value
 
 
-def validate_values(values: dict[str, object], *, stored: Mapping[str, object] | None = None) -> None:
+def validate_values(
+    values: dict[str, object], *, stored: Mapping[str, object] | None = None, unnamed: Collection[str] = ()
+) -> None:
     """Raise 422 naming every value a setting may not hold.
 
     ``stored`` is what is already saved. A value sent back unchanged is accepted, so a client that echoes the
-    whole settings object can still save over one bad value an older version let in.
+    whole settings object can still save over one bad value an older version let in. A key in ``unnamed`` is left
+    off its problem, for a page that shows the sentence as it is.
     """
     held = stored or {}
     problems = [
-        f"{key}: {problem}"
+        problem if key in unnamed else f"{key}: {problem}"
         for key, value in values.items()
         if not _sent_back(key, value, held) and (problem := _check(key, value))
     ]
@@ -866,7 +893,7 @@ def check_settings_change(
     if set(values) & set(resets):
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
-    validate_values(dict(values), stored=stored)
+    validate_values(dict(values), stored=stored, unnamed=("email.template",))
     _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():

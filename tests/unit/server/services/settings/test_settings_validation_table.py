@@ -137,6 +137,8 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "email.heading": (["", "{user}, new films"], ["a\nb", "x" * 151, 1]),
     "email.inbox_line": (["", "{titles}"], ["a\nb", "x" * 151, 1]),
     "email.closing": (["", "See you\nsoon", "x" * 1500], ["x" * 1501, 1]),
+    "email.template_mode": (["standard", "own"], ["mine", ""]),
+    "email.template": (["", "<p>{{ headline }}</p>"], ["<p>{{ nothing }}</p>", 1]),
     "email.descriptions": ([True, False], ["yes", 1]),
     "email.kind_labels": ([True, False], ["yes", 1]),
     "email.media": (["both", "movie", "show"], ["film", ""]),

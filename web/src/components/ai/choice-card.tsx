@@ -9,6 +9,7 @@ export function ChoiceCard({
   tag,
   checked,
   onChoose,
+  name = "ai-choice",
   children,
 }: {
   title: string;
@@ -16,6 +17,8 @@ export function ChoiceCard({
   tag?: ReactNode;
   checked: boolean;
   onChoose: () => void;
+  /** The radio group's name, shared by the cards of one choice. */
+  name?: string;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -24,7 +27,7 @@ export function ChoiceCard({
       <label className="flex cursor-pointer items-start gap-3">
         <input
           type="radio"
-          name="ai-choice"
+          name={name}
           className="mt-1 size-4 shrink-0 accent-foreground"
           checked={checked}
           onChange={onChoose}

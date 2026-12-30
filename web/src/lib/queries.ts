@@ -85,6 +85,7 @@ export const queryKeys = {
   libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreviews: ["email", "preview"] as const,
+  emailTemplate: ["email", "template"] as const,
   emailPreview: (userId: number | null, draft: EmailDraft) => ["email", "preview", userId, draft] as const,
   collections: ["collections"] as const,
   wizardFacts: ["wizard-facts"] as const,
@@ -792,6 +793,22 @@ export function useSendEmailNow() {
 
 export function useSendEmailTest() {
   return useMutation({ mutationFn: api.sendEmailTest });
+}
+
+/** Sends the draft on screen, as one person would get it, to the owner. */
+export function useSendEmailDraft() {
+  return useMutation({
+    mutationFn: ({ userId, draft }: { userId: number; draft: EmailDraft }) => api.sendEmailDraft(userId, draft),
+  });
+}
+
+/** Read again after a save, which may have added an earlier version and changed the starter's colours. */
+export function useEmailTemplateInfo(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.emailTemplate, queryFn: api.getEmailTemplate, enabled });
+}
+
+export function useAskEmailTemplate() {
+  return useMutation({ mutationFn: api.askEmailTemplate });
 }
 
 export function useTrailerStatus(enabled: boolean) {

@@ -5697,6 +5697,33 @@
             ],
             "title": "Subject"
           },
+          "template": {
+            "anyOf": [
+              {
+                "maxLength": 200000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          },
+          "template_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "own"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Mode"
+          },
           "user_id": {
             "title": "User Id",
             "type": "integer"
@@ -5716,7 +5743,7 @@
             "type": "string"
           },
           "html": {
-            "description": "The email as it would be sent. Its image and library posters are read from this server.",
+            "description": "The email as it would be sent. Its image and library posters are read from this server. \"\" when `template_problem.refused`.",
             "title": "Html",
             "type": "string"
           },
@@ -5759,9 +5786,25 @@
             "title": "Standard Ready Text",
             "type": "string"
           },
+          "stop_line_added": {
+            "description": "Your own template left out the link that stops the emails, so its line was added.",
+            "title": "Stop Line Added",
+            "type": "boolean"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
+          },
+          "template_problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailTemplateProblemOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is wrong with your own template; null without a problem, and with the standard look."
           },
           "titles": {
             "description": "Titles the server lacks.",
@@ -5784,7 +5827,9 @@
           "standard_ask_button",
           "titles",
           "ready",
-          "html"
+          "html",
+          "template_problem",
+          "stop_line_added"
         ],
         "title": "EmailPreviewOut",
         "type": "object"
@@ -6000,6 +6045,161 @@
           "next_send"
         ],
         "title": "EmailStatusOut",
+        "type": "object"
+      },
+      "EmailTemplateAskIn": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "description": "What to change, in your own words.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Change",
+            "type": "string"
+          },
+          "template": {
+            "maxLength": 100000,
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template",
+          "change"
+        ],
+        "title": "EmailTemplateAskIn",
+        "type": "object"
+      },
+      "EmailTemplateAskOut": {
+        "additionalProperties": true,
+        "properties": {
+          "said": {
+            "description": "One sentence about what changed.",
+            "title": "Said",
+            "type": "string"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template",
+          "said"
+        ],
+        "title": "EmailTemplateAskOut",
+        "type": "object"
+      },
+      "EmailTemplateOut": {
+        "additionalProperties": true,
+        "properties": {
+          "starter": {
+            "description": "A template to start from, with the saved colours and image position.",
+            "title": "Starter",
+            "type": "string"
+          },
+          "title_values": {
+            "description": "What each title in `ready` and `ask` has.",
+            "items": {
+              "$ref": "#/components/schemas/EmailTemplateValueOut"
+            },
+            "title": "Title Values",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/EmailTemplateValueOut"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "versions": {
+            "description": "Earlier saved templates, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/EmailTemplateVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "starter",
+          "values",
+          "title_values",
+          "versions"
+        ],
+        "title": "EmailTemplateOut",
+        "type": "object"
+      },
+      "EmailTemplateProblemOut": {
+        "additionalProperties": true,
+        "properties": {
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "refused": {
+            "description": "True: a save would refuse the template, and `html` is empty. False: it cannot be filled in for this person, and `html` is the standard email they would be sent.",
+            "title": "Refused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "message",
+          "refused"
+        ],
+        "title": "EmailTemplateProblemOut",
+        "type": "object"
+      },
+      "EmailTemplateValueOut": {
+        "additionalProperties": true,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "EmailTemplateValueOut",
+        "type": "object"
+      },
+      "EmailTemplateVersionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "saved_at": {
+            "description": "When it was replaced, in UTC.",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "saved_at",
+          "template"
+        ],
+        "title": "EmailTemplateVersionOut",
         "type": "object"
       },
       "EmailTestOut": {
@@ -21412,9 +21612,90 @@
         ]
       }
     },
+    "/api/email/template": {
+      "get": {
+        "operationId": "email_template_api_email_template_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Template",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/template/ask": {
+      "post": {
+        "description": "Ask your AI to change a template. Nothing is saved. Owner browser session only, since it can spend your AI\nplan.\n\n409 without a working AI, 422 when its answer is not a template that works.",
+        "operationId": "email_template_ask_api_email_template_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailTemplateAskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTemplateAskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Template Ask",
+        "tags": [
+          "email"
+        ]
+      }
+    },
     "/api/email/test": {
       "post": {
+        "description": "Send one email to your own address. With a body, it shows what that person would be sent, with what you have\nnot saved. Its stop link is your own.",
         "operationId": "email_test_api_email_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EmailPreviewIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -21425,6 +21706,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Email Test",

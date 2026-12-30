@@ -60,6 +60,9 @@ BLANK_RUN = re.compile(r"\n{3,}")
 ANCHOR_SPAN = re.compile(r'<span id="[^"]*"></span>\n?')
 # Notes to whoever edits the page next. Invisible to a reader on the site, so they have no place
 # in a file whose whole purpose is to be read as text.
+# A page that writes about braces turns Liquid off around them, in a comment so GitHub hides the tag. This file goes
+# through Liquid too, so the tags stay, without the comment.
+RAW_TAG = re.compile(r"<!--\s*(\{%\s*(?:end)?raw\s*%\})\s*-->")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # Inline links between pages, written as repo-relative .md paths so they also work when someone
 # reads these files on github.com. `jekyll-relative-links` rewrites them for the site; this file
@@ -219,6 +222,7 @@ def _render(body: str, front: dict, config: dict, source: Path) -> str:
     body = JSON_LD.sub("", body)
     body = JSON_LD_INCLUDE.sub("", body)
     body = ANCHOR_SPAN.sub("", body)
+    body = RAW_TAG.sub(r"\1", body)
     body = HTML_COMMENT.sub("", body)
     body = DEV_OPEN.sub(lambda m: f"**{m.group(1)}: {m.group(2).strip()}**\n", body)
     body = DEV_CLOSE.sub("", body)
