@@ -7360,6 +7360,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryAlikeToOut */
+        LibraryAlikeToOut: {
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** LibraryAskedPartOut */
         LibraryAskedPartOut: {
             /**
@@ -7415,6 +7424,13 @@ export interface components {
         };
         /** LibraryFoundOut */
         LibraryFoundOut: {
+            /**
+             * Alike
+             * @description When the words are exactly the name of a title held: up to 12 titles like it.
+             */
+            alike?: components["schemas"]["LibraryMatchOut"][];
+            /** @description The title `alike` is like, else null. */
+            alike_to?: components["schemas"]["LibraryAlikeToOut"] | null;
             /**
              * Close
              * @description When no name has them: titles spelled almost like the words.

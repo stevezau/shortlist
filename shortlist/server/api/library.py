@@ -54,10 +54,20 @@ class LibraryUnderstoodOut(PassthroughModel):
     parts: list[LibraryAskedPartOut]
 
 
+class LibraryAlikeToOut(PassthroughModel):
+    title: str
+    year: int | None
+
+
 class LibraryFoundOut(PassthroughModel):
     named: list[LibraryMatchOut] = Field(description="Titles with every searched word in their name.")
     close: list[LibraryMatchOut] = Field(description="When no name has them: titles spelled almost like the words.")
     found: list[LibraryMatchOut] = Field(description="The other titles, best match first.")
+    alike: list[LibraryMatchOut] = Field(
+        default_factory=list,
+        description="When the words are exactly the name of a title held: up to 12 titles like it.",
+    )
+    alike_to: LibraryAlikeToOut | None = Field(default=None, description="The title `alike` is like, else null.")
     how: Literal["description", "words", "alike", "filters"] = Field(
         description=(
             "How `found` was made: by what titles are about, by the words in them, by likeness to one title, "
