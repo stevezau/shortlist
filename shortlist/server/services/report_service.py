@@ -413,8 +413,9 @@ def _median_days_to_watch(session: Session, start: datetime | None) -> float | N
     with no referent into a figure that reads as fact.
     """
     # One delivery's picks can be saved milliseconds apart, so a delivery is told by its minute. Not by
-    # `run_id`: clearing the run history empties that.
-    minute = func.strftime("%Y-%m-%d %H:%M", PickRow.created_at)
+    # `run_id`: clearing the run history empties that. Cut from the stored text ("2026-08-22 12:00:00.000000"),
+    # because this reads most of the table and `strftime` takes twice as long.
+    minute = func.substr(PickRow.created_at, 1, len("2026-08-22 12:00"))
 
     # {person's title -> {first watch}} and, for the rows credited with it, the deliveries that held it. Crediting
     # stamps every delivery up to the watch (`pick_outcomes._apply_outcomes`), so the credited picks are all of them.
