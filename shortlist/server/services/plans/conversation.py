@@ -137,18 +137,22 @@ def take_turn(
         if line.current is not None and line.current.thread is threading.current_thread():
             raise busy  # Waiting would be waiting on itself.
         waiting.append(ticket)
+
+    def check_wanted() -> None:
+        if not still_wanted():
+            raise PlanStopped(f"Your {program.plan} changed while this waited. Try again.")
+
     try:
         while True:
             if cancelled():
                 raise NoTurn(f"The run was cancelled before your {program.plan} was free.")
-            if not still_wanted():
-                raise PlanStopped(f"Your {program.plan} changed while this waited. Try again.")
+            check_wanted()
             if closing.is_set():
                 raise busy
             with line.changed:
                 if line.current is None and (line.front or line.back)[0] is ticket:
-                    line.current = Turn(line)
-                    return line.current
+                    turn = line.current = Turn(line)
+                    break
                 if time.monotonic() >= deadline:
                     raise busy
                 line.changed.wait(_LOOK_S)
@@ -156,6 +160,13 @@ def take_turn(
         with line.changed:
             waiting.remove(ticket)
             line.changed.notify_all()
+    try:
+        # Again now that nothing more is waited for: the owner may have changed it since the look above.
+        check_wanted()
+    except BaseException:
+        turn.release()
+        raise
+    return turn
 
 
 def stop_running(program: Program) -> None:
