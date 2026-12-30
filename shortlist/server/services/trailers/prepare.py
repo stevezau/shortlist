@@ -342,13 +342,16 @@ def _write(
             had_clip = bool(record and record.state in TRAILER_ON_DISK)
             if record and (record.state == "leaving" or (had_clip and not in_place(record, setup))):
                 continue  # its old place could not be cleared, and the pass has said so
-            item = listed.get(record.rating_key) if record and record.state in TRAILER_ON_DISK else None
+            item = listed.get(record.rating_key) if record and had_clip else None
             if record and item and (record.state == "ready" or item.held_back):  # or stopped right after the edit
                 record.state, record.last_used_at = "ready", now
                 session.commit()
                 continue
             if outcome.dry_run:
                 outcome.added.append(title)
+                continue
+            if record and item:  # stopped part way through the edit, whose dates hide it from `_collect`
+                take_away(state, ctx, record, outcome)
                 continue
             if failed >= _GIVE_UP_AFTER:
                 outcome.problems.append(f"{_plural(media)}: {failed} in a row failed, so the rest wait until next time")

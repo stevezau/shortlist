@@ -314,7 +314,10 @@ class ClipReads:
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
-                held_back=element.get("titleSort", "").startswith(_SORT_LAST),
+                # Either will do: the owner or Kometa may have changed the sort title, and a release that stopped before
+                # its refresh has already put the date back.
+                held_back=element.get("titleSort", "").startswith(_SORT_LAST)
+                or element.get("addedAt") == str(_ADDED_AT),
             )
         return found
 
