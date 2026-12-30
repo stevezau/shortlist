@@ -730,6 +730,14 @@ describe("LibraryPage: old Similar titles addresses", () => {
     expect(api.getAlikeTitles).toHaveBeenCalledWith("movie", 949, null, {});
     expect(router.state.location.search).toBe("?like=movie-949&of=Heat+%281995%29");
   });
+
+  it("searches for the name when the pick in the address can’t be read, and opens plainly with neither", async () => {
+    const unread = renderAt("/library?tab=similar&title=Heat&to=nonsense");
+    await waitFor(() => expect(unread.state.location.search).toBe("?q=Heat"));
+
+    const bare = renderAt("/library?tab=similar");
+    await waitFor(() => expect(bare.state.location.search).toBe(""));
+  });
 });
 
 describe("What is this page?", () => {
