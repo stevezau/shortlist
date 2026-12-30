@@ -41,7 +41,8 @@ def test_a_plan_with_no_provider_becomes_the_ai(tmp_path, plan, provider):
 
     assert after["curator.provider"] == "plan"
     assert "chatgpt.consent" not in after
-    assert after.get("plans.program") in (None, {"id": "claude", "account": "o@example.com"})
+    kept = {"id": "claude", "account": "o@example.com"} if plan is CLAUDE else None
+    assert after.get("plans.program") == kept
 
 
 @pytest.mark.parametrize("plan", [CHATGPT, CLAUDE], ids=["chatgpt", "claude"])

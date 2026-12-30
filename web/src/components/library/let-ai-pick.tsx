@@ -16,7 +16,7 @@ import { formatDuration, plural } from "@/lib/format";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { personName } from "@/lib/people/user-names";
-import { useSettings, useUsers } from "@/lib/queries";
+import { useOnPlan, useUsers } from "@/lib/queries";
 import {
   AGENT_PROMPT_MIN,
   agentScopePatch,
@@ -28,7 +28,6 @@ import {
   useAgentStatus,
   useAgentTry,
 } from "@/lib/rows/agent";
-import { usesPlan } from "@/lib/rows/sources";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import type { AgentRun, AgentStatus } from "@/lib/types";
 
@@ -92,7 +91,7 @@ function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
   const { state } = useLocation();
   const navigate = useNavigate();
   const everyone = useUsers();
-  const settings = useSettings();
+  const onPlan = useOnPlan();
   const users = (everyone.data ?? []).filter((user) => user.enabled);
   const wanted = params.get("for");
   const person = users.find((user) => String(user.id) === wanted);
@@ -211,7 +210,7 @@ function Picker({ status, text, onText }: Asking & { status: AgentStatus }) {
         ) : (
           <p className="text-sm text-muted-foreground">
             {person && `The AI reads what ${personName(person)} watched and leaves those titles out. `}
-            {tryNote(settings.data !== undefined && usesPlan(settings.data))}
+            {tryNote(onPlan)}
           </p>
         )}
       </form>

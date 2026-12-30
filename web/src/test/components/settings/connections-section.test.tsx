@@ -428,7 +428,8 @@ describe("ConnectionsSection", () => {
       await user.clear(aiCard().getByLabelText("Server URL"));
       await user.type(aiCard().getByLabelText("Server URL"), "http://box:11434");
       await act(() => vi.advanceTimersByTimeAsync(700));
-      for (const [body] of getCuratorModels.mock.calls) expect((body as { api_key?: string }).api_key).toBeUndefined();
+      // The server would fill in the saved key, so no list is asked for until there is a new one.
+      expect(getCuratorModels).not.toHaveBeenCalled();
       await user.click(aiCard().getByRole("button", { name: "Save & test" }));
 
       await waitFor(() => expect(putSettings).toHaveBeenCalledWith({

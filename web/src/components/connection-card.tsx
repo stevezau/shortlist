@@ -512,7 +512,7 @@ export function ConnectionCard({
                   </Button>
                 </div>
                 {reset.isError && (
-                  <MutationAlert error={reset.error} fallback="Remove failed." />
+                  <MutationAlert error={reset.error} fallback="Couldn’t remove it. Try again." />
                 )}
               </div>
             ) : configured ? (

@@ -9,18 +9,16 @@ import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { plural, timeAgo } from "@/lib/format";
-import { useCollections, useSettings } from "@/lib/queries";
+import { useCollections, useOnPlan } from "@/lib/queries";
 import { runCost, tryNote } from "@/lib/rows/agent";
 import { ideaRow, ideaSummary, useFindRowIdeas, useRowIdeas } from "@/lib/rows/ideas";
-import { usesPlan } from "@/lib/rows/sources";
 import type { AgentStatus, RowIdea } from "@/lib/types";
 
 /** Rows the owner's AI suggests from what Shortlist counted about this server. For an owner with an AI connected. */
 export function RowIdeas({ status }: { status: AgentStatus }) {
   const heading = useId();
   const found = useRowIdeas();
-  const settings = useSettings();
-  const onPlan = settings.data !== undefined && usesPlan(settings.data);
+  const onPlan = useOnPlan();
   const find = useFindRowIdeas();
   const run = found.data?.run ?? null;
   const ideas = found.data?.ideas ?? [];

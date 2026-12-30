@@ -197,7 +197,7 @@ export function AiConnection({ settings }: { settings: Settings }) {
             ))}
         </div>
         <div className="space-y-3 px-4 py-4 sm:px-5">
-          {reset.isError && <MutationAlert error={reset.error} fallback="Remove failed." />}
+          {reset.isError && <MutationAlert error={reset.error} fallback="Couldn’t remove it. Try again." />}
           {signOut.isError && <MutationAlert error={signOut.error} fallback="Couldn’t sign out. Try again." />}
           {unconfirmed && <SignOutUnconfirmed site={unconfirmed} />}
           {open ? (

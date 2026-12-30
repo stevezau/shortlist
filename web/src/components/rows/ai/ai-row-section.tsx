@@ -28,8 +28,7 @@ import {
   type PendingTheme,
   type RuleChip,
 } from "@/lib/rows/themes";
-import { useSettings } from "@/lib/queries";
-import { usesPlan } from "@/lib/rows/sources";
+import { useOnPlan } from "@/lib/queries";
 import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/rows/theme-build";
 import type { Collection, CollectionInput, Theme, ThemePreview, ThemeSaveInput, ThemeStats } from "@/lib/types";
 
@@ -198,7 +197,7 @@ function AiHalf({
 }) {
   const briefId = useId();
   const briefHintId = useId();
-  const settings = useSettings();
+  const onPlan = useOnPlan();
   const builder = useThemeBuild({ input, collectionId: collection?.id ?? null, onSpent });
   const [typed, setTyped] = useState<string | null>(initialBrief ?? null);
   const [change, setChange] = useState("");
@@ -279,7 +278,7 @@ function AiHalf({
           placeholder="e.g. Films with a twist ending that make you want to watch them again"
         />
         <p id={briefHintId} className="text-sm text-muted-foreground">
-          Used once, to write the list with your {settings.data && usesPlan(settings.data) ? "AI plan" : "AI provider"}. It isn’t shown on Plex.
+          Used once, to write the list with your {onPlan ? "AI plan" : "AI provider"}. It isn’t shown on Plex.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button

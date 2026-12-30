@@ -15,6 +15,7 @@ import { inChunks } from "./requests/request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./runs/run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { signInUnderWay } from "./plans";
+import { usesPlan } from "./rows/sources";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
@@ -528,6 +529,12 @@ export function useRunSharedRowTrace(
 
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.getSettings });
+}
+
+/** Whether the AI in use is the owner's plan. False until the settings are read. */
+export function useOnPlan(): boolean {
+  const settings = useSettings();
+  return settings.data !== undefined && usesPlan(settings.data);
 }
 
 /** The built-in default of every setting. They never change while the app runs, so fetch once. */

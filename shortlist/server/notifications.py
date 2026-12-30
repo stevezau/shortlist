@@ -37,7 +37,7 @@ from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_M
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
 from shortlist.server.services.library.index import READ_FAILED, last_problem
-from shortlist.server.services.plans.plan import CHATGPT, chosen_id, saved_plan
+from shortlist.server.services.plans.plan import saved_plan
 from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 from shortlist.server.text import join_names
@@ -180,8 +180,7 @@ def _plan_signed_out(session: Session, secrets) -> dict | None:
     """The plan in use ended its sign-in. Not dismissable: every AI feature stays stopped until it is dealt with, and
     it clears itself on signing in again or choosing another AI."""
     store = SettingsStore(session, secrets)
-    # ChatGPT's sign-in is stored encrypted, so a caller with no key can't tell whether it ended.
-    if store.get("curator.provider") != PLAN_PROVIDER or (secrets is None and chosen_id(store) == CHATGPT):
+    if store.get("curator.provider") != PLAN_PROVIDER:
         return None
     plan = saved_plan(store)
     if plan is None or plan.connected:

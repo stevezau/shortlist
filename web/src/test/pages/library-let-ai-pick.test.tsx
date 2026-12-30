@@ -82,8 +82,8 @@ const press = async (name: string) => userEvent.click(await screen.findByRole("b
 const find = () => screen.getByRole("button", { name: "Find titles" });
 
 beforeEach(() => {
-    api.getSettings.mockResolvedValue({});
   vi.resetAllMocks();
+  api.getSettings.mockResolvedValue({});
   api.getLibraryStatus.mockResolvedValue({
     enabled: true,
     titles: 100,

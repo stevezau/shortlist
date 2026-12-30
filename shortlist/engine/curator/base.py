@@ -36,6 +36,7 @@ class ThreadLocalTokenCounts:
     another's in between, so each thread reads only what its own last call set.
     """
 
+    stopped = ""
     # One store for every instance: a count is reset before each request, so nothing stale is read from it.
     _counts = threading.local()
 
@@ -200,6 +201,10 @@ class Curator(Protocol):
     supports_tools: bool
     # True when ``ping`` returns a sentence about the server, to be shown as it is, and not a model's reply.
     ping_is_status: bool
+
+    # Why this client asks no more (`PlanStopped`), "" while it does. Only an AI plan stops.
+    @property
+    def stopped(self) -> str: ...
 
     # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting.
     # ThreadLocalTokenCounts on the network providers; always 0 on NullCurator (no LLM call).
