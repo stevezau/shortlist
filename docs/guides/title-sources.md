@@ -144,7 +144,8 @@ Under the search box, **Filters** opens filters for IMDb score, genre, age ratin
 also sort the results.
 With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
 "horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
-2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. Your next search clears the ones you typed and keeps the
+2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
+slightly wrong, such as "horor films", still counts. Your next search clears the ones you typed and keeps the
 ones you picked from a menu.
 
 For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
