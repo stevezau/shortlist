@@ -1,4 +1,5 @@
 import { SECURITY_POLICY_URL } from "@/lib/support";
+import { textLinkClass } from "@/lib/text-link";
 
 /** Where a privacy or security problem goes, for a line of text beside something that is public. */
 export function PrivateReportLink() {
@@ -7,7 +8,7 @@ export function PrivateReportLink() {
       href={SECURITY_POLICY_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={textLinkClass}
     >
       Report it privately
     </a>

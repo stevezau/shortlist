@@ -48,6 +48,7 @@ import { api, apiErrorMessage } from "@/lib/api";
 import { ASK_MESSAGE_MAX } from "@/lib/hooks/use-ask";
 import { queryKeys, useAskAvailability, useVersion } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
+import { textLinkClass } from "@/lib/text-link";
 import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
 import type {
@@ -321,9 +322,6 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
 const PROBLEM_RESULTS_ID = "issue-problem-results";
 const ALL_RESULTS_ID = "issue-all-results";
 const panelId = (checkId: string) => `issue-check-${checkId}`;
-
-const textLinkClass =
-  "font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function IssuePage() {
   const queryClient = useQueryClient();

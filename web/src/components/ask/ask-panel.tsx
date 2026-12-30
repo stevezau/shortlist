@@ -13,6 +13,7 @@ import { ASK_MESSAGE_MAX, type Ask } from "@/lib/hooks/use-ask";
 import type { AskNotice } from "@/lib/hooks/use-ask-notice";
 import { findProvider } from "@/lib/providers";
 import { planWords } from "@/lib/plans";
+import { textLinkClass } from "@/lib/text-link";
 
 const SUGGESTIONS = [
   "Which row do people watch most?",
@@ -130,15 +131,11 @@ export function AskPanel({
           )}
           {!available && (
             <p className="text-sm text-muted-foreground">
-              Something not working?{" "}
-              <Link
-                to="/issue"
-                onClick={onClose}
-                className="font-medium text-foreground underline underline-offset-4"
-              >
+              Something not working? Look for the cause without an AI on the{" "}
+              <Link to="/issue" onClick={onClose} className={textLinkClass}>
                 Have an issue?
               </Link>{" "}
-              can check for the cause without an AI.
+              page.
             </p>
           )}
           {available && !unlocked && (
