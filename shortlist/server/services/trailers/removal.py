@@ -270,34 +270,50 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             logger.warning("trailers: Plex was not asked to look at the clips folder ({})", describe_error(e))
     outcome.unscanned.clear()
     folders = {record.rating_key: files.plex_dir(record.plex_root) for record in leaving if record.rating_key}
+    unnoted: dict[tuple[str, MediaType], list[TrailerFile]] = {}
+    for record in leaving:
+        if not record.rating_key and record.section_key in libraries:
+            unnoted.setdefault((record.section_key, MediaType(record.media)), []).append(record)
 
     def holds_our_clip(item: ClipItem) -> bool:
         folder = folders[item.rating_key]
         return any(file.startswith(f"{folder}/") for file in ctx.plex.clip_files(item))
 
-    def file_is_listed(record: TrailerFile) -> bool:
-        """For a clip that went before Shortlist stored which item it was."""
-        media = MediaType(record.media)
-        file = f"{files.plex_dir(record.plex_root)}/{files.file_in(media, record.folder)}"
-        since = record.made_at - trailer_state.CLOCKS_APART
-        return any(found.file == file for found in ctx.plex.files_added_since(record.section_key, media, since))
+    def listed_by_file() -> set[int]:
+        """Of the clips that went before Shortlist stored which item each was, those Plex still lists. The clips of a
+        library Plex can't list count too, so they hold up nobody else's."""
+        still = set()
+        for (section_key, media), records in unnoted.items():
+            since = min(record.made_at for record in records) - trailer_state.CLOCKS_APART
+            try:
+                listed = {found.file for found in ctx.plex.files_added_since(section_key, media, since)}
+            except Exception as e:
+                logger.warning("trailers: library {} could not be listed ({})", section_key, describe_error(e))
+                still |= {record.id for record in records}
+                continue
+            still |= {
+                record.id
+                for record in records
+                if f"{files.plex_dir(record.plex_root)}/{files.file_in(media, record.folder)}" in listed
+            }
+        return still
 
-    def look() -> tuple[dict[int, bool], set[int]]:
-        """Whether each held-back item Plex still lists holds the real title, and which clips it still lists."""
+    def look() -> tuple[dict[int, dict[str, bool]], set[int]]:
+        """How to release each held-back item Plex still lists, and which clips it still lists."""
         items = ctx.plex.clip_items(list(folders))
         real = {key: ctx.plex.holds_real_title(item) for key, item in items.items()}
         clips = {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
-        still = {
-            record.id
-            for record in leaving
-            if record.section_key in libraries
-            and (record.rating_key in clips if record.rating_key else file_is_listed(record))
+        still = {record.id for record in leaving if record.rating_key in clips and record.section_key in libraries}
+        held_back = {
+            key: {"still_a_trailer": not real[key], "own_sort_title": not item.sorted_last}
+            for key, item in items.items()
+            if item.held_back
         }
-        return {key: is_real for key, is_real in real.items() if items[key].held_back}, still
+        return held_back, still | listed_by_file()
 
     deadline = ctx.clock() + _NOTICE_WAIT_S
 
-    def look_until_dropped() -> tuple[dict[int, bool], set[int]]:
+    def look_until_dropped() -> tuple[dict[int, dict[str, bool]], set[int]]:
         while True:
             last = ctx.clock() >= deadline
             try:
@@ -325,7 +341,7 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
                 record.section_key,
                 MediaType(record.media),
                 record.rating_key,
-                still_a_trailer=not held_back[record.rating_key],
+                **held_back[record.rating_key],
             )
             try:
                 on_record(state, "trailers.release", release, **details)

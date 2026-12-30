@@ -14,6 +14,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+import httpx
 import requests
 from plexapi.server import PlexServer
 
@@ -86,6 +87,7 @@ class ClipItem:
     plays: int
     last_played: int
     held_back: bool  # `hold_back` has edited it, and `release_item` has not undone that
+    sorted_last: bool  # its sort title is still the one `hold_back` wrote
 
 
 def parent_folder(path: str) -> str:
@@ -277,7 +279,13 @@ class ClipReads:
         """Every file of these films or shows, whenever it was added, with its TMDB id."""
         if media_type is MediaType.MOVIE:
             return self._library_files(media_type, list(self._items(rating_keys, guids=True)))
-        leaves = [leaf for key in rating_keys for leaf in self._read_clips(f"/library/metadata/{key}/allLeaves")]
+        leaves: list[ET.Element] = []
+        for key in rating_keys:
+            try:
+                leaves += self._read_clips(f"/library/metadata/{key}/allLeaves")
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 404:  # Plex has just dropped the show
+                    raise
         return self._library_files(media_type, leaves)
 
     def _library_files(self, media_type: MediaType, found: list[ET.Element]) -> list[LibraryFile]:
@@ -317,6 +325,7 @@ class ClipReads:
         found = {}
         for element in self._items(rating_keys):
             key = int(element.get("ratingKey", 0))
+            sorted_last = element.get("titleSort", "").startswith(_SORT_LAST)
             found[key] = ClipItem(
                 rating_key=key,
                 section_key=element.get("librarySectionID", ""),
@@ -324,10 +333,10 @@ class ClipReads:
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
-                # Either will do: the owner or Kometa may have changed the sort title, and a release that stopped before
-                # its refresh has already put the date back.
-                held_back=element.get("titleSort", "").startswith(_SORT_LAST)
-                or element.get("addedAt") == str(_ADDED_AT),
+                # Either will do: the owner or Kometa may have changed the sort title, and the release date is the last
+                # thing Plex puts back.
+                held_back=sorted_last or element.get("originallyAvailableAt") == _RELEASED,
+                sorted_last=sorted_last,
             )
         return found
 
@@ -399,16 +408,25 @@ class ClipReads:
             self._edit_clip(section_key, plex_type, rating_key, fields)
 
     def release_item(
-        self, section_key: str | int, media_type: MediaType, rating_key: int, *, still_a_trailer: bool = False
+        self,
+        section_key: str | int,
+        media_type: MediaType,
+        rating_key: int,
+        *,
+        still_a_trailer: bool = False,
+        own_sort_title: bool = False,
     ) -> None:
         """Undo `hold_back` on an item our clip has left, and have Plex fill the fields in again. It is then new.
 
         The caller proves the item was held back (`ClipItem.held_back`), since this takes the owner's own locks off.
 
         ``still_a_trailer`` keeps the label, for an item that holds another tool's trailer and not the real title.
+        ``own_sort_title`` keeps the sort title, which somebody has changed since.
         """
-        locks = ("originallyAvailableAt", "year", "rating", "audienceRating", "titleSort", "addedAt")
+        locks = ("originallyAvailableAt", "year", "rating", "audienceRating", "addedAt")
         fields = {f"{name}.locked": 0 for name in locks} | {"addedAt.value": int(time.time())}
+        if not own_sort_title:
+            fields["titleSort.locked"] = 0
         if not still_a_trailer:
             fields |= {"label.locked": 0, "label[].tag.tag-": PLACEHOLDER_LABEL}
         self._edit_clip(section_key, 1 if media_type is MediaType.MOVIE else 2, rating_key, fields)
