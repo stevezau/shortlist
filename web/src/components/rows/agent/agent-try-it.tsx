@@ -11,16 +11,16 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
+import { useSettings } from "@/lib/queries";
 import {
   AGENT_PROMPT_MIN,
   agentTryBody,
-  aiAccess,
-  needsApiKey,
   runCost,
   tryNote,
   useAgentRuns,
   useAgentTry,
 } from "@/lib/rows/agent";
+import { usesPlan } from "@/lib/rows/sources";
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
 /** Why a list can't be tried now, or null. */
@@ -31,8 +31,7 @@ function blocked(
   paused: boolean,
 ): ReactNode {
   if (paused) return "AI is paused for this row. Turn off Pause AI for this row to try it.";
-  if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
-  if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key, OpenRouter or your own AI server.";
+  if (!status.ai_ready) return "Add an AI provider in Settings first.";
   if (!status.library_indexed) {
     return (
       <>
@@ -69,6 +68,7 @@ export function AgentTryIt({
   status: AgentStatus;
 }) {
   const selectId = useId();
+  const settings = useSettings();
   const [personId, setPersonId] = useState<number | null>(null);
   const perPerson = input.agent_scope === "person";
   const person = perPerson ? (users.find((user) => user.id === personId) ?? users[0]) : undefined;
@@ -87,7 +87,7 @@ export function AgentTryIt({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
-          <p className="text-sm text-muted-foreground">{tryNote(status, perPerson)}</p>
+          <p className="text-sm text-muted-foreground">{tryNote(settings.data !== undefined && usesPlan(settings.data))}</p>
         </div>
         <Button type="button" variant="outline" onClick={() => go(agentTryBody(input, collection?.id ?? null, person?.id ?? null))} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}

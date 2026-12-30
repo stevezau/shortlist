@@ -1,6 +1,6 @@
 """The owner's plan at a company whose program Shortlist runs, in the shape every AI provider has here.
 
-Not a ``curator.provider`` value. Only `plan.plan_curator` builds one, and `sign_in`, which tries a new sign-in with it.
+Only `plan.plan_curator` builds one, and `sign_in`, which tries a new sign-in with it.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from functools import partial
 from shortlist.engine.curator.base import (
     AgentTurn,
     PlanError,
+    PlanStopped,
     ThreadLocalTokenCounts,
     ToolResult,
     ToolSpec,
@@ -31,6 +32,8 @@ class ProgramCurator(ThreadLocalTokenCounts):
     can_complete = True
     supports_tools = True
     ping_is_status = False
+    #: Why this client asks no more (`PlanStopped`), "" while it does.
+    stopped = ""
 
     def __init__(
         self,
@@ -39,15 +42,21 @@ class ProgramCurator(ThreadLocalTokenCounts):
         model: str,
         on_signed_out: Callable[[], None] = lambda: None,
         still_wanted: Callable[[], bool] = lambda: True,
+        *,
+        owner: bool = False,
+        cancelled: Callable[[], bool] = lambda: False,
     ):
-        """``on_signed_out`` is told when the company no longer accepts the sign-in. ``still_wanted`` says, once the
-        program is free, whether the owner's plan may still answer this."""
+        """``on_signed_out`` is told when the company no longer accepts the sign-in. ``still_wanted`` and
+        ``cancelled`` are asked while it waits for the program. ``owner`` marks the owner's own question, test or
+        model list, which goes ahead of background work."""
         self.name = program.id
         self._program = program
         self._place = place
         self._model = model
         self._on_signed_out = on_signed_out
         self._still_wanted = still_wanted
+        self._background = not owner
+        self._cancelled = cancelled
 
     def converse(
         self, system: str, conversation: History, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
@@ -58,6 +67,8 @@ class ProgramCurator(ThreadLocalTokenCounts):
         in ``conversation`` goes to it.
         """
         self._record_tokens()
+        if self.stopped:
+            raise PlanStopped(self.stopped)
         turns = [at for at, entry in enumerate(conversation) if isinstance(entry, AgentTurn)]
         running = conversation[turns[-1]].raw if turns else None
         try:
@@ -73,14 +84,32 @@ class ProgramCurator(ThreadLocalTokenCounts):
                 if not self._updated():
                     raise
                 return self._next_turn(self._start(system, message, tools), tools)
-        except SignedOut:
+        except SignedOut as error:
+            self.stopped = str(error)
             self._on_signed_out()
+            raise
+        except PlanStopped as error:
+            self.stopped = str(error)
             raise
 
     def _start(self, system: str, message: str, tools: Sequence[ToolSpec]) -> Conversation:
         return Conversation(
-            self._program, self._place, system, message, tools, self._model, still_wanted=self._still_wanted
+            self._program,
+            self._place,
+            system,
+            message,
+            tools,
+            self._model,
+            background=self._background,
+            still_wanted=self._wanted,
+            cancelled=self._cancelled,
         )
+
+    def _wanted(self) -> bool:
+        """As ``still_wanted``, asked while waiting: a call that queued before the plan stopped gives up too."""
+        if self.stopped:
+            raise PlanStopped(self.stopped)
+        return self._still_wanted()
 
     def _next_turn(self, running: Conversation, tools: Sequence[ToolSpec]) -> AgentTurn:
         """Its next turn. The program keeps every tool it was started with, so a call to one that is no longer in
@@ -102,14 +131,19 @@ class ProgramCurator(ThreadLocalTokenCounts):
         here = installed(self._place)
         if here is None or is_fresh(here):
             return False
-        lock = take_turn(self._program)
+        turn = take_turn(
+            self._program,
+            background=self._background,
+            still_wanted=self._still_wanted,
+            cancelled=self._cancelled,
+        )
         try:
             # Gone when the owner signed out while this waited its turn.
             return installed(self._place) is not None and install(self._program, self._place) != here
         except InstallError:
             return False
         finally:
-            lock.release()
+            turn.release()
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """As `Curator.complete`. ``max_tokens`` is not sent: no program takes a cap."""

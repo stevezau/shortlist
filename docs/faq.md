@@ -76,14 +76,14 @@ pass its rules. With the provider set to **None**, no AI is involved.
 No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
 and [your own libraries](guides/title-sources.md#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
 web for titles, write AI rows from your description and draw row posters. An
-[AI plan](guides/ai.md#use-an-ai-plan) covers some of this with no API key. See
+[AI plan](guides/ai.md#use-an-ai-plan) does the text jobs with no API key. It can't draw posters. See
 [AI and cost](guides/ai.md) for how to control the cost.
 
 ## Which web-search backend should I use?
 
-Claude and GPT can use their own search, with nothing extra to set up. Gemini needs nothing extra either, but it
-answers from what it already knows and doesn't search. A model you run yourself
-can't reach the internet, so it needs Exa, SearXNG or Keenable.
+With an API key, Claude and GPT can use their own search, with nothing extra to set up. Gemini needs nothing extra either, but it
+answers from what it already knows and doesn't search. An AI plan, OpenRouter and a model you run
+yourself need Exa, SearXNG or Keenable.
 [AI and cost](guides/ai.md#the-source-that-uses-ai) compares the options.
 
 ## Will it fight with Kometa?

@@ -33,6 +33,8 @@ export interface CuratorProviderInfo {
   urlPlaceholder?: string;
   /** Where the owner gets an API key (the wizard links to its host). */
   keyUrl?: string;
+  /** What this key can also do, said once it is picked. */
+  line?: string;
 }
 
 export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
@@ -46,6 +48,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://console.anthropic.com/settings/keys",
+    line: "Can also search the web.",
   },
   {
     id: "openai",
@@ -59,6 +62,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://platform.openai.com/api-keys",
+    line: "Can also search the web and draw AI posters.",
   },
   {
     id: "google",
@@ -70,6 +74,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://aistudio.google.com/apikey",
+    line: "Can also draw AI posters.",
   },
   {
     // ONE entry for every self-hosted runtime: Ollama, llama.cpp, LM Studio, vLLM, LocalAI — and
@@ -98,8 +103,23 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
   },
 ];
 
-/** How the AI beside a plan is connected, which is what setup and Settings offer. */
-export type AiKind = "none" | "key" | "openrouter" | "server";
+/** The ways to connect that setup and Settings both offer. Exactly one AI is in use. */
+export type AiChoice = "key" | "openrouter" | "plan" | "server";
+
+/** One name and one line each, the same on both screens. */
+export const AI_CHOICES: Record<AiChoice | "none", { title: string; line: string }> = {
+  key: { title: "API key", line: "From Claude, OpenAI or Gemini. Billed by use." },
+  openrouter: { title: "OpenRouter", line: "One sign-in for Claude, GPT, Gemini and Grok models. Billed by use." },
+  plan: {
+    title: "AI plan",
+    line: "Use your ChatGPT, Claude or GitHub Copilot plan. It makes one list at a time and counts towards your plan’s limits.",
+  },
+  server: { title: "Your own server", line: "For a model you run yourself, such as Ollama or LM Studio." },
+  none: {
+    title: "No AI for now",
+    line: "Everyone still gets their own rows. Ask Shortlist and rows you describe need an AI. Connect one later in Settings.",
+  },
+};
 
 function isOpenRouter(url: string): boolean {
   try {
@@ -110,41 +130,23 @@ function isOpenRouter(url: string): boolean {
   }
 }
 
-export function aiKind(settings: Settings): AiKind {
+/** Which choice the saved settings are using. */
+export function aiKind(settings: Settings): AiChoice | "none" {
   const provider = settingString(settings, "curator.provider");
   if (provider === "openai_compatible")
     return isOpenRouter(settingString(settings, "curator.openai_base_url")) ? "openrouter" : "server";
+  if (provider === "plan") return "plan";
   return findProvider(provider)?.needsKey ? "key" : "none";
 }
 
-/** The choices setup and Settings both offer: one name each, and each screen's line about it. */
-export const AI_CHOICES = {
-  plan: {
-    title: "AI plan",
-    setup:
-      "Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It covers Ask Shortlist, ideas for rows, and AI rows that are the same for everyone.",
-    settings: "Used for Ask Shortlist, ideas for rows, and AI rows that are the same for everyone.",
-  },
-  openrouter: {
-    title: "OpenRouter",
-    setup: "One sign-in for Claude, GPT, Gemini and Grok models. OpenRouter charges by use.",
-    settings: "One sign-in for Claude, GPT, Gemini and Grok models. Adds a list for each person. OpenRouter charges by use.",
-  },
-  key: {
-    title: "API key",
-    setup: "From Claude, OpenAI or Gemini, billed by use. Adds a list for each person and AI web search.",
-    settings: "From Claude, OpenAI or Gemini. Adds a list for each person and AI web search. OpenAI and Gemini also draw AI posters.",
-  },
-  server: {
-    title: "Your own AI server",
-    setup: "For a model you run yourself. Needs its address.",
-    settings: "Used instead of OpenRouter or an API key.",
-  },
-  none: {
-    title: "No AI for now",
-    setup: "Everyone still gets their own rows. Ask Shortlist and rows you describe need an AI. Connect one later in Settings.",
-  },
-} as const;
+/** What the AI in use is called, or "" with none. */
+export function aiName(settings: Settings, plan: { title: string } | null): string {
+  const kind = aiKind(settings);
+  if (kind === "none") return "";
+  if (kind === "plan") return plan ? `${plan.title} plan` : AI_CHOICES.plan.title;
+  if (kind === "key") return findProvider(settingString(settings, "curator.provider"))?.label ?? "";
+  return AI_CHOICES[kind].title;
+}
 
 /** Look a provider up by its stored `curator.provider` id. */
 export function findProvider(id: string): CuratorProviderInfo | undefined {

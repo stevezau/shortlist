@@ -6,7 +6,6 @@ import { rowIdea } from "@/test/support/idea-fixtures";
 
 const STATUS = {
   ai_ready: false,
-  plan_ready: true,
   web_search_available: true,
   trending_available: true,
   library_indexed: true,

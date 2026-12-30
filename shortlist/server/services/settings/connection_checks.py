@@ -19,6 +19,7 @@ AI_PROVIDER_NAMES = {
     "openai": "OpenAI",
     "google": "Gemini",
     "openai_compatible": "The AI server",
+    "plan": "Your AI plan",
 }
 
 READ_ONLY_PROBES = frozenset({"plex", "tautulli", "tmdb", "radarr", "sonarr", "overseerr", "mdblist", "trakt"})
@@ -102,10 +103,11 @@ def _probe_exa(store: SettingsStore | DetachedSettings) -> str:
 
 
 def _saved_curator(store: SettingsStore | DetachedSettings, *, agent: bool = False):
-    from shortlist.engine.curator import make_curator
-    from shortlist.server.services.runs.context_builder import curator_kwargs
+    from shortlist.engine.curator.null import NullCurator
+    from shortlist.server.services.runs.context_builder import saved_curator
 
-    return make_curator(store.get("curator.provider"), **curator_kwargs(store.get, agent=agent))
+    state = getattr(store, "state", None)
+    return saved_curator(state, get=store.get, agent=agent, owner=True) or NullCurator()
 
 
 # A throwaway profile for the `native_search` probe: `build_web_prompt` reads only `.history` (via

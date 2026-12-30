@@ -342,7 +342,7 @@ PUT  /api/collections/{id}/up-next {user_id, theme_id}
 POST /api/collections/{id}/up-next/regenerate {user_id}
 ```
 
-- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether an [AI plan](#ai-plans) is connected.
+- `capabilities` -> `{ai: bool}`. Whether there is an AI to ask: a provider, or a connected [AI plan](#ai-plans) in use.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
 - `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or to refine one by `change` (required): a saved theme (`current_theme_id`) or an unsaved draft (`current_draft`). `media` is `movie`, `show` or `both` (default). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
@@ -374,7 +374,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
 - A row is one of these when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means an [AI plan](#ai-plans) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
+- `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `ai_ready` means there is an AI to ask: a provider, or a connected [AI plan](#ai-plans) in use.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
@@ -390,25 +390,25 @@ POST   /api/plans/{plan_id}/sign-in
 GET    /api/plans/sign-in
 POST   /api/plans/sign-in/code {code}
 DELETE /api/plans/sign-in
-PUT    /api/plans/current {model?, background?}
+PUT    /api/plans/current {model?, use?}
 GET    /api/plans/current/models
 POST   /api/plans/current/test
 POST   /api/plans/current/sign-out
 ```
 
-These need the owner's browser session. `plan_id` is `codex` (ChatGPT), `chatgpt` (ChatGPT without its program), `claude`, `copilot`, `grok` or `google`.
+These need the owner's browser session. `plan_id` is `codex` (ChatGPT), `chatgpt` (ChatGPT without its program), `claude` or `copilot`.
 
 - `GET /api/plans` -> `{choices: [{id, title, available, download_mb, pastes_code, other_way_to}], plan, sign_in}`. `available` is false when the company has no program for this kind of server. `download_mb` is what the first sign-in downloads. `pastes_code` means you copy something back: a code, or for `chatgpt` the whole address. `other_way_to` is set on a second way to sign in to a plan that is also listed, and names that one. `codex` is left out on a server its program can't run on.
-- `plan` is `{id, title, connected, account, model, background}` or null. `connected` is false once the company ends the sign-in. `account` can be blank, an empty `model` means the usual one, and `background` lets scheduled rows for everyone use the plan. Signing in sets it, so it is false only on a sign-in from an older version.
+- `plan` is `{id, title, connected, account, model, in_use}` or null. `connected` is false once the company ends the sign-in. `account` can be blank, an empty `model` means the usual one, and `in_use` means `curator.provider` is `plan`. A finished sign-in makes the plan the AI in use and clears `curator.model`, `curator.agent_model`, `curator.api_key` and `curator.openai_base_url`. A failed or cancelled one changes nothing.
 - `sign_in` is `{id, phase, percent, url, code, message}` or null. `phase` is `downloading`, `opening`, `waiting`, `checking`, `done` or `failed`. `percent` is the download. `url` is the company's page and `code` what to type there, if anything. `message` says why it failed or, once `done`, why the plan can't be used just now.
 - `{plan_id}/sign-in` -> 202 with the `sign_in` object, replacing any sign-in under way. 404 for an unknown plan, 409 when it has no program for this server. `chatgpt` waits 10 minutes, the others 15.
 - `GET /api/plans/sign-in` -> the `sign_in` object or null. Poll it while a sign-in is under way.
 - `sign-in/code` takes the code the company shows, or for `chatgpt` the whole address the browser landed on (1 to 4000 characters), and returns the `sign_in` object. 422 when the code isn't whole or no sign-in is waiting for one.
 - `DELETE /api/plans/sign-in` -> 204. It cancels the sign-in.
-- `PUT current` -> the same answer as `GET /api/plans`. A field you leave out stays as it is. 409 with no plan, or when `background` is sent for a plan that needs signing in again. `background` can only be set to true.
+- `PUT current` -> the same answer as `GET /api/plans`. A field you leave out stays as it is. `use` (only `true`) makes the signed-in plan the AI, clearing the same settings as a sign-in. 409 with no plan, or when `use` is sent for a plan that needs signing in again.
 - `current/models` -> `[{id, name}]`, the plan's own list. 409 with no plan or when the company gives no list.
 - `current/test` -> `{ok, message}`. 409 with no plan.
-- `current/sign-out` -> `{revoked}`. It cancels any sign-in under way, forgets the plan and deletes its program. `false` means the company didn't confirm it.
+- `current/sign-out` -> `{revoked}`. It cancels any sign-in under way, forgets the plan and deletes its program. If the plan was in use, `curator.provider` becomes `none`. `false` means the company didn't confirm it.
 
 ## OpenRouter
 
@@ -434,7 +434,7 @@ PATCH /api/movie-nights/{collection_id} {ends, date?}
 ```
 
 - `user_ids` is two or more people who are switched on and not paused; otherwise 422.
-- `mood` is up to 500 characters and needs an AI provider.
+- `mood` is up to 500 characters and needs a connected AI.
 - `ends` is `tonight` (default), `sunday`, `next_sunday` or `date`. `date` is the last evening, within 30 days. The row is removed after 06:00 the next morning, server time.
 - `preview` -> `{titles: [{tmdb_id, title, year, minutes, rating_key, reason}], unreadable, message}`. It writes nothing to Plex and saves nothing. Pass shown `tmdb_id`s as `skip` for others.
 - `POST` -> 201 `{collection_id, ends_at, run_id}`. `picks` is the previewed list, and every run checks it again.
@@ -449,7 +449,7 @@ POST /api/suggestions/{id}/accept
 POST /api/suggestions/{id}/decline
 ```
 
-- `GET` and `check` -> `{suggestions: [{id, kind, collection_id, title, reason, made_at}]}`. `kind` is `fewer_people`, `refresh_days`, `turn_off` or `new_agent_row`. `new_agent_row` needs an AI provider, which does nothing else here. `GET` returns none while `rows.suggest_enabled` is off.
+- `GET` and `check` -> `{suggestions: [{id, kind, collection_id, title, reason, made_at}]}`. `kind` is `fewer_people`, `refresh_days`, `turn_off` or `new_agent_row`. `new_agent_row` needs a connected AI, which does nothing else here. `GET` returns none while `rows.suggest_enabled` is off.
 - `check` counts the rows again, with at most one AI call, made only to suggest a new row. 409 while another check is running or while suggestions are off.
 - `accept` -> `{kind, collection_id, new_row}`. `turn_off` and `refresh_days` are saved as ordinary row edits. `fewer_people` and `new_agent_row` change nothing and stay open: open the row's audience, or fill a new row from `new_row` (`{name, agent_prompt}`). A new row's suggestion goes when a row of that name is created. 409 when it was already answered or no longer applies.
 - `decline` -> 204. The same kind for the same row stays away for 90 days.
@@ -716,12 +716,13 @@ POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 
 - PUT takes `{values: {key: value}, resets?: [key]}`. `resets` puts settings back on their built-in default and deletes what was saved, secrets included. A key can't be in both (422). Remove on a connection card sends its keys this way.
 - A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, or `cleared` as the new value when the change erases one, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded. Read it back with `/api/events/log?scope=settings.change`.
+- `test/llm` takes an optional `{values: {…}}` holding only `curator.provider`, `curator.model`, `curator.agent_model`, `curator.api_key` and `curator.openai_base_url`. Those are tested and nothing is saved. 422 for any other key, or for a missing or redacted API key where one is needed. The saved key is never sent.
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.
 - `overseerr/options` -> `{users[], default_user_id}`. The instance's accounts for the "request as" dropdown, each with whether it auto-approves films and shows and whether it belongs to a real person. `default_user_id` is the account the API key itself is.
 - `curator/models` -> `{provider, models[], availability}`. Models the provider offers. `availability` is `available`, `disabled` (no AI provider) or `unavailable` (the list couldn't be read, so `models` is empty). Blank body fields fall back to saved settings, and a redacted key means "use the saved key". The saved key is used only for the saved provider and server address. With no models, type the model name.
 
-Saving a different `curator.provider` or server address without a new `curator.api_key` clears the saved key.
+Saving a different `curator.provider` or server address without a new `curator.api_key` clears the saved key. `curator.provider: "plan"` with no plan signed in is a 422.
 
 ## Reports and the dashboard
 

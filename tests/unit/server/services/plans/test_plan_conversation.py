@@ -175,7 +175,7 @@ def test_dropping_the_conversation_stops_the_program_and_lets_the_next_one_run(c
     del turn
 
     wait_until(lambda: not alive(run["pid"]), seconds=5)
-    wait_until(lambda: not conversation._locks[program.id].locked(), seconds=5)
+    wait_until(lambda: conversation._queues[program.id].current is None, seconds=5)
 
 
 def test_a_program_nobody_comes_back_to_is_stopped(client, program, fake, monkeypatch):
@@ -190,15 +190,23 @@ def test_a_program_nobody_comes_back_to_is_stopped(client, program, fake, monkey
 
 
 def test_a_second_request_waits_its_turn_and_then_says_busy(client, program, monkeypatch):
-    monkeypatch.setattr(conversation, "_BUSY_S", 0.05)
+    monkeypatch.setattr(conversation, "_QUEUED_S", 0.05)  # The client is background work.
     held = client.converse("You are a test.", [UserText("Build a row.")], TOOLS)
     started = time.monotonic()
+    said: list[str] = []
 
-    with pytest.raises(PlanError) as error:
-        client.complete("You are a test.", "Say ready.")
+    def ask() -> None:
+        try:
+            client.complete("You are a test.", "Say ready.")
+        except PlanError as error:
+            said.append(str(error))
+
+    other = threading.Thread(target=ask)
+    other.start()
+    other.join(timeout=20)
 
     assert time.monotonic() - started >= 0.05
-    assert str(error.value) == f"{program.title} is busy with another request. Try again in a minute."
+    assert said == [f"{program.title} is busy with another request. Try again in a minute."]
     assert held.raw.waiting
 
 
@@ -321,21 +329,6 @@ def test_a_program_that_never_reads_the_request_still_ends_at_the_silence_limit(
     _free(program)
 
 
-def test_an_account_with_no_credits_is_not_told_to_wait(program):
-    # What Grok answers a free account with, 30 Dec 2026.
-    said = (
-        "API error (status 402 Payment Required): personal-team-blocked:spending-limit: You have run out of credits "
-        "or need a Grok subscription."
-    )
-
-    error = conversation.failure(program, said, 1)
-
-    assert str(error) == (
-        f"{program.title} says your account is out of credits or needs a paid plan. Check your plan on its site, "
-        "then try again."
-    )
-
-
 @pytest.mark.parametrize(
     "said",
     ["connect ETIMEDOUT 10.0.0.1:443 while signing in", "407 Proxy Authentication Required"],
@@ -360,7 +353,7 @@ def test_a_sign_in_that_ended_is_not_taken_for_network_trouble(program, said):
 
 
 def test_a_401_from_a_host_with_proxy_in_its_name_is_still_signed_out():
-    error = conversation.failure(PROGRAMS["grok"], "cli-chat-proxy.grok.com returned 401 Unauthorized", 1)
+    error = conversation.failure(PROGRAMS["codex"], "cli-chat-proxy.grok.com returned 401 Unauthorized", 1)
 
     assert isinstance(error, SignedOut)
 

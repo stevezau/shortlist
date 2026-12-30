@@ -32,7 +32,6 @@ from shortlist.server.db.models import Collection, Theme, User
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
-from shortlist.server.services.plans.plan import makes_scheduled_lists, plan_use
 from shortlist.server.services.requests.actions import app_destination
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows import title_clashes
@@ -48,7 +47,7 @@ from shortlist.server.services.rows.mutations import (
 )
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.themes.season_catalogue import row_language
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, PLAN_PROVIDER, SettingsStore
 
 _SECTIONS = "assistant_library_sections"
 # Fields that only change how a row is named, described, drawn or ordered. Every other field is taken to change what
@@ -103,13 +102,6 @@ def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
     return themed or "llm_web" in sources or "ai_similar" in sources
 
 
-def _lists_on_plan(values: dict, store: SettingsStore) -> bool:
-    """Whether the owner's AI plan, and not the saved AI provider, makes this row's scheduled lists."""
-    if values.get("theme_mode") != "agent" or values.get("ai_paused", False):
-        return False
-    return plan_use(str(values.get("agent_scope")), "schedule") is not None and makes_scheduled_lists(store)
-
-
 def _has_ai_poster(values: dict) -> bool:
     return (values.get("poster") or {}).get("mode") == "ai"
 
@@ -124,8 +116,7 @@ class _Spend:
 
     capabilities: frozenset[str] = frozenset()
     destinations: tuple[str, ...] = ()
-    #: Which AI does the paid work: the saved provider, the owner's AI plan, or both.
-    provider: bool = True
+    #: The paid AI work goes to the owner's AI plan, not a provider they pay by use.
     plan: bool = False
 
 
@@ -468,7 +459,6 @@ class RowAdapter:
             return _Spend()
         capabilities: set[str] = set()
         destinations: set[str] = set()
-        provider, plan = True, False
         store = SettingsStore(session, self.secrets)
         sources = _sources_used(draft.final_values, draft.candidate_sources, store)
         agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
@@ -484,10 +474,6 @@ class RowAdapter:
         chosen_by_ai = asks_for_titles and provider_configured(store.get("curator.provider"))
         generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
         if (affects_recurrence and generates) or (ai_poster and affects_poster):
-            plan = _lists_on_plan(draft.final_values, store)
-            # A list made because someone watched something never uses the plan (`plan_use`).
-            watched = bool(draft.final_values.get("triggers")) and provider_configured(store.get("curator.provider"))
-            provider = ai_poster or watched or not plan
             paid_capabilities, destinations = paid_generation_access(
                 store,
                 web_search="llm_web" in sources or agent_web,
@@ -498,8 +484,6 @@ class RowAdapter:
                 )
                 or ai_poster
                 or chosen_by_ai,
-                provider=provider,
-                plan=plan,
             )
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")
@@ -525,7 +509,8 @@ class RowAdapter:
                 # A send skips an address it can't use, so the plan names none for it.
                 with suppress(ValueError):
                     destinations.add(app_destination(str(store.get(f"requests.{service}.url") or "")))
-        return _Spend(frozenset(capabilities), tuple(sorted(destinations)), provider, plan)
+        plan = store.get("curator.provider") == PLAN_PROVIDER
+        return _Spend(frozenset(capabilities), tuple(sorted(destinations)), plan)
 
     def _plan(self, session, body: RowIntent, draft: _RowDraft, dependencies: dict) -> DomainPlan:
         library_keys = draft.library_keys
@@ -573,8 +558,8 @@ class RowAdapter:
                     "first_delivery": (
                         body.action == "create" and draft.active and bool(draft.final_values.get("schedule"))
                     ),
-                    "provider_generation": Capability.AI_GENERATE.value in capabilities and spend.provider,
-                    "chatgpt_plan": spend.plan,
+                    "provider_generation": Capability.AI_GENERATE.value in capabilities and not spend.plan,
+                    "chatgpt_plan": Capability.AI_GENERATE.value in capabilities and spend.plan,
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,
                     "destinations": list(spend.destinations),
                     "budget_notice": NO_LIMIT_NOTICE if paid else None,

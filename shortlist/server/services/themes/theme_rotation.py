@@ -25,7 +25,6 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
-from shortlist.engine.curator import provider_configured
 from shortlist.engine.curator.base import PlanError
 from shortlist.engine.models import MediaType, TitleKey, UserProfile
 from shortlist.engine.picking.web_guidance import AiInstructions
@@ -43,8 +42,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.plans.plan import PlanUse, plan_curator
-from shortlist.server.services.runs.context_builder import curator_kwargs
+from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.library_index import library_index
@@ -221,31 +219,23 @@ class AuthoringTools:
     status: int = 503
 
 
-def authoring_tools(state, use: PlanUse | None = None) -> AuthoringTools:
-    """The AI provider, TMDB client and Plex reader the way the themes API builds them. Connects to Plex.
-
-    ``use`` is only given for a call that may use the owner's AI plan, which then wins over the provider.
-    """
-    from shortlist.engine.curator import make_curator
+def authoring_tools(state) -> AuthoringTools:
+    """The AI, TMDB client and Plex reader the way the themes API builds them. Connects to Plex."""
     from shortlist.server.settings_store import SettingsStore
 
-    try:
-        curator = plan_curator(state, use) if use is not None else None
-    except PlanError as error:
-        return AuthoringTools(unavailable=str(error), status=409)
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        try:
+            curator = saved_curator(state, get=store.get)
+        except PlanError as error:
+            return AuthoringTools(unavailable=str(error), status=409)
+        except Exception as e:
+            log_failure("theme authoring: could not set up the AI provider", e, "WARNING", with_message=False)
+            return AuthoringTools(
+                unavailable="The AI provider settings are invalid. Check them in Settings.", status=422
+            )
     if curator is None:
-        with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            provider = str(store.get("curator.provider") or "").strip().lower()
-            if not provider_configured(provider):
-                return AuthoringTools(unavailable=NO_AI_PROVIDER, status=422)
-            try:
-                curator = make_curator(provider, **curator_kwargs(store.get))
-            except Exception as e:
-                log_failure("theme authoring: could not set up the AI provider", e, "WARNING", with_message=False)
-                return AuthoringTools(
-                    unavailable="The AI provider settings are invalid. Check them in Settings.", status=422
-                )
+        return AuthoringTools(unavailable=NO_AI_PROVIDER, status=422)
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:
         return AuthoringTools(unavailable=NO_TMDB)

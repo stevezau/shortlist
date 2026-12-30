@@ -657,7 +657,7 @@ VALIDATORS = {
     "jobs.max_parallel_readonly": _bounded_int(1, 8),
     "privacy.group_labels": _one_of("auto", "off"),
     "log.level": _one_of(*LOG_LEVELS),
-    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "none"),
+    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "plan", "none"),
     "requests.rating_source": _one_of(*RATING_SOURCES),
     "requests.min_rating": _bounded_float(0.0, 10.0),
     "requests.auto_min_rating": _bounded_float(0.0, 10.0),

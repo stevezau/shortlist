@@ -20,15 +20,12 @@ const FAILURES_SHOWN = 3;
 export function AgentChanges({
   collection,
   unsaved,
-  needsKey,
   onUnfinished,
 }: {
   /** The saved row; null while a new row is being added. */
   collection: Collection | null;
   /** The editor has changes a new list would not see. */
   unsaved: boolean;
-  /** Only an API key can make this row's lists, and there is none. */
-  needsKey: boolean;
   onUnfinished: ReportUnfinished;
 }) {
   return (
@@ -42,7 +39,7 @@ export function AgentChanges({
       {collection ? (
         <>
           <Changes collection={collection} onUnfinished={onUnfinished} />
-          <MakeList collection={collection} unsaved={unsaved} needsKey={needsKey} />
+          <MakeList collection={collection} unsaved={unsaved} />
         </>
       ) : (
         <p className="text-sm text-muted-foreground">Add the row first, then ask for changes here.</p>
@@ -122,7 +119,7 @@ function lastFailures(runs: AgentRun[]): AgentRun[] {
   return [...newest.values()].filter((run) => run.status === "failed" || run.status === "capped");
 }
 
-function MakeList({ collection, unsaved, needsKey }: { collection: Collection; unsaved: boolean; needsKey: boolean }) {
+function MakeList({ collection, unsaved }: { collection: Collection; unsaved: boolean }) {
   const queryClient = useQueryClient();
   const runs = useAgentRuns(collection.id);
   const make = useMakeAgentList(collection.id);
@@ -150,7 +147,7 @@ function MakeList({ collection, unsaved, needsKey }: { collection: Collection; u
         variant="outline"
         onClick={() => make.mutate()}
         loading={busy}
-        disabled={unsaved || needsKey || paused}
+        disabled={unsaved || paused}
       >
         Make a new list now
       </Button>

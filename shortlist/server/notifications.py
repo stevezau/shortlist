@@ -37,8 +37,9 @@ from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_M
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
 from shortlist.server.services.library.index import READ_FAILED, last_problem
+from shortlist.server.services.plans.plan import CHATGPT, chosen_id, saved_plan
 from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore
 from shortlist.server.text import join_names
 from shortlist.server.version_check import check_for_update
 
@@ -171,6 +172,27 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
         ),
         "action_url": "/activity?tab=log",
         "action_label": "Logs",
+        "dismissable": False,
+    }
+
+
+def _plan_signed_out(session: Session, secrets) -> dict | None:
+    """The plan in use ended its sign-in. Not dismissable: every AI feature stays stopped until it is dealt with, and
+    it clears itself on signing in again or choosing another AI."""
+    store = SettingsStore(session, secrets)
+    # ChatGPT's sign-in is stored encrypted, so a caller with no key can't tell whether it ended.
+    if store.get("curator.provider") != PLAN_PROVIDER or (secrets is None and chosen_id(store) == CHATGPT):
+        return None
+    plan = saved_plan(store)
+    if plan is None or plan.connected:
+        return None
+    return {
+        "id": "plan-signed-out",
+        "severity": "error",
+        "title": f"{plan.title} signed you out, so AI features have stopped.",
+        "body": "Sign in again under Settings, Connections.",
+        "action_url": "/settings#connection-llm",
+        "action_label": "Sign in again",
         "dismissable": False,
     }
 
@@ -1520,6 +1542,9 @@ def _sources_failed(session: Session) -> dict | None:
         f"• {SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
         for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
     )
+    stopped = (run.stats or {}).get("ai_stopped")
+    if stopped:
+        lines += f"\n\n{stopped}"
     return {
         "id": f"sources-failed-{run.id}",
         "severity": "warning",
@@ -1534,12 +1559,15 @@ def _sources_failed(session: Session) -> dict | None:
     }
 
 
-def _candidates(session: Session, store: SettingsStore, current_version: str, dismissed: set[str]) -> list[dict | None]:
+def _candidates(
+    session: Session, store: SettingsStore, current_version: str, dismissed: set[str], secrets=None
+) -> list[dict | None]:
     """What every builder has to say, None for one that isn't firing."""
     return [
         _update_available(current_version),
         _runs_paused(store),
         _secrets_we_cannot_read(store),
+        _plan_signed_out(session, secrets),
         _last_run_problem(session),
         _failed_jobs(session),
         _scheduled_jobs_missed(session),
@@ -1563,12 +1591,12 @@ def _candidates(session: Session, store: SettingsStore, current_version: str, di
     ]
 
 
-def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
+def build_notifications(session: Session, store: SettingsStore, current_version: str, *, secrets=None) -> list[dict]:
     """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
     by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
     newer release surfaces again rather than staying hidden forever."""
     dismissed = set(store.get(DISMISSED_KEY) or [])
-    candidates = _candidates(session, store, current_version, dismissed)
+    candidates = _candidates(session, store, current_version, dismissed, secrets)
     order = {"error": 0, "warning": 1, "info": 2}
     # `dismissable` is enforced HERE, not just at the dismiss endpoint: a "runs are paused" alert that
     # could be silenced for good would leave the owner with a server they believe is building rows

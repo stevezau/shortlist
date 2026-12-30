@@ -11,21 +11,20 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 
 import httpx
 from loguru import logger
 from sqlalchemy.exc import OperationalError
 
-from shortlist.engine.curator.base import PlanError
+from shortlist.engine.curator.base import PlanError, PlanStopped
 from shortlist.engine.curator.chatgpt import NO_ANSWER, SIGN_IN_AGAIN
 from shortlist.server.services.chatgpt import oauth
-from shortlist.server.settings_store import SettingsStore, UnreadableSecret
+from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore, UnreadableSecret, put_plan_in_use
 
 CONNECTION_KEY = "chatgpt.connection"
 CLIENT_KEY = "chatgpt.client"
 HOST_KEY = "chatgpt.host_id"
-CONSENT_KEY = "chatgpt.consent"
 MODEL_KEY = "chatgpt.model"
 
 SIGNED_OUT = "signed_out"
@@ -146,11 +145,6 @@ def cancel_sign_in(state) -> None:
     state.chatgpt_pending = None
 
 
-def consent_now() -> dict:
-    """The owner lets scheduled rows for everyone use the plan. Signing in is agreeing: the page says so."""
-    return {"background": True, "at": datetime.now(UTC).isoformat()}
-
-
 def finish_sign_in(state, address: str, cancelled: Callable[[], bool] = lambda: False) -> None:
     """Save the sign-in the pasted address completes, unless it was ``cancelled`` while ChatGPT answered.
 
@@ -195,8 +189,8 @@ def finish_sign_in(state, address: str, cancelled: Callable[[], bool] = lambda: 
             # The client is kept either way, so the next try signs in to it and registers no second one.
             store.set_in_transaction(CLIENT_KEY, client)
             if allowed and complete:
-                store.set_in_transaction(CONSENT_KEY, consent_now())
                 store.set_in_transaction(CONNECTION_KEY, json.dumps(_token_set(response, {})))
+                put_plan_in_use(store)
             session.commit()
         state.chatgpt_unsaved, state.chatgpt_issued = None, ""
     if not (allowed and complete):
@@ -223,7 +217,7 @@ def access_token(state, force: bool = False) -> str:
     with _lock:
         saved, client = _read(state)
         if not saved or not saved.get("refresh_token"):
-            raise PlanError(SIGN_IN_AGAIN)
+            raise PlanStopped(SIGN_IN_AGAIN)
         if getattr(state, "chatgpt_unsaved", None):
             _write(state, saved)
         now = time.time()
@@ -270,7 +264,7 @@ def _refresh(state, saved: dict, client: dict) -> str:
     if code in _ENDED:
         logger.warning("chatgpt: the sign-in has ended ({})", code)
         _write(state, {"id_token": saved.get("id_token", "")})
-        raise PlanError(SIGN_IN_AGAIN)
+        raise PlanStopped(SIGN_IN_AGAIN)
     logger.warning("chatgpt: could not refresh the sign-in ({})", response.status_code)
     raise PlanError(NO_ANSWER)
 
@@ -282,12 +276,12 @@ def _error_code(body: dict) -> str:
 
 
 def keep_signed_in(state) -> None:
-    """Refresh a week-old sign-in that scheduled rows rely on, before it lapses at 30 days. Never raises."""
+    """Refresh a week-old sign-in of the plan in use, before it lapses at 30 days. Never raises."""
     try:
         saved, _ = _read(state)
         with state.sessions() as session:
-            consent = SettingsStore(session, state.secrets).get(CONSENT_KEY) or {}
-        relied_on = consent.get("background") and saved and saved.get("refresh_token")
+            in_use = SettingsStore(session, state.secrets).get("curator.provider") == PLAN_PROVIDER
+        relied_on = in_use and saved and saved.get("refresh_token")
         if relied_on and time.time() - saved.get("saved_at", 0) > _KEEP_ALIVE_S:
             access_token(state, force=True)
     except Exception as e:
@@ -309,7 +303,7 @@ def sign_out(state) -> bool:
             revoked = oauth.revoke(client.get("client_id", ""), saved["refresh_token"])
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            for key in (CONNECTION_KEY, CONSENT_KEY, CLIENT_KEY, MODEL_KEY):
+            for key in (CONNECTION_KEY, CLIENT_KEY, MODEL_KEY):
                 store.unset_in_transaction(key)
             session.commit()
         state.chatgpt_unsaved = None

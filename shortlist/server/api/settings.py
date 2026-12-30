@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -25,6 +26,7 @@ from shortlist.server.services.settings.connection_choices import (
     read_curator_models,
 )
 from shortlist.server.services.settings.connection_results import ConnectionTestOut, run_connection_test
+from shortlist.server.services.settings.connection_trial import trial_settings
 from shortlist.server.services.settings.mutations import (
     SettingsMutation,
     ai_key_moves,
@@ -47,6 +49,12 @@ class SettingsUpdate(StrictRequestModel):
     values: dict[str, object]
     #: Keys to put back on their built-in default. A key can't be in `values` too.
     resets: list[str] = Field(default_factory=list)
+
+
+class ConnectionTestRequest(StrictRequestModel):
+    """Unsaved AI settings to try, for ``test/llm`` only."""
+
+    values: dict[str, object] | None = None
 
 
 class CuratorModelsRequest(StrictRequestModel):
@@ -179,11 +187,21 @@ async def put_settings(
 
 
 @router.post("/test/{service}", response_model=ConnectionTestOut)
-async def test_connection(service: str, request: Request) -> dict:
-    """One tiny call per service; returns plain-English ok/error (design: everything re-testable)."""
+async def test_connection(service: str, request: Request, body: ConnectionTestRequest | None = None) -> dict:
+    """One tiny call per service; returns plain-English ok/error (design: everything re-testable).
+
+    ``llm`` also takes unsaved ``values`` (the provider, its models, key and address). Those are tried as given,
+    never filled in from what is saved, and nothing is stored.
+    """
     if service not in TESTABLE_SERVICES:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
-    return await run_connection_test(request.app.state, service, probe_connection)
+    state = request.app.state
+    if body is None or body.values is None:
+        return await run_connection_test(state, service, probe_connection)
+    if service != "llm":
+        raise HTTPException(status_code=422, detail="Only the AI connection can be tested before it is saved.")
+    trial = await asyncio.to_thread(trial_settings, state, body.values)
+    return await run_connection_test(state, service, probe_connection, trial=trial)
 
 
 class QualityProfileOut(PassthroughModel):
@@ -325,5 +343,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
 
         provider = (get("curator.provider") or DEFAULTS["curator.provider"]).lower()
         kwargs = curator_kwargs(get)
-    choices = await asyncio.get_running_loop().run_in_executor(None, read_curator_models, provider, kwargs)
+    choices = await asyncio.get_running_loop().run_in_executor(
+        None, partial(read_curator_models, provider, kwargs, state=state)
+    )
     return {"provider": provider, "models": choices.models, "availability": choices.availability}

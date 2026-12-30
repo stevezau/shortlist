@@ -5,7 +5,6 @@ import { NumberInput } from "@/components/fields/number-input";
 import { Segmented } from "@/components/fields/segmented";
 import { AgentInstructions } from "@/components/rows/agent/agent-instructions";
 import { AgentPrompt } from "@/components/rows/agent/agent-prompt";
-import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { people, plural, settingString } from "@/lib/format";
@@ -17,8 +16,6 @@ import {
   AGENT_SEARCHES,
   AGENT_STEPS,
   AGENT_TOKENS,
-  aiAccess,
-  needsApiKey,
   monthlyTokens,
   toolAvailable,
   useAgentRuns,
@@ -92,7 +89,6 @@ export function AgentSettings({
   const backend = settings ? (SEARCH_NAMES[webSearchProvider(settings)] ?? "") : "";
   const searxng = settings ? settingString(settings, "searxng.url") : "";
   const perPerson = input.agent_scope === "person";
-  const planOnly = aiAccess(status) === "plan";
   const history = AGENT_HISTORY.includes(input.agent_history)
     ? AGENT_HISTORY
     : [...AGENT_HISTORY, input.agent_history].sort((a, b) => a - b);
@@ -135,20 +131,11 @@ export function AgentSettings({
             { value: "person", label: "A list for each person" },
           ]}
         />
-        {planOnly ? (
-          <p className={`text-sm ${needsApiKey(status, input.agent_scope) ? "text-warning" : "text-muted-foreground"}`}>
-            A list for each person needs an API key, OpenRouter or your own AI server.{" "}
-            <Link to={CONNECTIONS_SETTINGS} className={LINK}>
-              Add one in Settings
-            </Link>
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {perPerson
-              ? `The AI makes one list per person: ${people(reach)} now.`
-              : `The AI makes one list. A list for each person would be ${plural(reach, "list")}.`}
-          </p>
-        )}
+        <p className="text-sm text-muted-foreground">
+          {perPerson
+            ? `The AI makes one list per person: ${people(reach)} now.`
+            : `The AI makes one list. A list for each person would be ${plural(reach, "list")}.`}
+        </p>
       </div>
 
       <div className="space-y-2">
@@ -165,7 +152,6 @@ export function AgentSettings({
           />
           <span id={`${id}-days-unit`}>days</span>
         </div>
-        {planOnly && !perPerson && !status.plan_scheduled && <PlanScheduleNote />}
       </div>
 
       <div>

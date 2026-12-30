@@ -688,23 +688,13 @@
         "additionalProperties": true,
         "properties": {
           "ai_ready": {
-            "description": "An AI provider is set up.",
+            "description": "There is an AI to ask: a provider, or a connected plan in use.",
             "title": "Ai Ready",
             "type": "boolean"
           },
           "library_indexed": {
             "description": "The libraries are indexed, so there is something to search.",
             "title": "Library Indexed",
-            "type": "boolean"
-          },
-          "plan_ready": {
-            "description": "An AI plan is signed in. It makes lists for everyone only.",
-            "title": "Plan Ready",
-            "type": "boolean"
-          },
-          "plan_scheduled": {
-            "description": "The owner lets rows for everyone use the plan on a schedule.",
-            "title": "Plan Scheduled",
             "type": "boolean"
           },
           "popular_available": {
@@ -730,8 +720,6 @@
         },
         "required": [
           "ai_ready",
-          "plan_ready",
-          "plan_scheduled",
           "web_search_available",
           "trending_available",
           "library_indexed",
@@ -1906,15 +1894,10 @@
           "ai": {
             "title": "Ai",
             "type": "boolean"
-          },
-          "plan": {
-            "title": "Plan",
-            "type": "boolean"
           }
         },
         "required": [
-          "ai",
-          "plan"
+          "ai"
         ],
         "title": "CapabilitiesOut",
         "type": "object"
@@ -4429,6 +4412,26 @@
           "message"
         ],
         "title": "ConnectionTestOut",
+        "type": "object"
+      },
+      "ConnectionTestRequest": {
+        "additionalProperties": false,
+        "description": "Unsaved AI settings to try, for ``test/llm`` only.",
+        "properties": {
+          "values": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "title": "ConnectionTestRequest",
         "type": "object"
       },
       "ConsentClientOut": {
@@ -9048,7 +9051,7 @@
             "type": "integer"
           },
           "id": {
-            "description": "\"codex\" is ChatGPT, \"chatgpt\" is ChatGPT without its program, or \"claude\", \"copilot\", \"grok\" or \"google\".",
+            "description": "\"codex\" is ChatGPT, \"chatgpt\" is ChatGPT without its program, or \"claude\" or \"copilot\".",
             "title": "Id",
             "type": "string"
           },
@@ -9149,19 +9152,6 @@
       "PlanIn": {
         "additionalProperties": false,
         "properties": {
-          "background": {
-            "anyOf": [
-              {
-                "const": true,
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Let scheduled rows for everyone use the plan. Signing in does this too.",
-            "title": "Background"
-          },
           "model": {
             "anyOf": [
               {
@@ -9173,6 +9163,19 @@
               }
             ],
             "title": "Model"
+          },
+          "use": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make this signed-in plan the AI Shortlist uses, in place of any other. Signing in does this too.",
+            "title": "Use"
           }
         },
         "title": "PlanIn",
@@ -9205,11 +9208,6 @@
             "title": "Account",
             "type": "string"
           },
-          "background": {
-            "description": "Scheduled rows for everyone may use the plan. False only on a sign-in from an older version.",
-            "title": "Background",
-            "type": "boolean"
-          },
           "connected": {
             "description": "False once the company ended the sign-in.",
             "title": "Connected",
@@ -9218,6 +9216,11 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "in_use": {
+            "description": "It is the AI Shortlist uses: `curator.provider` is plan.",
+            "title": "In Use",
+            "type": "boolean"
           },
           "model": {
             "description": "\"\" means the usual one.",
@@ -9235,7 +9238,7 @@
           "connected",
           "account",
           "model",
-          "background"
+          "in_use"
         ],
         "title": "PlanOut",
         "type": "object"
@@ -24335,7 +24338,7 @@
     },
     "/api/settings/test/{service}": {
       "post": {
-        "description": "One tiny call per service; returns plain-English ok/error (design: everything re-testable).",
+        "description": "One tiny call per service; returns plain-English ok/error (design: everything re-testable).\n\n``llm`` also takes unsaved ``values`` (the provider, its models, key and address). Those are tried as given,\nnever filled in from what is saved, and nothing is stored.",
         "operationId": "test_connection_api_settings_test__service__post",
         "parameters": [
           {
@@ -24348,6 +24351,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionTestRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -26321,7 +26341,7 @@
     },
     "/api/themes/capabilities": {
       "get": {
-        "description": "Whether an AI provider is set, so the editor can hide the half that needs one.",
+        "description": "Whether there is an AI to ask, so the editor can hide the half that needs one.",
         "operationId": "capabilities_api_themes_capabilities_get",
         "responses": {
           "200": {

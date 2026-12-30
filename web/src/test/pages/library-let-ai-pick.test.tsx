@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   getUsers: vi.fn(),
   tryAgentRow: vi.fn(),
   getAgentRun: vi.fn(),
+  getSettings: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -26,7 +27,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const READY = {
   ai_ready: true,
-  plan_ready: false,
   web_search_available: false,
   trending_available: true,
   library_indexed: true,
@@ -81,6 +81,7 @@ const box = () => screen.findByRole("textbox", { name: "What are you looking for
 const find = () => screen.getByRole("button", { name: "Find titles" });
 
 beforeEach(() => {
+    api.getSettings.mockResolvedValue({});
   vi.resetAllMocks();
   api.getLibraryStatus.mockResolvedValue({
     enabled: true,
@@ -294,17 +295,16 @@ describe("Let AI pick on the Library page", () => {
     expect(screen.queryByRole("button", { name: "Find titles" })).not.toBeInTheDocument();
   });
 
-  it("says an AI plan can't pick for one person", async () => {
-    api.getAgentStatus.mockResolvedValue({ ...READY, ai_ready: false, plan_ready: true });
+  it("lets an AI plan pick for one person", async () => {
+    api.getSettings.mockResolvedValue({ "curator.provider": "plan" });
     renderAt("/library?tab=ai&ask=Clever+thrillers");
     expect(await screen.findByText(/It uses your AI plan/)).toBeInTheDocument();
-    expect(find()).toBeEnabled();
     await screen.findByRole("option", { name: "sarah" });
 
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Pick for" }), "sarah");
 
-    expect(screen.getByText(/Picking for one person needs an API key/)).toBeInTheDocument();
-    expect(find()).toBeDisabled();
+    expect(screen.queryByText(/needs an API key/)).not.toBeInTheDocument();
+    expect(find()).toBeEnabled();
   });
 
   it("says what is missing when the request is too short to use", async () => {

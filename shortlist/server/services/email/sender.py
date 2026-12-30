@@ -443,7 +443,7 @@ def _curator(state: State):
     """The AI that picks and words the reasons, or None: the email goes without it."""
     with state.sessions() as session:
         try:
-            return saved_curator(SettingsStore(session, state.secrets).get)
+            return saved_curator(state, get=SettingsStore(session, state.secrets).get)
         except Exception as e:
             logger.warning("email: the AI provider could not be set up ({})", type(e).__name__)
             return None

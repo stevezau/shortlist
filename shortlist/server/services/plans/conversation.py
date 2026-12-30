@@ -12,12 +12,13 @@ import subprocess
 import threading
 import time
 import weakref
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from loguru import logger
 
-from shortlist.engine.curator.base import AgentTurn, PlanError, ToolResult, ToolSpec
+from shortlist.engine.curator.base import AgentTurn, PlanError, PlanStopped, ToolResult, ToolSpec
 from shortlist.server.services.plans import process as programs_process
 from shortlist.server.services.plans.programs.base import Job, Place, Program, Reply
 from shortlist.server.services.plans.tool_server import ToolServer, WaitingCall
@@ -26,13 +27,15 @@ from shortlist.server.services.plans.tool_server import ToolServer, WaitingCall
 _SILENT_S = 180.0
 #: The longest it is kept waiting for a tool's answer. Whoever asked has gone by then.
 _FORGOTTEN_S = 300.0
-#: How long to wait for a program that is busy with another request.
+#: How long the owner's own question, a test or a model list waits for a busy program.
 _BUSY_S = 90.0
+#: How long background work waits its turn. A night's lists for everyone go through one program, one at a time.
+_QUEUED_S = 60 * 60.0
+#: How often a waiting caller looks whether it is still wanted.
+_LOOK_S = 1.0
 #: Calls made in one reply arrive moments apart, and are answered together.
 _TOGETHER_S = 0.3
 
-#: Waiting does not fix this one, unlike a limit.
-_OUT_OF_CREDITS = re.compile(r"out of credits", re.IGNORECASE)
 _LIMIT = re.compile(
     r"usage limit|rate.?limit|limit (?:was |has been )?reached|hit your|quota|too many requests|\b429\b|out of .{0,20}"
     r"(?:credit|usage|request)|exceeded",
@@ -64,27 +67,88 @@ _REFUSED = re.compile(
 
 #: What each program is working on, so that signing out can stop it.
 _running: dict[str, _Run] = {}
-_locks: dict[str, threading.Lock] = {}
-_locks_guard = threading.Lock()
+_queues: dict[str, _Queue] = {}
+_queues_guard = threading.Lock()
+#: Set while the server shuts down, so that nothing waits on.
+closing = threading.Event()
 #: Takes up no room and is no part of a name or a path.
 _WORD_JOINER = "\u2060"
 #: It again, or as an answer in JSON may spell it.
 _JOINED = re.compile(r"\u2060|\\u2060")
 
 
-def take_turn(program: Program) -> threading.Lock:
-    """Wait for ``program`` to be free, and return the lock now held on it, for the caller to release.
+class _Queue:
+    """Who has one program, and who waits for it: the owner's own requests ahead of background work, first come
+    first served inside each."""
 
-    It keeps its settings and its sign-in in one folder, so it runs once at a time.
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.current: Turn | None = None
+        self.front: deque[object] = deque()
+        self.back: deque[object] = deque()
+
+
+class Turn:
+    """One program, held until `release`, which any thread may call."""
+
+    def __init__(self, line: _Queue):
+        self._queue = line
+        #: The thread that asked, while it may still be in the middle of using the program.
+        self.thread: threading.Thread | None = threading.current_thread()
+
+    def disown(self) -> None:
+        """Nobody can use it any more, though the program is still being stopped."""
+        self.thread = None
+
+    def release(self) -> None:
+        with self._queue.changed:
+            if self._queue.current is self:
+                self._queue.current = None
+                self._queue.changed.notify_all()
+
+
+def take_turn(
+    program: Program,
+    *,
+    background: bool = False,
+    still_wanted: Callable[[], bool] = lambda: True,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> Turn:
+    """Wait for ``program`` to be free, and return the turn now held, for the caller to release.
+
+    It keeps its settings and its sign-in in one folder, so it runs once at a time. ``background`` work waits behind
+    everything else, and far longer. ``still_wanted`` and ``cancelled`` are asked while it waits.
 
     Raises:
-        PlanError: it stayed busy.
+        PlanError: it stayed busy, this thread already has it, or nobody wants the answer any more.
     """
-    with _locks_guard:
-        lock = _locks.setdefault(program.id, threading.Lock())
-    if not lock.acquire(timeout=_BUSY_S):
-        raise PlanError(f"{program.title} is busy with another request. Try again in a minute.")
-    return lock
+    with _queues_guard:
+        line = _queues.setdefault(program.id, _Queue())
+    busy = PlanError(f"{program.title} is busy with another request. Try again in a minute.")
+    ticket = object()
+    waiting = line.back if background else line.front
+    deadline = time.monotonic() + (_QUEUED_S if background else _BUSY_S)
+    with line.changed:
+        if line.current is not None and line.current.thread is threading.current_thread():
+            raise busy  # Waiting would be waiting on itself.
+        waiting.append(ticket)
+    try:
+        while True:
+            if cancelled():
+                raise PlanError(f"The run was cancelled before your {program.plan} was free.")
+            if not still_wanted():
+                raise PlanError(f"Your {program.plan} changed while this waited. Try again.")
+            with line.changed:
+                if line.current is None and (line.front or line.back)[0] is ticket:
+                    line.current = Turn(line)
+                    return line.current
+                if closing.is_set() or time.monotonic() >= deadline:
+                    raise busy
+                line.changed.wait(_LOOK_S)
+    finally:
+        with line.changed:
+            waiting.remove(ticket)
+            line.changed.notify_all()
 
 
 def stop_running(program: Program) -> None:
@@ -100,7 +164,7 @@ def run_alone(program: Program, place: Place, args: list[str]) -> tuple[int, str
     Raises:
         PlanError: it stayed busy, or could not be run.
     """
-    lock = take_turn(program)
+    turn = take_turn(program)
     try:
         return programs_process.run_once(program, place, args)
     except programs_process.NotInstalled:
@@ -108,10 +172,10 @@ def run_alone(program: Program, place: Place, args: list[str]) -> tuple[int, str
     except OSError as error:
         raise could_not_run(program, error) from None
     finally:
-        lock.release()
+        turn.release()
 
 
-class SignedOut(PlanError):
+class SignedOut(PlanStopped):
     """The company ended the sign-in."""
 
 
@@ -139,13 +203,8 @@ def failure(program: Program, said: str, exit_code: int | None) -> PlanError:
         return unreachable
     if _ENDED_FOR_SURE.search(said):
         return signed_out(program)
-    if _OUT_OF_CREDITS.search(said):
-        return PlanError(
-            f"{program.title} says your account is out of credits or needs a paid plan. Check your plan on its site, "
-            "then try again."
-        )
     if _LIMIT.search(said):
-        return PlanError(f"You've reached a limit of your {program.plan}. Wait a while, then try again.")
+        return PlanStopped(f"You've reached a limit of your {program.plan}. Wait a while, then try again.")
     if _UNREACHABLE.search(said):
         return unreachable
     if _SIGNED_OUT.search(said):
@@ -168,7 +227,7 @@ class _Run:
 
     program: Program
     place: Place
-    lock: threading.Lock
+    turn: Turn
     events: queue.SimpleQueue[WaitingCall | _Ended] = field(default_factory=queue.SimpleQueue)
     reply: Reply = field(default_factory=Reply)
     grumbles: list[str] = field(default_factory=list)
@@ -187,6 +246,7 @@ class _Run:
             if self.closed:
                 return
             self.closed = True
+        self.turn.disown()  # Whoever asks next waits for it to stop, the thread that had it too.
         try:
             if self.forgotten is not None:
                 self.forgotten.cancel()
@@ -197,7 +257,7 @@ class _Run:
         finally:
             if _running.get(self.program.id) is self:
                 del _running[self.program.id]
-            self.lock.release()
+            self.turn.release()
 
     def ask(self, words: str) -> None:
         """Hand over the request. On a thread of its own: a program that hangs before it has read it all blocks here."""
@@ -228,6 +288,7 @@ class _Run:
 
 def _close_elsewhere(run: _Run) -> None:
     """Close ``run`` without holding up whoever let go of it last, which can be the app's event loop."""
+    run.turn.disown()  # Its thread may ask again before the program has stopped.
     if threading.main_thread().is_alive():
         threading.Thread(target=run.close, name=f"plan-{run.program.id}-close", daemon=True).start()
     else:  # Python is ending, and would not wait for a thread.
@@ -266,23 +327,17 @@ class Conversation:
         tools: Sequence[ToolSpec],
         model: str,
         *,
+        background: bool = False,
         still_wanted: Callable[[], bool] = lambda: True,
+        cancelled: Callable[[], bool] = lambda: False,
     ):
-        """Start the program. ``still_wanted`` is asked once it is free, which can take a while.
+        """Start the program once it is free. The other arguments are `take_turn`'s.
 
         Raises:
             PlanError: it is busy, is not wanted any more, or could not be started.
         """
-        lock = take_turn(program)
-        try:
-            wanted = still_wanted()
-        except BaseException:
-            lock.release()
-            raise
-        if not wanted:
-            lock.release()
-            raise PlanError(f"Your {program.plan} changed while this waited. Try again.")
-        run = _Run(program, place, lock)
+        turn = take_turn(program, background=background, still_wanted=still_wanted, cancelled=cancelled)
+        run = _Run(program, place, turn)
         self._run = run
         weakref.finalize(self, _close_elsewhere, run)
         self._waiting: dict[str, WaitingCall] = {}

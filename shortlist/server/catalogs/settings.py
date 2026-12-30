@@ -282,13 +282,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "AI web search through Exa.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
-            ("none", "anthropic", "openai", "google", "openai_compatible"),
+            ("none", "anthropic", "openai", "google", "openai_compatible", "plan"),
             {
                 "none": "None",
                 "anthropic": "Anthropic",
                 "openai": "OpenAI",
                 "google": "Google Gemini",
                 "openai_compatible": "OpenAI-compatible",
+                "plan": "AI plan",
             },
         ),
         effects=_PROVIDER_EFFECTS,

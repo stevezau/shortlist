@@ -87,6 +87,9 @@ Normal runs use Shortlist's configured services and may incur provider charges. 
 set an app-wide spending cap for these runs. The assistant can't supply a prompt, model, service URL
 or paid budget override to a configured run.
 
+With an [AI plan](ai.md#use-an-ai-plan), the assistant can't start a paid run that needs AI web search, AI names
+similar titles or a new AI row list.
+
 ## Connect on the same machine
 
 Press **New local credential** on the connection and copy the value before closing the dialog. Shortlist

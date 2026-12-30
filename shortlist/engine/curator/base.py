@@ -125,6 +125,11 @@ class PlanError(CuratorError):
         super().__init__(message, message)
 
 
+class PlanStopped(PlanError):
+    """A limit that is used up or a sign-in that ended. Asking again soon gets the same answer, so the client that
+    met it keeps the reason in ``stopped`` and asks no more."""
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     """A tool the model may call. ``schema`` is the JSON Schema of its arguments, an object."""

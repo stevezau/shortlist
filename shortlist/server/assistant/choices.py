@@ -87,7 +87,7 @@ async def permitted_choices(
         require_authorized(principal, [Capability.CONNECTIONS_MANAGE])
         provider, kwargs = await asyncio.to_thread(_saved_curator, state, principal)
         # Outside the session: a slow provider must not keep a database connection checked out.
-        listing = await asyncio.to_thread(read_curator_models, provider, kwargs)
+        listing = await asyncio.to_thread(read_curator_models, provider, kwargs, state=state)
         items = [{"kind": "curator_model", "id": model} for model in listing.models]
         extra["provider"] = listing.provider
         if listing.availability != "available":

@@ -51,7 +51,7 @@ def list_notifications(request: Request) -> dict:
     plus the ids already dismissed so inline surfaces reporting the same fact can hide themselves."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session)
-        items = build_notifications(session, store, shortlist.__version__)
+        items = build_notifications(session, store, shortlist.__version__, secrets=request.app.state.secrets)
         dismissed = list(store.get(DISMISSED_KEY) or [])
     return {"notifications": items, "dismissed": dismissed}
 

@@ -220,14 +220,14 @@ def test_the_token_set_is_encrypted_at_rest(state):
 
 @respx.mock
 def test_sign_out_revokes_and_forgets_the_registration(state):
-    support.connect(state, background=True)
+    support.connect(state)
     support.put(state, tokens.MODEL_KEY, "gpt-made-up")
     revoke = respx.post(oauth.REVOKE_URL).respond(200)
 
     assert tokens.sign_out(state) is True
 
     assert parse_qs(revoke.calls[0].request.content.decode())["token"] == [support.REFRESH]
-    for key in (tokens.CONNECTION_KEY, tokens.CONSENT_KEY, tokens.CLIENT_KEY, tokens.MODEL_KEY):
+    for key in (tokens.CONNECTION_KEY, tokens.CLIENT_KEY, tokens.MODEL_KEY):
         assert not support.get(state, key)
     assert _start(state)["client_id"] == "dynamic_agent_client"
 
@@ -246,12 +246,13 @@ def test_any_account_may_sign_in_once_the_first_is_signed_out(state):
 
 
 @respx.mock
-def test_signing_in_lets_scheduled_rows_use_the_plan(state):
+def test_signing_in_makes_the_plan_the_ai_and_clears_the_old_key(state):
+    support.put(state, "curator.provider", "openai")
+    support.put(state, "curator.api_key", "made-up-key")
     query = _start(state)
     _openai(support.token_response(query["nonce"]))
 
     tokens.finish_sign_in(state, _address(query))
 
-    consent = support.get(state, tokens.CONSENT_KEY)
-    assert consent["background"] is True
-    assert consent["at"]
+    assert support.get(state, "curator.provider") == "plan"
+    assert not support.get(state, "curator.api_key")

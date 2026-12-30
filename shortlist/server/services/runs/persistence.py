@@ -873,6 +873,7 @@ def _finalize_run(
             else {}
         ),
         "error": _masked(report.error),
+        **({"ai_stopped": report.ai_stopped} if report.ai_stopped else {}),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).
         "promotion_blockers": list(report.promotion_blockers),

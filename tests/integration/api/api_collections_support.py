@@ -135,7 +135,10 @@ def author(client: TestClient, monkeypatch) -> _Author:
     )
     monkeypatch.setattr(theme_rotation, "library_index", lambda plex, sessions, **kw: {})
     monkeypatch.setattr(theme_rotation, "author_theme", recorder)
-    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
+    monkeypatch.setattr(
+        "shortlist.server.services.runs.context_builder.make_curator",
+        lambda provider, **kw: SimpleNamespace(name=provider),
+    )
     with client.app.state.sessions() as session:
         SettingsStore(session, client.app.state.secrets).set("curator.provider", "anthropic")
         session.commit()

@@ -1612,6 +1612,8 @@ class TestEveryNotificationIsRenderable:
         (tmp_path / "secret.key").unlink()
         store = SettingsStore(session, SecretBox(tmp_path))
         store.set("paused_all", True)
+        store.set("curator.provider", "plan")
+        store.set("plans.program", {"id": "claude", "ended": True})
         store.set(STREAM_DOWN_SINCE_KEY, (now - timedelta(days=1)).isoformat())
 
         session.add(User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=True))

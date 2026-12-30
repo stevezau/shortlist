@@ -155,14 +155,9 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
-    label: "AI plan",
-    keywords: "chatgpt openai claude github copilot grok google gemini subscription sign in no api key",
-    to: at("connections", "connection-plan"),
-    where: "Connections",
-  },
-  {
     label: "AI",
-    keywords: "provider openrouter sign in model anthropic claude openai gpt gemini google ollama local curator key",
+    keywords:
+      "provider openrouter sign in model anthropic claude openai gpt gemini google ollama local curator key ai plan chatgpt github copilot subscription no api key",
     to: at("connections", "connection-llm"),
     where: "Connections",
   },

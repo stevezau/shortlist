@@ -9,7 +9,7 @@ updated: 2026-12-26
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, AI (AI plan, OpenRouter, API key, your own server), AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, AI (API key, OpenRouter, AI plan, your own server), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
@@ -50,16 +50,15 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 
 The optional AI model and the web search behind the `llm_web` source. See [AI web search](../guides/ai.md)
 for what AI does and what it costs.
-The `curator.*` keys are set by the **OpenRouter**, **API key** and **Your own AI server** cards under **AI**, and
-the search keys on the **AI web search** card.
-The [AI plan](../guides/ai.md#use-an-ai-plan) card is set up by signing in, with the model on
-the card. `PUT /api/settings` can't change either.
+The `curator.*` keys are set on the **AI** card, and the search keys on the **AI web search** card. An
+[AI plan](../guides/ai.md#use-an-ai-plan) is set up by signing in, with its model on the card. `PUT /api/settings`
+can't do either of those.
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
-| <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
-| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI rows that make a new list on a schedule, and for Ask Shortlist. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
+| <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google`, `plan` (the signed-in [AI plan](../guides/ai.md#use-an-ai-plan); 422 when none is signed in) or `none`. Signing in to a plan sets `plan` and clears the four `curator` keys for the model, AI-row model, API key and server address. |
+| <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. A plan uses neither. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
+| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI rows that make a new list on a schedule, and for Ask Shortlist. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. A plan doesn't use it. |
 | <span id="key-curator-image-model"></span>`curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
 | <span id="key-llm-web-search-provider"></span>`llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only; Gemini answers without searching), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |

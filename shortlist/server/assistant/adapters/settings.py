@@ -110,7 +110,7 @@ class SettingsAdapter:
                 return DEFAULTS[key]
             return mutation.values[key] if key in mutation.values else store.get(key)
 
-        proposed_settings = SimpleNamespace(get=proposed)
+        proposed_settings = SimpleNamespace(get=proposed, has_secret=store.has_secret)
         # A saved key or address makes a service configured, not used: the approval names each host
         # that this change starts sending prompts or search queries to.
         destinations = sorted(destinations_in_use(proposed_settings) - destinations_in_use(store))

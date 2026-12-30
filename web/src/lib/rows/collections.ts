@@ -6,7 +6,6 @@ import {
 } from "@/lib/rows/row-templates.generated";
 import { hasCurator, SOURCES, sourceBlockedReason, sourceName } from "@/lib/rows/sources";
 import type {
-  AgentStatus,
   Collection,
   CollectionInput,
   PlexLibrary,
@@ -250,7 +249,6 @@ export function rowProblems(
   collection: Collection,
   libraries: PlexLibrary[] | null,
   settings?: Settings,
-  plan?: Pick<AgentStatus, "plan_ready" | "plan_scheduled">,
 ): string[] {
   const parts: string[] = [];
 
@@ -265,11 +263,8 @@ export function rowProblems(
 
   // Only these two go back to the AI after the row is made; a saved theme builds without one.
   const asksAi = collection.theme_mode === "agent" || collection.theme_mode === "explore";
-  // An AI plan stands in for a provider only where one list goes to everyone.
-  const onPlan = plan?.plan_ready && collection.theme_mode === "agent" && collection.agent_scope === "everyone";
   if (settings && asksAi && !hasCurator(settings)) {
-    if (!onPlan) parts.push("Needs an AI provider (add one in Connections)");
-    else if (!plan.plan_scheduled) parts.push("Can’t use your AI plan on a schedule yet (allow it in Connections)");
+    parts.push("Needs an AI provider (add one in Connections)");
   }
 
   if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {

@@ -28,6 +28,8 @@ import {
   type PendingTheme,
   type RuleChip,
 } from "@/lib/rows/themes";
+import { useSettings } from "@/lib/queries";
+import { usesPlan } from "@/lib/rows/sources";
 import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/rows/theme-build";
 import type { Collection, CollectionInput, Theme, ThemePreview, ThemeSaveInput, ThemeStats } from "@/lib/types";
 
@@ -94,16 +96,15 @@ export function AiRowSection({
     <div className="space-y-5">
       {capabilities.data && (
         <p className="text-sm text-muted-foreground">
-          {capabilities.data.ai || capabilities.data.plan
+          {capabilities.data.ai
             ? "Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best matches from it, with no AI."
             : "Choose the genres and titles. Every night Shortlist picks each person’s best matches from them."}
         </p>
       )}
       <QueryBoundary query={capabilities} skeleton={<LoadingList />}>
-        {({ ai, plan }) =>
-          ai || plan ? (
+        {({ ai }) =>
+          ai ? (
             <AiHalf
-              plan={plan}
               input={input}
               collection={collection}
               saved={saved}
@@ -145,7 +146,7 @@ function AdvancedPrompts({
   onChange: (patch: Partial<CollectionInput>) => void;
 }) {
   const capabilities = useThemeCapabilities();
-  if (!capabilities.data?.ai && !capabilities.data?.plan) return null;
+  if (!capabilities.data?.ai) return null;
   return (
     <details className="group rounded-lg border bg-elevated">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -183,12 +184,9 @@ function AiHalf({
   onSpent,
   initialBrief,
   writeNow,
-  plan,
 }: {
   initialBrief?: string;
   writeNow: boolean;
-  /** An AI plan writes the list, ahead of any API key. */
-  plan: boolean;
   input: CollectionInput;
   collection: Collection | null;
   saved: ReturnType<typeof useTheme>;
@@ -200,6 +198,7 @@ function AiHalf({
 }) {
   const briefId = useId();
   const briefHintId = useId();
+  const settings = useSettings();
   const builder = useThemeBuild({ input, collectionId: collection?.id ?? null, onSpent });
   const [typed, setTyped] = useState<string | null>(initialBrief ?? null);
   const [change, setChange] = useState("");
@@ -280,7 +279,7 @@ function AiHalf({
           placeholder="e.g. Films with a twist ending that make you want to watch them again"
         />
         <p id={briefHintId} className="text-sm text-muted-foreground">
-          Used once, to write the list with your {plan ? "AI plan" : "AI provider"}. It isn’t shown on Plex.
+          Used once, to write the list with your {settings.data && usesPlan(settings.data) ? "AI plan" : "AI provider"}. It isn’t shown on Plex.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button

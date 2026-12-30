@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useEffect, useCallback } from "react";
 import { toast } from "sonner";
 
 import { api, apiErrorMessage } from "./api";
@@ -267,17 +267,33 @@ export function usePlanSignIn() {
   };
 }
 
-/** After signing in or out, or a consent change: everything that says what the AI can do is read again. */
+/** After signing in or out, or switching to the plan: everything that says what the AI can do is read again. The
+ *  saved provider changes with them, so the settings (and Ask Shortlist, kept under them) are too. */
 export function usePlansChanged() {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [queryKeys.plans, queryKeys.themeCapabilities, queryKeys.ask, queryKeys.agentStatus]) {
+    for (const queryKey of [
+      queryKeys.plans,
+      queryKeys.settings,
+      queryKeys.themeCapabilities,
+      queryKeys.imageProvider,
+      queryKeys.agentStatus,
+    ]) {
       void queryClient.invalidateQueries({ queryKey });
     }
   }, [queryClient]);
 }
 
-/** Saves the plan's model, or lets scheduled rows use the plan. The answer is shown at once, or the old value would
+/** Read again everything a finished sign-in changes. */
+export function useSignInDone(signIn: PlanSignIn | null) {
+  const changed = usePlansChanged();
+  const done = signIn?.phase === "done";
+  useEffect(() => {
+    if (done) changed();
+  }, [done, changed]);
+}
+
+/** Saves the plan's model, or makes the signed-in plan the AI. The answer is shown at once, or the old value would
  *  come back until the next read. */
 export function useSavePlan() {
   const queryClient = useQueryClient();
@@ -627,7 +643,10 @@ const CONNECTION_DEPENDENTS = [
     setting: /^requests\.(radarr|sonarr|overseerr)\.(url|apikey)$/,
     queries: [queryKeys.arrOptionsAll, queryKeys.seerrOptions, queryKeys.requestRowSourcesAll],
   },
-  { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
+  {
+    setting: /^curator\./,
+    queries: [queryKeys.themeCapabilities, queryKeys.imageProvider, queryKeys.plans, queryKeys.agentStatus],
+  },
 ];
 
 /** Refetches whatever was read from the settings `keys`, after they change. */

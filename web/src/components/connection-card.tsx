@@ -110,17 +110,12 @@ export function ConnectionCard({
   footnote,
   testLabel = "Test",
   testBlocked,
-  idleLabel = "Not set up",
-  setUpLabel = "Set up",
   base,
-  fresh = false,
-  replaces,
-  removeKeys,
   headerExtra,
-  editExtra,
   note,
   removable = true,
   testOf = "",
+  form: formOnly,
 }: {
   service: TestableService;
   /** False for a service whose probe is too expensive to run unasked. The dot then stays amber
@@ -154,40 +149,30 @@ export function ConnectionCard({
   testLabel?: string;
   /** Why a test cannot be run now; the button is disabled and says so. */
   testBlocked?: string;
-  /** The status and button of a service with nothing on file. */
-  idleLabel?: string;
-  setUpLabel?: string;
-  /** What this card stands for that it has no field for, such as the provider of an address-only card. */
+  /** What this card has no field for but its model list needs, such as the provider. Not saved. */
   base?: Record<string, string>;
-  /** True when the saved connection is another card's. The form starts blank, `base` is saved with it,
-   *  and the saved key is removed, never sent or reused. */
-  fresh?: boolean;
-  /** Said beside the button, and beside Save, before this card takes another's place. */
-  replaces?: string;
-  /** What Remove resets, where that is more than the fields. */
-  removeKeys?: string[];
   /** A control that belongs to this service but is not part of connecting it (the webhook's alerts
    *  switch), shown on the header row beside the buttons. */
   headerExtra?: ReactNode;
-  /** Another way to change the connection, above the fields while it is edited. It calls `changed` once saved. */
-  editExtra?: (changed: () => void) => ReactNode;
   /** What the saved choice still lacks or should be told, shown while the card is closed. */
   note?: string;
   /** False where the connection has nothing on file to remove. */
   removable?: boolean;
   /** What a test result is about beyond the service. When it changes, the old result is forgotten. */
   testOf?: string;
+  /** Just the fields and Save, always open, for a card that draws its own header and runs its own test. */
+  form?: { onSaved: () => void };
 }) {
   const test = useMutation({ mutationFn: () => api.testConnection(service) });
   const save = useSaveSettings();
   const reset = useResetSettings();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(formOnly));
   const [testRequested, setTestRequested] = useState(false);
   // Idle-card "Remove" is a two-tap confirm: removing a connection is destructive (it wipes the
   // saved URL/key), so the first tap asks and the second commits — no accidental one-click wipe.
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [values, setValues] = useState<Record<string, string>>(() =>
-    initialValues(settings, fields, fresh ? base : undefined),
+    initialValues(settings, fields),
   );
   const fieldId = useId();
   const configured = isSetUp ?? Boolean(summary);
@@ -201,10 +186,12 @@ export function ConnectionCard({
     ),
   );
   const form = { ...base, ...values };
-  const addressMoved =
-    !fresh && savedKeyLeftBehind(settings, form["curator.provider"] ?? "", form["curator.openai_base_url"] ?? "");
+  const addressMoved = savedKeyLeftBehind(
+    settings,
+    form["curator.provider"] ?? "",
+    form["curator.openai_base_url"] ?? "",
+  );
   if (addressMoved) orphaned.add("curator.api_key");
-  if (fresh && settingString(settings, "curator.api_key") === REDACTED) orphaned.add("curator.api_key");
 
   // A "model" field shows the AI provider's available models in a real dropdown (plus a "Custom…"
   // escape hatch). The list is fetched for the provider + key CURRENTLY in the form (a redacted key
@@ -272,18 +259,18 @@ export function ConnectionCard({
         ? { label: "Connection failed", tone: "bad" }
         : configured
           ? { label: test.isPending ? "Checking…" : "Not tested yet", tone: "neutral" }
-          : { label: idleLabel, tone: need === "required" ? "warn" : "neutral" };
+          : { label: "Not set up", tone: need === "required" ? "warn" : "neutral" };
   // A test the owner pressed answers in the server's own words, which then stand in for the status.
   const answered = testRequested && !editing && test.isSuccess && test.data.ok;
 
   const openEditor = () => {
-    setValues(initialValues(settings, fields, fresh ? base : undefined));
+    setValues(initialValues(settings, fields));
     setEditing(true);
     save.reset();
   };
 
   const changes = () => {
-    const payload: Settings = fresh ? { ...base } : {};
+    const payload: Settings = {};
     for (const field of fields) {
       const value = values[field.key] ?? "";
       // A password left as the redacted placeholder OR left blank means "no change" — never wipe a
@@ -298,11 +285,8 @@ export function ConnectionCard({
     }
     return payload;
   };
-  // Nothing to save until a field differs from what is on file, or from the blank form of a new connection.
-  const before = initialValues(settings, fields, fresh ? base : undefined);
-  const unchanged = fresh
-    ? fields.every((field) => (values[field.key] ?? "") === before[field.key])
-    : Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
+  // Nothing to save until a field differs from what is on file.
+  const unchanged = Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
   const missing = fields.some((field) => {
     if (field.kind === "select" || !field.required) return false;
     const value = values[field.key] ?? "";
@@ -314,6 +298,7 @@ export function ConnectionCard({
   const commit = () => {
     save.mutate(changes(), {
       onSuccess: (saved) => {
+        if (formOnly) return formOnly.onSaved();
         setEditing(false);
         // Test what was just saved. The auto-test above fires once per mount, so it covers a
         // FIRST-time setup but not a REPLACED key: the card was already configured when the page
@@ -331,7 +316,7 @@ export function ConnectionCard({
   // a choice refuses a blank, and a blank header name would override the default one.
   const remove = () =>
     reset.mutate(
-      removeKeys ?? fields.map((field) => field.key),
+      fields.map((field) => field.key),
       {
         onSuccess: () => {
           setConfirmRemove(false);
@@ -339,6 +324,148 @@ export function ConnectionCard({
         },
       },
     );
+
+  const editor = (
+    <div className="space-y-3">
+      {/* Seen when going to get a key, which is when it matters (issue #73) — not on the idle
+          row, where it read as a warning about something not even set up. */}
+      {requires && (
+        <Badge variant="warning">
+          <TriangleAlert aria-hidden className="h-3 w-3" />
+          {requires}
+        </Badge>
+      )}
+      {fields.map((field, i) => {
+        if (field.showIf && !field.showIf(values)) return null;
+        const id = `${fieldId}-${i}`;
+        const helpUrl =
+          field.kind === "select"
+            ? undefined
+            : typeof field.helpUrl === "function"
+              ? field.helpUrl(values)
+              : field.helpUrl;
+        return (
+          <div key={field.key} className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              {/* A choice is a group of buttons, which names itself: no one control to point at. */}
+              {field.kind === "select" ? (
+                <span className="text-sm font-medium leading-none">{field.label}</span>
+              ) : (
+                <Label htmlFor={id}>{field.label}</Label>
+              )}
+              {helpUrl && (
+                <a
+                  href={helpUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-0.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  {("helpLabel" in field && field.helpLabel) || "Get a key"}
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+            {field.kind === "select" ? (
+              <>
+                <Segmented
+                  ariaLabel={field.label}
+                  value={values[field.key] ?? ""}
+                  options={
+                    typeof field.options === "function"
+                      ? field.options(values)
+                      : field.options
+                  }
+                  onChange={(v) =>
+                    setValues((prev) => {
+                      if (v === prev[field.key]) return prev;
+                      const next = { ...prev, [field.key]: v };
+                      // Clear now-stale sibling fields (e.g. the previous provider's model +
+                      // key). Back on the saved choice, its own values are the right ones.
+                      const back = v === settingString(settings, field.key);
+                      for (const k of field.resets ?? []) next[k] = back ? settingString(settings, k) : "";
+                      return next;
+                    })
+                  }
+                />
+                {field.hint?.(values) && (
+                  <p className="text-sm text-muted-foreground">
+                    {field.hint(values)}
+                  </p>
+                )}
+              </>
+            ) : field.kind === "password" ? (
+              <>
+                <SecretInput
+                  id={id}
+                  placeholder={field.placeholder}
+                  value={orphaned.has(field.key) && values[field.key] === REDACTED ? "" : (values[field.key] ?? "")}
+                  saved={settingString(settings, field.key) === REDACTED && !orphaned.has(field.key)}
+                  onChange={(v) =>
+                    setValues((prev) => ({ ...prev, [field.key]: v }))
+                  }
+                />
+                {field.key === "curator.api_key" && addressMoved && isSecretUnchanged(values[field.key] ?? "") && (
+                  <p className="text-sm text-warning">{KEY_LEFT_BEHIND}</p>
+                )}
+              </>
+            ) : field.kind === "model" ? (
+              <ModelField
+                // Remount on provider switch so a left-open "Custom…" box resets to the dropdown.
+                key={provider}
+                id={id}
+                value={values[field.key] ?? ""}
+                placeholder={field.placeholder}
+                blankNote={field.blankNote}
+                models={modelOptions}
+                loading={models.isLoading}
+                error={models.isError || models.data?.availability === "unavailable"}
+                onChange={(v) =>
+                  setValues((prev) => ({ ...prev, [field.key]: v }))
+                }
+              />
+            ) : (
+              <Input
+                id={id}
+                type="text"
+                placeholder={field.placeholder}
+                value={values[field.key] ?? ""}
+                onChange={(e) =>
+                  setValues((prev) => ({
+                    ...prev,
+                    [field.key]: e.target.value,
+                  }))
+                }
+              />
+            )}
+            {field.kind !== "select" && field.hint && (
+              <p className="text-sm text-muted-foreground">{field.hint}</p>
+            )}
+          </div>
+        );
+      })}
+      {save.isError && (
+        <MutationAlert error={save.error} fallback={SAVE_FAILED_MESSAGE} />
+      )}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button size="sm" onClick={commit} loading={save.isPending} disabled={unchanged || missing}>
+          Save
+        </Button>
+        {!formOnly && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setEditing(false);
+              save.reset();
+            }}
+          >
+            Cancel
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  if (formOnly) return editor;
 
   return (
     <Card
@@ -360,7 +487,6 @@ export function ConnectionCard({
           </div>
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
           {!editing && headerExtra}
-          {!editing && replaces && <span className="text-sm text-muted-foreground">{replaces}</span>}
           {!editing &&
             (confirmRemove ? (
               // Inline confirm on the idle row — the destructive tap and its "keep it" escape sit
@@ -423,7 +549,7 @@ export function ConnectionCard({
               // Nothing to test until something is on file, so the only action is the one that
               // gets it there.
               <Button variant="outline" size="sm" className="shrink-0" onClick={openEditor}>
-                {setUpLabel}
+                Set up
               </Button>
             ))}
           </div>
@@ -436,147 +562,7 @@ export function ConnectionCard({
       </CardHeader>
       {(editing || testRequested || test.isError || (test.isSuccess && !test.data.ok) || footnote) && <CardContent className="px-4 pb-4 pt-0 sm:pl-16 sm:pr-5">
         {editing ? (
-          <div className="space-y-3">
-            {/* Seen when going to get a key, which is when it matters (issue #73) — not on the idle
-                row, where it read as a warning about something not even set up. */}
-            {requires && (
-              <Badge variant="warning">
-                <TriangleAlert aria-hidden className="h-3 w-3" />
-                {requires}
-              </Badge>
-            )}
-            {editExtra?.(() => {
-              setEditing(false);
-              test.mutate();
-            })}
-            {fields.map((field, i) => {
-              if (field.showIf && !field.showIf(values)) return null;
-              const id = `${fieldId}-${i}`;
-              const helpUrl =
-                field.kind === "select"
-                  ? undefined
-                  : typeof field.helpUrl === "function"
-                    ? field.helpUrl(values)
-                    : field.helpUrl;
-              return (
-                <div key={field.key} className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    {/* A choice is a group of buttons, which names itself: no one control to point at. */}
-                    {field.kind === "select" ? (
-                      <span className="text-sm font-medium leading-none">{field.label}</span>
-                    ) : (
-                      <Label htmlFor={id}>{field.label}</Label>
-                    )}
-                    {helpUrl && (
-                      <a
-                        href={helpUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
-                      >
-                        {("helpLabel" in field && field.helpLabel) || "Get a key"}
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                  {field.kind === "select" ? (
-                    <>
-                      <Segmented
-                        ariaLabel={field.label}
-                        value={values[field.key] ?? ""}
-                        options={
-                          typeof field.options === "function"
-                            ? field.options(values)
-                            : field.options
-                        }
-                        onChange={(v) =>
-                          setValues((prev) => {
-                            if (v === prev[field.key]) return prev;
-                            const next = { ...prev, [field.key]: v };
-                            // Clear now-stale sibling fields (e.g. the previous provider's model +
-                            // key). Back on the saved choice, its own values are the right ones.
-                            const back = v === settingString(settings, field.key);
-                            for (const k of field.resets ?? []) next[k] = back ? settingString(settings, k) : "";
-                            return next;
-                          })
-                        }
-                      />
-                      {field.hint?.(values) && (
-                        <p className="text-sm text-muted-foreground">
-                          {field.hint(values)}
-                        </p>
-                      )}
-                    </>
-                  ) : field.kind === "password" ? (
-                    <>
-                      <SecretInput
-                        id={id}
-                        placeholder={field.placeholder}
-                        value={orphaned.has(field.key) && values[field.key] === REDACTED ? "" : (values[field.key] ?? "")}
-                        saved={settingString(settings, field.key) === REDACTED && !orphaned.has(field.key)}
-                        onChange={(v) =>
-                          setValues((prev) => ({ ...prev, [field.key]: v }))
-                        }
-                      />
-                      {field.key === "curator.api_key" && addressMoved && isSecretUnchanged(values[field.key] ?? "") && (
-                        <p className="text-sm text-warning">{KEY_LEFT_BEHIND}</p>
-                      )}
-                    </>
-                  ) : field.kind === "model" ? (
-                    <ModelField
-                      // Remount on provider switch so a left-open "Custom…" box resets to the dropdown.
-                      key={provider}
-                      id={id}
-                      value={values[field.key] ?? ""}
-                      placeholder={field.placeholder}
-                      blankNote={field.blankNote}
-                      models={modelOptions}
-                      loading={models.isLoading}
-                      error={models.isError || models.data?.availability === "unavailable"}
-                      onChange={(v) =>
-                        setValues((prev) => ({ ...prev, [field.key]: v }))
-                      }
-                    />
-                  ) : (
-                    <Input
-                      id={id}
-                      type="text"
-                      placeholder={field.placeholder}
-                      value={values[field.key] ?? ""}
-                      onChange={(e) =>
-                        setValues((prev) => ({
-                          ...prev,
-                          [field.key]: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
-                  {field.kind !== "select" && field.hint && (
-                    <p className="text-sm text-muted-foreground">{field.hint}</p>
-                  )}
-                </div>
-              );
-            })}
-            {save.isError && (
-              <MutationAlert error={save.error} fallback={SAVE_FAILED_MESSAGE} />
-            )}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              {replaces && <span className="text-sm text-muted-foreground">{replaces}</span>}
-              <Button size="sm" onClick={commit} loading={save.isPending} disabled={unchanged || missing}>
-                Save
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setEditing(false);
-                  save.reset();
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
+          editor
         ) : test.isSuccess ? (
           // A passing background check is the status above; only the footnote opened this section.
           test.data.ok && !testRequested ? null : (
@@ -593,15 +579,10 @@ export function ConnectionCard({
   );
 }
 
-/** The saved values, or those of a new connection: `fresh` and blanks. */
-function initialValues(
-  settings: Settings,
-  fields: ConnectionField[],
-  fresh?: Record<string, string>,
-): Record<string, string> {
+/** The saved values. */
+function initialValues(settings: Settings, fields: ConnectionField[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const field of fields)
-    out[field.key] = fresh ? (fresh[field.key] ?? "") : settingString(settings, field.key);
+  for (const field of fields) out[field.key] = settingString(settings, field.key);
   return out;
 }
 

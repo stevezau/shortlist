@@ -357,7 +357,7 @@ it("offers what to do next, and each button finishes setup and goes there", asyn
 
 it.each([
   ["a provider", { "curator.provider": "openai" }, null],
-  ["an AI plan", {}, { connected: true }],
+  ["an AI plan", { "curator.provider": "plan" }, { connected: true }],
 ])("does not suggest connecting an AI with %s already", (_, settings, plan) => {
   state.run = { id: 42, status: "ok", users: [] };
   state.settings = settings;

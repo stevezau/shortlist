@@ -25,7 +25,7 @@ from shortlist.server.api.schemas_runs import (
     RunUserTraceOut,
 )
 from shortlist.server.api.serializers import run_pick_dict, stored_pick_dict
-from shortlist.server.auth import ViaApiToken, require_owner
+from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -628,7 +628,7 @@ def _log_as_text(lines: list[dict]) -> str:
 
 
 @router.post("", status_code=202, response_model=RunCreatedOut)
-async def trigger_run(body: RunRequest, request: Request, by_token: ViaApiToken) -> dict:
+async def trigger_run(body: RunRequest, request: Request) -> dict:
     """Start a run. With everyone paused, one that names rows or people is refused; one that names neither still
     checks every account's privacy."""
     if body.collection_ids or body.user_ids:
@@ -643,7 +643,6 @@ async def trigger_run(body: RunRequest, request: Request, by_token: ViaApiToken)
         dry_run=body.dry_run,
         user_ids=body.user_ids,
         collection_ids=body.collection_ids,
-        by_api_token=by_token,
     )
     return {"run_id": run_id}
 

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import httpx
 from loguru import logger
 
-from shortlist.engine.curator.base import AgentTurn, Conversation, PlanError, ToolSpec
+from shortlist.engine.curator.base import AgentTurn, Conversation, PlanError, PlanStopped, ToolSpec
 from shortlist.engine.curator.openai import BASE_URL, OpenAICurator, agent_turn, input_items
 
 _TIMEOUT_S = 180.0
@@ -37,12 +37,15 @@ _MESSAGES = {
 }
 
 
+_LASTING = ("subscription_sharing_usage_limit_exceeded", "subscription_sharing_user_not_eligible")
+
+
 def plan_error(status: int | None, code: str | None) -> PlanError:
     """The message for one failed call. Never carries anything ChatGPT sent."""
     if code in _MESSAGES:
-        return PlanError(_MESSAGES[code])
+        return (PlanStopped if code in _LASTING else PlanError)(_MESSAGES[code])
     if status == 401:
-        return PlanError(SIGN_IN_AGAIN)
+        return PlanStopped(SIGN_IN_AGAIN)
     if status == 403:
         return PlanError(REFUSED)
     return PlanError(NO_ANSWER)
@@ -84,6 +87,8 @@ def _get_models(client: httpx.Client, access_token: str) -> httpx.Response:
 class ChatGPTCurator(OpenAICurator):
     name = "chatgpt"
     supports_native_web_search = False
+    #: Why this client asks no more (`PlanStopped`), "" while it does.
+    stopped = ""
 
     def __init__(
         self,
@@ -147,6 +152,20 @@ class ChatGPTCurator(OpenAICurator):
         return agent_turn(self._respond(system, input_items(conversation), **extra))
 
     def _respond(self, instructions: str, items: list, **extra) -> SimpleNamespace:
+        """`_request`, unless the plan already stopped this client.
+
+        Raises:
+            PlanError: anything that stopped a whole reply arriving.
+        """
+        if self.stopped:
+            raise PlanStopped(self.stopped)
+        try:
+            return self._request(instructions, items, **extra)
+        except PlanStopped as error:
+            self.stopped = str(error)
+            raise
+
+    def _request(self, instructions: str, items: list, **extra) -> SimpleNamespace:
         """One streamed request, gathered into the shape `agent_turn` reads.
 
         Raises:

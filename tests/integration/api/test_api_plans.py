@@ -41,7 +41,7 @@ def fake(tmp_path, monkeypatch) -> Fake:
     monkeypatch.setattr(install, "install", put_in_place)
     monkeypatch.setattr(install, "arch", lambda: "x64")
     monkeypatch.setattr(process, "confined", lambda command, _folder: command)
-    monkeypatch.setattr(conversation, "_locks", {})
+    monkeypatch.setattr(conversation, "_queues", {})
     return fake
 
 
@@ -98,8 +98,6 @@ def test_the_choices_and_nothing_signed_in(client: TestClient, fake):
         ("codex", True, False),
         ("claude", True, True),
         ("copilot", True, False),
-        ("grok", True, False),
-        ("google", True, True),
     ]
     assert said["choices"][0]["download_mb"] == 0
     assert all(c["download_mb"] > 100 for c in said["choices"][1:])
@@ -116,8 +114,6 @@ def test_a_machine_without_programs_offers_only_chatgpt(client: TestClient, monk
         ("chatgpt", True),
         ("claude", False),
         ("copilot", False),
-        ("grok", False),
-        ("google", False),
     ]
     assert choices[0]["other_way_to"] == ""
     refused = client.post("/api/plans/claude/sign-in")
@@ -161,7 +157,7 @@ def test_signing_in_from_start_to_end_answers_with_no_secret(client: TestClient,
         "connected": True,
         "account": "owner@example.com",
         "model": "",
-        "background": True,
+        "in_use": True,
     }
     again = client.post("/api/plans/sign-in/code", json={"code": PASTED})
     assert again.status_code == 422
@@ -186,12 +182,14 @@ def test_cancelling_forgets_the_sign_in(client: TestClient, fake):
 
 
 @pytest.mark.parametrize("program_id", PROGRAM_IDS)
-def test_the_model_consent_models_and_test_of_a_program_plan(client: TestClient, fake, program_id):
+def test_the_model_use_models_and_test_of_a_program_plan(client: TestClient, fake, program_id):
     _connect(client, fake, program_id)
-    assert client.get("/api/plans").json()["plan"]["background"] is False  # As on a sign-in from an older version.
+    assert client.get("/api/plans").json()["plan"]["in_use"] is False
+    assert client.put("/api/settings", json={"values": {"curator.provider": "openai"}}).status_code == 200
 
-    changed = client.put("/api/plans/current", json={"model": "made-up-model", "background": True}).json()
-    assert (changed["plan"]["model"], changed["plan"]["background"]) == ("made-up-model", True)
+    changed = client.put("/api/plans/current", json={"model": "made-up-model", "use": True}).json()
+    assert (changed["plan"]["model"], changed["plan"]["in_use"]) == ("made-up-model", True)
+    assert client.get("/api/settings").json()["curator.provider"] == "plan"
 
     models = client.get("/api/plans/current/models")
     assert models.status_code == 200
@@ -205,10 +203,10 @@ def test_the_model_consent_models_and_test_of_a_program_plan(client: TestClient,
     assert "PROGRAM-WORDS" not in said["message"]
 
 
-def test_an_ended_sign_in_takes_no_new_consent_and_says_why_it_fails(client: TestClient, fake):
+def test_an_ended_sign_in_cannot_be_put_in_use_and_says_why_it_fails(client: TestClient, fake):
     _connect(client, fake, ended=True)
 
-    refused = client.put("/api/plans/current", json={"background": True})
+    refused = client.put("/api/plans/current", json={"use": True})
     assert (refused.status_code, refused.json()["detail"]) == (409, "Sign in to Claude again first.")
     assert client.post("/api/plans/current/test").json()["ok"] is False
     models = client.get("/api/plans/current/models")
@@ -216,7 +214,7 @@ def test_an_ended_sign_in_takes_no_new_consent_and_says_why_it_fails(client: Tes
     assert "Sign in again" in models.json()["detail"]
 
 
-@pytest.mark.parametrize("body", [{"model": "x" * 201}, {"background": False}, {"account": "someone"}])
+@pytest.mark.parametrize("body", [{"model": "x" * 201}, {"background": True}, {"account": "someone"}])
 def test_a_change_that_is_not_one_is_refused(client: TestClient, fake, body):
     _connect(client, fake)
 
@@ -249,7 +247,7 @@ def test_chatgpt_signs_in_and_out_without_a_token_in_any_answer(client: TestClie
 @pytest.mark.parametrize(("program_id", "revoked"), [("claude", True), ("copilot", False)])
 def test_signing_out_says_whether_the_company_was_told(client: TestClient, fake, program_id, revoked):
     _connect(client, fake, program_id)
-    client.post("/api/plans/google/sign-in")
+    client.post("/api/plans/codex/sign-in")
 
     assert client.post("/api/plans/current/sign-out").json() == {"revoked": revoked}
 
@@ -259,8 +257,29 @@ def test_signing_out_says_whether_the_company_was_told(client: TestClient, fake,
 
 @pytest.mark.parametrize(
     "values",
-    [{"chatgpt.consent": {"background": True}}, {"plans.program": {"id": "claude", "background": True}}],
+    [{"chatgpt.consent": {"background": True}}, {"plans.program": {"id": "claude"}}],
 )
-def test_neither_consent_can_be_set_through_settings(client: TestClient, values):
+def test_a_plan_cannot_be_signed_in_through_settings(client: TestClient, values):
     assert client.put("/api/settings", json={"values": values}).status_code == 422
     assert client.get("/api/plans").json()["plan"] is None
+
+
+def test_the_plan_cannot_be_chosen_in_settings_before_signing_in(client: TestClient):
+    answer = client.put("/api/settings", json={"values": {"curator.provider": "plan"}})
+
+    assert (answer.status_code, answer.json()["detail"]) == (
+        422,
+        "Sign in to an AI plan first, under Settings, Connections.",
+    )
+
+
+def test_choosing_another_ai_keeps_the_plan_and_signing_out_of_the_plan_in_use_leaves_none(client: TestClient, fake):
+    _connect(client, fake)
+
+    assert client.put("/api/settings", json={"values": {"curator.provider": "openai"}}).status_code == 200
+    assert client.get("/api/plans").json()["plan"]["in_use"] is False
+    assert client.put("/api/settings", json={"values": {"curator.provider": "plan"}}).status_code == 200
+
+    client.post("/api/plans/current/sign-out")
+
+    assert client.get("/api/settings").json()["curator.provider"] == "none"

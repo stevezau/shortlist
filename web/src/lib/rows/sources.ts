@@ -90,6 +90,11 @@ export function hasCurator(settings: Settings): boolean {
   return !["", "none"].includes(settingString(settings, "curator.provider"));
 }
 
+/** Whether the AI in use is the owner's signed-in plan. */
+export function usesPlan(settings: Settings): boolean {
+  return settingString(settings, "curator.provider") === "plan";
+}
+
 /** Whether a Trakt API key is on file (needed by the Trakt source). */
 export function hasTrakt(settings: Settings): boolean {
   return Boolean(settingString(settings, "trakt.client_id"));

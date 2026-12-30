@@ -109,8 +109,6 @@ describe("Ask Shortlist", () => {
     ["chatgpt", "OpenAI"],
     ["claude", "Anthropic"],
     ["copilot", "GitHub"],
-    ["grok", "xAI"],
-    ["google", "Google"],
   ])("names who gets the questions on a %s plan", async (plan, company) => {
     getAsk.mockResolvedValue({ available: true, provider: `plan:${plan}` });
     renderShell();

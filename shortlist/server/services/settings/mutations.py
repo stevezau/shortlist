@@ -20,6 +20,7 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, providers
+from shortlist.server.services.plans.plan import chosen_id
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import language as row_language
 from shortlist.server.services.rows import poster_service, title_clashes
@@ -31,7 +32,7 @@ from shortlist.server.services.settings.validation import (
 )
 from shortlist.server.services.setup.plex_reachability import describe_address
 from shortlist.server.services.themes import season_changes
-from shortlist.server.settings_store import DEFAULTS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, PLAN_PROVIDER, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,9 @@ def plan_settings_in_session(
         not store.get("email.enabled") or any(proposed(key) != store.get(key) for key in _EMAIL_CONTENT)
     ):
         _require_email_setup(proposed, store)
+
+    if normalized.get("curator.provider") == PLAN_PROVIDER and not chosen_id(store):
+        raise HTTPException(status_code=422, detail="Sign in to an AI plan first, under Settings, Connections.")
 
     default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
     old_name = str(store.get("row.name_template") or "")

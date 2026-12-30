@@ -12,6 +12,7 @@ import { renderRowEditor } from "@/test/support/render-row-editor";
 import { saveRow } from "@/test/support/save-row";
 
 const api = vi.hoisted(() => ({
+  getSettings: vi.fn(),
   createCollection: vi.fn(),
   updateCollection: vi.fn(),
   getAgentStatus: vi.fn(),
@@ -32,7 +33,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       ...api,
-      getSettings: () => Promise.resolve({ "llm_web.search_provider": "exa" }),
       listCollections: () => Promise.resolve([]),
       getLibraries: () => Promise.resolve([]),
       getSeasons: () => Promise.resolve([]),
@@ -124,6 +124,7 @@ beforeEach(() => {
   api.getAgentRun.mockResolvedValue(run());
   api.createCollection.mockImplementation((body) => Promise.resolve(fullCollection(body)));
   api.updateCollection.mockImplementation((_id, body) => Promise.resolve(fullCollection(body)));
+  api.getSettings.mockResolvedValue({ "llm_web.search_provider": "exa" });
 });
 
 afterEach(cleanup);
@@ -243,15 +244,14 @@ describe("RowEditor: an AI agent row", () => {
 });
 
 describe("RowEditor: trying an agent row", () => {
-  it.each([
-    ["everyone", "It uses your AI plan."],
-    ["person", "It uses your AI provider, which may cost money."],
-  ] as const)("with both an API key and an AI plan, a list for %s says which a try uses", async (scope, words) => {
-    api.getAgentStatus.mockResolvedValue({ ...STATUS, ai_ready: true, plan_ready: true });
+  it.each(["everyone", "person"] as const)("with a plan in use, a list for %s can be tried on it", async (scope) => {
+    api.getSettings.mockResolvedValue({ "curator.provider": "plan" });
     open(SAVED({ agent_scope: scope }));
 
     const panel = await screen.findByRole("region", { name: "Try it" });
-    expect(await within(panel).findByText(`Nothing is written to Plex. ${words}`)).toBeInTheDocument();
+    expect(await within(panel).findByText("Nothing is written to Plex. It uses your AI plan.")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Try it" })).toBeEnabled();
+    expect(screen.queryByText(/needs an API key/)).not.toBeInTheDocument();
   });
 
   it("sends the form's own size and limits, then shows the list and what was looked up", async () => {

@@ -25,8 +25,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof ApiModule>()), api }));
 
 const PLAN = {
-  ai_ready: false,
-  plan_ready: true,
+  ai_ready: true,
   web_search_available: false,
   trending_available: true,
   library_indexed: true,
@@ -82,13 +81,14 @@ describe("Choose your rows, with an AI connected", () => {
   });
 
   it("says that it uses the AI plan", async () => {
+    api.getSettings.mockResolvedValue({ "curator.provider": "plan" });
     open();
     expect(await ideas()).toHaveTextContent("It uses your AI plan.");
     expect(await ideas()).not.toHaveTextContent("tokens");
   });
 
   it("warns that an API key pays by the token", async () => {
-    api.getAgentStatus.mockResolvedValue({ ...PLAN, ai_ready: true, plan_ready: false });
+    api.getSettings.mockResolvedValue({ "curator.provider": "anthropic" });
     open();
     expect(await ideas()).toHaveTextContent("which may cost money. One search uses about 100,000 tokens.");
   });
@@ -176,7 +176,7 @@ describe("Choose your rows, with an AI connected", () => {
 
 describe("Choose your rows, without an AI", () => {
   it("asks the two questions and says what connecting one adds", async () => {
-    api.getAgentStatus.mockResolvedValue({ ...PLAN, plan_ready: false });
+    api.getAgentStatus.mockResolvedValue({ ...PLAN, ai_ready: false });
     open();
     expect(await screen.findByRole("link", { name: "Connect an AI" })).toHaveAttribute(
       "href",

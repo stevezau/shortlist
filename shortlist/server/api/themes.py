@@ -15,13 +15,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType
 from shortlist.server.api.offload import off_loop
-from shortlist.server.auth import ViaApiToken, require_owner
-from shortlist.server.db.models import Collection, Theme, ThemeHistory
+from shortlist.server.auth import require_owner
+from shortlist.server.db.models import Collection, Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.plans.plan import connected, plan_use
+from shortlist.server.services.plans.plan import ai_ready
 from shortlist.server.services.themes import theme_store
 from shortlist.server.services.themes.library_index import library_index
 from shortlist.server.services.themes.theme_author import (
@@ -46,7 +45,6 @@ from shortlist.server.services.themes.theme_models import (
 )
 from shortlist.server.services.themes.theme_rotation import authoring_tools
 from shortlist.server.services.themes.theme_store import PAUSED, pick_titles, spec_from_row
-from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])
 
@@ -128,8 +126,6 @@ class PreviewOut(PassthroughModel):
 
 class CapabilitiesOut(PassthroughModel):
     ai: bool
-    #: An AI plan is signed in. It writes lists for everyone only.
-    plan: bool
 
 
 class PromptsOut(PassthroughModel):
@@ -139,11 +135,8 @@ class PromptsOut(PassthroughModel):
 
 @router.get("/capabilities", response_model=CapabilitiesOut)
 def capabilities(request: Request) -> dict:
-    """Whether an AI provider is set, so the editor can hide the half that needs one."""
-    state = request.app.state
-    with state.sessions() as session:
-        provider = _provider(SettingsStore(session, state.secrets))
-    return {"ai": provider_configured(provider), "plan": connected(state)}
+    """Whether there is an AI to ask, so the editor can hide the half that needs one."""
+    return {"ai": ai_ready(request.app.state)}
 
 
 @router.get("/prompts", response_model=PromptsOut)
@@ -153,7 +146,7 @@ def prompts() -> dict:
 
 
 @router.post("/preview", response_model=PreviewOut)
-async def preview_theme(body: PreviewIn, request: Request, by_token: ViaApiToken) -> dict:
+async def preview_theme(body: PreviewIn, request: Request) -> dict:
     """Write or refine a theme from a brief with one AI call, without saving anything.
 
     409 while the row's AI is paused, 422 without an AI provider (neither makes a call).
@@ -176,11 +169,9 @@ async def preview_theme(body: PreviewIn, request: Request, by_token: ViaApiToken
                 raise HTTPException(status_code=422, detail="Say what to change about the list.")
         elif not body.brief.strip():
             raise HTTPException(status_code=422, detail="Describe the row first.")
-        scope = "person" if _for_one_person(session, body) else "everyone"
-        use = plan_use(scope, "try", by_api_token=by_token)
 
     def write() -> tuple:
-        tools = authoring_tools(state, use)
+        tools = authoring_tools(state)
         if tools.unavailable:
             raise HTTPException(status_code=tools.status, detail=tools.unavailable)
         index = library_index(tools.plex, state.sessions, media=body.media, library_keys=library_keys)
@@ -247,10 +238,6 @@ def get_theme(theme_id: int, request: Request) -> dict:
         return row_view(_stored(session, theme_id))
 
 
-def _provider(store: SettingsStore) -> str:
-    return str(store.get("curator.provider") or "").strip().lower()
-
-
 def _stored(session: Session, theme_id: int) -> Theme:
     row = session.get(Theme, theme_id)
     if row is None:
@@ -263,14 +250,6 @@ def _unsaved_row(session: Session, draft: ThemeIn) -> Theme:
     row = Theme(slug=theme_store.unique_slug(session, draft.name))
     theme_store.write_theme(row, ThemeSaveIn(draft=draft))
     return row
-
-
-def _for_one_person(session: Session, body: PreviewIn) -> bool:
-    """Whether a preview works on one person's list, which may never use the owner's AI plan."""
-    row = None if body.collection_id is None else session.get(Collection, body.collection_id)
-    if row is not None and (row.theme_mode == "explore" or row.has_person_themes):
-        return True
-    return body.current_theme_id in theme_store.themes_only_in(session, ThemeHistory.id.is_not(None))
 
 
 def _row_libraries(session: Session, collection_id: int | None) -> list[str]:

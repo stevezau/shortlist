@@ -75,7 +75,7 @@ describe("Get more from Shortlist", () => {
   });
 
   it("ticks off what the server says is done", async () => {
-    settings = { "requests.enabled": true, "email.enabled": true };
+    settings = { "requests.enabled": true, "email.enabled": true, "curator.provider": "plan" };
     api.getPlans.mockResolvedValue({ ...noPlan, plan: { id: "claude", title: "Claude", connected: true } });
     api.listCollections.mockResolvedValue([
       { ...shelfRow, placement_friends: "home", candidate_sources: ["just_finished"] },
@@ -118,6 +118,7 @@ describe("Get more from Shortlist", () => {
   });
 
   it("points to ideas for rows once there is an AI, until they are opened", async () => {
+    settings = { "curator.provider": "plan" };
     api.getPlans.mockResolvedValue({ ...noPlan, plan: { id: "claude", title: "Claude", connected: true } });
     renderWithProviders(<GuideCard />);
     const link = await screen.findByRole("link", { name: "Get ideas" });

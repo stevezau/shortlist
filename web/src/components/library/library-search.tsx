@@ -16,7 +16,7 @@ import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery, searchAsRequest } from "@/lib/library-query";
 import { parseLike, withYear } from "@/lib/library-titles";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
-import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { useAgentStatus } from "@/lib/rows/agent";
 import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
@@ -464,7 +464,7 @@ function LetAiLook() {
   const status = useAgentStatus();
   const [params] = useSearchParams();
   const { state } = useLocation();
-  if (!status.data || aiAccess(status.data) === "none") return null;
+  if (!status.data || !status.data.ai_ready) return null;
   const to = new URLSearchParams(params);
   to.set("tab", "ai");
   to.set("ask", searchAsRequest(params));

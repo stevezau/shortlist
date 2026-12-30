@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The command lines of Codex, Claude Code, Copilot CLI, Grok Build and Antigravity, as far as Shortlist drives them.
+"""The command lines of Codex, Claude Code and Copilot CLI, as far as Shortlist drives them.
 
-One script for all five: which one it is comes from the folder it is run from (``<id>/program/<version>/run``). Like
+One script for all three: which one it is comes from the folder it is run from (``<id>/program/<version>/run``). Like
 the real ones it takes the tool server's address from its own settings, and it refuses to run without the options that
 keep its own tools away.
 
@@ -116,9 +116,6 @@ def login() -> None:
             "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=abc", flush=True
         )
         print("Paste code here if prompted > ", flush=True)
-    elif PROGRAM == "google":
-        print("Visit this address to sign in: https://accounts.google.com/o/oauth2/v2/auth?client_id=x&state=abc")
-        print("Then paste the authorization code: ", flush=True)
     elif PROGRAM == "codex":
         settings = tomllib.loads((HOME / ".codex" / "config.toml").read_text())
         if settings["cli_auth_credentials_store"] != "file":
@@ -126,18 +123,16 @@ def login() -> None:
         print("1. Open this link in your browser\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n")
         print("2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m", flush=True)
         print("   \x1b[94mWXYZ-98765\x1b[0m\n", flush=True)
-    elif PROGRAM == "copilot":
+    else:
         settings = HOME / ".copilot" / "settings.json"
         if not settings.exists() or not json.loads(settings.read_text()).get("storeTokenPlaintext"):
             refuse("there is no password store here, and it was not told to keep the sign-in in a file")
         print("To authenticate, visit https://github.com/login/device and enter code ABCD-1234.", flush=True)
-    else:
-        print("Open https://accounts.x.ai/oauth2/device and confirm this code: WXYZ-9876 ", flush=True)
     if how == "hang":
         time.sleep(60)
     if how == "ends":
         sys.exit(1)
-    if PROGRAM in ("claude", "google"):
+    if PROGRAM == "claude":
         ask_for_code()
     else:
         while not steer().get("approved", True):
@@ -146,7 +141,7 @@ def login() -> None:
     log(kept=True)
     if how == "lingers":  # Has kept the sign-in, and has not said so yet.
         time.sleep(60)
-    said = {"copilot": "Signed in successfully as octo-owner.", "grok": "Logged in as owner@example.com"}
+    said = {"copilot": "Signed in successfully as octo-owner."}
     print(said.get(PROGRAM, "Login successful."), flush=True)
 
 
@@ -174,18 +169,8 @@ def models() -> None:
     if PROGRAM == "codex":
         listed = [("gpt-made-up", "list"), ("codex-hidden", "hide")]
         emit({"models": [{"slug": slug, "visibility": seen, "tool_mode": "code_mode_only"} for slug, seen in listed]})
-    elif PROGRAM == "copilot":
-        print('  `model`: AI model to use.\n    - "gpt-made-up"\n    - "claude-made-up"\n\n  `theme`: colours.')
-    elif PROGRAM == "grok":
-        if not signed_in():
-            print("You are not authenticated.")
-            sys.exit(1)
-        print("You are logged in with grok.com.\n\nAvailable models:\n  * grok-made-up (default)\n  - grok-code")
     else:
-        if not signed_in():
-            print("Not signed in.")
-            sys.exit(1)
-        print("Available models:\n  gemini-made-up\n  claude-made-up\n  gpt-made-up")
+        print('  `model`: AI model to use.\n    - "gpt-made-up"\n    - "claude-made-up"\n\n  `theme`: colours.')
 
 
 # One run.
@@ -214,35 +199,11 @@ def tool_server() -> tuple[str, str, str]:
         servers = settings.get("mcp_servers", {})
         system = Path(settings["model_instructions_file"]).read_text()
         return servers.get("shortlist", {}).get("url", ""), system, sys.stdin.read()
-    if PROGRAM == "copilot":
-        need("--output-format=json", "--available-tools=mcp:*", "--allow-tool=shortlist", "--no-ask-user")
-        need("--disable-builtin-mcps", "--no-custom-instructions", "--no-auto-update")
-        servers = json.loads(Path(value("--additional-mcp-config").removeprefix("@")).read_text())["mcpServers"]
-        url = servers.get("shortlist", {}).get("url", "")
-        return url, "", sys.stdin.read()
-    if PROGRAM == "grok":
-        need("--output-format=streaming-json", "--tools=search_tool,use_tool", "--allow=MCPTool(shortlist__*)")
-        need("--deny=Read(**)", "--no-memory", "--no-subagents", "--no-plan", "--disable-web-search", "--verbatim")
-        config = tomllib.loads((HOME / ".grok" / "config.toml").read_text())
-        if config["cli"]["auto_update"] or config["features"]["telemetry"]:
-            refuse("it would update itself or report home")
-        url = config.get("mcp_servers", {}).get("shortlist", {}).get("url", "")
-        system = Path(value("--system-prompt-file")).read_text()
-        return url, system, Path(value("--prompt-file")).read_text()
-    need("--no-server", "--disable-slash-commands", "--agent=shortlist", "--print=")
-    need("--output-format=stream-json", "--input-format=stream-json")
-    gemini = HOME / ".gemini"
-    agent = (gemini / "config" / "agents" / "shortlist.md").read_text()
-    if not re.search(r"^tools: \[\]$", agent.split("---")[1], re.MULTILINE):
-        refuse("the agent does not leave out its own tools")
-    permissions = json.loads((gemini / "antigravity-cli" / "settings.json").read_text())["permissions"]
-    if not {"command(*)", "read_file(*)"} <= set(permissions["deny"]):
-        refuse("commands and files are not denied")
-    if permissions["allow"] != ["mcp(shortlist/*)"]:
-        refuse("something besides Shortlist's tools is allowed")
-    servers = json.loads((gemini / "config" / "mcp_config.json").read_text())["mcpServers"]
-    message = json.loads(sys.stdin.readline())["message"]["content"]
-    return servers.get("shortlist", {}).get("serverUrl", ""), agent, message
+    need("--output-format=json", "--available-tools=mcp:*", "--allow-tool=shortlist", "--no-ask-user")
+    need("--disable-builtin-mcps", "--no-custom-instructions", "--no-auto-update")
+    servers = json.loads(Path(value("--additional-mcp-config").removeprefix("@")).read_text())["mcpServers"]
+    url = servers.get("shortlist", {}).get("url", "")
+    return url, "", sys.stdin.read()
 
 
 _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -292,12 +253,8 @@ def fail(kind: str) -> None:
     elif PROGRAM == "codex":
         emit({"type": "error", "message": words})
         emit({"type": "turn.failed", "error": {"message": words}})
-    elif PROGRAM == "copilot":
-        emit({"type": "session.error", "data": {"errorType": "query", "message": words}})
-    elif PROGRAM == "grok":
-        emit({"type": "error", "message": words})
     else:
-        emit({"event": "result", "result": {"status": "ERROR", "error": words, "response": ""}})
+        emit({"type": "session.error", "data": {"errorType": "query", "message": words}})
     sys.exit(1)
 
 
@@ -321,16 +278,10 @@ class Replies:
             emit({"type": "item.completed", "item": {"type": "agent_message", "text": said}})
             for name in names:
                 emit({"type": "item.started", "item": {"type": "mcp_tool_call", "server": "shortlist", "tool": name}})
-        elif PROGRAM == "copilot":
+        else:
             requests = [{"name": f"shortlist-{name}"} for name in names]
             data = {"content": said, "toolRequests": requests, "outputTokens": WRITTEN}
             emit({"type": "assistant.message", "data": data})
-        elif PROGRAM == "grok":
-            emit({"type": "text", "data": said})
-            for name in names:
-                emit({"type": "tool_call", "data": {"name": "use_tool", "tool": f"shortlist__{name}"}})
-        else:
-            emit({"event": "tool_call", "tool": "call_mcp_tool"})
         # The real ones report a reply before its tools run.
         time.sleep(0.05)
 
@@ -353,7 +304,7 @@ class Replies:
                 "output_tokens": usage["output_tokens"],
             }
             emit({"type": "turn.completed", "usage": used})
-        elif PROGRAM == "copilot":
+        else:
             emit({"type": "assistant.message", "data": {"content": text, "toolRequests": [], "outputTokens": WRITTEN}})
             used = {
                 "inputTokens": usage["total_tokens"] - usage["output_tokens"],
@@ -361,12 +312,6 @@ class Replies:
             }
             Path(value("--usage-output-file")).write_text(json.dumps({"modelMetrics": {"made-up": {"usage": used}}}))
             emit({"type": "result", "exitCode": 0})
-        elif PROGRAM == "grok":
-            emit({"type": "text", "data": text[:3]})
-            emit({"type": "text", "data": text[3:]})
-            emit({"type": "end", "stopReason": "EndTurn", "usage": usage})
-        else:
-            emit({"event": "result", "result": {"status": "SUCCESS", "response": text, "usage": usage}})
 
 
 def run() -> None:

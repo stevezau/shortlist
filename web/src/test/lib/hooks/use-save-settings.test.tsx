@@ -23,7 +23,7 @@ function setup<T>(hook: () => T, keys: readonly (readonly unknown[])[]) {
 }
 
 const APPS = [queryKeys.arrOptions("radarr"), queryKeys.seerrOptions, queryKeys.requestRowSources("", null)];
-const AI = [queryKeys.themeCapabilities, queryKeys.imageProvider];
+const AI = [queryKeys.themeCapabilities, queryKeys.imageProvider, queryKeys.plans, queryKeys.agentStatus];
 
 describe("useSaveSettings", () => {
   async function saveThenStale(values: Record<string, unknown>) {
@@ -35,16 +35,16 @@ describe("useSaveSettings", () => {
   it.each(["requests.radarr.url", "requests.sonarr.url", "requests.overseerr.apikey"])(
     "re-reads what came through Radarr, Sonarr and Overseerr when %s is saved",
     async (key) => {
-      expect(await saveThenStale({ [key]: "changed" })).toEqual([true, true, true, false, false]);
+      expect(await saveThenStale({ [key]: "changed" })).toEqual([true, true, true, false, false, false, false]);
     },
   );
 
   it("re-reads what the AI provider can do when the provider is saved", async () => {
-    expect(await saveThenStale({ "curator.provider": "openai_compatible" })).toEqual([false, false, false, true, true]);
+    expect(await saveThenStale({ "curator.provider": "openai_compatible" })).toEqual([false, false, false, true, true, true, true]);
   });
 
   it("leaves those reads alone for an ordinary setting", async () => {
-    expect(await saveThenStale({ "requests.min_votes": 10 })).toEqual([false, false, false, false, false]);
+    expect(await saveThenStale({ "requests.min_votes": 10 })).toEqual([false, false, false, false, false, false, false]);
   });
 });
 
