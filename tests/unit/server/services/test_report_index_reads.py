@@ -75,7 +75,7 @@ def _table_reads(session: Session, read) -> list[str]:
     [
         pytest.param(lambda s: report_service.last_delivered(s, ["picked", "popular"]), id="the Rows page"),
         pytest.param(lambda s: report_service.row_effectiveness(s, "picked", now=NOW), id="a row's results"),
-        pytest.param(lambda s: report_service._avg_days_to_watch(s, NOW - timedelta(days=365)), id="days to watch"),
+        pytest.param(lambda s: report_service._median_days_to_watch(s, NOW - timedelta(days=365)), id="days to watch"),
     ],
 )
 def test_no_read_goes_to_the_table(session, read):

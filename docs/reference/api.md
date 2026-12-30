@@ -733,6 +733,7 @@ Saving a different `curator.provider` or server address without a new `curator.a
 - Each `top_titles` entry has `rows`, the names of the rows it was watched from.
 - Each `recent` entry's `watched_at` is that person's latest play of the title. A title is listed when a row was credited with it at any time and the latest play is in the window.
 - `overall.viewing_share` is `{watched, from_rows, rate}`: the share of titles enabled people watched in the window that a row of theirs was showing.
+- `overall.median_days_to_watch` is the middle value of the days from a title joining a person's row to their first watch of it, over titles first watched in the window. A title that left the row and came back counts from its return. Null when there are none.
 - `first_pick` is the oldest pick on record (null when there are none). `watched_prev`, `watchers_prev` and every `*_delta` are null unless the previous period is one Shortlist was installed for its whole length.
 - `requests.watched_after_sent` counts titles watched after they were sent.
 - `requests.old_unwatched` counts titles sent at least 30 days ago that nobody has watched since. It uses the same shifted window as `landing`.
@@ -747,7 +748,7 @@ Shared rows count here too. A title on both a personal and a shared row counts o
 - A shared-row credit needs a play of a title that person could see in the row at the time. Plex's watched flag alone never credits one.
 - Un-watching in Plex withdraws a credit only when Plex's flag was the sole evidence. It is gone on the next sync. Credits backed by observed playback, and those older than 30 days, are kept. Nothing is withdrawn for someone whose read came back empty or couldn't be proven complete (an unreadable library that night leaves their credits untouched).
 - Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play. Only `recent` goes by the latest play.
-- Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `avg_days_to_watch` do not.
+- Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `median_days_to_watch` do not.
 
 Other report endpoints:
 

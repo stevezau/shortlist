@@ -514,6 +514,8 @@ def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state
         ("Sarah", "Heat", "Hidden Gems")
     ]
     assert "shortlist_person_watches" in report["newest_watches_note"]
+    # The figures the dashboard shows, so an answer about "33%" or "2 days" can match the page.
+    assert {"viewing_share", "median_days_to_watch"} <= {k for k, v in report["overall"].items() if v is not None}
 
 
 def test_the_ai_is_told_what_a_search_was_read_as_and_how_many_fit(state):

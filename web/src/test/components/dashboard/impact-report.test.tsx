@@ -112,8 +112,7 @@ const REPORT: EffectivenessReport = {
     finished: 32,
     bounced: 1,
     dropped: 2,
-    avg_days_to_watch: 3.5,
-    avg_days_to_watch_delta: -0.8,
+    median_days_to_watch: 3.5,
     landing: LANDING,
     viewing_share: VIEWING_SHARE,
   },
@@ -210,7 +209,7 @@ describe("ImpactReport", () => {
     renderReport();
 
     expect(await screen.findByTestId("verdict-watched")).toBeTruthy();
-    expect(screen.getByText("People watching")).toBeTruthy();
+    expect(screen.getByText("People watching from rows")).toBeTruthy();
     expect(screen.getByTestId("verdict-reach")).toHaveTextContent("3 of 5");
     // Each requests figure in its OWN slot: the three are distinct in the fixture, and the line names each.
     const requests = screen.getByRole("region", { name: "Requests" });
@@ -269,7 +268,7 @@ describe("ImpactReport", () => {
     // Rows delivered, nothing watched in any window: six half-empty panels would say "nothing" six times.
     getReport.mockResolvedValue({
       ...REPORT,
-      overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
+      overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, median_days_to_watch: null },
       ever_watched: false,
       trend: REPORT.trend.map((bar) => ({ ...bar, watched: 0, finished: 0 })),
       recent: [],
@@ -414,15 +413,38 @@ describe("ImpactReport", () => {
     renderReport();
 
     const delta = await screen.findByText(/30 days before/);
-    expect(delta.textContent).toMatch(/on the 30 days before/);
+    expect(delta.textContent).toBe("+2 watched on the 30 days before");
   });
 
-  it("labels the time to watch as an average", async () => {
-    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, avg_days_to_watch: 28 } });
+  it("says how much of everyone's watching came from rows, and never the number delivered", async () => {
     renderReport();
 
-    await screen.findByTestId("verdict-time");
-    expect(screen.getByText("Average time to watch")).toBeInTheDocument();
+    const card = await screen.findByTestId("verdict");
+    expect(card).toHaveTextContent("15% of all titles watched");
+    expect(card).not.toHaveTextContent(/delivered/);
+  });
+
+  it.each([
+    ["a share too small to round up", { watched: 900, from_rows: 2, rate: 0.002 }, "Under 1% of all titles watched"],
+    ["a share the server's own rounding would push up", { watched: 221, from_rows: 74, rate: 0.335 }, "33% of all titles watched"],
+    ["nothing from rows", { watched: 900, from_rows: 0, rate: 0 }, "0% of all titles watched"],
+  ])("words %s", async (_case, viewing_share, words) => {
+    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, viewing_share } });
+    renderReport();
+
+    const line = await screen.findByText(/of all titles watched/);
+    expect(line.textContent).toBe(words);
+  });
+
+  it("leaves the share out when nobody watched anything", async () => {
+    getReport.mockResolvedValue({
+      ...REPORT,
+      overall: { ...REPORT.overall, viewing_share: { watched: 0, from_rows: 0, rate: null } },
+    });
+    renderReport();
+
+    await screen.findByTestId("verdict-watched");
+    expect(screen.queryByText(/of all titles watched/)).toBeNull();
   });
 
   it("fades the Most watched shelf's edge while it still scrolls", async () => {
@@ -694,7 +716,7 @@ describe("ImpactReport", () => {
   const QUIET: EffectivenessReport = {
     ...REPORT,
     ever_watched: false,
-    overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
+    overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, median_days_to_watch: null },
     requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
     trend: [],
     recent: [],
@@ -1063,6 +1085,17 @@ describe("ImpactReport — recently watched", () => {
 });
 
 describe("ImpactReport — titles shown as titles", () => {
+  it.each([
+    ["7", "Last 7 days, by number of people"],
+    ["all", "All time, by number of people"],
+  ] as const)("says what Most watched covers over %s", async (window, words) => {
+    getReport.mockResolvedValue({ ...REPORT, window });
+    renderReport();
+
+    const panel = (await screen.findByRole("heading", { name: "Most watched from your rows" })).parentElement!;
+    expect(panel).toHaveTextContent(words);
+  });
+
   it("shows Most watched as posters with rank, title and faces", async () => {
     // It was a bare "Ted Lasso · 10 watchers" list: nothing said what a title was, and nothing let
     // you look one up.
@@ -1230,23 +1263,30 @@ describe("ImpactReport — the engagement split", () => {
   it("counts PEOPLE who watched a pick, in four facts on one row", async () => {
     renderReport();
 
-    expect(await screen.findByText("People watching")).toBeTruthy();
+    expect(await screen.findByText("People watching from rows")).toBeTruthy();
     const card = screen.getByTestId("verdict");
     expect(card).toHaveTextContent("Watched from rows");
     expect(card).toHaveTextContent("Finished");
-    expect(card).toHaveTextContent("Average time to watch");
+    expect(card).toHaveTextContent("Typical time to watch");
   });
 
-  it("reads the typical days to watch", async () => {
-    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, avg_days_to_watch: 1.9 } });
+  it.each([
+    [3.3, "3 days"],
+    [1.2, "1 day"],
+    [0.6, "Under 1 day"],
+  ])("reads %s days to watch as %s, counted from joining the row", async (median_days_to_watch, words) => {
+    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, median_days_to_watch } });
     renderReport();
-    expect((await screen.findByTestId("verdict-time")).textContent).toBe("1.9 days");
+
+    expect((await screen.findByTestId("verdict-time")).textContent).toBe(words);
+    expect(screen.getByTestId("verdict")).toHaveTextContent("after joining their row");
   });
 
   it("shows a dash for the time to watch when no pick has been watched", async () => {
-    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, avg_days_to_watch: null } });
+    getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, median_days_to_watch: null } });
     renderReport();
     expect((await screen.findByTestId("verdict-time")).textContent).toBe("\u2014");
+    expect(screen.getByTestId("verdict")).not.toHaveTextContent("after joining their row");
   });
 });
 
@@ -1261,7 +1301,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("shows the remembered report immediately, with Updating… until the fetch lands", async () => {
-    localStorage.setItem("shortlist.report.v2.30", JSON.stringify(REPORT));
+    localStorage.setItem("shortlist.report.v3.30", JSON.stringify(REPORT));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 
@@ -1301,13 +1341,13 @@ describe("ImpactReport — loading and updating", () => {
     await userEvent.click(screen.getByRole("button", { name: "90 days" }));
     await screen.findByText("Updating…");
 
-    expect(localStorage.getItem("shortlist.report.v2.30")).not.toBeNull();
-    expect(localStorage.getItem("shortlist.report.v2.90")).toBeNull();
+    expect(localStorage.getItem("shortlist.report.v3.30")).not.toBeNull();
+    expect(localStorage.getItem("shortlist.report.v3.90")).toBeNull();
   });
 
   it("shows the remembered report for the selected window over the previous window's", async () => {
     const cached90 = { ...REPORT, window: "90" as ReportWindow };
-    localStorage.setItem("shortlist.report.v2.90", JSON.stringify(cached90));
+    localStorage.setItem("shortlist.report.v3.90", JSON.stringify(cached90));
     getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );

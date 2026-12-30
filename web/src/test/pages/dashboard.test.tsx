@@ -571,7 +571,7 @@ describe("the dashboard while the report loads", () => {
   });
 
   it("shows the remembered report at once, then lets the real one replace it", async () => {
-    localStorage.setItem("shortlist.report.v2.30", JSON.stringify(report()));
+    localStorage.setItem("shortlist.report.v3.30", JSON.stringify(report()));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 
@@ -586,7 +586,7 @@ describe("the dashboard while the report loads", () => {
   });
 
   it("drops a cached normal report for the first-run panel once the real report says nothing has run", async () => {
-    localStorage.setItem("shortlist.report.v2.30", JSON.stringify(report()));
+    localStorage.setItem("shortlist.report.v3.30", JSON.stringify(report()));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 
