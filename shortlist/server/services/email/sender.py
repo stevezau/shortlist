@@ -942,26 +942,22 @@ def _message(
     to: str,
     design: Design,
     *,
+    on_template_problem: Callable[[template.TemplateProblem], None],
     stop_for: Person | None = None,
-    on_template_problem: Callable[[template.TemplateProblem], None] | None = None,
 ) -> EmailMessage:
     """One person's message.
 
     Args:
         person: Whose email it is.
+        on_template_problem: Told why the owner's template could not be filled in. The message then has the
+            standard look.
         stop_for: Whose stop link it carries, when it is not theirs: a test to the owner holds the owner's.
-        on_template_problem: Told why the owner's template could not be filled in, and the message has the standard
-            look. None raises the problem instead.
-
-    Raises:
-        template.TemplateProblem: As above, with no ``on_template_problem``.
     """
     stopper = stop_for or person
     link = stop_url(state, cfg.public_url, stopper.account_id) if cfg.public_url else ""
     words = _words(cfg, server, person.name, titles, ready)
-    from_name = sender_name(cfg.from_name, server)
 
-    def own_html(image_src: str) -> str:
+    def own_html(image_src: str) -> str | None:
         try:
             return _own_html(
                 cfg,
@@ -977,18 +973,8 @@ def _message(
                 imdb_href=lambda title: title.imdb_url,
             )
         except template.TemplateProblem as problem:
-            if on_template_problem is None:
-                raise
             on_template_problem(problem)
-        return html_for(
-            words,
-            titles,
-            ready,
-            stop_url=link,
-            design=design,
-            image_src=image_src,
-            image_alt=from_name,
-        )
+            return None
 
     return build_message(
         words,
@@ -996,7 +982,7 @@ def _message(
         ready=ready,
         # One message to every address the owner typed for them: a mail header takes commas between addresses.
         to=", ".join(transport.split_addresses(to)),
-        from_name=from_name,
+        from_name=sender_name(cfg.from_name, server),
         from_address=cfg.from_address,
         stop_url=link,
         design=design,

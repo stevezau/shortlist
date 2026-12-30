@@ -263,7 +263,12 @@ export function EmailSection({ settings }: { settings: Settings }) {
       {(dirty || save.isError) && (
         <div className="sticky bottom-0 z-10 space-y-2 border-t bg-background py-3">
           {save.isError && (
-            <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} retryDisabled={blocked} />
+            <MutationAlert
+              error={named(save.error)}
+              fallback="Couldn’t save. Nothing changed."
+              onRetry={submit}
+              retryDisabled={blocked}
+            />
           )}
           {dirty && (
             <div className="flex flex-wrap items-center justify-end gap-2">

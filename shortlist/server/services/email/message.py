@@ -1098,7 +1098,7 @@ def build_message(
     from_address: str,
     stop_url: str = "",
     design: Design | None = None,
-    html_part: Callable[[str], str] | None = None,
+    html_part: Callable[[str], str | None] | None = None,
 ) -> EmailMessage:
     """One message with a plain-text part and an HTML part. ``from_address`` is a single address. ``to`` is one too,
     or several the caller has checked, with commas between.
@@ -1107,8 +1107,8 @@ def build_message(
     the emails, "" when there is none. ``design`` is how it looks, None for the light style. Its
     image travels inside the message, so no mail app has to fetch it from this server.
 
-    ``html_part`` draws the HTML in place of `html_for`, given where the image is read from ("" for none). The
-    plain-text part and the headers are the same either way.
+    ``html_part`` draws the HTML in place of `html_for`, given where the image is read from ("" for none), or
+    answers None to leave it to `html_for`. The plain-text part and the headers are the same either way.
     """
     message = EmailMessage(policy=_MailPolicy())
     message["Subject"] = _line(words.subject)
@@ -1128,9 +1128,8 @@ def build_message(
     linked = design.image_url if image and design else ""
     picture = make_msgid(domain=domain) if image and not linked else ""
     cid = f"cid:{picture[1:-1]}" if picture else ""
-    if html_part:
-        page = html_part(linked or cid)
-    else:
+    page = html_part(linked or cid) if html_part else None
+    if page is None:
         page = html_for(
             words,
             titles,

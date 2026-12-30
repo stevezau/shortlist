@@ -112,8 +112,12 @@ TITLE_VALUES: tuple[Value, ...] = (
     Value("button", "The words of the button."),
 )
 #: The values that are HTML already, and the box of `message.Words` each is drawn from.
-BOXES = {"message": "note", "opening": "intro", "ready_text": "ready_text", "ask_text": "ask_text"} | {
-    "closing": "closing"
+BOXES = {
+    "message": "note",
+    "opening": "intro",
+    "ready_text": "ready_text",
+    "ask_text": "ask_text",
+    "closing": "closing",
 }
 #: Passed to `render` with the values, and never a name a template can use.
 _INBOX_LINE = "_inbox_line"

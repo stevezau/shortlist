@@ -9,6 +9,7 @@ import {
 } from "vitest";
 
 import { api, ApiError, streamRename } from "@/lib/api";
+import type { EmailDraft } from "@/lib/types";
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -363,5 +364,21 @@ describe("api — a reverse proxy's own error page", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect([url, init.method]).toEqual(["/api/email/preview", "POST"]);
     expect(JSON.parse(init.body as string)).toEqual({ user_id: 3, ...draft });
+  });
+
+  it("sends a test of the draft and asks for a change to a template", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({})));
+    await api.sendEmailDraft(3, { template_mode: "own", template: "<p>Hi</p>" } as EmailDraft);
+    await api.askEmailTemplate({ template: "<p>Hi</p>", change: "Blue headings" });
+
+    const sent = (fetchMock.mock.calls as [string, RequestInit][]).map(([url, init]) => [
+      init.method,
+      url,
+      JSON.parse(init.body as string) as unknown,
+    ]);
+    expect(sent).toEqual([
+      ["POST", "/api/email/test", { user_id: 3, template_mode: "own", template: "<p>Hi</p>" }],
+      ["POST", "/api/email/template/ask", { template: "<p>Hi</p>", change: "Blue headings" }],
+    ]);
   });
 });

@@ -10,11 +10,11 @@ import type { usePreview } from "@/components/settings/use-email-preview";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { problemText } from "@/lib/template-problem";
 import { nextRowRun } from "@/lib/dashboard-status";
 import { queryKeys, useRecentRuns, useSchedule, useSendEmailDraft, useStartRun } from "@/lib/queries";
 import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus } from "@/lib/types";
+import { problemText } from "@/lib/template-problem";
 import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
 
