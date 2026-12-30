@@ -11,7 +11,6 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.engine.models import MediaType
 from shortlist.server.api import setup as setup_api
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import (
@@ -27,8 +26,8 @@ from shortlist.server.db.models import (
     WatchedTitle,
 )
 from shortlist.server.services.setup import server_replace
-from shortlist.server.services.trailers import check as trailer_check
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
 from tests.integration.conftest import OWNER_ID, store_plex_token
 
 OLD_URL = "http://pms:32400"
@@ -240,29 +239,24 @@ class TestRefusals:
 
 
 class TestTrailersAndAfterwards:
-    @pytest.mark.parametrize("accepted", [True, False], ids=["accepted", "not accepted"])
-    def test_the_new_trailer_library_is_checked_when_folders_are_set(
-        self, client: TestClient, plex: NewServer, monkeypatch, accepted
-    ):
-        checked = []
-
-        def check_media(plex_client, media, folders, **kwargs):
-            checked.append((media, folders.local, folders.plex))
-            return trailer_check.Result(ok=accepted, section_key="9")
-
-        monkeypatch.setattr(server_replace.trailer_check, "check_media", check_media)
+    def test_row_in_plex_is_turned_off_and_its_row_is_named_first(self, client: TestClient, plex: NewServer):
         with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("trailers.movie_path", "/local")
-            store.set("trailers.movie_plex_path", "/plex")
-            session.add(TrailerFile(tmdb_id=1, media="movie", section_key="4", folder="f", state="ready"))
+            session.add(Collection(slug="ask", name="Ask", trailer_row=True))
+            SettingsStore(session, client.app.state.secrets).set(
+                TRAILERS_STATE_KEY,
+                {"on": True, "folder": {"local": "/local", "plex": "/plex"}, "libraries": {"movie": "1"}},
+            )
             session.commit()
 
-        missing = _replace(client, dry_run=True).json()["libraries_missing"]
+        preview = _replace(client, dry_run=True).json()
+        assert "Ask" in preview["rows_switched_off"]
+        assert preview["libraries_missing"] == ["4K Movies"]  # no clip library is asked for
 
-        assert checked == [(MediaType.MOVIE, "/local", "/plex")]
-        assert ("Clip library for films" in missing) is not accepted
-        assert "Clip library for shows" not in missing
+        assert _replace(client).status_code == 200
+
+        with client.app.state.sessions() as session:
+            assert trailer_state.setup_of(session).on is False
+            assert session.query(Collection).filter_by(slug="ask").one().enabled is False
 
     def test_nothing_of_the_old_server_is_left_in_this_process(self, client: TestClient, plex: NewServer, monkeypatch):
         done: list[str] = []

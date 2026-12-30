@@ -12,34 +12,24 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import Collection, Event, Job, TrailerFile, User, WatchedTitle
-from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import jobs
-from shortlist.server.services.trailers import files, played
+from shortlist.server.services.trailers import played
 from shortlist.server.services.watching.stream import WatchStream, _Live
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeMovie
-from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
 from tests.integration.engine.engine_vs_fake_support import clients
-from tests.integration.engine.engine_vs_fake_support import fakes as fakes
-from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW, TV, build_app
+from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW, TV
 
 REAL_FILM, REAL_SHOW = 700001, 700002
 ORDINARY = 700003
 
 
 @pytest.fixture
-def app(tmp_path, fakes):
-    state, pms_url, _ = fakes
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        built = build_app(tmp_path, engine, state, pms_url)
-        for root in (built.films, built.tv):
-            assert files.set_up(str(root)) == ""
-        built.prepare()
-        for tmdb_id, kind in ((FILM, "movie"), (SHOW, "show")):
-            state.item(_clip(built, tmdb_id).rating_key).guid = f"plex://{kind}/{tmdb_id}"
-        yield built
+def app(app):
+    app.prepare()
+    for tmdb_id, kind in ((FILM, "movie"), (SHOW, "show")):
+        app.server.item(_clip(app, tmdb_id).rating_key).guid = f"plex://{kind}/{tmdb_id}"
+    return app
 
 
 def _clip(app, tmdb_id: int) -> TrailerFile:
@@ -209,7 +199,7 @@ def test_the_daily_pass_resets_the_plays_the_listener_missed(app):
     assert sorted(audit["account_id"] for audit in _audits(app)) == sorted([account, other])
 
 
-def test_a_trailer_library_deleted_in_plex_does_not_stop_the_other_ones_plays(app):
+def test_a_library_deleted_in_plex_does_not_stop_the_other_ones_plays(app):
     (_, account), *_ = _people(app)
     clip = _clip(app, FILM).rating_key
     app.server.play(account, clip)
@@ -296,12 +286,12 @@ def test_a_show_counts_as_played_by_its_own_row_after_its_episode_is_unscrobbled
     plex, _ = clients(app.server, app.pms_url)
     theirs = plex.as_account(f"server-{account}")
     show = _clip(app, SHOW).rating_key
-    assert theirs.plays_in(TV, MediaType.SHOW) == {}
+    assert theirs.clip_items([show])[show].plays == 0
 
     app.server.play(account, _episode(app))
     app.server.unscrobble(account, _episode(app))
 
-    assert theirs.plays_in(TV, MediaType.SHOW)[show][0] == 1
+    assert theirs.clip_items([show])[show].plays == 1
     theirs.close()
     plex.close()
 
@@ -439,18 +429,29 @@ def test_a_play_logged_in_another_library_is_not_the_clips(app, monkeypatch):
     assert app.server.leaf_view(account, clip) == (1, 0)
 
 
-def test_a_real_copy_put_in_the_trailer_library_is_left_alone(app):
+def test_a_real_film_put_in_the_clips_item_is_left_alone_before_the_libraries_are_read_again(app, monkeypatch):
     (_, account), *_ = _people(app)
     clip = _clip(app, FILM).rating_key
-    film = FakeMovie(REAL_FILM, "Far Away", 2024, 1_800_000_000, FILM, 7.0, guid=f"plex://movie/{FILM}")
-    film.file = "/data/trailers/films/Far Away (2024)/Far Away (2024).mkv"
-    app.server.add_item(int(FILMS), film)
     app.server.play(account, clip)
     _close(app, account, clip)
+    app.server.item(clip).more_files.append("/plexmedia/Movies/Far Away (2024)/Far Away (2024).mkv")
+    monkeypatch.setattr(played, "owned_titles", lambda *_a, **_k: set())
 
     _run_jobs(app)
 
     assert app.server.leaf_view(account, clip) == (1, 0)
+    assert _audits(app) == []
+
+
+def test_turning_the_row_off_resets_the_plays_before_the_clips_go(app):
+    (_, account), *_ = _people(app)
+    app.server.play(account, _clip(app, FILM).rating_key)
+
+    app.turn_off()
+    app.prepare()
+
+    assert [audit["account_id"] for audit in _audits(app)] == [account]
+    assert app.clips() == []
 
 
 def test_nothing_is_written_while_shortlist_is_paused(app):

@@ -585,6 +585,16 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it.each([
+    ["trailers.turn_on", { libraries: { movie: "Movies", show: "TV Shows" } }, "Row in Plex", "", "On, in Movies and TV Shows"],
+    ["trailers.turn_off", {}, "Row in Plex", "", "Turned off"],
+    ["trailers.folder", { added: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder added: `/m/films`"],
+    ["trailers.folder", { removed: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder removed: `/m/films`"],
+    ["trailers.release", { title: "Heat", dry_run: false }, "Heat", "Clip", "The real title has arrived, so the clip’s details were cleared from it"],
+  ])("describes %s %j", (scope, message, who, what, change) => {
+    expect(describeChange(event(scope, message))).toEqual({ who, what, change });
+  });
+
+  it.each([
     [false, "Clip marked unwatched"],
     [true, "Clip would be marked unwatched"],
   ])("names the person and the title when a played trailer is reset (dry run %s)", (dry_run, change) => {

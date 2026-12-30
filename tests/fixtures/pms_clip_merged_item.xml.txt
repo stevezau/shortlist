@@ -1,0 +1,43 @@
+<MediaContainer size="2" allowSync="1" identifier="com.plexapp.plugins.library" librarySectionID="7" librarySectionTitle="Films 4K" librarySectionUUID="0">
+<Video ratingKey="331" key="/library/metadata/331" guid="plex://movie/5d77683b151a60001f24f132" slug="up-2009" studio="Pixar" type="movie" title="Up" titleSort="zzz Up" librarySectionTitle="Films 4K" librarySectionID="7" librarySectionKey="/library/sections/7" contentRating="PG" contentRatingAge="6" summary="" year="2009" tagline="" thumb="/library/metadata/331/thumb/1798665050" art="/library/metadata/331/art/1798665050" duration="8000" originallyAvailableAt="1900-01-01" addedAt="946684800" updatedAt="1798665050" audienceRatingImage="rottentomatoes://image.rating.upright" hasPremiumExtras="1" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="754" duration="8000" bitrate="34" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="high">
+<Part id="754" key="/library/parts/754/1798664819/file.mp4" duration="8000" file="/data/.shortlist-clips/films/Up (2009) {tmdb-14160} {edition-Trailer}/Up (2009) {tmdb-14160} {edition-Trailer}.mp4" size="33715" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="high">
+</Part>
+</Media>
+<Media id="821" duration="1000" bitrate="12" width="64" height="36" aspectRatio="1.78" videoCodec="h264" videoResolution="sd" container="mp4" optimizedForStreaming="1" has64bitOffsets="0" videoProfile="constrained baseline">
+<Part id="821" key="/library/parts/821/1798665049/file.mp4" duration="1000" file="/data/Movies2/Up (2009)/Up (2009).mp4" size="1534" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="constrained baseline">
+</Part>
+</Media>
+<Guid id="imdb://tt1049413" />
+<Guid id="tmdb://14160" />
+<Guid id="tvdb://315" />
+<Label id="918" filter="label=918" tag="Trailer-placeholder" />
+<CommonSenseMedia id="88" oneLiner="Pixar's stunning adventure is an upper for everyone.">
+<AgeRating type="official" rating="5" age="6" />
+</CommonSenseMedia>
+<Field locked="1" name="titleSort" />
+<Field locked="1" name="rating" />
+<Field locked="1" name="originallyAvailableAt" />
+<Field locked="1" name="year" />
+<Field locked="1" name="label" />
+<Field locked="1" name="audienceRating" />
+<Field locked="1" name="addedAt" />
+</Video>
+<Directory ratingKey="323" key="/library/metadata/323/children" guid="plex://show/5d9c09123c3f87001f35b9ca" slug="andor" studio="Lucasfilm Ltd." type="show" title="Andor" titleSort="zzz Andor" librarySectionTitle="TV Shows" librarySectionID="2" librarySectionKey="/library/sections/2" contentRating="TV-14" contentRatingAge="13" summary="" index="1" viewCount="2" lastViewedAt="1798665080" year="2022" tagline="" thumb="/library/metadata/323/thumb/1798664806" art="/library/metadata/323/art/1798664806" theme="/library/metadata/323/theme/1798664806" duration="3600000" originallyAvailableAt="1900-01-01" leafCount="1" viewedLeafCount="1" childCount="1" seasonCount="0" addedAt="946684800" updatedAt="1798664806" audienceRatingImage="themoviedb://image.rating" hasPremiumExtras="1" hasPremiumPrimaryExtra="1" primaryExtraKey="/library/metadata/326">
+<Guid id="imdb://tt9253284" />
+<Guid id="tmdb://83867" />
+<Guid id="tvdb://393189" />
+<Label id="918" filter="label=918" tag="Trailer-placeholder" />
+<CommonSenseMedia id="88" oneLiner="More mature Rogue One prequel has violence, intrigue.">
+<AgeRating type="official" rating="4" age="13" />
+</CommonSenseMedia>
+<Field locked="1" name="titleSort" />
+<Field locked="1" name="rating" />
+<Field locked="1" name="originallyAvailableAt" />
+<Field locked="1" name="year" />
+<Field locked="1" name="label" />
+<Field locked="1" name="audienceRating" />
+<Field locked="1" name="addedAt" />
+<Location path="/data/.shortlist-clips/tv/Andor (2022) {tmdb-83867}" />
+</Directory>
+</MediaContainer>

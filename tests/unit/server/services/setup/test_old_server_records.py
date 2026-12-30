@@ -376,29 +376,42 @@ class TestLibrariesInTheConfiguration:
 
 
 class TestTrailersAndJobs:
-    def test_clips_on_disk_are_matched_again_in_the_accepted_library(self, session: Session):
-        for tmdb_id, media, state in ((1, "movie", "ready"), (2, "show", "ready"), (3, "movie", "gone")):
+    def test_row_in_plex_is_turned_off_and_its_clips_forget_the_old_server(self, session: Session):
+        for tmdb_id, media, state in ((1, "movie", "ready"), (2, "show", "new"), (3, "movie", "gone")):
             session.add(
                 TrailerFile(tmdb_id=tmdb_id, media=media, section_key="4", folder="f", rating_key=101, state=state)
             )
+        session.add(Collection(slug="ask", name="Ask", trailer_row=True))
+        session.add(Collection(slug="plain", name="Plain"))
+        folder = {"local": "/media/.shortlist-clips", "plex": "/data/.shortlist-clips"}
         SettingsStore(session).set_in_transaction(
-            TRAILERS_STATE_KEY, {"libraries": {"movie": "4"}, "leaving": ["5"], "folders": {"4": ["/x"]}, "other": 1}
+            TRAILERS_STATE_KEY, {"on": True, "folder": folder, "libraries": {"movie": "4"}, "waiting": 2, "other": 1}
         )
 
-        _retire(session, trailer_libraries={"movie": "9"})
+        _retire(session)
 
         clips = session.query(TrailerFile).order_by(TrailerFile.tmdb_id).all()
         assert [(c.rating_key, c.state, c.section_key) for c in clips] == [
-            (None, "new", "9"),
+            (None, "ready", ""),
             (None, "new", ""),
-            (None, "gone", "9"),
+            (None, "gone", ""),
         ]
+        # The folder stays on record: the next pass deletes it.
         assert SettingsStore(session).get(TRAILERS_STATE_KEY) == {
-            "libraries": {"movie": "9"},
-            "leaving": [],
-            "folders": {},
+            "on": False,
+            "folder": folder,
+            "libraries": {},
+            "waiting": 0,
             "other": 1,
         }
+        assert {row.slug: row.enabled for row in session.query(Collection)} == {"ask": False, "plain": True}
+
+    def test_a_row_of_clips_is_listed_as_going_off_though_its_libraries_are_all_there(self, session: Session):
+        session.add(Collection(slug="ask", name="Ask", trailer_row=True, library_keys=[]))
+        session.add(Collection(slug="plain", name="Plain", library_keys=["1"]))
+        session.flush()
+
+        assert rows_switched_off(session, SWAPPED) == ["Ask"]
 
     def test_only_queued_jobs_that_name_the_old_server_are_cancelled(self, session: Session):
         for kind, status in (

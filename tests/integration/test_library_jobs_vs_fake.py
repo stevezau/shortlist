@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from plexapi.library import LibrarySection
 
-from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.library.embedder import EmbedderError
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig
@@ -264,7 +263,7 @@ def test_an_update_interrupted_by_a_restart_runs_again(server):
 
 
 def test_the_fake_answers_id_like_plex_does(server):
-    films = next(section for section in content_sections(server.plex.sections()) if section.type == "movie")
+    films = next(section for section in server.plex.sections() if section.type == "movie")
 
     found = server.plex.library_items(films, [102, 101, 301, 99999])
 

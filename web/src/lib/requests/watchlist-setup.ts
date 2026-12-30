@@ -1,4 +1,4 @@
-import type { Settings } from "@/lib/types";
+import type { Settings, TrailerStatus } from "@/lib/types";
 
 /** `to` is where to switch it on; without one it is on the same page. */
 export interface SetupStep {
@@ -35,8 +35,7 @@ export function emailSetup(
   return findMissingSetup(settings) ?? (email.overseerrUrl.trim() ? null : { text: "Enter the web address of Overseerr below." });
 }
 
-/** The next thing a trailer row needs before it can show anything, or null: as above, then somewhere to put its clips. */
-export function trailerSetup(settings: Settings | undefined): Required<SetupStep> | null {
-  const folder = ["trailers.movie_path", "trailers.show_path"].some((key) => String(settings?.[key] ?? "") !== "");
-  return watchlistSetup(settings) ?? (folder ? null : { text: "Set up the clip folders first", to: "/settings/requests#trailers" });
+/** What a trailer row needs before it can show anything, or null. Turning Row in Plex on switches on the rest. */
+export function trailerSetup(status: Pick<TrailerStatus, "on"> | undefined): Required<SetupStep> | null {
+  return status?.on === false ? { text: "Turn on Row in Plex first", to: "/settings/requests#trailers" } : null;
 }

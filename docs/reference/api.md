@@ -644,17 +644,21 @@ POST /api/email/stop?t=<token>
 
 ## Row in Plex
 
-The settings are `trailers.*` keys, saved with `PUT /api/settings`.
+The clip's words are `trailers.*` keys, saved with `PUT /api/settings`.
 
 ```text
 GET  /api/trailers
+GET  /api/trailers/setup?folder=
+POST /api/trailers/on
+POST /api/trailers/off
 GET  /api/trailers/clip.png?heading=&line=
-POST /api/trailers/check
 ```
 
-- `GET /api/trailers` -> `{rows, films, shows, missing_on_file, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
+- `POST /api/trailers/on` with `{film_library, show_library, folder}` turns the row on, or changes its libraries. A null library leaves that kind out. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
+- `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.
-- `POST /api/trailers/check` -> `{checks: [{media, ok, steps: [{label, ok, message}], notes}], safe_mode}`. It writes nothing to Plex, and marks an empty folder as a clip folder.
 
 ## Events and notifications
 

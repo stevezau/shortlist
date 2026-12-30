@@ -1,0 +1,10 @@
+<MediaContainer size="1" totalSize="1" offset="0" allowSync="1" art="/:/resources/movie-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="7" librarySectionTitle="Films 4K" librarySectionUUID="0" thumb="/:/resources/movie.png" title1="Films 4K" title2="All Films 4K" viewGroup="movie" viewMode="65592">
+<Video ratingKey="331" key="/library/metadata/331" guid="plex://movie/5d77683b151a60001f24f132" slug="up-2009" studio="Pixar" type="movie" title="Up" titleSort="zzz Up" contentRating="PG" contentRatingAge="6" summary="" year="2009" tagline="" thumb="/library/metadata/331/thumb/1798665050" art="/library/metadata/331/art/1798665050" duration="8000" originallyAvailableAt="1900-01-01" addedAt="946684800" updatedAt="1798665050" audienceRatingImage="rottentomatoes://image.rating.upright" hasPremiumExtras="1" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="754" duration="8000" bitrate="34" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="high">
+<Part id="754" key="/library/parts/754/1798664819/file.mp4" duration="8000" file="/data/.shortlist-clips/films/Up (2009) {tmdb-14160} {edition-Trailer}/Up (2009) {tmdb-14160} {edition-Trailer}.mp4" size="33715" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="high" />
+</Media>
+<Guid id="imdb://tt1049413" />
+<Guid id="tmdb://14160" />
+<Guid id="tvdb://315" />
+</Video>
+</MediaContainer>

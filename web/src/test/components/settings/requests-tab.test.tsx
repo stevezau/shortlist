@@ -38,7 +38,7 @@ const menu = () => within(screen.getByRole("navigation", { name: "Requests pages
 const heading = (name: string) => screen.queryByRole("heading", { level: 2, name });
 
 beforeEach(() => {
-  getTrailerStatus.mockReset().mockResolvedValue({ rows: 0 });
+  getTrailerStatus.mockReset().mockResolvedValue({ on: false });
   putSettings.mockReset().mockImplementation((values: Settings) => Promise.resolve(values));
 });
 afterEach(() => localStorage.clear());
@@ -155,14 +155,14 @@ describe("Settings, Requests", () => {
     expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent(/^Row in Plex$/);
   });
 
-  it("says Row in Plex is on once a Titles to ask for row is enabled", async () => {
-    getTrailerStatus.mockResolvedValue({ rows: 1 });
+  it("says Row in Plex is on once it is turned on", async () => {
+    getTrailerStatus.mockResolvedValue({ on: true });
     show({}, "/settings/requests#requests");
     await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("On"));
   });
 
   it("says Off beside Email and Row in Plex while neither is on", async () => {
-    getTrailerStatus.mockResolvedValue({ rows: 0 });
+    getTrailerStatus.mockResolvedValue({ on: false });
     show({}, "/settings/requests#requests");
     expect(menu().getByRole("link", { name: /^Email/ })).toHaveTextContent("EmailOff");
     await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("Row in PlexOff"));

@@ -682,7 +682,7 @@ class TestUninstallSurvivesADepartedUser:
 
         assert client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).status_code == 200
 
-        assert held == [True], "the Plex phase ran without the one-writer lock held"
+        assert held and all(held), "the Plex phase ran without the one-writer lock held"
 
     def test_a_preview_does_not_take_the_one_writer_lock(self, client: TestClient, monkeypatch):
         """A dry run writes nothing, so it has no business holding the one-writer lock — and taking

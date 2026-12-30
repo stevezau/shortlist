@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,11 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { TrailersSection } from "@/components/settings/trailers-section";
 import type * as Api from "@/lib/api";
-import type { TrailerStatus } from "@/lib/types";
+import type { Settings, TrailerLook, TrailerStatus } from "@/lib/types";
 
 const getTrailerStatus = vi.fn();
-const checkTrailers = vi.fn();
-const runJob = vi.fn();
+const getTrailerSetup = vi.fn();
+const turnTrailersOn = vi.fn();
+const turnTrailersOff = vi.fn();
 const putSettings = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -20,8 +21,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getTrailerStatus: () => getTrailerStatus(),
-      checkTrailers: () => checkTrailers(),
-      runJob: (kind: string) => runJob(kind),
+      getTrailerSetup: (folder: string) => getTrailerSetup(folder),
+      turnTrailersOn: (body: unknown) => turnTrailersOn(body),
+      turnTrailersOff: () => turnTrailersOff(),
       putSettings: (values: unknown) => putSettings(values),
       trailerClipUrl: (heading: string, line: string) => `/clip.png?${heading}|${line}`,
     },
@@ -29,9 +31,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
-  rows: 1,
+  on: false,
+  libraries: [],
+  folder: "",
   films: 0,
   shows: 0,
+  waiting: 0,
+  removing: false,
   missing_on_file: false,
   no_access: 0,
   safe_mode: false,
@@ -39,168 +45,242 @@ const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
   last: null,
   ...over,
 });
+const ON = { on: true, libraries: ["Movies", "TV Shows"], folder: "/media/.shortlist-clips" };
 
-const SAVED = { "trailers.movie_path": "/trailers", "trailers.movie_plex_path": "/data/trailers", "trailers.max_titles": 100 };
+const look = (over: Partial<TrailerLook> = {}): TrailerLook => ({
+  films: [
+    { key: "1", title: "Movies" },
+    { key: "3", title: "4K Movies" },
+  ],
+  shows: [{ key: "2", title: "TV Shows" }],
+  film_library: "1",
+  show_library: "2",
+  folder: "/media",
+  to_share: "",
+  needs: [],
+  ...over,
+});
 
-function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/requests#trailers") {
+function show(settings: Settings = {}, path = "/settings/requests#trailers") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
+        <TrailersSection settings={settings} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
-  return client;
 }
+
+const button = (name: string) => screen.getByRole("button", { name });
+const findButton = (name: string) => screen.findByRole("button", { name });
+/** A sentence split by the bold library names. */
+const sentence = (text: string) => (_: string, element: Element | null) =>
+  element?.tagName === "SPAN" && element.textContent === text;
 
 beforeEach(() => {
   getTrailerStatus.mockReset().mockResolvedValue(status());
-  checkTrailers.mockReset();
-  runJob.mockReset().mockResolvedValue({});
+  getTrailerSetup.mockReset().mockResolvedValue(look());
+  turnTrailersOn.mockReset().mockResolvedValue(status(ON));
+  turnTrailersOff.mockReset().mockResolvedValue(status({ removing: true }));
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Requests, Row in Plex", () => {
-  it("saves only what changed, trimmed, and lets nothing run on unsaved folders", async () => {
+describe("Row in Plex, off", () => {
+  it("turns on in one click with the suggested libraries", async () => {
     show();
-    const folder = screen.getByLabelText("Folder for TV clips, as Shortlist sees it");
-    await userEvent.type(folder, " /tv ");
-    expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Make the clips now" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(putSettings).toHaveBeenCalledWith({ "trailers.show_path": "/tv" });
-    expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+    expect(await screen.findByText("✓ Found a folder Plex can open too")).toBeVisible();
+    expect(screen.getByText(sentence("Goes in Movies and TV Shows"))).toBeVisible();
+    expect(screen.getByText("Off")).toBeVisible();
+    getTrailerStatus.mockResolvedValue(status(ON));
+    await userEvent.click(button("Turn on"));
+
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "" });
+    expect(await screen.findByText("On")).toBeVisible();
   });
 
-  it("shows the clip with the words as typed, and saves them", async () => {
+  it("sends the libraries chosen, with None for the kind left out, and needs at least one", async () => {
     show();
-    expect(screen.getByRole("img", { name: /Not on this server yet/ })).toHaveAttribute("src", "/clip.png?|");
-    await userEvent.type(screen.getByLabelText("First line"), "Not here");
+    await userEvent.click(await findButton("Change"));
+    await userEvent.selectOptions(screen.getByLabelText("Films"), "");
+    await userEvent.selectOptions(screen.getByLabelText("TV"), "");
+    expect(screen.getByText("Choose a library for films or for TV.")).toBeVisible();
+    expect(button("Turn on")).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Films"), "3");
+    await userEvent.click(button("Turn on"));
 
-    const clip = await screen.findByRole("img", { name: "The clip: Not here. Add it to your Watchlist to ask for it" });
-    expect(clip).toHaveAttribute("src", "/clip.png?Not here|");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(putSettings).toHaveBeenCalledWith({ "trailers.clip_heading": "Not here" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: null, folder: "" });
   });
 
-  it.each(["", "0", "501"])("won’t save %j as the most clips", async (typed) => {
+  it("goes back to the suggested libraries on Cancel", async () => {
     show();
-    const most = screen.getByLabelText("Most clips kept at once");
-    await userEvent.clear(most);
-    if (typed) await userEvent.type(most, typed);
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(most).toHaveAccessibleDescription("Enter a number from 1 to 500.");
+    await userEvent.click(await findButton("Change"));
+    await userEvent.selectOptions(screen.getByLabelText("TV"), "");
+    await userEvent.click(button("Cancel"));
+    await userEvent.click(button("Turn on"));
+
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "" });
   });
 
-  it("shows what each check proved and where it stopped", async () => {
-    checkTrailers.mockResolvedValue({
-      safe_mode: false,
-      checks: [
-        {
-          media: "movie",
-          ok: false,
-          steps: [
-            { label: "Folder", ok: true, message: "" },
-            { label: "Plex library", ok: false, message: "No library uses this folder" },
-          ],
-          notes: ["Plex Pass is off, so no trailer plays."],
-        },
-      ],
-    });
+  it("shows what stands in the way and holds the button", async () => {
+    getTrailerSetup.mockResolvedValue(look({ needs: ["Safe mode is on."] }));
     show();
-    await userEvent.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText("Films: not ready")).toBeVisible();
-    expect(screen.getByText("✗ Plex library. No library uses this folder")).toBeVisible();
-    expect(screen.getByText("Plex Pass is off, so no trailer plays.")).toBeVisible();
+    expect(await screen.findByText("Safe mode is on.")).toBeVisible();
+    expect(button("Turn on")).toBeDisabled();
   });
 
-  it("follows a preparation it started and then says what is on disk", async () => {
+  it("gives the Docker line, then takes a folder typed under another name", async () => {
+    getTrailerSetup.mockImplementation((folder: string) =>
+      Promise.resolve(folder ? look() : look({ folder: "", to_share: "/data/media" })),
+    );
     show();
-    getTrailerStatus.mockResolvedValue(status({ preparing: true }));
-    await userEvent.click(await screen.findByRole("button", { name: "Make the clips now" }));
-    expect(runJob).toHaveBeenCalledWith("trailers.prepare");
-    expect(await screen.findByRole("button", { name: "Making clips…" })).toBeDisabled();
+    expect(await screen.findByText("/data/media:/data/media")).toBeVisible();
+    const inDocker = (_: string, element: Element | null) =>
+      element?.textContent === "If Plex runs in Docker too, copy the line Plex has for /data/media instead.";
+    expect(screen.getByText(inDocker)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    await userEvent.click(button("Check again"));
+    expect(getTrailerSetup).toHaveBeenCalledTimes(2);
 
+    await userEvent.click(screen.getByText("Shortlist can already open it under another name"));
+    await userEvent.type(screen.getByLabelText("The folder as Shortlist sees it"), " /media ");
+    await userEvent.click(await findButton("Use this folder"));
+    expect(getTrailerSetup).toHaveBeenLastCalledWith("/media");
+    await userEvent.click(await findButton("Turn on"));
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "/media" });
+  });
+
+  it("says when there is no library to make a line from", async () => {
+    getTrailerSetup.mockResolvedValue(look({ folder: "", films: [], shows: [], film_library: null, show_library: null }));
+    show();
+    expect(await screen.findByText(/has no film or TV library/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+  });
+
+  it("shows why turning on was refused", async () => {
+    turnTrailersOn.mockRejectedValue(new Error("x"));
+    show();
+    await userEvent.click(await findButton("Turn on"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t turn on Row in Plex.");
+  });
+
+  it("says the clips are being removed", async () => {
+    getTrailerStatus.mockResolvedValue(status({ removing: true }));
+    show();
+    expect(await screen.findByText("Removing the clips…")).toBeVisible();
+  });
+});
+
+describe("Row in Plex, on", () => {
+  it.each([
+    [{ films: 2, shows: 1 }, "3 clips in Plex: 2 films, 1 show"],
+    [{ films: 1 }, "1 clip in Plex"],
+    [{ preparing: true }, "Making the first clips…"],
+    [{}, "Clips are made after your rows have run once, for the titles they find missing."],
+    [{ films: 3, waiting: 2 }, "1 clip in Plex"],
+    [{ films: 3, waiting: 2 }, "2 more are waiting for Plex to list them."],
+  ])("says how many clips there are for %j", async (over, words) => {
+    getTrailerStatus.mockResolvedValue(status({ ...ON, ...over }));
+    show();
+    expect(await screen.findByText(words)).toBeVisible();
+  });
+
+  it("shows who is left out, what failed and safe mode, and asks Plex nothing", async () => {
     getTrailerStatus.mockResolvedValue(
       status({
-        films: 2,
-        shows: 1,
+        ...ON,
         no_access: 1,
-        last: { at: "2026-12-27T02:00:00Z", added: 3, removed: 0, problems: ["Up: Plex could not match it"] },
+        safe_mode: true,
+        last: { at: "2026-12-27T02:00:00Z", added: 0, removed: 0, problems: ["Up: Plex could not match it"] },
       }),
     );
-    expect(await screen.findByText("Clips made: 2 for films, 1 for TV.", undefined, { timeout: 8000 })).toBeVisible();
-    expect(screen.getByText(/1 person has no access to a clip library/)).toBeVisible();
+    show();
+    expect(await screen.findByText(/1 person can’t open Movies or TV Shows/)).toBeVisible();
     expect(screen.getByText("Up: Plex could not match it")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Make the clips now" })).toBeEnabled();
+    expect(screen.getByText("Safe mode is on, so no clip is added or removed.")).toBeVisible();
+    expect(screen.getByText(sentence("In Movies and TV Shows"))).toBeVisible();
+    expect(getTrailerSetup).not.toHaveBeenCalled();
+  });
+
+  it("changes the libraries once Change is opened", async () => {
+    getTrailerStatus.mockResolvedValue(status(ON));
+    show();
+    await userEvent.click(await findButton("Change"));
+    const films = await screen.findByLabelText("Films");
+    // The clip words have a Save of their own.
+    const save = () => within(films.closest("div.p-4") as HTMLElement).getByRole("button", { name: "Save" });
+    expect(save()).toBeDisabled();
+    await userEvent.selectOptions(films, "3");
+    await userEvent.click(save());
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: "2", folder: "" });
+  });
+
+  it("asks before turning off", async () => {
+    getTrailerStatus.mockResolvedValue(status(ON));
+    show();
+    await userEvent.click(await findButton("Turn off and remove the clips"));
+    const dialog = within(await screen.findByRole("dialog", { name: "Turn off Row in Plex?" }));
+    expect(dialog.getByText(/People’s Watchlists are not touched/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Keep it on" }));
+    expect(turnTrailersOff).not.toHaveBeenCalled();
+
+    await userEvent.click(button("Turn off and remove the clips"));
+    getTrailerStatus.mockResolvedValue(status({ removing: true }));
+    await userEvent.click(await findButton("Turn off and remove"));
+    expect(turnTrailersOff).toHaveBeenCalled();
+    expect(await screen.findByText("Removing the clips…")).toBeVisible();
+  });
+
+  it("shows the clip with the words as typed, and saves only those, trimmed", async () => {
+    getTrailerStatus.mockResolvedValue(status(ON));
+    show();
+    await userEvent.click(await screen.findByText("Change what the clip says"));
+    await userEvent.type(screen.getByLabelText("First line"), "Not here ");
+    const clip = await screen.findByRole("img", { name: /The clip: Not here/ });
+    expect(clip).toHaveAttribute("src", "/clip.png?Not here |");
+    await userEvent.click(button("Save"));
+    expect(putSettings).toHaveBeenCalledWith({ "trailers.clip_heading": "Not here" });
   });
 
   it("keeps following a preparation after one failed read", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      getTrailerStatus.mockResolvedValueOnce(status({ preparing: true })).mockRejectedValueOnce(new Error("offline"));
+      getTrailerStatus
+        .mockResolvedValue(status({ ...ON, films: 1 }))
+        .mockResolvedValueOnce(status({ ...ON, preparing: true }))
+        .mockRejectedValueOnce(new Error("offline"));
       show();
-      expect(await screen.findByRole("button", { name: "Making clips…" })).toBeDisabled();
+      expect(await screen.findByText("Making the first clips…")).toBeVisible();
       await act(() => vi.advanceTimersByTimeAsync(3500)); // the read that fails
       expect(getTrailerStatus).toHaveBeenCalledTimes(2);
       await act(() => vi.advanceTimersByTimeAsync(15_500));
-      expect(await screen.findByRole("button", { name: "Make the clips now" })).toBeEnabled();
+      expect(await screen.findByText("1 clip in Plex")).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
   });
 
   it("reads nothing while another tab is showing", () => {
-    show(undefined, "/settings/defaults");
+    show({}, "/settings/defaults");
     expect(getTrailerStatus).not.toHaveBeenCalled();
+    expect(getTrailerSetup).not.toHaveBeenCalled();
   });
 });
 
 describe("the trailer row’s note", () => {
-  const on = { "requests.enabled": true, "requests.watchlist_mode": "wait" };
-
   it.each([
-    [{}, "Turn on Find missing titles first", "/settings/requests#requests"],
-    [
-      { "requests.enabled": true },
-      "First choose what happens under Watchlist requests",
-      "/settings/requests#watchlist-requests",
-    ],
-    [on, "Set up the clip folders first", "/settings/requests#trailers"],
-    [{ ...on, ...SAVED }, "Row in Plex settings", "/settings/requests#trailers"],
-  ])("names the next step for %j", (settings, words, to) => {
-    show(<RowTrailerNote settings={settings} />);
+    [false, "Turn on Row in Plex first"],
+    [true, "Row in Plex settings"],
+  ])("names the next step (on: %s)", async (on, words) => {
+    getTrailerStatus.mockResolvedValue(status({ on }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <RowTrailerNote />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", "/settings/requests#trailers");
     expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(screen.getByRole("link", { name: words })).toHaveAttribute("href", to);
-  });
-});
-
-describe("Settings, Requests, Row in Plex with nothing prepared", () => {
-  it.each([
-    [
-      false,
-      "No clips yet. They are made for titles your rows found missing, so run your rows first, then press Make the clips now.",
-    ],
-    [true, "No clips yet. Press Make the clips now."],
-  ])("says what to do (missing titles on file: %s)", async (missing_on_file, words) => {
-    getTrailerStatus.mockResolvedValue(status({ missing_on_file }));
-    show();
-
-    expect(await screen.findByText(words)).toBeInTheDocument();
-  });
-
-  it("offers no check and no clips before the folders are saved", async () => {
-    show(<TrailersSection settings={{}} />);
-    expect(screen.queryByRole("button", { name: "Check" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Make the clips now" })).not.toBeInTheDocument();
-
-    await userEvent.type(screen.getByLabelText("Folder for film clips, as Shortlist sees it"), "/clips");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
-  });
-
-  it("leads to adding the row while none is switched on", async () => {
-    getTrailerStatus.mockResolvedValue(status({ rows: 0 }));
-    show();
-    expect(await screen.findByRole("link", { name: "add the row" })).toHaveAttribute("href", "/rows/new?template=trailers");
   });
 });

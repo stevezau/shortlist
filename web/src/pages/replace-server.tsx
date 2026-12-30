@@ -42,6 +42,10 @@ function Preview({ result }: { result: ReplaceResult }) {
           {switchedOff.length > 0 && ` These rows will be switched off: ${switchedOff.join(", ")}.`}
         </p>
       )}
+      {/* A trailer row goes off even with every library there. */}
+      {missing.length === 0 && switchedOff.length > 0 && (
+        <p className="text-warning">These rows will be switched off: {switchedOff.join(", ")}.</p>
+      )}
       {people.length > 0 && (
         <p className="text-warning">
           {plural(people.length, "person", "people")} can&rsquo;t open this server yet: {people.join(", ")}. Share it

@@ -1,0 +1,4 @@
+<MediaContainer size="2">
+<Path key="/services/browse/L2RhdGEvLnNob3J0bGlzdC1jbGlwcy9maWxtcw==" title="films" path="/data/.shortlist-clips/films" />
+<Path key="/services/browse/L2RhdGEvLnNob3J0bGlzdC1jbGlwcy90dg==" title="tv" path="/data/.shortlist-clips/tv" />
+</MediaContainer>

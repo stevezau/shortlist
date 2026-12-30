@@ -576,6 +576,22 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
           : rowName(str(m.slug));
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
+    case "trailers.turn_on": {
+      // services/trailers/setup.py `turn_on`, also how the libraries are changed. `libraries` is names by media.
+      const names = Object.values(record(m.libraries)).map(str).filter(Boolean);
+      return { who: "Row in Plex", what: "", change: names.length ? `On, in ${names.join(" and ")}` : "Turned on" };
+    }
+    case "trailers.turn_off":
+      return { who: "Row in Plex", what: "", change: "Turned off" };
+    case "trailers.folder": {
+      // trailers/prepare.py `_ready_libraries` (added) and removal.py `leave_libraries` (removed).
+      const added = str(m.added);
+      const change = added ? `Clips folder added: \`${added}\`` : `Clips folder removed: \`${str(m.removed)}\``;
+      return { who: str(m.library), what: "Library", change };
+    }
+    case "trailers.release":
+      // trailers/removal.py `settle`: Plex merged the clip into the real title, which gets its details back.
+      return { who: str(m.title), what: "Clip", change: "The real title has arrived, so the clip’s details were cleared from it" };
     case "trailers.add":
       return { who: str(m.title), what: "Clip", change: dry ? "Would be added" : "Added to the clip library" };
     case "trailers.remove":

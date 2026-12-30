@@ -15,8 +15,6 @@ export const DOCS_SINGLE_SIGN_ON_URL = "https://shortlistapp.dev/guides/single-s
 
 export const DOCS_LIBRARY_SEARCH_URL = "https://shortlistapp.dev/guides/title-sources/#search-your-library";
 
-export const DOCS_TRAILER_ROWS_URL = "https://shortlistapp.dev/guides/requests/#show-them-in-plex";
-
 /** The guides section on tools that fight Shortlist for the Plex Recommended shelf. Linked from
  *  Settings → Row placement, which links here instead of carrying the whole explanation inline.
  *

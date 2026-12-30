@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 
+import { useTrailerStatus } from "@/lib/queries";
 import { trailerSetup } from "@/lib/requests/watchlist-setup";
-import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** What a trailer row is made of, and what it still needs before it can show anything. */
-export function RowTrailerNote({ settings }: { settings?: Settings }) {
-  const needed = settings ? trailerSetup(settings) : null;
+export function RowTrailerNote() {
+  const needed = trailerSetup(useTrailerStatus(true).data);
   return (
     <div data-setting="kind" className="space-y-2">
       <p className="text-sm text-muted-foreground">

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from shortlist.engine.clients.plex_pms import content_sections, section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.library import reader
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, MediaType
@@ -26,7 +26,7 @@ def ctx(fakes, tmp_path):
 
 
 def _films(ctx) -> list:
-    return [s for s in content_sections(ctx.plex.sections()) if section_kind(s) is MediaType.MOVIE]
+    return [s for s in ctx.plex.sections() if section_kind(s) is MediaType.MOVIE]
 
 
 def test_the_stored_library_gives_the_films_a_run_would_read(ctx):

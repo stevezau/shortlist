@@ -46,6 +46,7 @@ import type {
   WatchedFilters,
   WebPromptPreviewInput,
   SsoSettingsInput,
+  TrailerStatus,
 } from "./types";
 
 /** What a picker search reads: the season editor's three, plus the request holds' show tags and studios. */
@@ -75,6 +76,8 @@ export const queryKeys = {
   askApply: (changeId: string) => ["ask-apply", changeId] as const,
   email: ["email"] as const,
   trailers: ["trailers"] as const,
+  // Apart from `trailers`: it asks Plex, so a status poll must not repeat it.
+  trailerLook: ["trailer-look"] as const,
   libraryStatus: ["library", "status"] as const,
   libraryFound: (of: string, media: string | null, filters: LibraryFilters) =>
     ["library", "found", of, media, filters] as const,
@@ -788,24 +791,42 @@ export function useTrailerStatus(enabled: boolean) {
     queryKey: queryKeys.trailers,
     queryFn: api.getTrailerStatus,
     enabled,
-    // While clips are being made, so the counts and problems arrive when they are done.
+    // While clips are being made or removed, so the counts and problems arrive when they are done.
     refetchInterval: (query) => {
-      if (!query.state.data?.preparing) return false;
+      if (!query.state.data?.preparing && !query.state.data?.removing) return false;
       return query.state.error ? 15_000 : 3000;
     },
   });
 }
 
-export function useCheckTrailers() {
-  return useMutation({ mutationFn: api.checkTrailers });
+/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or "". */
+export function useTrailerLook(folder: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...queryKeys.trailerLook, folder] as const,
+    queryFn: () => api.getTrailerSetup(folder),
+    enabled,
+    // The last answer stays while another folder is looked at.
+    placeholderData: (previous) => previous,
+  });
 }
 
-export function usePrepareTrailers() {
+/** Turning on or off also writes settings and the row, so everything read from those is read again. */
+function useTrailersSwitched() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.runJob("trailers.prepare", {}, true),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.trailers }),
-  });
+  return (status: TrailerStatus) => {
+    queryClient.setQueryData(queryKeys.trailers, status);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.trailerLook });
+  };
+}
+
+export function useTurnTrailersOn() {
+  return useMutation({ mutationFn: api.turnTrailersOn, onSuccess: useTrailersSwitched() });
+}
+
+export function useTurnTrailersOff() {
+  return useMutation({ mutationFn: api.turnTrailersOff, onSuccess: useTrailersSwitched() });
 }
 
 export function useSaveSettings() {
