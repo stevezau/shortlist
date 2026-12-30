@@ -15,7 +15,7 @@ function wasRead(): boolean {
 
 const PARTS = [
   { title: "Shortlist uses it", line: "to pick titles for people’s rows and find similar ones." },
-  { title: "You can use it", line: "to search by story, person or mood, not only by title." },
+  { title: "You can use it", line: "to search by story, person or mood as well as by title." },
   { title: "It stays here", line: "Search runs on your server. Only Let AI pick sends anything to your AI." },
 ];
 
@@ -46,7 +46,7 @@ export function LibraryIntro() {
         </div>
         <p className="max-w-3xl text-sm">
           Shortlist keeps its own searchable copy of your Plex libraries: titles, plots, genres, cast, directors and
-          ratings. It also works out what each title is about, so it can tell which ones are alike (a “vector index”).
+          ratings. It also works out what each title is about, so it can tell which ones are alike.
         </p>
       </div>
       <dl className="grid gap-4 text-sm sm:grid-cols-3">

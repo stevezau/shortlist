@@ -429,7 +429,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
     found = find.search(state, words, kind, filters, sort)
-    titles = [*found["named"], *found["close"], *found.get("alike", []), *found["found"]][:LINES]
+    titles = [*found["named"], *found["close"], *found["found"]][:LINES]
     # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
     counts = (
         {"note": "These are only the closest matches and nobody counted the rest, so give the owner no number."}
@@ -439,22 +439,28 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     understood = found.get("understood")
     # Said, because "no zombies" leaves titles out and the owner should hear that it did.
     read = {} if understood is None else {"read_as": [f"{p['kind']}: {p['name']}" for p in understood["parts"]]}
+    # Apart from `titles`, and not counted against its lines: these were not matched by the words.
+    like = found.get("alike_to")
+    likeness = {} if like is None else {"titles_like": {**like, "titles": [_line(title) for title in found["alike"]]}}
     return {
         **counts,
         **read,
-        "titles": [
-            {
-                "title": title["title"],
-                "year": title["year"],
-                "kind": _kind(title["media"]),
-                "imdb": title["imdb"],
-                "genres": title["genres"],
-                "age_rating": title["content_rating"],
-                "minutes": title["minutes"],
-            }
-            for title in titles
-        ],
+        "titles": [_line(title) for title in titles],
+        **likeness,
         "titles_with_an_imdb_rating": options.rated,
+    }
+
+
+def _line(title: dict) -> dict:
+    """One title of a library search, as the AI reads it."""
+    return {
+        "title": title["title"],
+        "year": title["year"],
+        "kind": _kind(title["media"]),
+        "imdb": title["imdb"],
+        "genres": title["genres"],
+        "age_rating": title["content_rating"],
+        "minutes": title["minutes"],
     }
 
 

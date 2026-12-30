@@ -1514,7 +1514,8 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
-- Type a title's exact name, such as "Heat", and you also get the titles you own that are most like it.
+- Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
+  you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.

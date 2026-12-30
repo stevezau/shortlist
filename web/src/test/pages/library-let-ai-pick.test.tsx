@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -272,6 +272,17 @@ describe("Let AI pick on the Library page", () => {
     expect(screen.getByRole("searchbox")).toHaveFocus();
     expect(new URLSearchParams(router.state.location.search).has("tab")).toBe(false);
     await press("Let AI pick");
+    expect(await box()).toHaveValue("Quiet films for Sunday");
+  });
+
+  it("holds the request again when Back returns to Let AI pick after a search", async () => {
+    const router = renderAt("/library?tab=ai");
+    await userEvent.type(await box(), "Quiet films for Sunday");
+    await press("Search");
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).has("tab")).toBe(false));
+
+    await act(() => router.navigate(-1));
+
     expect(await box()).toHaveValue("Quiet films for Sunday");
   });
 

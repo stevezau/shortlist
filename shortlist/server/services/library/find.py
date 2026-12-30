@@ -175,7 +175,8 @@ def _by_words(
         total = _count(table, asked, media, narrowed)
         return {"named": [], "close": [], "found": _distinct(rows, set()), "how": "filters", "total": total}
     typed = title_words(words)
-    by_name = [row for row in table.by_name(words, media, FOUND_LIMIT, **narrowed) if asked.passes(row)]
+    held = table.by_name(words, media, FOUND_LIMIT, **narrowed)
+    by_name = [row for row in held if asked.passes(row)]
     # "Heat" before "In the Heat of the Night": the whole name, then names that start with it, then the rest.
     by_name.sort(key=lambda row: (title_words(row.title) != typed, not title_words(row.title).startswith(typed)))
     taken: set[tuple[int, MediaType]] = set()
@@ -183,7 +184,9 @@ def _by_words(
     spelled = [] if named else [row for row in table.by_close_name(words, media, **narrowed) if asked.passes(row)]
     close = _distinct(_sorted(spelled, sort), taken)
     keep = _keep(table, media, filters, asked)
-    anchor = _called(table, typed, words, by_name=_sorted(by_name, sort))
+    # `by_name` not in the chosen order, so sorting never changes which title `alike` is about.
+    partial = media is not None or filters.active or len(by_name) < len(held)
+    anchor = _called(table, typed, words, by_name=by_name, partial=partial)
     # Before `found`, so a title in both is listed here.
     alike, alike_to = [], None
     if anchor is not None and similar is not None:
@@ -191,6 +194,7 @@ def _by_words(
             anchor,
             media=media,
             limit=ALIKE_LIMIT,
+            among=table.passing(media=media, **narrowed) if filters.active else None,
             keep=lambda row: (row.tmdb_id, row.media) not in taken and (keep is None or keep(row)),
         )
         if nearest:
@@ -205,11 +209,14 @@ def _by_words(
     return {"named": named, "close": close, "alike": alike, "alike_to": alike_to, "found": listed, "how": how}
 
 
-def _called(table: LibraryTable, typed: str, words: str, *, by_name: list[TitleRow]) -> TitleRow | None:
+def _called(table: LibraryTable, typed: str, words: str, *, by_name: list[TitleRow], partial: bool) -> TitleRow | None:
     """The title held under exactly these words: the first one listed by name, else one the filters or the choice of
-    films or shows leave out, which can still have titles like it that they keep."""
+    films or shows leave out, which can still have titles like it that they keep.
+
+    ``partial`` says ``by_name`` may be missing titles held under the words.
+    """
     listed = next((row for row in by_name if title_words(row.title) == typed), None)
-    if listed is not None:
+    if listed is not None or not partial:
         return listed
     return next((row for row in table.by_name(words, None, FOUND_LIMIT) if title_words(row.title) == typed), None)
 

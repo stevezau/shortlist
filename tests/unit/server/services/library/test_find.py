@@ -88,14 +88,16 @@ def test_filters_kind_sort_and_what_was_ruled_out_apply(tmp_path: Path):
     assert _names(_search(state, "Heat, without Ronin")["alike"]) == ["Collateral", "The Town", "Kin"]
 
 
-def test_of_two_titles_with_one_name_the_first_listed_is_the_one_and_the_other_is_not_repeated(tmp_path: Path):
-    held = [*HELD, (_row(6, "Heat", year=2013), vector(0.95, 0.05, 0))]
+def test_of_two_titles_with_one_name_the_sort_never_changes_which_they_are_like(tmp_path: Path):
+    held = [(replace(HEAT[0], rating=8.0), HEAT[1]), *HELD[1:]]
+    held.append((_row(6, "Heat", year=2013, rating=6.0), vector(0.95, 0.05, 0)))
+    state = _state(tmp_path, held)
 
-    found = _search(_state(tmp_path, held), "Heat", sort="newest")
+    for sort in ("best", "newest"):
+        found = _search(state, "Heat", sort=sort)
 
-    assert [title["year"] for title in found["named"]] == [2013, 1995]
-    assert found["alike_to"] == {"title": "Heat", "year": 2013}
-    assert "Heat" not in _names(found["alike"])
+        assert found["alike_to"] == {"title": "Heat", "year": 1995}
+        assert "Heat" not in _names(found["alike"])
 
 
 def test_no_title_is_listed_twice_and_no_more_than_the_limit_are_alike(tmp_path: Path, monkeypatch):

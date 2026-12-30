@@ -145,7 +145,8 @@ export function LibrarySearch() {
       // A request that only repeats the search goes back to the words searched. Anything typed since is kept.
       else if (text === searchAsRequest(params)) setText(words);
     }
-    if (seen.words !== words) setText(words);
+    // Not into Let AI pick: there the box holds the request, set above.
+    if (!ai && seen.words !== words) setText(words);
     // They have moved on, so a search still waiting would take them back.
     setWaiting(false);
   }
@@ -376,8 +377,9 @@ function Examples({
   );
   const examples = [
     ...(status.enabled && status.ready > 0 ? [BY_DESCRIPTION] : []),
-    ...(known ? [`like ${known.title}`] : []),
     ...EXAMPLES,
+    // Last: it arrives after the rest, and the other buttons must not move under a press.
+    ...(known ? [`like ${known.title}`] : []),
   ];
   return (
     <div className="space-y-3 pt-2">
