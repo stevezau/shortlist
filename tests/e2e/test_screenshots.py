@@ -200,6 +200,8 @@ def _fit_viewport(page: Page, *, tight: bool = False) -> None:
             let bottom = 0;
             for (const el of main.querySelectorAll('*')) {
                 if (el.childElementCount || !el.textContent.trim()) continue;
+                // What a closed section holds still has a place on the page.
+                if (!el.checkVisibility()) continue;
                 const r = el.getBoundingClientRect();
                 if (r.height > 0) bottom = Math.max(bottom, r.bottom);
             }
@@ -609,7 +611,7 @@ THRILLERS = {
 
 
 class ThrillerScript:
-    """The AI behind Let AI pick: it checks which thrillers the library holds, then lists those."""
+    """The AI behind Look further: it checks which thrillers the library holds, then lists those."""
 
     name = "anthropic"
     can_complete = True
@@ -647,9 +649,10 @@ def test_capture_library_screenshot(shot_page: Page, app: ShortlistApp, monkeypa
 
     page = shot_page
     page.route(re.compile(r"/api/library/status$"), _installed_library)
-    page.goto("/library?tab=ai&media=movie")
-    page.get_by_label("What are you looking for?").fill(LIBRARY_REQUEST)
-    page.get_by_role("button", name="Find titles").click()
+    page.goto("/library?media=movie")
+    page.get_by_role("searchbox").fill(LIBRARY_REQUEST)
+    page.get_by_role("button", name="Search", exact=True).click()
+    page.get_by_role("button", name="Look further").click()
     expect(page.get_by_role("list", name="Titles").get_by_role("listitem")).to_have_count(len(THRILLERS), timeout=LOAD)
     page.wait_for_timeout(1200)
     _fit_viewport(page)

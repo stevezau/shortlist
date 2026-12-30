@@ -91,6 +91,7 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "api-access": { tab: "system" },
   "api-access-heading": { tab: "system", anchor: "api-access" },
   "assistant-access": { tab: "connections" },
+  "library-ai-search": { tab: "connections" },
   "assistant-access-heading": { tab: "connections", anchor: "assistant-access" },
   danger: { tab: "system" },
   "danger-heading": { tab: "system", anchor: "danger" },
@@ -168,6 +169,12 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
     keywords:
       "provider openrouter sign in model anthropic claude openai gpt gemini google ollama local curator key ai plan chatgpt github copilot subscription no api key",
     to: at("connections", "connection-llm"),
+    where: "Connections",
+  },
+  {
+    label: "Let your AI help with Library searches",
+    keywords: "library search understand mood ai read",
+    to: at("connections", "library-ai-search"),
     where: "Connections",
   },
   {

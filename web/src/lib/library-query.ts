@@ -1,5 +1,5 @@
 import { MAX_RUNTIME_MINUTES } from "@/lib/constants";
-import { type FilterKey, filtersFrom, RATINGS } from "@/lib/library-filters";
+import { type FilterKey, RATINGS } from "@/lib/library-filters";
 import type { LibraryFilterOptions, LibraryFilters } from "@/lib/types";
 
 /** Reads filters out of what is typed in the Library search box. A wrong filter hides titles, so anything unsure stays as words. */
@@ -385,11 +385,6 @@ export function describeSearch(words: string, filters: LibraryFilters, media: Ki
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The search in the address as a request for an AI. Films or shows is left out: the address keeps that beside it. */
-export function searchAsRequest(params: URLSearchParams): string {
-  return describeSearch(params.get("q") ?? "", filtersFrom(params), null);
 }
 
 /** Words one letter away from a genre that are not that genre spelled wrong. */

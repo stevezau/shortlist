@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   readLibrarySearch: vi.fn(),
   getAgentStatus: vi.fn(),
   getSettings: vi.fn(),
+  getUsers: vi.fn(),
   putSettings: vi.fn(),
 }));
 
@@ -69,16 +70,18 @@ function renderAt(at: string) {
   );
 }
 
-const toggle = () => screen.findByRole("switch", { name: "Use AI to understand searches" });
+const question = () => screen.findByRole("region", { name: "Let your AI help with searches?" });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.resetAllMocks();
   api.searchLibraryTitles.mockResolvedValue(QUICK);
   api.getAlikeTitles.mockResolvedValue({ ...QUICK, how: "alike" });
   api.readLibrarySearch.mockResolvedValue(READ);
-  api.getAgentStatus.mockResolvedValue({ ai_ready: true });
+  api.getAgentStatus.mockResolvedValue({ ai_ready: true, library_indexed: true });
   api.getSettings.mockResolvedValue({ "library.ai_search": true });
   api.putSettings.mockResolvedValue({});
+  api.getUsers.mockResolvedValue([]);
 });
 
 describe("Library search read by the owner's AI", () => {
@@ -129,9 +132,11 @@ describe("Library search read by the owner's AI", () => {
     api.searchLibraryTitles.mockResolvedValue({ ...QUICK, ...found });
     renderAt(at);
 
-    // The switch is on and the results are in, so anything the AI was to be asked has been asked.
-    await waitFor(async () => expect(await toggle()).toBeChecked());
+    // Who a search is for shows once an AI is known to be there, and the results are in, so anything the AI was to
+    // be asked has been asked.
+    await screen.findByRole("combobox", { name: "For" });
     await screen.findByText(/Rainy Harbour/);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
   });
 
@@ -199,27 +204,68 @@ describe("Library search read by the owner's AI", () => {
     expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
   });
 
-  it("is off until it is turned on, and saves the switch", async () => {
+  it("asks once at the first search by mood, and Turn on lets the AI read that search", async () => {
     api.getSettings.mockResolvedValue({ "library.ai_search": false });
     renderAt(MOOD);
 
-    expect(await toggle()).not.toBeChecked();
-    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+    expect(await question()).toHaveTextContent("It gets your words and filters, never the titles in your library.");
+    expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
     api.getSettings.mockResolvedValue({ "library.ai_search": true });
-    await userEvent.click(await toggle());
+    await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
 
     expect(api.putSettings).toHaveBeenCalledWith({ "library.ai_search": true });
     expect(await screen.findByText(/Paper Lanterns/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox")).toHaveFocus();
   });
 
-  it("has no switch, and asks nothing, with no AI connected", async () => {
+  it("takes No thanks for an answer, and doesn't ask again", async () => {
+    api.getSettings.mockResolvedValue({ "library.ai_search": false });
+    renderAt(MOOD);
+    await question();
+    await userEvent.click(screen.getByRole("button", { name: "No thanks" }));
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    cleanup();
+
+    renderAt(MOOD);
+    expect(await screen.findByRole("button", { name: "Look further" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    expect(api.putSettings).not.toHaveBeenCalled();
+    expect(api.readLibrarySearch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the question, and says why, when the answer can't be saved", async () => {
+    api.getSettings.mockResolvedValue({ "library.ai_search": false });
+    api.putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderAt(MOOD);
+    await question();
+    await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+
+    expect(await screen.findByText(/The database is locked\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Turn on" })).toBeEnabled();
+  });
+
+  it("isn't asked about a title by its name", async () => {
+    api.getSettings.mockResolvedValue({ "library.ai_search": false });
+    api.searchLibraryTitles.mockResolvedValue({ ...QUICK, named: [title(3, "The Harbour")] });
+    renderAt("/library?q=harbour");
+
+    await screen.findByRole("combobox", { name: "For" });
+    expect(await screen.findByText(/The Harbour/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further" })).not.toBeInTheDocument();
+  });
+
+  it("says what an AI adds, and asks and offers nothing, with none connected", async () => {
     api.getAgentStatus.mockResolvedValue({ ai_ready: false });
+    api.getSettings.mockResolvedValue({ "library.ai_search": false });
     renderAt(MOOD);
 
+    expect(await screen.findByRole("link", { name: "Connect an AI" })).toBeInTheDocument();
     expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
-    await waitFor(() => expect(api.getAgentStatus).toHaveBeenCalled());
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "For" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Turn on|Look further/ })).not.toBeInTheDocument();
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
   });
 });

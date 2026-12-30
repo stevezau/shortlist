@@ -420,7 +420,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "library.ai_search",
-        "Use AI to understand searches",
+        "Let your AI help with Library searches",
         "Sends what the owner types in the Library search to their AI, which works out what to look for.",
         SettingGroup.RECOMMENDATIONS,
         effects=(

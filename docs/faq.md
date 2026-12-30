@@ -122,10 +122,11 @@ it for goes to that plan's company.
   for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- [Use AI to understand searches](guides/title-sources.md#let-your-ai-read-searches): the words you type, the filters you set, and the names of
+- [Library search](guides/title-sources.md#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [Let AI pick](guides/title-sources.md#let-ai-pick): your request, titles from your libraries and, when you pick for anyone, how
-  many people have watched a title, when two or more have. When you pick for one person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
+- [**Look further**](guides/title-sources.md#pick-for-someone) on the Library page: your search, titles from your libraries, and how
+  many people have watched a title, when two or more have. When you pick for one person, their search, titles from your libraries, what
+  they watched, the genres they watch most and titles on their Watchlist, without their name.
   A web search can name a title they watched.
 - [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
@@ -147,7 +148,7 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, Let AI pick for one person, AI rows with a new list on a
+only as the part before the @. Only Ask Shortlist, a Library search for one person, AI rows with a new list on a
 schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
