@@ -174,7 +174,7 @@ click a count such as **31 titles** to see up to 40 of them. **Make an AI row fr
 for one person, the row is for them only.
 
 <figure class="shot">
-  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1012" loading="lazy"
+  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1230" loading="lazy"
        alt="Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
   <figcaption><strong>Library → Let AI pick</strong>, after a request for anyone.</figcaption>
 </figure>
