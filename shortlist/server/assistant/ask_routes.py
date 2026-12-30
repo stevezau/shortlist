@@ -128,6 +128,7 @@ async def ask_question(body: AskIn, request: Request) -> StreamingResponse:
                 "tokens": result.tokens,
                 "error": result.error,
                 "bug_report": None if result.bug_report is None else result.bug_report.view(),
+                "private_report": result.private_report,
             }
         )
 

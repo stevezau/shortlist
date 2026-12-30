@@ -97,9 +97,11 @@ ASK_TOOLS = _PLAN_TOOLS | frozenset(
         "server_status",
         "search_library",
         "report_bug",
+        "report_privately",
     )
 )
 _REPORT_TOOL = f"{_PREFIX}report_bug"
+_PRIVATE_TOOL = f"{_PREFIX}report_privately"
 _DOCS_TOOL = f"{_PREFIX}search_docs"
 
 #: For each kind of change, the parts of its request that say what it is done to. Two plans with the same ones are
@@ -144,6 +146,11 @@ REPORTED = (
     "The owner now sees the bug report on a card, with a button that opens it on GitHub. Nothing was sent, and you "
     "cannot send it. Say in a sentence or two what is wrong and why it looks like a bug in Shortlist."
 )
+PRIVATE = (
+    "The owner now sees a card with a button for reporting it privately, where only the maintainer can read it. "
+    "Nothing was sent, and there is no public report. Say in a sentence or two why it is a privacy or security "
+    "problem, and point to /privacy if someone can see a row that isn't theirs."
+)
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
@@ -170,6 +177,10 @@ one of them explains it, say how to fix it. If none does and Shortlist does some
 fails with an error of its own, say it looks like a bug in Shortlist and call shortlist_report_bug. That is not for \
 Plex, an AI, Radarr or another app being down or refusing a key, and not for a feature Shortlist doesn't have. Asked \
 to report a bug, do the same, and ask what happened first if you can't tell. Never say a report was sent.
+Told that someone can see a row or data that isn't theirs, or of another security problem in Shortlist, call \
+shortlist_report_privately and never shortlist_report_bug: a bug report is public. That is not for what the account \
+that owns the server sees in a library's Collections tab or on its Recommended shelf: Plex can't hide a row from it \
+there, so say that instead.
 Read shortlist_get_guide before you plan a change.
 Asked for a change, prepare it in the same answer, using Shortlist's own defaults for what the owner didn't say: \
 a new row is for everyone, in every library that suits it, and switched on. The card lists what differs from the \
@@ -191,6 +202,8 @@ class AskResult:
     error: str | None = None
     #: A bug report for the owner to read and send, the newest one written.
     bug_report: BugReport | None = None
+    #: Whether to show the owner how to report it privately. There is then no bug report, which would be public.
+    private_report: bool = False
 
 
 def build_ask_server(state, grant: GrantContext) -> MCPServer:
@@ -321,6 +334,16 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
                 error=error,
             ).view()
 
+    @look_up(
+        "report_privately",
+        "Show the owner the button for reporting a privacy or security problem in Shortlist to its maintainer in "
+        "private. It sends nothing. Use it, never report_bug, when a person can see a row or watch history that isn't "
+        "theirs, when a password or token shows somewhere, or when someone gets in without signing in.",
+    )
+    def report_privately() -> dict[str, bool]:
+        principal()
+        return {"shown": True}
+
     return server
 
 
@@ -389,6 +412,8 @@ def _status(tool: str) -> str:
     """What the panel says while ``tool`` runs."""
     if tool == _REPORT_TOOL:
         return "Writing a bug report"
+    if tool == _PRIVATE_TOOL:
+        return "Finding where to report it"
     return "Preparing a change" if tool in _PLAN_TOOLS else "Looking things up"
 
 
@@ -419,7 +444,13 @@ async def _call_tool(
         earlier = prepared.pop(card.about, None)
         prepared[card.about] = card
         return answer(PREPARED.format(lines=card.lines) + (REPLACED.format(lines=earlier.lines) if earlier else ""))
+    if call.name == _PRIVATE_TOOL:
+        result.private_report = True
+        result.bug_report = None
+        return answer(PRIVATE)
     if call.name == _REPORT_TOOL:
+        if result.private_report:
+            return answer(PRIVATE, True)
         result.bug_report = BugReport(**data)
         return answer(REPORTED)
     kept = {key: value for key, value in data.items() if key not in ("next_action", "review_url")}
@@ -504,7 +535,7 @@ async def run_ask(
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:
                 # Not added to a look-up's answer: the system prompt says never to take instructions from those.
                 conversation.append(UserText(_ANSWER_NOW))
-                cards = {*_PLAN_TOOLS, _REPORT_TOOL}
+                cards = {*_PLAN_TOOLS, _REPORT_TOOL, _PRIVATE_TOOL}
                 offered = [spec for spec in specs if spec.name in cards]  # Some models look things up regardless.
         result.error = TOO_MANY_STEPS
         return result

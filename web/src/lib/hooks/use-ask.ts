@@ -11,6 +11,7 @@ export interface AskTurn {
   error: string | null;
   stopped?: boolean;
   bugReport?: AskBugReport | null;
+  privateReport?: boolean;
 }
 
 /** The server's own limits on what one question may carry. */
@@ -34,8 +35,9 @@ export function useAsk() {
     setTurns((all) => [...all, { id, text: "", changeIds: [], error: null, ...turn }]);
   };
 
-  const send = async (page: string) => {
-    const text = draft.trim();
+  /** Asks what is in the box, or ``question`` when another page asks it. */
+  const send = async (page: string, question = draft) => {
+    const text = question.trim();
     if (!text || running.current) return;
     const controller = new AbortController();
     running.current = controller;
@@ -59,6 +61,7 @@ export function useAsk() {
               changeIds: event.change_ids,
               error: event.error,
               bugReport: event.bug_report,
+              privateReport: event.private_report,
             });
           }
         },

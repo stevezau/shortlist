@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { AskBugReport } from "@/lib/api";
 import { useVersion } from "@/lib/queries";
-import { similarReportsUrl, writtenBugReportUrl } from "@/lib/support";
+import { SECURITY_POLICY_URL, similarReportsUrl, writtenBugReportUrl } from "@/lib/support";
 
 const PARTS = [
   { key: "what_happened", label: "What happened", rows: 5 },
@@ -78,6 +78,18 @@ export function AskBugReportCard({ report }: { report: AskBugReport }) {
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">Nothing is posted until you press Submit on GitHub.</p>
+        <p className="text-xs text-muted-foreground">
+          Can someone see a row or data that isn’t theirs?{" "}
+          <a
+            href={SECURITY_POLICY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Report it privately
+          </a>{" "}
+          instead.
+        </p>
       </CardContent>
     </Card>
   );

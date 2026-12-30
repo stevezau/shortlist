@@ -6,18 +6,20 @@ heading: Troubleshooting and backups
 
 ## Start here: "Have an issue?"
 
-**Have an issue?** in the sidebar runs read-only checks against your own server. For most problems below
-it names the cause. It changes nothing.
+**Have an issue?** in the sidebar runs read-only checks against your own server. Pick the problem you have. For
+most problems below it names the cause. It changes nothing.
+
+With an AI connected, you can also describe the problem there in your own words, and
+[Ask Shortlist](ai.md#ask-shortlist) looks for the cause.
 
 If someone can see a row or watch history that isn't theirs, don't open a public issue.
 [Report it privately](https://github.com/stevezau/shortlist/security/policy).
 
-- The checks are off until you switch them on, and switch off after 24 hours. Filing a bug doesn't need
-  them on. Attaching the diagnostics does.
+- The checks are off until you use one, and switch off again after 24 hours. If the page shows **Switch on the
+  checks**, select it first.
 - Every check has a **Copy for support** button. The last section opens a pre-filled GitHub issue and
   gives you the full diagnostic to attach.
-- To get a report from someone else, send them to `/issue` to switch the checks on and press **Copy for
-  support**.
+- To get a report from someone else, send them to `/issue` to press **Copy the summary** at the bottom.
 
 Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex tokens,
 API keys, e-mail addresses, IP addresses and your server's machine id. A URL keeps only its scheme and

@@ -113,6 +113,7 @@ def test_the_panels_own_look_ups_are_not_mcp_tools(env):
             "server_status",
             "search_library",
             "report_bug",
+            "report_privately",
         )
     }
 
@@ -500,7 +501,7 @@ def test_limits_stop_the_question(env):
     assert "Answer now" in steps.seen[-1][1][-1].text
     # A model that looks things up regardless is no longer offered anything to look up with.
     assert set(steps.offered[-2]) > ask._PLAN_TOOLS
-    assert set(steps.offered[-1]) == ask._PLAN_TOOLS | {ask._REPORT_TOOL}
+    assert set(steps.offered[-1]) == ask._PLAN_TOOLS | {ask._REPORT_TOOL, ask._PRIVATE_TOOL}
 
     spender = ScriptedCurator(*[look] * 9, tokens=100_000)
     assert _ask(env, spender).error == ask.TOO_MANY_STEPS
@@ -596,6 +597,20 @@ def test_a_bug_report_is_shown_to_the_owner_and_the_model_is_told_nothing_was_se
     assert result.bug_report.view() == REPORT
     (told,) = curator.seen[1][1][-1]
     assert "Nothing was sent" in told.text and not told.is_error
+
+
+@pytest.mark.parametrize("order", [("report_bug", "report_privately"), ("report_privately", "report_bug")])
+def test_a_privacy_problem_never_leaves_a_public_bug_report(env, order):
+    arguments = {"report_bug": REPORT, "report_privately": {}}
+    curator = ScriptedCurator(*(calls((f"shortlist_{name}", arguments[name])) for name in order), DONE)
+
+    result = _ask(env, curator)
+
+    assert result.private_report
+    assert result.bug_report is None
+    (told,) = curator.seen[2][1][-1]
+    assert "there is no public report" in told.text
+    assert told.is_error == (order[-1] == "report_bug")
 
 
 def test_a_bug_report_with_nothing_in_it_goes_back_to_the_model(env):

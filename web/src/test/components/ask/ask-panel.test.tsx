@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
 import { ApiError, type AskEvent } from "@/lib/api";
 import type { AssistantChangeReview } from "@/lib/types";
+import { IssuePage } from "@/pages/issue";
 
-const { getAsk, streamAsk, getChange, applyChange } = vi.hoisted(() => ({
+const { getAsk, streamAsk, getChange, applyChange, supportStatus } = vi.hoisted(() => ({
+  supportStatus: vi.fn(),
   getAsk: vi.fn(),
   streamAsk: vi.fn<typeof ApiModule.streamAsk>(),
   getChange: vi.fn(),
@@ -23,9 +25,18 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     streamAsk,
-    api: { ...unanswered, getAsk, getAssistantChange: getChange, applyAskChange: applyChange },
+    api: {
+      ...unanswered,
+      getAsk,
+      getAssistantChange: getChange,
+      applyAskChange: applyChange,
+      supportStatus,
+      supportReportZipUrl: () => "/api/support/report.zip",
+    },
   };
 });
+
+const PRIVATELY = "https://github.com/stevezau/shortlist/security/policy";
 
 const CHANGE: AssistantChangeReview = {
   change_id: "chg1",
@@ -66,6 +77,20 @@ function renderShell(): QueryClient {
   return client;
 }
 
+function renderIssuePage() {
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={["/issue"]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="issue" element={<IssuePage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 /** The sidebar and the phone header each have a button; jsdom shows both. */
 async function openPanel() {
   const [button] = await screen.findAllByRole("button", { name: "Ask Shortlist" });
@@ -101,6 +126,7 @@ describe("Ask Shortlist", () => {
 
     const connect = screen.getByRole("link", { name: "Connect an AI" });
     expect(connect).toHaveAttribute("href", "/settings/connections#connections-ai");
+    expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Have an issue?" })).toHaveAttribute("href", "/issue");
     await userEvent.click(connect);
     expect(screen.queryByText(/Ask Shortlist needs an AI/)).not.toBeInTheDocument();
   });
@@ -323,5 +349,86 @@ describe("Ask Shortlist", () => {
     expect(onGitHub.searchParams.get("body")).toContain("It fails. Every night.");
     const looked = new URL(screen.getByRole<HTMLAnchorElement>("link", { name: "See if it’s already reported" }).href);
     expect(looked.searchParams.get("q")).toBe("is:issue (Seasonal OR fails)");
+    expect(screen.getByRole("link", { name: "Report it privately" })).toHaveAttribute("href", PRIVATELY);
+  });
+
+  it("a privacy problem gets the private way to report it, and no bug report", async () => {
+    answer({ ...done("That is a privacy problem."), private_report: true } as AskEvent);
+    await askQuestion("Someone sees another person's row");
+
+    expect(await screen.findByRole("link", { name: "Report it privately" })).toHaveAttribute("href", PRIVATELY);
+    expect(screen.queryByRole("link", { name: "Open on GitHub" })).not.toBeInTheDocument();
+  });
+
+  describe("from Have an issue?", () => {
+    const ASKED = "The rows are late";
+
+    async function askOnThePage(question = ASKED) {
+      const box = await screen.findByRole("textbox", { name: "What's going wrong?" });
+      if (question) await userEvent.type(box, question);
+      await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    }
+
+    beforeEach(() => {
+      localStorage.setItem("shortlist:ask-notice", "anthropic");
+      supportStatus.mockReset().mockResolvedValue({ enabled: false, expires_at: null, seconds_remaining: 0 });
+    });
+
+    it("a question asked on the page is answered in the panel", async () => {
+      answer(done("Last night's run failed."));
+      renderIssuePage();
+      await askOnThePage();
+
+      const panel = await screen.findByRole("dialog", { name: "Ask Shortlist" });
+      expect(await within(panel).findByText("Last night's run failed.")).toBeInTheDocument();
+      expect(within(panel).getByText(ASKED)).toBeInTheDocument();
+      expect(within(panel).getByRole("textbox", { name: "Your question" })).toHaveValue("");
+      expect(streamAsk).toHaveBeenCalledOnce();
+      expect(streamAsk.mock.calls[0]![0]).toEqual({ messages: [{ role: "owner", text: ASKED }], page: "/issue" });
+    });
+
+    it("the question waits for the notice, and is sent when it is accepted", async () => {
+      localStorage.clear();
+      answer(done("Last night's run failed."));
+      renderIssuePage();
+      await askOnThePage();
+
+      expect(await screen.findByRole("textbox", { name: "Your question" })).toHaveValue(ASKED);
+      expect(streamAsk).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "OK" }));
+      expect(await screen.findByText("Last night's run failed.")).toBeInTheDocument();
+      expect(streamAsk).toHaveBeenCalledOnce();
+    });
+
+    it("a question asked while another is being answered stays in the box", async () => {
+      streamAsk.mockReturnValue(new Promise(() => {}));
+      renderIssuePage();
+      await askOnThePage("The first one");
+      await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+      await askOnThePage();
+
+      expect(await screen.findByRole("textbox", { name: "Your question" })).toHaveValue(ASKED);
+      expect(streamAsk).toHaveBeenCalledOnce();
+    });
+
+    it("an empty box only opens the panel", async () => {
+      renderIssuePage();
+      await askOnThePage("");
+
+      expect(await screen.findByRole("dialog", { name: "Ask Shortlist" })).toBeInTheDocument();
+      expect(streamAsk).not.toHaveBeenCalled();
+    });
+
+    it("without an AI there is no box, and a line under the problems says how to connect one", async () => {
+      getAsk.mockResolvedValue({ available: false, provider: "none" });
+      renderIssuePage();
+
+      expect(await screen.findByRole("heading", { name: "What's the problem?" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Connect an AI" })).toHaveAttribute(
+        "href",
+        "/settings/connections#connections-ai",
+      );
+      expect(screen.queryByRole("textbox", { name: "What's going wrong?" })).not.toBeInTheDocument();
+    });
   });
 });

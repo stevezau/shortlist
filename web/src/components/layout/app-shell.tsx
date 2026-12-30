@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Suspense, useState, type CSSProperties } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { AskPanel } from "@/components/ask/ask-panel";
 import { HomeWordmark } from "@/components/brand";
@@ -31,10 +31,12 @@ import { ActivityPill } from "@/components/layout/activity-pill";
 import { ActivityIndicator } from "@/components/layout/activity-indicator";
 import { MobileNavigation } from "@/components/layout/mobile-navigation";
 import { NotificationBell } from "@/components/layout/notification-bell";
+import type { ShellContext } from "@/components/layout/shell-context";
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
+import { noticeAccepted } from "@/lib/ask-notice";
 import { whenFollowed } from "@/lib/click-target";
 import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy/privacy-attention";
@@ -354,6 +356,14 @@ export function AppShell() {
   const ask = useAsk();
   const [asking, setAsking] = useState(false);
   const openAsk = askAvailability ? () => setAsking(true) : undefined;
+  const { pathname } = useLocation();
+  const askAbout = (question: string) => {
+    setAsking(true);
+    if (!question) return;
+    // It waits in the box while the notice is still to be read, or another answer is being written.
+    ask.setDraft(question);
+    if (askAvailability && noticeAccepted(askAvailability.provider)) void ask.send(pathname, question);
+  };
   return (
     // The sidebar's width, for fixed elements that must centre on the page beside it.
     <div
@@ -463,7 +473,7 @@ export function AppShell() {
           {/* Pages load on first visit (App.tsx), and this boundary keeps the rail on screen while one
               does — the app-level fallback would blank the whole shell. */}
           <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-            <Outlet />
+            <Outlet context={{ askAbout } satisfies ShellContext} />
           </Suspense>
         </div>
       </main>

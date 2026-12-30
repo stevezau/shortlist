@@ -197,3 +197,12 @@ def test_a_bug_report_reaches_the_panel_and_only_when_there_is_one(client, monke
     without = _events(client.post("/api/assistant/ask", json=QUESTION))[-1]
 
     assert (with_one["bug_report"], without["bug_report"]) == (report, None)
+    assert with_one["private_report"] is False
+
+
+def test_a_privacy_problem_reaches_the_panel_as_a_private_report(client, monkeypatch):
+    _provide(client, monkeypatch, ScriptedCurator(calls(("shortlist_report_privately", {})), DONE))
+
+    answer = _events(client.post("/api/assistant/ask", json=QUESTION))[-1]
+
+    assert (answer["private_report"], answer["bug_report"]) == (True, None)
