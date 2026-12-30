@@ -2669,7 +2669,7 @@ nothing about the schedule. With **Skip people who have gone quiet** on, it coun
 If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
 **Run rows now** starts one.
 
-The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.
+The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.
 Settings → Requests → Email, with a preview for one person.
 
 ### Connect an email account

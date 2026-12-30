@@ -507,8 +507,8 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1352" loading="lazy"
-       alt="The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1399" loading="lazy"
+       alt="The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.">
   <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
