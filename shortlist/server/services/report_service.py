@@ -275,22 +275,19 @@ def _count_all_titles(session: Session, *filters) -> int:
     return session.query(func.count()).select_from(titles.subquery()).scalar() or 0
 
 
-def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, shared_key=None) -> dict:
-    """{group key -> (delivered, watched, finished)} distinct-title counts for one period.
+def _counts(session: Session, cols: list, start, shared_cols: list) -> dict:
+    """{group key -> (delivered, watched, finished)} for one period, each person's title counted once per group.
 
     `delivered` counts picks CREATED in the period; `watched` counts picks WATCHED in it —
     deliberately not the same set. A pick delivered last month and watched this week is a watch this
     week, and pinning it to its delivery period would hide it entirely. These are counts, never a
     ratio, so the mismatch is honest rather than misleading.
 
-    Picks are always counted once per person and title. `key_expr` and `shared_key` name that identity only where
-    shared-row credits are folded in, so they must be as fine as person and title within a group.
-
     `finished` is a subset of `watched`: the picks they saw out rather than sampled. The gap between
     the two is the whole point of the split — a TV row scores a `watched` on a single episode, so
     ranking rows on that number alone flatters television for a structural reason.
 
-    `shared_cols`/`shared_key` fold SHARED-row credits into `watched`/`finished` — needed because the
+    `shared_cols` folds SHARED-row credits into `watched`/`finished` — needed because the
     headline tiles count them, and a "People watching: 4" above a By-person section where every bar
     reads 0 is the two being read as one population when they are not.
 
@@ -300,28 +297,17 @@ def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, sha
     over different sets, by design), so a shared-only line reads "1 watched" with no delivery clause —
     which is the truth.
     """
-    cols = list(group_cols) if isinstance(group_cols, (list, tuple)) else [group_cols]
-    s_cols = (
-        (list(shared_cols) if isinstance(shared_cols, (list, tuple)) else [shared_cols])
-        if shared_cols is not None
-        else None
-    )
-
     delivered = _count_titles(session, _PLAYABLE, *_in_period(PickRow.created_at, start), by=tuple(cols))
-    if s_cols is None:
-        watched = _count_titles(session, *_watched_in(start), by=tuple(cols))
-        finished = _count_titles(session, *_finished_in(start), by=tuple(cols))
-    else:
-        # A UNION per group, never a sum. Summing double-counts `per_user`: one person who watched a
-        # title carried by BOTH a personal and a shared row is one title watched, and each scan
-        # returns it. Pinned by `test_shared_row_watches.py::TestTheBreakdownsAgreeWithTheTiles`,
-        # which caught exactly that when this was a sum.
-        watched = _grouped_union(
-            session, cols, key_expr, _watched_in(start), s_cols, shared_key, _shared_watched_in(start)
-        )
-        finished = _grouped_union(
-            session, cols, key_expr, _finished_in(start), s_cols, shared_key, _shared_finished_in(start)
-        )
+    # A UNION per group, never a sum. Summing double-counts `per_user`: one person who watched a
+    # title carried by BOTH a personal and a shared row is one title watched, and each scan
+    # returns it. Pinned by `test_shared_row_watches.py::TestTheBreakdownsAgreeWithTheTiles`,
+    # which caught exactly that when this was a sum.
+    watched = _grouped_union(
+        session, cols, _PERSON_TITLE, _watched_in(start), shared_cols, _SHARED_PERSON_TITLE, _shared_watched_in(start)
+    )
+    finished = _grouped_union(
+        session, cols, _PERSON_TITLE, _finished_in(start), shared_cols, _SHARED_PERSON_TITLE, _shared_finished_in(start)
+    )
     return {
         k: (delivered.get(k, 0), watched.get(k, 0), finished.get(k, 0))
         for k in set(delivered) | set(watched) | set(finished)
@@ -1384,18 +1370,16 @@ def effectiveness(session: Session, window: str) -> dict:
     # fair on a server whose first night produced no picks.
     started_running = _earliest(first_pick_at, session.query(func.min(Run.started_at)).scalar())
     comparable = _period_is_comparable(started_running, prev_since)
-    per_user_raw = _counts(session, PickRow.user_id, _TITLE, since, SharedRowWatch.user_id, _SHARED_TITLE)
+    per_user_raw = _counts(session, [PickRow.user_id], since, [SharedRowWatch.user_id])
     # A row that targets >1 library is one Plex collection PER library, so it's tracked per
     # (row, library) — each library gets its own delivered/watched line, keyed (slug, section, library).
     per_row_raw = _counts(
         session,
         [PickRow.collection_slug, PickRow.section_key, PickRow.library],
-        _PERSON_TITLE,
         since,
         # A shared row has no per-library split: it is ONE collection, so its line is keyed with empty
         # section and library, which `RowNamer.label` renders from the row's own name.
         [SharedRowWatch.collection_slug, literal("").label("section_key"), literal("").label("library")],
-        _SHARED_PERSON_TITLE,
     )
 
     watched_now = _watched_count(session, since)

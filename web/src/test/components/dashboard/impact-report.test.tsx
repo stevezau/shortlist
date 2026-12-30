@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import { bucketLabel } from "@/lib/format";
@@ -1290,6 +1290,17 @@ describe("ImpactReport — the engagement split", () => {
 });
 
 describe("ImpactReport — loading and updating", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Fake timers, so "asks for nothing more" is checked after everything due has run, not after a short sleep. */
+  const onFakeTimers = () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  };
+  const everythingDue = () => act(() => vi.advanceTimersByTimeAsync(5000));
+
   it("shows the labelled skeleton while nothing is cached", () => {
     getReport.mockReturnValue(new Promise(() => {}));
 
@@ -1378,6 +1389,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("holds the rest back while a window switched to is still loading", async () => {
+    const user = onFakeTimers();
     const land = new Map<ReportWindow, () => void>();
     getReport.mockImplementation(
       (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
@@ -1388,11 +1400,11 @@ describe("ImpactReport — loading and updating", () => {
     land.get("30")!();
     await vi.waitFor(() => expect(asked()).toEqual(["30", "7"]));
 
-    await userEvent.click(screen.getByRole("button", { name: "All time" }));
+    await user.click(screen.getByRole("button", { name: "All time" }));
     expect(asked()).toEqual(["30", "7", "all"]);
     land.get("7")!();
     await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v3.7")).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await everythingDue();
     expect(asked()).toEqual(["30", "7", "all"]);
 
     land.get("all")!();
@@ -1400,6 +1412,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("refreshes only the window on screen when a watch comes in", async () => {
+    onFakeTimers();
     // Slow enough for the page to be seen updating: the others would start as that ends.
     getReport.mockImplementation(
       (window = "30") => new Promise((resolve) => setTimeout(() => resolve({ ...REPORT, window }), 10)),
@@ -1410,12 +1423,13 @@ describe("ImpactReport — loading and updating", () => {
     getReport.mockClear();
 
     await client.invalidateQueries({ queryKey: queryKeys.report });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await everythingDue();
 
     expect(getReport.mock.calls).toEqual([["30"]]);
   });
 
   it("forgets a report still on its way at sign-out, and asks for no more", async () => {
+    onFakeTimers();
     const land = new Map<ReportWindow, () => void>();
     getReport.mockImplementation(
       (window = "30") => new Promise((resolve) => land.set(window, () => resolve({ ...REPORT, window }))),
@@ -1430,7 +1444,7 @@ describe("ImpactReport — loading and updating", () => {
     clearCachedReports();
     client.clear();
     land.get("7")!();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await everythingDue();
 
     expect(localStorage).toHaveLength(0);
     expect(getReport).toHaveBeenCalledTimes(2);
