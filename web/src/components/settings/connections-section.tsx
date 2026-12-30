@@ -396,7 +396,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           service="mdblist"
           title="MDBList"
           // Two settings use these: `requests.rating_source` and `recommendations.rating_source` ("Highest rated").
-          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores instead of TMDB."
+          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("requests.mdblist.apikey"))}
