@@ -176,15 +176,7 @@ export function LibrarySearch() {
     setText(request);
     setWaiting(false);
     setParams(
-      (current) => {
-        const out = new URLSearchParams(current);
-        out.set("tab", "ai");
-        // An answer belongs to the request it was asked with.
-        if (request !== (out.get("ask") ?? "")) out.delete("run");
-        if (request) out.set("ask", request);
-        else out.delete("ask");
-        return out;
-      },
+      (current) => letAiPickAddress(current, request),
       { state: { typed } },
     );
   };
@@ -640,16 +632,23 @@ function Understood({
   );
 }
 
+/** This page's address with Let AI pick open on `request`. An answer stays only with the request it was asked with. */
+function letAiPickAddress(current: URLSearchParams, request: string): URLSearchParams {
+  const out = new URLSearchParams(current);
+  out.set("tab", "ai");
+  if (request !== (out.get("ask") ?? "")) out.delete("run");
+  if (request) out.set("ask", request);
+  else out.delete("ask");
+  return out;
+}
+
 /** The way on from a search that found nothing. Not offered with no AI connected. */
 function LetAiLook() {
   const status = useAgentStatus();
   const [params] = useSearchParams();
   const { state } = useLocation();
   if (!status.data || aiAccess(status.data) === "none") return null;
-  const to = new URLSearchParams(params);
-  to.set("tab", "ai");
-  to.set("ask", searchAsRequest(params));
-  to.delete("run");
+  const to = letAiPickAddress(params, searchAsRequest(params).slice(0, AGENT_PROMPT_MAX));
   return (
     <Button asChild variant="outline">
       <Link to={{ search: to.toString() }} state={state}>Let AI look for it</Link>

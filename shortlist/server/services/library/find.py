@@ -194,7 +194,6 @@ def _by_words(
             anchor,
             media=media,
             limit=ALIKE_LIMIT,
-            among=table.passing(media=media, **narrowed) if filters.active else None,
             keep=lambda row: (row.tmdb_id, row.media) not in taken and (keep is None or keep(row)),
         )
         if nearest:

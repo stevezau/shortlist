@@ -328,6 +328,13 @@ describe("Let AI pick on the Library page", () => {
     expect(await box()).toHaveValue("slow sad heists");
   });
 
+  it("keeps the answer already made for the same words when a search finds nothing", async () => {
+    renderAt("/library?q=slow+sad+heists&ask=slow+sad+heists&run=5");
+    await userEvent.click(await screen.findByRole("link", { name: "Let AI look for it" }));
+
+    expect(await screen.findByRole("heading", { name: "Clever Thrillers" })).toBeInTheDocument();
+  });
+
   it("is not offered after an empty search with no AI connected", async () => {
     api.getAgentStatus.mockResolvedValue({ ...READY, ai_ready: false });
     renderAt("/library?q=slow+sad+heists");
