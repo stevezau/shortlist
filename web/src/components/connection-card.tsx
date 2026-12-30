@@ -138,7 +138,7 @@ export function ConnectionCard({
       its own warning-toned line, because buried mid-sentence is exactly how someone ends up hunting
       for a key they cannot create (issue #73). */
   requires?: string;
-  /** What the service is and what Shortlist does with it, shown while it isn't set up. */
+  /** One sentence on what the service is for, shown whether or not it is set up. */
   purpose: string;
   /** The service's brand mark, shown in the logo tile. */
   glyph: ReactNode;
@@ -428,8 +428,8 @@ export function ConnectionCard({
             ))}
           </div>
         </div>
-        {!configured && <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>}
-        {configured && !editing && summary && <p className="break-words text-sm text-muted-foreground sm:pl-11">{summary}</p>}
+        {(!configured || !editing) && <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>}
+        {configured && !editing && summary && <p className="break-words text-sm text-foreground sm:pl-11">{summary}</p>}
         {!editing && note && (
           <p className={cn("max-w-prose text-sm sm:pl-11", configured ? "text-warning" : "text-muted-foreground")}>{note}</p>
         )}

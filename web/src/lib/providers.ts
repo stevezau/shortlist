@@ -138,7 +138,7 @@ export const AI_CHOICES = {
   server: {
     title: "Your own AI server",
     setup: "For a model you run yourself. Needs its address.",
-    settings: "Used instead of OpenRouter or an API key.",
+    settings: "A model you run yourself, used instead of OpenRouter or an API key.",
   },
   none: {
     title: "No AI for now",

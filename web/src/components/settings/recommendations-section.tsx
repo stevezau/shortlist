@@ -13,8 +13,8 @@ import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { NumberInput } from "@/components/fields/number-input";
-import { useModifiedMarks } from "@/components/settings/modified-marks";
-import { ModifiedDefault } from "@/components/settings/modified";
+import { settingContainer, useModifiedMarks } from "@/components/settings/modified-marks";
+import { TitleLine } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import {
   SettingBlock,
@@ -282,7 +282,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mWatched = mark("recommendations.watched_pct", watchedPct, {
     fromDefault: asPercent,
-    label: (pct) => `up to ${pct}%`,
+    label: (pct) => `${pct}%`,
     reset: setWatchedPct,
   });
   const mRecency = mark("recommendations.recency", recency, {
@@ -353,9 +353,9 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
       <SettingsSection
         id="sources"
         title="Where picks come from"
-        description="Each row can override these."
+        description="Every row uses these, unless you choose others on the row."
+        modified={mSources}
       >
-        <ModifiedDefault modified={mSources} name="Where picks come from" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (
             <Fragment key={source.id}>
@@ -408,15 +408,16 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <RecencySlider id="recency" value={recency} onChange={setRecency} />
           </SettingBlock>
           <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people.">
-            <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="idle-hold-days">
-                Hold for inactive people
-              </Label>
+            <div {...settingContainer("space-y-2 border-t pt-4")}>
+              <TitleLine modified={mIdle} name="Hold for inactive people">
+                <Label htmlFor="idle-hold-days">
+                  Hold for inactive people
+                </Label>
+              </TitleLine>
               <p className="text-sm text-muted-foreground">
                 Skips refreshing the row of anyone who has watched nothing since it was
                 built.
               </p>
-              <ModifiedDefault modified={mIdle} name="Hold for inactive people" />
               <IdleHoldField
                 id="idle-hold-days"
                 value={idleHoldDays}
@@ -425,15 +426,16 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 onChange={setIdleHoldDays}
               />
             </div>
-            <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="max-seeds">
-                {MAX_SEEDS_LABEL}
-              </Label>
+            <div {...settingContainer("space-y-2 border-t pt-4")}>
+              <TitleLine modified={mMaxSeeds} name={MAX_SEEDS_LABEL}>
+                <Label htmlFor="max-seeds">
+                  {MAX_SEEDS_LABEL}
+                </Label>
+              </TitleLine>
               <p className="text-sm text-muted-foreground">
                 How many recent watches Shortlist uses to work out someone&rsquo;s
                 taste. Applies to every source.
               </p>
-              <ModifiedDefault modified={mMaxSeeds} name={MAX_SEEDS_LABEL} />
               <div className="flex items-center gap-2">
                 <NumberInput
                   id="max-seeds"
@@ -445,10 +447,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 />
                 <span className="text-sm text-muted-foreground">watches</span>
               </div>
-              <div className="space-y-2 pt-2">
-                <Label htmlFor="recent-count">
-                  {RECENT_COUNT_LABEL}
-                </Label>
+              <div {...settingContainer("space-y-2 pt-2")}>
+                <TitleLine modified={mRecentCount} name={RECENT_COUNT_LABEL}>
+                  <Label htmlFor="recent-count">
+                    {RECENT_COUNT_LABEL}
+                  </Label>
+                </TitleLine>
                 {/* No "cached for 7 days" here any more: the AI web search card above owns the
                     cost story and already says it, in more detail. */}
                 <p className="text-sm text-muted-foreground">
@@ -458,7 +462,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   doesn&rsquo;t use this number: there, choose which rows use AI web search,
                   the model or the schedule instead.
                 </p>
-                <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">
                   <NumberInput
                     id="recent-count"
@@ -471,12 +474,13 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   <span className="text-sm text-muted-foreground">watches</span>
                 </div>
               </div>
-              <div id="history-mix" className="space-y-2 pt-2">
-                <p className="text-sm font-medium">
-                  {HISTORY_MIX_LABEL}
-                </p>
+              <div id="history-mix" {...settingContainer("space-y-2 pt-2")}>
+                <TitleLine modified={mHistoryMix} name={HISTORY_MIX_LABEL}>
+                  <p className="text-sm font-medium">
+                    {HISTORY_MIX_LABEL}
+                  </p>
+                </TitleLine>
                 <p className="text-sm text-muted-foreground">{HISTORY_MIX_HELP}</p>
-                <ModifiedDefault modified={mHistoryMix} name={HISTORY_MIX_LABEL} />
                 <HistoryMixField
                   label=""
                   value={{ favourites: favouriteCount, older: olderCount }}
@@ -488,15 +492,16 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   modeLine={mixModeLine(settings)}
                 />
               </div>
-              <div className="space-y-1.5 pt-2">
-                <Label htmlFor="older-lookback">
-                  Older watches from
-                </Label>
+              <div {...settingContainer("space-y-1.5 pt-2")}>
+                <TitleLine modified={mLookback} name="Older watches from">
+                  <Label htmlFor="older-lookback">
+                    Older watches from
+                  </Label>
+                </TitleLine>
                 <p className="text-sm text-muted-foreground">
                   Narrow it if older history no longer reflects someone. Favourites
                   always count.
                 </p>
-                <ModifiedDefault modified={mLookback} name="Older watches from" />
                 <Select
                   id="older-lookback"
                   value={olderLookback}
@@ -513,12 +518,14 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             </div>
             {/* The switch and the line it draws stay in one block: "respect ratings" says nothing
                 about WHICH ratings, and a threshold with no switch above it can't be turned off. */}
-            <div className="space-y-2 border-t pt-4">
+            <div {...settingContainer("space-y-2 border-t pt-4")}>
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-0.5">
-                  <Label htmlFor="use-plex-ratings">
-                    Respect Plex ratings
-                  </Label>
+                  <TitleLine modified={mRatings} name="Respect Plex ratings">
+                    <Label htmlFor="use-plex-ratings">
+                      Respect Plex ratings
+                    </Label>
+                  </TitleLine>
                   {/* Every other setting in this card advertises "any row can choose its own", so
                       staying silent about scope reads as "presumably also per row". Say it: a
                       rating is a fact about a PERSON, and "respect what they disliked on the movies
@@ -528,7 +535,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                     similar ones for them. Applies server-wide; shared rows
                     ignore ratings.
                   </p>
-                  <ModifiedDefault modified={mRatings} name="Respect Plex ratings" />
                 </div>
                 <Switch
                   id="use-plex-ratings"
@@ -538,15 +544,16 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 />
               </div>
               {usePlexRatings && (
-                <div className="space-y-2 pt-2">
-                  <Label htmlFor="dislike-threshold">
-                    Treat as &ldquo;didn&rsquo;t like it&rdquo;
-                  </Label>
+                <div {...settingContainer("space-y-2 pt-2")}>
+                  <TitleLine modified={mDislike} name="Treat as didn’t like it">
+                    <Label htmlFor="dislike-threshold">
+                      Treat as &ldquo;didn&rsquo;t like it&rdquo;
+                    </Label>
+                  </TitleLine>
                   <p className="text-sm text-muted-foreground">
                     At or below this rating, a title stops shaping their picks.
                     A thumbs-down in Plex counts as 1 star.
                   </p>
-                  <ModifiedDefault modified={mDislike} name="Treat as didn’t like it" />
                   <div className="flex items-center gap-2">
                     <NumberInput
                       id="dislike-threshold"
@@ -570,16 +577,17 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             </div>
             {/* Threshold and consequence together: the number is meaningless without knowing what
                 happens below it, and the choice is meaningless without knowing where the line is. */}
-            <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="min-history">
-                Enough watch history
-              </Label>
+            <div {...settingContainer("space-y-2 border-t pt-4")}>
+              <TitleLine modified={mMinHistory} name="Enough watch history">
+                <Label htmlFor="min-history">
+                  Enough watch history
+                </Label>
+              </TitleLine>
               <p className="text-sm text-muted-foreground">
                 How many titles someone needs to have watched before Shortlist
                 recommends from <strong>their</strong> taste. Below it they get
                 the choice below.
               </p>
-              <ModifiedDefault modified={mMinHistory} name="Enough watch history" />
               <div className="flex items-center gap-2">
                 <NumberInput
                   id="min-history"
@@ -595,16 +603,17 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 </span>
               </div>
             </div>
-            <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="cold-start">
-                Fallback for new people
-              </Label>
+            <div {...settingContainer("space-y-2 border-t pt-4")}>
+              <TitleLine modified={mColdStart} name="Fallback for new people">
+                <Label htmlFor="cold-start">
+                  Fallback for new people
+                </Label>
+              </TitleLine>
               <p className="text-sm text-muted-foreground">
                 What someone new gets instead. Skip suits a row named after one title (
                 <span className="font-mono">{"{top_seed}"}</span>), which has no
                 watch to name itself after.
               </p>
-              <ModifiedDefault modified={mColdStart} name="Fallback for new people" />
               <Select
                 id="cold-start"
                 value={coldStart}
@@ -621,10 +630,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 {COLD_START_HINTS[coldStart]}
               </p>
             </div>
-            <div className="space-y-1.5 border-t pt-4">
-              <Label htmlFor="rating-source">
-                Rate titles using
-              </Label>
+            <div {...settingContainer("space-y-1.5 border-t pt-4")}>
+              <TitleLine modified={mRatingSource} name="Rate titles using">
+                <Label htmlFor="rating-source">
+                  Rate titles using
+                </Label>
+              </TitleLine>
               <p className="text-sm text-muted-foreground">
                 Which score a row set to <strong>Highest rated</strong> sorts
                 on. Anything but TMDB needs an MDBList key in{" "}
@@ -636,7 +647,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 </Link>
                 , and falls back to TMDB without one.
               </p>
-              <ModifiedDefault modified={mRatingSource} name="Rate titles using" />
               <Select
                 id="rating-source"
                 value={ratingSource}
