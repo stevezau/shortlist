@@ -960,6 +960,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Template */
+        get: operations["email_template_api_email_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/template/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Template Ask
+         * @description Ask your AI to change a template. Nothing is saved. Owner browser session only, since it can spend your AI
+         *     plan.
+         *
+         *     409 without a working AI, 422 when its answer is not a template that works.
+         */
+        post: operations["email_template_ask_api_email_template_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/test": {
         parameters: {
             query?: never;
@@ -969,7 +1009,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Email Test */
+        /**
+         * Email Test
+         * @description Send one email to your own address. With a body, it shows what that person would be sent, with what you have
+         *     not saved. Its stop link is your own.
+         */
         post: operations["email_test_api_email_test_post"];
         delete?: never;
         options?: never;
@@ -6880,6 +6924,10 @@ export interface components {
             style?: ("light" | "dark") | null;
             /** Subject */
             subject?: string | null;
+            /** Template */
+            template?: string | null;
+            /** Template Mode */
+            template_mode?: ("standard" | "own") | null;
             /** User Id */
             user_id: number;
         };
@@ -6889,7 +6937,7 @@ export interface components {
             heading: string;
             /**
              * Html
-             * @description The email as it would be sent. Its image and library posters are read from this server.
+             * @description The email as it would be sent. Its image and library posters are read from this server. "" when `template_problem.refused`.
              */
             html: string;
             /**
@@ -6920,8 +6968,15 @@ export interface components {
              * @description What is said over titles ready to watch, without the owner's words.
              */
             standard_ready_text: string;
+            /**
+             * Stop Line Added
+             * @description Your own template left out the link that stops the emails, so its line was added.
+             */
+            stop_line_added: boolean;
             /** Subject */
             subject: string;
+            /** @description What is wrong with your own template; null without a problem, and with the standard look. */
+            template_problem: components["schemas"]["EmailTemplateProblemOut"] | null;
             /**
              * Titles
              * @description Titles the server lacks.
@@ -7000,6 +7055,85 @@ export interface components {
             send_time: string | null;
             /** Watchlist Mode */
             watchlist_mode: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTemplateAskIn */
+        EmailTemplateAskIn: {
+            /**
+             * Change
+             * @description What to change, in your own words.
+             */
+            change: string;
+            /** Template */
+            template: string;
+        };
+        /** EmailTemplateAskOut */
+        EmailTemplateAskOut: {
+            /**
+             * Said
+             * @description One sentence about what changed.
+             */
+            said: string;
+            /** Template */
+            template: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTemplateOut */
+        EmailTemplateOut: {
+            /**
+             * Starter
+             * @description A template to start from, with the saved colours and image position.
+             */
+            starter: string;
+            /**
+             * Title Values
+             * @description What each title in `ready` and `ask` has.
+             */
+            title_values: components["schemas"]["EmailTemplateValueOut"][];
+            /** Values */
+            values: components["schemas"]["EmailTemplateValueOut"][];
+            /**
+             * Versions
+             * @description Earlier saved templates, newest first.
+             */
+            versions: components["schemas"]["EmailTemplateVersionOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTemplateProblemOut */
+        EmailTemplateProblemOut: {
+            /** Line */
+            line: number | null;
+            /** Message */
+            message: string;
+            /**
+             * Refused
+             * @description True: a save would refuse the template, and `html` is empty. False: it cannot be filled in for this person, and `html` is the standard email they would be sent.
+             */
+            refused: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTemplateValueOut */
+        EmailTemplateValueOut: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTemplateVersionOut */
+        EmailTemplateVersionOut: {
+            /**
+             * Saved At
+             * @description When it was replaced, in UTC.
+             */
+            saved_at: string;
+            /** Template */
+            template: string;
         } & {
             [key: string]: unknown;
         };
@@ -14168,7 +14302,7 @@ export interface operations {
             };
         };
     };
-    email_test_api_email_test_post: {
+    email_template_api_email_template_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -14183,7 +14317,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["EmailTemplateOut"];
+                };
+            };
+        };
+    };
+    email_template_ask_api_email_template_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailTemplateAskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTemplateAskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_test_api_email_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmailPreviewIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

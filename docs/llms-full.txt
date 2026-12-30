@@ -1713,6 +1713,7 @@ AI is used in these places, each optional:
 - An [AI row with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) has the AI look things up each time.
 - A [movie night](https://shortlistapp.dev/guides/rows/#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks) has the AI pick the titles to request and word their reasons.
+- The picks email's [own template](https://shortlistapp.dev/guides/requests/#use-your-own-template) can be changed by asking the AI.
 - A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - [**Find ideas**](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
@@ -2806,7 +2807,7 @@ Each line you type is its own paragraph. Anything else stays as you typed it, an
 
 ### Change how the email looks
 
-On the **Look** tab:
+On the **Look** tab. **Style** and the two button colours show with **Standard** chosen, and the image with both looks.
 
 - **Style** is **Light** or **Dark**.
 - **Watch button** and **Request button** set the two button colours. Left standard, the request button is grey beside
@@ -2816,6 +2817,52 @@ On the **Look** tab:
   Shortlist can't be opened from outside your home.
 - **Web address of this image** is for the same image online, as an `https` address. The email then links to it.
   Replacing or removing the image clears it.
+
+### Use your own template
+
+On **Look**, choose **Own template** to change anything about the email's page. It starts out like the
+Standard email, in your colours. **What's in it** and **Words** still decide the titles and the text, and a button you
+type in a message box keeps the **Watch button** colour. The subject and the plain-text copy stay as they are.
+
+To change it with AI, [connect one](https://shortlistapp.dev/guides/ai/#connect-an-ai), type what you want under **Tell the AI what to change**, such
+as "Bigger posters and blue headings", and press **Change with AI**. It can take a few minutes, and **Undo** puts back the
+template from before. The AI is sent your template, never your people or what they watch.
+
+To change it yourself, edit the **HTML**:
+
+- **Insert a value** lists every value you can use, with what it holds.
+- **Versions** goes back to an earlier template. The last 10 you replaced are kept.
+- **Start from Standard** begins again.
+
+A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
+under the preview and open the email in the mail apps your people use: each one draws a page differently.
+
+{% raw %}
+
+A value goes in double braces, and `{% for %}` repeats a part for each title:
+
+```html
+<h1>{{ headline }}</h1>
+{% for t in ready %}
+  <p>
+    <img src="{{ t.poster }}" width="96" alt="">
+    <b>{{ t.title }}</b> {{ t.why }}
+    <a href="{{ t.link }}">{{ t.button }}</a>
+  </p>
+{% endfor %}
+```
+
+- `ready` holds the titles to watch and `ask` the ones to request. `{% for t in ready[0:1] %}` takes the first one and
+  `{% for t in ready[1:] %}` the rest.
+- `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
+- `{{ banner }}` is your image's address, for an `<img>`.
+- Put quotes around every value inside a tag, as above.
+- Write styles in each tag's own `style`. Mail apps drop scripts, and many drop web fonts.
+- Without `{{ stop_link }}`, the [stop link](#let-people-stop-the-emails-themselves) is added at the end.
+
+{% endraw %}
+
+If your template can't be filled in for someone, they get the Standard email and the Jobs page says so.
 
 ### Let people stop the emails themselves
 
@@ -3981,6 +4028,8 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.ready_text` | `""` | **How to watch**: your own words above the titles ready to watch, up to 600 characters, with the same names and formatting. Empty uses the standard words. With no titles to request it follows the opening line. Left out of an email with no titles ready to watch. |
 | `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. It takes the same names and formatting. |
 | `email.closing` | `""` | **Closing line**: your own words under the titles, up to 1500 characters, with the same names and formatting. |
+| `email.template_mode` | `standard` | `standard` or `own`. `own` draws the email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
+| `email.template` | `""` | Your own HTML template, up to 100,000 characters. A save is refused while it has a mistake. The last 10 templates you replaced are kept. |
 | `email.style` | `light` | **Style**: `light` or `dark`. |
 | `email.button_color` | `""` | **Watch button** colour, as `#rrggbb`, such as `#d92b40`. Empty uses the standard amber. |
 | `email.request_button_color` | `""` | **Request button** colour, as `#rrggbb`, for the button on a title to request. Empty uses the standard one. |
@@ -4955,7 +5004,9 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 ```text
 GET  /api/email
 POST /api/email/preview        # {"user_id": 1, "ready_count": 3, "count": 2}
-POST /api/email/test
+POST /api/email/test           # optional body: as for preview
+GET  /api/email/template
+POST /api/email/template/ask   # {"template": "...", "change": "Make the headings blue"}
 POST /api/email/send           # {"user_ids": [1, 2]}
 POST /api/email/image         # multipart: file
 GET  /api/email/image
@@ -4970,10 +5021,12 @@ POST /api/email/stop?t=<token>
 ```
 
 - `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped, last_sent}], default_sender_name, send_time, image_version, next_send}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. `last_sent` is the day of their last email, or null. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`. `image_version` is null without an image, and changes when the image does. `next_send` is when the next scheduled email goes, from the saved settings, as a local date and time without a zone, like `2027-01-01T06:00`. It is null when the email is off, paused, unscheduled or nobody gets it.
-- `POST /api/email/preview {user_id, ...}` -> `{subject, inbox_line, heading, standard_intro, standard_ready_text, standard_ready_heading, standard_ready_button, standard_ask_heading, standard_ask_button, titles, ready, html}`, what one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request, each `{title, year, media, reason, poster_url, genres, rating_key}`. The `standard_*` fields are the words used where yours are empty. `html` is the email as it would be sent, with its image and library posters read from this server. No title is looked up for it, so each **More on IMDb** link in it goes nowhere. Besides `user_id`, send any of these to preview values you have not saved: `ready_count`, `count`, `media`, `one_of_each`, `reasons`, `genres`, `request_in`, `subject`, `inbox_line`, `heading`, `note`, `standard_words`, `ready_heading`, `ready_button`, `ready_text`, `ask_heading`, `ask_button`, `intro`, `closing`, `style`, `button_color`, `request_button_color`, `imdb_links`, `kind_labels`, `descriptions`, `image_position`, `image_url`, `from_name` and `public_url`.
+- `POST /api/email/preview {user_id, ...}` -> `{subject, inbox_line, heading, standard_intro, standard_ready_text, standard_ready_heading, standard_ready_button, standard_ask_heading, standard_ask_button, titles, ready, html, template_problem, stop_line_added}`, what one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request, each `{title, year, media, reason, poster_url, genres, rating_key}`. The `standard_*` fields are the words used where yours are empty. `html` is the email as it would be sent, with its image and library posters read from this server. No title is looked up for it, so each **More on IMDb** link in it goes nowhere. Besides `user_id`, send any of these to preview values you have not saved: `ready_count`, `count`, `media`, `one_of_each`, `reasons`, `genres`, `request_in`, `subject`, `inbox_line`, `heading`, `note`, `standard_words`, `ready_heading`, `ready_button`, `ready_text`, `ask_heading`, `ask_button`, `intro`, `closing`, `style`, `button_color`, `request_button_color`, `imdb_links`, `kind_labels`, `descriptions`, `image_position`, `image_url`, `from_name`, `public_url`, `template_mode` and `template`. `template_problem` is null, or `{line, message, refused}` when something is wrong with your own template. With `refused` true, saving it would be refused and `html` is `""`. With `refused` false, the template can't be filled in for this person, and `html` is the Standard email, which is what they would be sent. `stop_line_added` is true when your template leaves out the link that stops the emails and Shortlist adds its line.
 - `POST /api/email/image` takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. It returns `{ok, image_version, image_url}`. Uploading or removing the image clears `email.image_url`, so `image_url` is `""`. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it and returns the same three fields.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
-- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings. With a body like the preview's, it sends you what that person would be shown, with the values you have not saved. It always goes to your address, with your own stop link, which `public_url` in the body does not change. An unknown person answers `404`. A template that saving would refuse gives `ok: false` with the mistake, and nothing is sent. One that can't be filled in for the person shown sends the Standard email, and `message` says why.
+- `GET /api/email/template` -> `{starter, values: [{name, description}], title_values: [{name, description}], versions: [{saved_at, template}]}`. `starter` is a template to start from, in your saved colours. `versions` holds the last 10 templates you replaced, newest first.
+- `POST /api/email/template/ask {template, change}` -> `{template, said}`. Asks your AI to change the template and saves nothing. It needs your browser session, not an API token. `change` is up to 1,000 characters. It answers `409` without a working AI, and `422` when the AI can't be asked, changes nothing or writes a template that does not work.
 - `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.

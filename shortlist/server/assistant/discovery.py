@@ -35,7 +35,7 @@ from shortlist.server.catalogs.templates import (
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
 from shortlist.server.services.people.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.rows.views import ai_instructions_view, live_avoid_rows
-from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS, template_summary
 from shortlist.server.services.setup.workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
 from shortlist.server.services.themes.season_catalogue import row_language
 from shortlist.server.settings_store import SettingsStore
@@ -273,9 +273,13 @@ class DiscoveryService:
                         "default": item.default,
                         "source": "saved" if row else "default",
                     }
+        # Taken first, so an edit that keeps the template's length still changes it.
+        revision = revision_token(values)
+        if template := values.get("email.template"):
+            template["value"] = template_summary(template["value"])
         return ToolResult(
             summary=f"Effective {group} settings, with provenance and secret presence only.",
-            data={"group": group, "values": values, "revision": revision_token(values)},
+            data={"group": group, "values": values, "revision": revision},
         )
 
     def people(self, principal: GrantContext, *, limit: int = 25, offset: int = 0) -> ToolResult:

@@ -1180,6 +1180,11 @@ export type EmailDraft = Required<{
   [K in Exclude<keyof Schemas["EmailPreviewIn"], "user_id">]: NonNullable<Schemas["EmailPreviewIn"][K]>;
 }>;
 export type EmailTestResult = Schemas["EmailTestOut"];
+/** GET /api/email/template: the starter, what a template can show, and earlier saved ones. */
+export type EmailTemplate = Schemas["EmailTemplateOut"];
+export type EmailTemplateValue = Schemas["EmailTemplateValueOut"];
+export type EmailTemplateProblem = Schemas["EmailTemplateProblemOut"];
+export type EmailTemplateAnswer = Schemas["EmailTemplateAskOut"];
 export type EmailImageSaved = Schemas["EmailImageOut"];
 export type EmailSendStarted = Schemas["EmailSendOut"];
 

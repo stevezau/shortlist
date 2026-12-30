@@ -47,8 +47,17 @@ def test_it_publishes_at_its_own_url_not_over_llms_txt() -> None:
 
 def test_no_unrendered_liquid_reaches_the_reader(built: str) -> None:
     """An agent reading `{{ site.stable_version }}` gets a worse answer than one reading nothing."""
-    leaked = re.findall(r"\{\{.*?\}\}|\{%.*?%\}", built, re.DOTALL)
+    # Between these tags Jekyll prints braces as they are, for a page that writes about braces.
+    rendered = re.sub(r"\{% raw %\}.*?\{% endraw %\}", "", built, flags=re.DOTALL)
+    leaked = re.findall(r"\{\{.*?\}\}|\{%.*?%\}", rendered, re.DOTALL)
     assert not leaked, f"unrendered Liquid in llms-full.txt: {leaked[:3]}"
+
+
+def test_braces_a_page_writes_about_stay_between_raw_tags() -> None:
+    """This file goes through Liquid as well, which would empty them."""
+    page = "Type:\n\n<!-- {% raw %} -->\n\n`{{ headline }}`\n\n<!-- {% endraw %} -->\n\nDone. <!-- gone -->"
+    actual = build_llms_full._render(page, {}, {"url": "https://example.com"}, DOCS / "guides/requests.md")
+    assert actual == "Type:\n\n{% raw %}\n\n`{{ headline }}`\n\n{% endraw %}\n\nDone."
 
 
 @pytest.mark.parametrize(

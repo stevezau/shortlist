@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { ChoiceCard } from "@/components/ai/choice-card";
 import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Field } from "@/components/settings/email-account";
@@ -109,10 +110,18 @@ function EmailImage({
             </Button>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">A banner or a logo. JPG or PNG, up to 8&nbsp;MB.</p>
+        <p className="text-sm text-muted-foreground">
+          A banner or a logo. JPG or PNG, up to 8&nbsp;MB.
+          {form.templateMode === "own" && (
+            <>
+              {" "}
+              Your template shows it where it says <span className="whitespace-nowrap font-mono text-xs">{"{{ banner }}"}</span>.
+            </>
+          )}
+        </p>
         {failed && <MutationAlert error={failed.error} fallback={failed.fallback} />}
       </div>
-      {version && (
+      {version && form.templateMode === "standard" && (
         <Segmented<Form["imagePosition"]>
           legend="Where the image sits"
           value={form.imagePosition}
@@ -191,47 +200,72 @@ function ColorField({
   );
 }
 
-/** Settings, Email, "Look": the style, the buttons' colours and the image. */
+/** Settings, Email, "Look": the standard design's style and colours or the owner's own template, and the image. */
 export function EmailDesign({
   form,
   set,
   imageVersion,
   onImageChanged,
+  onMode,
+  own,
 }: {
   form: Form;
   set: SetField;
   imageVersion: string | null;
   onImageChanged: () => void;
+  onMode: (mode: Form["templateMode"]) => void;
+  /** The template's editor, shown while the owner's own template is chosen. */
+  own?: ReactNode;
 }) {
   return (
     <div className="divide-y">
-      <div className="space-y-5 p-4 sm:px-5">
-        <Segmented<Form["style"]>
-          legend="Style"
-          value={form.style}
-          options={[
-            { value: "light", label: "Light" },
-            { value: "dark", label: "Dark" },
-          ]}
-          onChange={(value) => set("style", value)}
+      <div role="radiogroup" aria-label="Design" className="grid gap-3 p-4 sm:grid-cols-2 sm:px-5">
+        <ChoiceCard
+          name="email-design"
+          title="Standard"
+          description="Pick the style, colours and image."
+          checked={form.templateMode === "standard"}
+          onChoose={() => onMode("standard")}
         />
-        <div className="grid gap-5 sm:grid-cols-2">
-          <ColorField
-            id="email-button-color"
-            label="Watch button"
-            value={form.buttonColor}
-            standard={STANDARD_BUTTON}
-            onChange={(value) => set("buttonColor", value)}
-          />
-          <ColorField
-            id="email-request-button-color"
-            label="Request button"
-            value={form.requestButtonColor}
-            standard={STANDARD_REQUEST[form.style]}
-            onChange={(value) => set("requestButtonColor", value)}
-          />
-        </div>
+        <ChoiceCard
+          name="email-design"
+          title="Own template"
+          description="Change anything, with AI or in the HTML."
+          checked={form.templateMode === "own"}
+          onChoose={() => onMode("own")}
+        />
       </div>
+      {form.templateMode === "own" ? (
+        own
+      ) : (
+        <div className="space-y-5 p-4 sm:px-5">
+          <Segmented<Form["style"]>
+            legend="Style"
+            value={form.style}
+            options={[
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+            ]}
+            onChange={(value) => set("style", value)}
+          />
+          <div className="grid gap-5 sm:grid-cols-2">
+            <ColorField
+              id="email-button-color"
+              label="Watch button"
+              value={form.buttonColor}
+              standard={STANDARD_BUTTON}
+              onChange={(value) => set("buttonColor", value)}
+            />
+            <ColorField
+              id="email-request-button-color"
+              label="Request button"
+              value={form.requestButtonColor}
+              standard={STANDARD_REQUEST[form.style]}
+              onChange={(value) => set("requestButtonColor", value)}
+            />
+          </div>
+        </div>
+      )}
       <div className="p-4 sm:px-5">
         <EmailImage version={imageVersion} form={form} set={set} onImageChanged={onImageChanged} />
       </div>
