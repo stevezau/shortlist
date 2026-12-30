@@ -277,16 +277,17 @@ def test_a_row_that_keeps_failing_waits_out_its_days_and_an_owner_can_still_ask(
     row_id, _user = seed(sessions, theme_days=3)
     failing = deps(sessions, tmp_path, ScriptedCurator(*[t for _ in range(5) for t in bad_turns()]))
 
-    def nightly(day: int) -> list[str]:
-        return [o.action for o in rotation.rotate_agent_rows(failing, now=NOW + timedelta(days=day))]
+    def nightly(day: int, start=NOW) -> list[str]:
+        return [o.action for o in rotation.rotate_agent_rows(failing, now=start + timedelta(days=day))]
 
-    # Runs are stamped with the real clock, so "days later" is counted from today.
     assert [nightly(0), nightly(0), nightly(0)] == [["failed"]] * 3
-    assert nightly(0) == nightly(2) == ["kept"]
+    with sessions() as s:
+        failed = records.failing_since(s, row_id, None)  # Not `NOW`: midnight may have passed since this file loaded.
+    assert nightly(0, failed) == nightly(2, failed) == ["kept"]
     with sessions() as s:
         details = [a.message["detail"] for a in s.query(Event).filter(Event.scope == "agent.list").order_by(Event.id)]
     assert "next automatic try is in 3 days" in details[-1] and "in a row" not in details[0]
-    assert nightly(3) == ["failed"]
+    assert nightly(3, failed) == ["failed"]
     assert make(deps(sessions, tmp_path, good()), sessions, row_id)[1].status == "ok"
 
 

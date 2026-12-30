@@ -170,8 +170,8 @@ What to expect:
 
 - Only AI web search reads them. TMDB and Trakt sources on the same row don't.
 - With Exa, the instructions decide which of Exa's titles the AI keeps, not what Exa searches for. With
-  SearXNG or Keenable, they decide which titles the AI picks from the results. With Claude, OpenAI or Gemini
-  searching for themselves, they steer the search too.
+  SearXNG or Keenable, they decide which titles the AI picks from the results. With Claude or OpenAI
+  searching for themselves, they steer the search too. They also steer Gemini's answer.
 - They have no effect with no AI provider (Exa's titles are then used as found), or with a provider that
   can't search, such as a local model, and no search service chosen in **Settings → Connections**.
 - Changing them rebuilds the row on its next run.

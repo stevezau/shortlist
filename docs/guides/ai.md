@@ -102,7 +102,8 @@ without a key. Their results are cached for 7 days and shared across the server,
 searched once. Shortlist uses the backend you pick and no other.
 
 With your provider's own search, the same card has a **Test web search** button. It runs one real
-search, which your provider bills, and tells you if your plan or model can't search.
+search, which your provider bills, and tells you if your plan or model can't search. With Gemini, **Test** asks
+for a few titles without searching.
 
 If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
 **Sources that failed** with the number of people, and the bell shows one alert.

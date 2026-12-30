@@ -520,6 +520,8 @@ describe("ConnectionsSection", () => {
       renderSection({ "curator.provider": "google", "llm_web.search_provider": "native" });
       expect(screen.getByText(/doesn’t search the web/)).toBeInTheDocument();
       expect(screen.getByText("Gemini, without a web search")).toBeInTheDocument();
+      expect(screen.getByText("A test asks Gemini for a few titles, which Google bills.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Test web search" })).not.toBeInTheDocument();
       expect(screen.queryByText(/own web search/)).not.toBeInTheDocument();
       const ai = screen.getByTestId("connection-llm");
       await userEvent.click(within(ai).getByRole("button", { name: /edit/i }));

@@ -47,6 +47,13 @@ describe("AiWebSearchCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("doesn't say Gemini searches", () => {
+    renderCard({ ...CLAUDE, "curator.provider": "google", "llm_web.search_provider": "native" });
+    expect(screen.getByText("Gemini").closest("p")?.textContent).toBe(
+      "Asking Gemini, which answers from what it already knows. Change it in Connections.",
+    );
+  });
+
   it("says so when the chosen backend has not been set up", () => {
     renderCard({ ...OLLAMA, "llm_web.search_provider": "searxng" });
     expect(

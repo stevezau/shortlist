@@ -15,6 +15,7 @@ import { findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
 import {
+  answersWithoutSearching,
   hasCurator,
   hasExa,
   hasExternalSearch,
@@ -80,7 +81,7 @@ function searchNote(settings: Settings): string | undefined {
   const backend = settingString(settings, "llm_web.search_provider") || "native";
   if (backend === "native") {
     if (!hasNativeWebSearch(settings)) return CANNOT_SEARCH_ALONE;
-    return settingString(settings, "curator.provider") === "google" ? GEMINI_NOTE : undefined;
+    return answersWithoutSearching(settings) ? GEMINI_NOTE : undefined;
   }
   if (backend !== "exa" && !hasCurator(settings))
     return "Needs an AI provider to read its results. Add one under AI.";
@@ -126,7 +127,7 @@ function searchSummary(settings: Settings): string {
   if (chosen === "searxng") return `SearXNG at ${settingString(settings, "searxng.url")}`;
   if (chosen === "exa") return "Exa";
   if (chosen === "keenable") return "Keenable";
-  if (settingString(settings, "curator.provider") === "google") return "Gemini, without a web search";
+  if (answersWithoutSearching(settings)) return "Gemini, without a web search";
   return `${providerName(settings)}’s own web search`;
 }
 
@@ -285,13 +286,15 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           isSetUp={searchSetUp(settings)}
           note={searchNote(settings)}
           autoTest={!nativeSearch}
-          testLabel={nativeSearch ? "Test web search" : "Test"}
+          testLabel={nativeSearch && !answersWithoutSearching(settings) ? "Test web search" : "Test"}
           // The provider's own search has nothing on file here to remove.
           removable={!nativeSearch}
           glyph={<Globe aria-hidden className="text-primary" />}
           footnote={
             usesNativeSearch(settings)
-              ? "A test runs one real search, which your AI provider bills."
+              ? answersWithoutSearching(settings)
+                ? "A test asks Gemini for a few titles, which Google bills."
+                : "A test runs one real search, which your AI provider bills."
               : searchFootnote(settings, lastSearches)
           }
           fields={[

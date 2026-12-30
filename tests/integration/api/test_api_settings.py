@@ -814,7 +814,7 @@ class TestSettingsApi:
 
         monkeypatch.setattr("shortlist.engine.curator.anthropic.AnthropicCurator.recommend_web", _recommend_web)
         body = client.post("/api/settings/test/native_search").json()
-        assert body["ok"] is True and "1" in body["message"]
+        assert body["ok"] is True and "own web search returned 1 titles" in body["message"]
         assert called["k"] >= 1  # a real call, not a capability lookup
 
     def test_native_search_test_says_gemini_did_not_search(self, client: TestClient, monkeypatch):

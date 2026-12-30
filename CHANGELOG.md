@@ -122,8 +122,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the card and its **Test** button now say so.
-- An AI row whose last answer had too few titles now says that, instead of telling you to raise **Stop after**.
+- **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
 - **Copy** buttons now work when you open Shortlist over plain http, as most home servers do. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - Going between pages with full page loads could leave Shortlist hanging for up to 30 seconds. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - The end of setup now names a row for everyone that wasn't built or had a problem, and says why. ([#384](https://github.com/stevezau/shortlist/pull/384))

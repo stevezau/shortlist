@@ -20,7 +20,7 @@ updated: 2026-12-29
 - An AI: a sign-in to your [AI plan](guides/ai.md#use-an-ai-plan) or OpenRouter, a Claude, OpenAI or Gemini API key,
   or a server you run yourself (Ollama, llama.cpp, LM Studio, vLLM, LocalAI). Any of these can write
   [AI rows](guides/ai.md#an-ai-row), and a plan writes the ones that are the same for everyone. All but a plan can
-  also search the web for what to watch next. An OpenAI or Gemini key also draws
+  also search the web for what to watch next, though Gemini answers without searching. An OpenAI or Gemini key also draws
   [row posters](guides/rows/placement.md#row-posters).
 - [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including

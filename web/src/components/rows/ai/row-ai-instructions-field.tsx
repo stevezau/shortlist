@@ -18,12 +18,12 @@ const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
 
 /** What the server adds after the system prompt. Native search has no results to add: the model
- *  searches for itself. */
-const NATIVE_FOOTNOTE = "Then the person's 20 most recent watches are added, and the AI searches the web itself.";
+ *  finds the titles itself (Gemini without searching). */
+const NATIVE_FOOTNOTE = "Then the person's 20 most recent watches are added, and the AI finds the titles itself.";
 const RESULTS_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
 /** The same for a row that also searches favourites or older watches: the whole history is described. */
 const WIDE_NATIVE_FOOTNOTE =
-  "Then the person's recent watches, favourites, older watches and ratings are added, and the AI searches the web itself.";
+  "Then the person's recent watches, favourites, older watches and ratings are added, and the AI finds the titles itself.";
 const WIDE_RESULTS_FOOTNOTE =
   "Then the person's recent watches, favourites, older watches and ratings are added, with what the search found.";
 

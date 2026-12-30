@@ -224,12 +224,12 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
     expect(previewWebPrompt).toHaveBeenCalledWith({ ai_instructions: { mode: "add", text: "x" } });
-    expect(screen.getByText(/Then the person's 20 most recent watches are added, and the AI searches the web itself/)).toBeInTheDocument();
+    expect(screen.getByText(/Then the person's 20 most recent watches are added, and the AI finds the titles itself/)).toBeInTheDocument();
     expect(screen.queryByText(/what the search found/)).toBeNull();
   });
 
   it.each([
-    ["native", "favourites, older watches and ratings are added, and the AI searches the web itself"],
+    ["native", "favourites, older watches and ratings are added, and the AI finds the titles itself"],
     ["exa", "favourites, older watches and ratings are added, with what the search found"],
   ])("says favourites and older watches are sent too for a row that searches them (%s)", async (backend, footnote) => {
     previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false, wide: true });
