@@ -353,7 +353,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
       <SettingsSection
         id="sources"
         title="Where picks come from"
-        description="Rows picked from what people watch use these, unless you choose others on the row."
+        description="Most rows use these, unless you choose others on the row."
         modified={mSources}
       >
         <SettingsPanel>

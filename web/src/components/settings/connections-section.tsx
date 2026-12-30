@@ -379,7 +379,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // create a key, and reported it as a Shortlist bug (issue #73). The badge says it before
           // they go looking, rather than burying it mid-paragraph where it was skimmed past.
           requires="Needs paid Trakt VIP"
-          purpose="Adds Trakt’s related titles as one more place picks come from. Turn it on under Defaults → Where picks come from."
+          purpose="Adds Trakt’s related titles once you turn it on under Defaults → Where picks come from."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("trakt.client_id"))}
@@ -420,7 +420,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
-          purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
+          purpose="Takes requests in place of Radarr and Sonarr, and applies its own quality and approval rules. Also for Jellyseerr and Seerr."
           settings={settings}
           summary={at("requests.overseerr.url")}
           glyph={<Inbox aria-hidden className="text-primary" />}

@@ -64,6 +64,13 @@ it("marks nothing while the defaults are unknown, and nothing when every value i
   expect(screen.queryByRole("button", { name: /^Reset .+ to / })).not.toBeInTheDocument();
 });
 
+it("names how much watched is allowed as a plain percentage", async () => {
+  renderWith(<RecommendationsSection settings={{ ...DEFAULTS, "recommendations.watched_pct": 0.4 }} />);
+
+  const reset = await screen.findByRole("button", { name: "Reset Already-watched titles to 0%" });
+  expect(reset).toHaveTextContent("Reset to 0%");
+});
+
 it("resets a modified setting through its own state, so the normal auto-save writes the default", async () => {
   renderWith(<DefaultsSection settings={{ ...DEFAULTS, "row.size": 25 }} />);
 

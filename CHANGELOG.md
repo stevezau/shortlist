@@ -71,7 +71,6 @@ All notable changes to this project are documented here. This project follows
 
 - Every card under Settings → **Connections** says what the service is for, connected or not.
 - On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.
-- **Where picks come from** now says: "Rows picked from what people watch use these, unless you choose others on the row."
 - **Have an issue?** opens on the common problems and switches its checks on when you use one. With an AI connected, you can describe the problem there and **Ask Shortlist** looks for the cause.
 - Opening GitHub from the star icon in the sidebar counts as your answer, so the bell never asks for a star afterwards. A middle click on the icon or on a link in the bell counts too.
 - An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
