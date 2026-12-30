@@ -146,6 +146,10 @@ class GoogleCurator(ThreadLocalTokenCounts):
         # 2.5 user would otherwise pay a rejected request before every single run, seen only at DEBUG.
         self._schema_supported = True
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     def ping(self) -> str:
         r = self._client.models.generate_content(model=self._model, contents="Reply with the single word: ready")
         return r.text or ""

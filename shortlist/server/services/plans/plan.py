@@ -139,6 +139,7 @@ class UnusablePlan(ThreadLocalTokenCounts):
     any AI provider that failed, and the run goes on."""
 
     name = PLAN_PROVIDER
+    model = ""
     supports_native_web_search = False
     can_complete = True
     supports_tools = True

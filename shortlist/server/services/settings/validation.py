@@ -569,6 +569,7 @@ VALIDATORS = {
     "rows.manage_shelf_order": _is_bool,
     "rows.suggest_enabled": _is_bool,
     "library.similarity": _is_bool,
+    "library.ai_search": _is_bool,
     "setup.completed": _is_bool,
     "setup.state": _is_object,
     "setup.step": _bounded_int(0, _MAX_SETUP_STEP),

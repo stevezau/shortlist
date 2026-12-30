@@ -308,6 +308,9 @@ throwaway PMS 1.43.6; shapes in `tests/fixtures/pms_clip_*.xml.txt`, `pms_browse
   held back (`PlexClient.clips`, `stand_in_keys`). A clip Plex matched since the last look is found by its folder.
 - Agregarr's trailer of the same title joins our clip's item in the same library, films and shows alike. When our file
   goes the item stays with theirs, so it gets its fields back and keeps the label (2026-12-31).
+- An item gets its fields back only while its sort title is the one `hold_back` wrote (`ClipItem.held_back`), so a title
+  of the owner's that a stopped pass never edited keeps its own locks and dates. Both kinds tried on PMS 1.43.6
+  (2026-12-31).
 - Plex keeps a deleted file's title without **Empty trash automatically**, so the row can't be turned on without it.
 - Overseerr marks a film in any library it scans as available, a clip's film included, and a request already waiting
   there is closed by the same scan. `trailers/overseerr.py` sets those films back to unknown (never one a library

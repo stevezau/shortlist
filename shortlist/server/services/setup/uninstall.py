@@ -41,6 +41,7 @@ from shortlist.engine.plex.privacy import (
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.removal import remove_all
 from shortlist.server.services.trailers.state import Outcome
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
@@ -158,6 +159,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                 for row in enabled_rows:
                     row.enabled = False
                 SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
+                # So whatever is left of the clips at the end, the nightly job finishes removing.
+                trailer_state.update_in_transaction(session, on=False, first=False, waiting=0)
                 session.commit()
             return len(enabled_rows)
 

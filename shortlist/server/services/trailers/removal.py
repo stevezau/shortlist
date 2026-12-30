@@ -82,7 +82,8 @@ def remove_idle(
     owned: set[Key],
     outcome: Outcome,
 ) -> None:
-    """Delete clips nobody holds after 14 days, and at once when the real title is in a library.
+    """Delete clips nobody holds after 14 days, and at once when the real title is in a library or the clip was never
+    finished: until it is, it stands in the library like any other title.
 
     With no trailer row switched on there is nobody to keep a clip for, so every one goes now.
     """
@@ -91,7 +92,8 @@ def remove_idle(
     now = datetime.now(UTC)
     for record in on_disk(state):
         key = (record.media, record.tmdb_id)
-        idle = key not in wanted and (not row_on or now - record.last_used_at >= KEEP_FOR)
+        unwanted = not row_on or record.state == "new" or now - record.last_used_at >= KEEP_FOR
+        idle = key not in wanted and unwanted
         if idle or key in owned:
             take_away(state, ctx, record, outcome)
 
@@ -148,6 +150,7 @@ def remove_all(
             return outcome
         take_away(state, ctx, record, outcome, close_anyway=out_of_reach)
     if out_of_reach:  # the files are still there for Plex, so its libraries have to let go of the folder first
+        outcome.problems.append(f"Shortlist can't open {setup.local}. If it still exists, you can delete it yourself")
         leave_libraries(state, ctx, setup, outcome, keep={}, rescan=True)
     settle(state, ctx, outcome)
     if stop is not None and stop.is_set():
@@ -273,10 +276,11 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         return any(file.startswith(f"{folder}/") for file in ctx.plex.clip_files(item))
 
     def look() -> tuple[dict[int, bool], set[int]]:
-        """Whether each item Plex still lists holds the real title, and which are still our clip."""
+        """Whether each held-back item Plex still lists holds the real title, and which are still our clip."""
         items = ctx.plex.clip_items(list(folders))
         real = {key: ctx.plex.holds_real_title(item) for key, item in items.items()}
-        return real, {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
+        still = {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
+        return {key: is_real for key, is_real in real.items() if items[key].held_back}, still
 
     deadline = ctx.clock() + _NOTICE_WAIT_S
 
@@ -293,27 +297,32 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             ctx.sleep(_NOTICE_POLL_S)
 
     try:
-        listed, still = look_until_dropped()
-        for record in leaving:
-            if record.rating_key in still and record.section_key in libraries:
-                outcome.could_not(record.title, "Plex still lists its clip", clip=record.id)
-                continue
-            if record.rating_key in listed:
-                details = {"title": record.title, "tmdb_id": record.tmdb_id, "section": record.section_key}
-                release = functools.partial(
-                    ctx.plex.release_item,
-                    record.section_key,
-                    MediaType(record.media),
-                    record.rating_key,
-                    still_a_trailer=not listed[record.rating_key],
-                )
-                on_record(state, "trailers.release", release, **details)
-            with state.sessions() as session:
-                row = session.get(TrailerFile, record.id)
-                row.state, row.rating_key, row.last_used_at = "gone", None, datetime.now(UTC)
-                session.commit()
+        held_back, still = look_until_dropped()
     except Exception as e:  # the records stay "leaving", so the next pass finishes them
         logger.warning("trailers: Plex could not say which clips it dropped ({})", describe_error(e))
+        return
+    for record in leaving:
+        if record.rating_key in still and record.section_key in libraries:
+            outcome.could_not(record.title, "Plex still lists its clip", clip=record.id)
+            continue
+        if record.rating_key in held_back:
+            details = {"title": record.title, "tmdb_id": record.tmdb_id, "section": record.section_key}
+            release = functools.partial(
+                ctx.plex.release_item,
+                record.section_key,
+                MediaType(record.media),
+                record.rating_key,
+                still_a_trailer=not held_back[record.rating_key],
+            )
+            try:
+                on_record(state, "trailers.release", release, **details)
+            except Exception as e:  # it stays "leaving", so the next pass asks again
+                outcome.could_not(record.title, f"Plex kept its clip's dates ({describe_error(e)})", clip=record.id)
+                continue
+        with state.sessions() as session:
+            row = session.get(TrailerFile, record.id)
+            row.state, row.rating_key, row.last_used_at = "gone", None, datetime.now(UTC)
+            session.commit()
 
 
 def _audit(state: State, scope: str, *, level: str = "info", **details) -> None:

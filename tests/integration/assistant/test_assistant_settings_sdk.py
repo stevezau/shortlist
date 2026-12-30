@@ -63,6 +63,7 @@ SETTING_VALUES = {
     "requests.watchlist_mode": "wait",
     "requests.watchlist_weekly": 3,
     "rows.suggest_enabled": False,
+    "library.ai_search": True,
     "requests.rating_source": "imdb",
     "requests.min_rating": 6.5,
     "requests.language_mode": "prefer",

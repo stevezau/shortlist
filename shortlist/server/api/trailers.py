@@ -6,14 +6,14 @@ import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from shortlist.engine.models import MediaType
 from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import TRAILER_ON_DISK, Job, MissingPick, TrailerFile
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of
 from shortlist.server.services.local_effects import apply_local_steps
@@ -62,7 +62,7 @@ class TrailerLookOut(PassthroughModel):
     needs: list[str] = Field(description="What has to be sorted out before the row can be turned on.")
 
 
-class TrailerOnIn(BaseModel):
+class TrailerOnIn(StrictRequestModel):
     film_library: str | None = Field(default=None, max_length=64, description="By key. None leaves films out.")
     show_library: str | None = Field(default=None, max_length=64, description="By key. None leaves TV out.")
     folder: str = Field(default="", max_length=500, description="The shared folder as Shortlist sees it, if typed.")
