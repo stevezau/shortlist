@@ -37,6 +37,7 @@ def test_requests_shortcut_switches_to_connections_without_unmounting_the_form(p
     # attached, not visible, is that promise.
     expect(page.locator("#requests")).to_be_attached()
     page.get_by_role("tab", name="Requests", exact=True).click()
+    page.get_by_role("navigation", name="Requests pages").get_by_role("link", name="Basics").click()
     expect(page.locator("#requests")).to_be_visible()
 
 
@@ -216,7 +217,7 @@ def test_held_tags_preview_the_inbox_and_survive_a_reload(page: Page, app: Short
         )
         session.commit()
 
-    _open_settings(page, "requests")
+    _open_settings(page, "request-genres")
     expect(page.get_by_text("Nothing picked, so any movie can be requested automatically")).to_be_visible(timeout=LOAD)
     # The Shows panel has a tag search of its own; these are movie picks.
     movies = page.get_by_role("group", name="Movies", exact=True)

@@ -202,11 +202,12 @@ The nightly **Clear out old records** job applies these, and:
 
 ## Settings
 
-Five tabs: **Connections**, **Defaults**, **Requests**, **Requests from people** and **System**, plus a search box. See
+Four tabs: **Connections**, **Defaults**, **Requests** and **System**, plus a search box. **Requests** has its own menu:
+How it works, Basics, Which titles, Download options, Email and Row in Plex. See
 [Finding and saving settings](../reference/settings.md#finding-and-saving-settings).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings with Connections, Defaults, Requests, Requests from people and System tabs and a search box" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings tabs and a search box" loading="lazy"></a></figure>
 </div>
 
 ## Reading the dashboard

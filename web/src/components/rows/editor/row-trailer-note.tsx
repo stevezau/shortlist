@@ -14,7 +14,7 @@ export function RowTrailerNote({ settings }: { settings?: Settings }) {
         title’s page also has the real trailer when Plex has one. Adding one to their Plex Watchlist asks for it.
       </p>
       <p className="text-sm">
-        <Link to={needed?.to ?? "/settings/ask#trailers"} className={cn("underline underline-offset-4", needed && "text-warning")}>
+        <Link to={needed?.to ?? "/settings/requests#trailers"} className={cn("underline underline-offset-4", needed && "text-warning")}>
           {needed?.text ?? "Row in Plex settings"}
         </Link>
       </p>

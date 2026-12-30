@@ -21,7 +21,7 @@ export function watchlistSetup(settings: Settings | undefined): Required<SetupSt
   const find = findMissingSetup(settings);
   if (find) return find;
   if (String(settings?.["requests.watchlist_mode"] ?? "off") === "off")
-    return { text: "First choose what happens under Watchlist requests", to: "/settings/ask#watchlist-requests" };
+    return { text: "First choose what happens under Watchlist requests", to: "/settings/requests#watchlist-requests" };
   return null;
 }
 
@@ -38,5 +38,5 @@ export function emailSetup(
 /** The next thing a trailer row needs before it can show anything, or null: as above, then somewhere to put its clips. */
 export function trailerSetup(settings: Settings | undefined): Required<SetupStep> | null {
   const folder = ["trailers.movie_path", "trailers.show_path"].some((key) => String(settings?.[key] ?? "") !== "");
-  return watchlistSetup(settings) ?? (folder ? null : { text: "Set up the clip folders first", to: "/settings/ask#trailers" });
+  return watchlistSetup(settings) ?? (folder ? null : { text: "Set up the clip folders first", to: "/settings/requests#trailers" });
 }

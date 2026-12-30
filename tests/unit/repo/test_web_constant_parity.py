@@ -146,7 +146,7 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
             'settings_store.DEFAULTS["recommendations.max_seeds"]',
         ),
         ("lib/requests/request-language.ts", "OTHER_LANGUAGE_BAR_GAP", OTHER_LANGUAGE_BAR_GAP, "engine.models"),
-        ("components/requests-settings.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
+        ("components/settings/requests/shared.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
         (
             "components/rows/fields/row-request-settings.tsx",
             "MAX_YEAR",

@@ -42,7 +42,7 @@ def _seasons(page: Page):
 
 def test_the_global_amount_of_a_show_saves_and_survives_a_reload(page: Page, app: ShortlistApp):
     _connect_sonarr(app)
-    page.goto("/settings#requests")
+    page.goto("/settings#request-seasons")
 
     every = page.get_by_label("Every season", exact=True)
     expect(every).to_be_checked(timeout=LOAD)  # the default, and what every add did before this existed
@@ -71,7 +71,7 @@ def test_the_global_amount_of_a_show_saves_and_survives_a_reload(page: Page, app
 def test_overseerr_offers_only_what_it_can_send(page: Page, app: ShortlistApp):
     """Overseerr takes a season list and nothing else, so Sonarr's pilot/unmonitored modes are not offered."""
     app.put_settings({"requests.enabled": True, "requests.target": "overseerr"})
-    page.goto("/settings#requests")
+    page.goto("/settings#request-seasons")
 
     expect(page.get_by_label("Every season", exact=True)).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("button", name="First seasons", exact=True)).to_be_visible()

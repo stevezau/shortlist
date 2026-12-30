@@ -436,7 +436,7 @@ def _request(state: State, people: list[_Person], mode: str, part_read: dict[int
     """File the missing titles and send what the mode allows. Returns filed, sent and what stopped it."""
     cfg, tmdb = state.run_service.build_requests_context()
     if cfg is None:
-        return 0, 0, "Turn on Find missing titles under Settings, Requests"
+        return 0, 0, "Turn on Find missing titles under Settings, Requests, Basics"
     with state.sessions() as session:
         listed = _listed(session, _still_eligible(session, people))
     if not listed:

@@ -157,7 +157,7 @@ function SetUpSteps() {
   );
 }
 
-/** Settings, Requests from people, Row in Plex: what it is, where its clips go, and the check that the libraries are safe to use. */
+/** Settings, Requests, Row in Plex: what it is, where its clips go, and the check that the libraries are safe to use. */
 export function TrailersSection({ settings }: { settings: Settings }) {
   const [saved, setSaved] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);
@@ -166,7 +166,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
   const check = useCheckTrailers();
   const prepare = usePrepareTrailers();
   // Read only while this tab is showing: every tab stays mounted.
-  const status = useTrailerStatus(useLocation().pathname.endsWith("/ask"));
+  const status = useTrailerStatus(useLocation().pathname.startsWith("/settings/requests"));
   const preparing = status.data?.preparing === true;
   const needed = watchlistSetup(settings);
   const foldersSet = FIELDS.some((field) => Boolean(saved[field.key]));

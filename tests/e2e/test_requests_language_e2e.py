@@ -32,7 +32,7 @@ def _enable_requests(app: ShortlistApp, **extra) -> None:
 
 def test_it_ships_on_any_language_so_an_upgrade_changes_nothing(page: Page, app: ShortlistApp):
     _enable_requests(app)
-    page.goto("/settings#requests")
+    page.goto("/settings#request-language")
     expect(page.get_by_role("button", name="Any language")).to_have_attribute("aria-pressed", "true", timeout=LOAD)
     # Neither the language list nor the second bar is read on "any", and a number on screen that
     # nothing applies reads as a bar that is in force.
@@ -47,7 +47,7 @@ def test_the_second_bar_follows_the_owners_own_floor_and_saves_as_null(page: Pag
     silently stop moving it — the field would still say "following" while doing nothing of the sort.
     """
     _enable_requests(app, **{"requests.min_rating": 7.0})
-    page.goto("/settings#requests")
+    page.goto("/settings#request-language")
 
     page.get_by_role("button", name="Prefer these").click()
 
@@ -73,7 +73,7 @@ def test_the_second_bar_follows_the_owners_own_floor_and_saves_as_null(page: Pag
 
 def test_typing_a_bar_stops_it_following_and_it_can_be_put_back(page: Page, app: ShortlistApp):
     _enable_requests(app, **{"requests.min_rating": 7.0, "requests.language_mode": "prefer"})
-    page.goto("/settings#requests")
+    page.goto("/settings#request-language")
 
     bar = page.get_by_label(OTHER_BAR)
     expect(bar).to_have_value("8.5", timeout=LOAD)
@@ -88,7 +88,7 @@ def test_typing_a_bar_stops_it_following_and_it_can_be_put_back(page: Page, app:
 
 def test_only_mode_hides_the_bar_and_warns_on_an_empty_list(page: Page, app: ShortlistApp):
     _enable_requests(app)
-    page.goto("/settings#requests")
+    page.goto("/settings#request-language")
 
     page.get_by_role("button", name="Only these").click()
     # No rating can rescue a title in "only" mode, so offering a rating bar would be offering a
@@ -106,7 +106,7 @@ def test_only_mode_hides_the_bar_and_warns_on_an_empty_list(page: Page, app: Sho
 
 def test_adding_a_language_saves_it(page: Page, app: ShortlistApp):
     _enable_requests(app, **{"requests.language_mode": "prefer"})
-    page.goto("/settings#requests")
+    page.goto("/settings#request-language")
 
     page.get_by_label("Add a language").select_option("ja", timeout=LOAD)
     app.wait_for_setting("requests.preferred_languages", ["en", "ja"])

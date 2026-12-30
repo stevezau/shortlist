@@ -13,7 +13,7 @@ describe("settings search entries", () => {
   it.each([
     ["schedule", "/rows"],
     ["language", "/settings/requests#request-language"],
-    ["password", "/settings/ask#email"],
+    ["password", "/settings/requests#email"],
     ["delete", "/settings/system#danger"],
     ["quality", "/settings/requests#request-filing"],
     ["season", "/settings/requests#request-seasons"],

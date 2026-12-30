@@ -7,15 +7,15 @@ updated: 2026-12-26
 
 ## Finding and saving settings
 
-Settings has five tabs, each with its own address:
+Settings has four tabs, each with its own address:
 
 - **Connections** (`/settings/connections`): Plex, TMDB, AI (API key, OpenRouter, AI plan, your own server), AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
-- **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
-  automatically" hold filter.
-- **Requests from people** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
-  [email](../guides/requests.md#email-people-their-picks) and [the row in Plex](../guides/requests.md#show-them-in-plex).
+- **Requests** (`/settings/requests`), with a menu of its own: How it works, Basics (find missing titles, where
+  requests go, approval and [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists)), Which titles,
+  Download options, [Email](../guides/requests.md#email-people-their-picks) and
+  [Row in Plex](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
   [AI assistants](../guides/assistant-access.md) and the Danger zone (connect a replacement Plex server, and the full uninstall).
@@ -231,7 +231,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. It sends only on the day chosen under Settings → Requests from people. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. It sends only on the day chosen under Settings → Requests → Email. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |

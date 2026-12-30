@@ -77,11 +77,11 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
 
     cfg = read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY))
     if not (cfg.count or cfg.ready_count):
-        detail = "Choose at least one title for the email, under Settings, Requests from people."
+        detail = "Choose at least one title for the email, under Settings, Requests, Email."
     elif cfg.count and cfg.ask_problem:
         detail = cfg.ask_problem
     elif cfg.connected_as is None:
-        detail = "Connect your email account first, under Settings, Requests from people."
+        detail = "Connect your email account first, under Settings, Requests, Email."
     else:
         return
     raise HTTPException(status_code=422, detail=detail)

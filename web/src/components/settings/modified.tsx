@@ -25,7 +25,9 @@ export function ModifiedDefault({ modified, name }: { modified?: Modified; name:
       onClick={(event) => {
         const setting = event.currentTarget.closest<HTMLElement>("[data-setting]");
         reset();
-        setting?.focus();
+        if (!setting) return;
+        setting.tabIndex = -1;
+        setting.focus();
       }}
     >
       {short ? `Reset to ${defaultLabel}` : "Reset"}

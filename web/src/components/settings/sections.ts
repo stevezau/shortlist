@@ -8,7 +8,6 @@ export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
   { value: "defaults", label: "Defaults" },
   { value: "requests", label: "Requests" },
-  { value: "ask", label: "Requests from people" },
   { value: "system", label: "System" },
 ] as const;
 
@@ -26,16 +25,39 @@ export const DEFAULTS_SECTIONS = [
   { id: "placement", label: "Row placement" },
 ] as const;
 
-/** The "Requests from people" tab's sections: how people ask, then the two ways of showing them titles. */
-export const ASK_SECTIONS = [
-  { id: "watchlist-requests", label: "Watchlist requests" },
+/** The Requests tab's pages, in menu order. It shows one at a time; each id is also its anchor. */
+export const REQUEST_PAGES = [
+  { id: "how-it-works", label: "How it works" },
+  { id: "requests", label: "Basics" },
+  { id: "request-titles", label: "Which titles" },
+  { id: "request-downloads", label: "Download options" },
   { id: "email", label: "Email" },
   { id: "trailers", label: "Row in Plex" },
 ] as const;
 
-/** Tabs that were renamed, by the last part of their old address, and the section they became. */
+export type RequestPage = (typeof REQUEST_PAGES)[number]["id"];
+
+/** Every anchor on the Requests tab, by the page that holds it: the pages themselves and the fields on them. */
+const REQUEST_ANCHORS: Record<string, RequestPage> = {
+  "how-it-works": "how-it-works",
+  requests: "requests",
+  "watchlist-requests": "requests",
+  "request-titles": "request-titles",
+  "request-language": "request-titles",
+  "request-min-rating": "request-titles",
+  "request-genres": "request-titles",
+  "request-downloads": "request-downloads",
+  "request-filing": "request-downloads",
+  "request-seasons": "request-downloads",
+  "request-tag": "request-downloads",
+  email: "email",
+  trailers: "trailers",
+};
+
+/** Tabs that were renamed or merged, by the last part of their old address, and where a link without an anchor lands. */
 export const OLD_TABS: Readonly<Record<string, { tab: SettingsTab; anchor: string }>> = {
-  email: { tab: "ask", anchor: "email" },
+  email: { tab: "requests", anchor: "email" },
+  ask: { tab: "requests", anchor: "watchlist-requests" },
 };
 
 /**
@@ -61,11 +83,6 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "row-defaults": { tab: "defaults" },
   placement: { tab: "defaults" },
   "placement-heading": { tab: "defaults", anchor: "placement" },
-  requests: { tab: "requests" },
-  "requests-heading": { tab: "requests", anchor: "requests" },
-  "watchlist-requests": { tab: "ask" },
-  email: { tab: "ask" },
-  trailers: { tab: "ask" },
   advanced: { tab: "system" },
   "advanced-heading": { tab: "system", anchor: "advanced" },
   "plex-audit": { tab: "system" },
@@ -96,16 +113,6 @@ const DEFAULTS_FIELDS = [
   "row-language",
 ];
 
-/** Controls on the Requests tab, each with an id so search can land on it. */
-const REQUESTS_FIELDS = [
-  "request-filing",
-  "request-language",
-  "request-min-rating",
-  "request-seasons",
-  "request-tag",
-  "request-genres",
-];
-
 /** System's controls, each with an id so search can land on it. */
 const SYSTEM_FIELDS = ["runs-retention", "events-retention", "log-level", "run-concurrency", "plex-timeout", "pause-all", "weekly-suggestions"];
 
@@ -113,12 +120,14 @@ const SYSTEM_FIELDS = ["runs-retention", "events-retention", "log-level", "run-c
  * The tab and element an anchor names, or `null` when it is not one Settings knows by name (a
  * caller may still find it in the page). `connection-<service>` is each service's row.
  */
-export function resolveSettingsAnchor(id: string): { tab: SettingsTab; anchor: string } | null {
+export function resolveSettingsAnchor(id: string): { tab: SettingsTab; anchor: string; page?: RequestPage } | null {
   const known = ANCHORS[id];
   if (known) return { tab: known.tab, anchor: known.anchor ?? id };
+  const anchor = id === "requests-heading" ? "requests" : id;
+  const page = REQUEST_ANCHORS[anchor];
+  if (page) return { tab: "requests", anchor, page };
   if (id.startsWith("connection-")) return { tab: "connections", anchor: id };
   if (DEFAULTS_FIELDS.includes(id)) return { tab: "defaults", anchor: id };
-  if (REQUESTS_FIELDS.includes(id)) return { tab: "requests", anchor: id };
   if (SYSTEM_FIELDS.includes(id)) return { tab: "system", anchor: id };
   return null;
 }
@@ -199,10 +208,10 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Minimum rating", keywords: "score votes imdb tmdb rules requests", to: at("requests", "request-min-rating"), where: "Requests" },
   { label: "How much of a show to grab", keywords: "season seasons episodes monitor sonarr", to: at("requests", "request-seasons"), where: "Requests" },
   { label: "Tag added items", keywords: "tag tags radarr sonarr label", to: at("requests", "request-tag"), where: "Requests" },
-  { label: "Don’t request these automatically", keywords: "genre genres tag block exclude hold skip", to: at("requests", "request-genres"), where: "Requests" },
-  { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex requests from people", to: at("ask", "watchlist-requests"), where: "Requests from people" },
-  { label: "Picks email", keywords: "mail smtp gmail google yahoo outlook account password connect send people missing titles ready watch watchlist overseerr", to: at("ask", "email"), where: "Requests from people" },
-  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("ask", "trailers"), where: "Requests from people" },
+  { label: "Always ask me about these", keywords: "genre genres tag block exclude hold skip don’t request automatically", to: at("requests", "request-genres"), where: "Requests" },
+  { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex requests from people", to: at("requests", "watchlist-requests"), where: "Requests" },
+  { label: "Picks email", keywords: "mail smtp gmail google yahoo outlook account password connect send people missing titles ready watch watchlist overseerr", to: at("requests", "email"), where: "Requests" },
+  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("requests", "trailers"), where: "Requests" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },

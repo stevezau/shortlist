@@ -182,7 +182,7 @@ def open_email_preview(page: Page) -> Locator:
         f"https://image.tmdb.org/t/p/w154{REQUESTABLE_POSTER_PATH}",
         lambda route: route.fulfill(path=REQUESTABLE_POSTER, content_type="image/jpeg"),
     )
-    page.goto("/settings/ask")
+    page.goto("/settings/requests#email")
     expect(page.locator("#email").get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
     expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
     return page.locator("#email .bg-white.rounded-xl")

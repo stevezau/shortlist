@@ -71,7 +71,7 @@ describe("Get more from Shortlist", () => {
       "href",
       "/rows/new?template=because-you-just-finished",
     );
-    expect(screen.getByRole("link", { name: "Set up email" })).toHaveAttribute("href", "/settings/ask#email");
+    expect(screen.getByRole("link", { name: "Set up email" })).toHaveAttribute("href", "/settings/requests#email");
   });
 
   it("ticks off what the server says is done", async () => {

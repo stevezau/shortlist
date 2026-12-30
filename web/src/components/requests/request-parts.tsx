@@ -235,14 +235,14 @@ const ARR_STATUS_LABELS: Record<string, { label: string; needsAction?: boolean; 
   awaiting_approval: {
     label: "Waiting for approval",
     needsAction: true,
-    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests → Download options.",
   },
   // Somebody unmonitored it by hand, or "How much of a show to grab" is None on purpose, so the hint says which
   // it might be.
   unmonitored: {
     label: "Not monitored",
     needsAction: true,
-    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
+    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests → Download options or on the row, this is expected.",
   },
 };
 

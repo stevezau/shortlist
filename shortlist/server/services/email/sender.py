@@ -120,12 +120,12 @@ class EmailConfig:
     def ask_problem(self) -> str:
         """What stops somebody asking for a title from the email, as the owner should fix it, or ""."""
         if not self.finds_missing:
-            return "Turn on Find missing titles first, under Settings, Requests."
+            return "Turn on Find missing titles first, under Settings, Requests, Basics."
         if self.overseerr:
-            where = "Enter the web address of Overseerr first, under Settings, Requests from people."
+            where = "Enter the web address of Overseerr first, under Settings, Requests, Email."
             return "" if self.overseerr_url else where
         if self.mode == "off":
-            return "First choose what happens under Watchlist requests, in Settings, Requests from people."
+            return "First choose what happens under Watchlist requests, in Settings, Requests, Basics."
         return ""
 
     @property
@@ -777,7 +777,7 @@ def send_test(state: State) -> tuple[bool, str]:
         cfg = saved_config(store)
         token = store.get("plex.token")
     if not cfg.can_send:
-        return False, "Connect your email account first, under Settings, Requests from people."
+        return False, "Connect your email account first, under Settings, Requests, Email."
     if not token:
         return False, "Plex is not connected yet."
     if not (cfg.count or cfg.ready_count):
