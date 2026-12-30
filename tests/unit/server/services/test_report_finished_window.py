@@ -286,8 +286,7 @@ class TestTheRecentFeedSaysWhichKindOfWatchItWas:
 class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
     """A previous period from before Shortlist was installed is no comparison.
 
-    Its counts are zero, so the dashboard would show the whole current count as growth, while the averages, being
-    over nothing, are already None.
+    Its counts are zero, so the dashboard would show the whole current count as growth.
     """
 
     def test_no_delta_when_the_previous_period_predates_the_first_pick(self, sessions):
@@ -303,7 +302,6 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         # The guard is one decision, so every previous-period figure it decides is checked, not just the headline one.
         assert overall["watched_prev"] is None, "there was no previous period to count"
         assert overall["watched_delta"] is None, "a comparison against an uninstalled app is not growth"
-        assert overall["avg_days_to_watch_delta"] is None, "already None; the pair must agree"
         assert report["coverage"]["users_watched_delta"] is None, "watchers_prev needs the same guard"
 
     def test_the_delta_still_works_once_there_is_real_history(self, sessions):
@@ -321,11 +319,11 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         assert overall["watched_delta"] == 1, "two this week against one last week is a real +1"
 
     def test_a_partly_covered_previous_period_is_still_no_comparison(self, sessions):
-        """The case that separates `if comparable` from `if since` on the AVERAGES.
+        """The case that separates `if comparable` from `if since` on the COUNTS.
 
         A count over a period the app half-existed in is a truthful 0 only when nothing happened.
         Put a real watch inside the previous window while the app is younger than that window, and
-        `avg_prev`/`watchers_prev` become genuine numbers over a period that is two-thirds
+        `watched_prev`/`watchers_prev` become genuine numbers over a period that is two-thirds
         pre-installation — an undercount that biases every delta toward good news.
         """
         # First pick 10 days ago. A 7-day window's previous period runs from day 14 to day 7, so the
@@ -340,7 +338,6 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         assert overall["watched"] == 1, "one watch inside the current window"
         assert overall["watched_prev"] is None, "counted a period the app existed for 3 of 7 days"
         assert report["coverage"]["users_watched_delta"] is None
-        assert overall["avg_days_to_watch_delta"] is None, "averaged over a partly pre-install window"
 
     def test_an_app_that_started_exactly_when_the_window_opens_is_comparable(self):
         """`<=`, not `<`, tested at the exact instant.

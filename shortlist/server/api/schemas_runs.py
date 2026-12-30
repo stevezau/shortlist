@@ -303,8 +303,8 @@ class OverallOut(PassthroughModel):
     #: anyone play is in neither: unknown is not the same as zero.
     bounced: int
     dropped: int
-    avg_days_to_watch: float | None
-    avg_days_to_watch_delta: int | float | None
+    #: From the title joining their row to their first watch of it. Personal rows only.
+    median_days_to_watch: float | None
     landing: LandingOut
     viewing_share: ViewingShareOut
 

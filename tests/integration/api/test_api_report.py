@@ -109,8 +109,7 @@ class TestReportApi:
             "finished",
             "bounced",
             "dropped",
-            "avg_days_to_watch",
-            "avg_days_to_watch_delta",
+            "median_days_to_watch",
             "landing",
             "viewing_share",
         }

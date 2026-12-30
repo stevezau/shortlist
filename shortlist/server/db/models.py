@@ -736,7 +736,8 @@ class RunSharedRow(Base):
 class PickRow(Base):
     __tablename__ = "picks"
     __table_args__ = (
-        # The dashboard report's two heavy reads (`_avg_days_to_watch` covering, `_viewing_share` first pick).
+        # One person's picks of a few titles (`pick_outcomes._apply_outcomes`), then each person's first pick
+        # (`report_service._viewing_share`).
         Index("ix_picks_user_title_dates", "user_id", "tmdb_id", "media_type", "created_at", "watched_at", "sources"),
         Index("ix_picks_user_created", "user_id", "created_at"),
         # The dashboard looks a few titles up across everyone. `watched_at` is held so that grouping by title reads
