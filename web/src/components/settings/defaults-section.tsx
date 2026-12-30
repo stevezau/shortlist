@@ -2,8 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 
 import { RowSizeField } from "@/components/fields/row-size-field";
-import { useModifiedMarks } from "@/components/settings/modified-marks";
-import { ModifiedDefault } from "@/components/settings/modified";
+import { settingContainer, useModifiedMarks } from "@/components/settings/modified-marks";
+import { ModifiedDefault, TitleLine } from "@/components/settings/modified";
 import { RowLanguageField } from "@/components/settings/row-language-field";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
@@ -54,11 +54,12 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
       description="The name and size of the Picked for You row, and the language rows are named in. A new Picked for You name is applied on Plex for everyone straight away."
     >
       <SettingsPanel>
-        <div className="space-y-3 px-4 py-4 sm:px-5">
-          <Label htmlFor={rowNameId}>
-            Row name template
-          </Label>
-          <ModifiedDefault modified={mName} name="Row name template" />
+        <div {...settingContainer("space-y-3 px-4 py-4 sm:px-5")}>
+          <TitleLine modified={mName} name="Row name template">
+            <Label htmlFor={rowNameId}>
+              Row name template
+            </Label>
+          </TitleLine>
           <Input
             className="max-w-xl"
             id={rowNameId}
@@ -90,9 +91,12 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
             </span>
           </div>
         </div>
-        <div className="px-4 py-4 sm:px-5">
-          <RowSizeField value={rowSize} onChange={setRowSize} />
-          <ModifiedDefault modified={mSize} name="How many titles" />
+        <div {...settingContainer("px-4 py-4 sm:px-5")}>
+          <RowSizeField
+            value={rowSize}
+            onChange={setRowSize}
+            action={<ModifiedDefault modified={mSize} name="How many titles" />}
+          />
         </div>
         <RowLanguageField settings={settings} />
       </SettingsPanel>

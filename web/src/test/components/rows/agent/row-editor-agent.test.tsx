@@ -155,7 +155,7 @@ describe("RowEditor: an AI agent row", () => {
     expect(api.tryAgentRow.mock.calls[0]![0]).toMatchObject({ min_rating: 6.5, recency: 0.5 });
   });
 
-  it("draws no divider above the libraries, which open What goes in", async () => {
+  it("draws no divider above the libraries, which open the rules", async () => {
     open(SAVED());
     await screen.findByLabelText("What should this row do?");
     const libraries = document.querySelector('[data-setting="libraries"]')!;
@@ -357,21 +357,50 @@ describe("RowEditor: changing an agent row's list", () => {
   });
 });
 
-describe("RowEditor: an AI agent row's starting ideas", () => {
-  const idea = (title: string) => screen.findByRole("button", { name: new RegExp(`^${title}`) });
+describe("RowEditor: an AI agent row's examples", () => {
+  const example = (start: string) => screen.findByRole("button", { name: new RegExp(`^${start}`) });
   const added = async () => {
     await saveRow();
     await waitFor(() => expect(api.createCollection).toHaveBeenCalled());
     return api.createCollection.mock.calls[0]![0];
   };
 
+  it("keeps the examples closed until Examples is pressed when the box has words", async () => {
+    open(SAVED());
+    const hidden = await example("Start from what this person finished");
+    expect(hidden).not.toBeVisible();
+
+    await userEvent.click(screen.getByText("Examples"));
+
+    expect(hidden).toBeVisible();
+  });
+
+  it("opens the examples on an empty box", async () => {
+    open(SAVED({ agent_prompt: "" }));
+    expect(await example("Start from what this person finished")).toBeVisible();
+  });
+
+  it("shows every example with a new list, in two groups, and none that keeps one", async () => {
+    open(null);
+    const simple = await screen.findByRole("list", { name: "Simple" });
+    expect(within(simple).getAllByRole("button")).toHaveLength(2);
+    expect(within(screen.getByRole("list", { name: "Detailed" })).getAllByRole("button")).toHaveLength(5);
+    expect(screen.queryByRole("button", { name: /^Heist films/ })).not.toBeInTheDocument();
+    expect(await example("What people are talking about right now")).toHaveTextContent(
+      "Same list for everyone, new every day",
+    );
+    expect(await example("Films and shows people are talking about right now\\.")).toHaveTextContent(
+      "Same list for everyone, new every week, and titles to ask for",
+    );
+  });
+
   it("fills the request and its settings without asking, over a request nobody typed", async () => {
     open(null);
-    await userEvent.click(await idea("Hidden gems"));
+    await userEvent.click(await example("Start from what this person finished"));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText("What should this row do?")).toHaveValue(
-      "Find good titles here that this person has probably overlooked, not the famous ones.",
+      "Start from what this person finished lately. Skip the famous titles and find well-rated ones they have probably never noticed.",
     );
     expect(await added()).toMatchObject({
       agent_scope: "person",
@@ -386,7 +415,7 @@ describe("RowEditor: an AI agent row's starting ideas", () => {
   it("leaves out a tool this install does not have", async () => {
     api.getAgentStatus.mockResolvedValue({ ...STATUS, popular_available: false });
     open(null);
-    await userEvent.click(await idea("A pick for tonight"));
+    await userEvent.click(await example("Films and shows this person would enjoy tonight"));
 
     expect(await added()).toMatchObject({ agent_tools: ["similar"], theme_days: 1, agent_history: 100 });
   });
@@ -396,20 +425,20 @@ describe("RowEditor: an AI agent row's starting ideas", () => {
     const box = await screen.findByLabelText("What should this row do?");
     await userEvent.clear(box);
     await userEvent.type(box, "Only films about trains");
-    await userEvent.click(await idea("Someone in the news"));
+    await userEvent.click(await example("Look up this week’s film news"));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep editing" }));
     expect(box).toHaveValue("Only films about trains");
 
-    await userEvent.click(await idea("Someone in the news"));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Use this idea" }));
+    await userEvent.click(await example("Look up this week’s film news"));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Use this example" }));
     expect(box).toHaveValue(
-      "Pick one director or actor who is in the news right now and build the row around their work.",
+      "Look up this week’s film news, pick one director or actor in it, and build the row from their work. Choose someone different each time.",
     );
   });
 
-  it("says what changes when an idea moves a saved row to a list each", async () => {
-    open(SAVED({ agent_prompt: "Films and shows people are talking about right now that we already have." }));
-    await userEvent.click(await idea("From their Watchlist"));
+  it("says what changes when an example moves a saved row to a list each", async () => {
+    open(SAVED({ agent_prompt: "What people are talking about right now that we already have" }));
+    await userEvent.click(await example("Start from this person’s Watchlist"));
 
     expect(await screen.findByRole("dialog")).toHaveTextContent("The row’s current list is dropped.");
   });
@@ -417,23 +446,64 @@ describe("RowEditor: an AI agent row's starting ideas", () => {
   it.each([
     [true, 1],
     [false, 0],
-  ])("offers What we’re missing only with requests on (%s)", async (requests_on, offered) => {
+  ])("offers titles to ask for only with requests on (%s)", async (requests_on, offered) => {
     api.getAgentStatus.mockResolvedValue({ ...STATUS, requests_on });
     open(null);
-    await screen.findByRole("list", { name: "Starting ideas" });
+    await screen.findByRole("list", { name: "Simple" });
 
-    expect(screen.queryAllByRole("button", { name: /^What we’re missing/ })).toHaveLength(offered);
+    expect(screen.queryAllByRole("button", { name: /Name the good ones we don’t have yet/ })).toHaveLength(offered);
   });
 
   it.each([
     [true, 1],
     [false, 0],
-  ])("offers Someone in the news only with web search set up (%s)", async (web_search_available, offered) => {
+  ])("offers the film news example only with web search set up (%s)", async (web_search_available, offered) => {
     api.getAgentStatus.mockResolvedValue({ ...STATUS, web_search_available });
     open(null);
-    await screen.findByRole("list", { name: "Starting ideas" });
+    await screen.findByRole("list", { name: "Simple" });
 
-    expect(screen.queryAllByRole("button", { name: /^Someone in the news/ })).toHaveLength(offered);
+    expect(screen.queryAllByRole("button", { name: /^Look up this week’s film news/ })).toHaveLength(offered);
+  });
+});
+
+describe("RowEditor: an AI agent row's rules", () => {
+  it("follow the request, under their own name, with what is only a preference set apart", async () => {
+    open(SAVED({ recency: 0.5 }));
+    const rules = await screen.findByRole("region", { name: "Rules for every list" });
+
+    expect(rules).toHaveTextContent("Shortlist refuses titles outside them.");
+    expect(screen.queryByRole("region", { name: "What goes in" })).not.toBeInTheDocument();
+    const links = within(screen.getByRole("navigation", { name: "Row settings sections" })).getAllByRole("link");
+    expect(links.slice(0, 4).map((link) => link.textContent)).toEqual(["AI row", "Try it", "Rules", "Name & look"]);
+    expect(within(rules).getByRole("heading", { name: "A preference" })).toBeInTheDocument();
+    expect(within(rules).getByRole("heading", { name: "Order on Plex" })).toBeInTheDocument();
+    expect(within(rules).getByText("Your request wins if it says otherwise.")).toBeInTheDocument();
+    expect(within(rules).getByRole("button", { name: "The AI’s order" })).toBeInTheDocument();
+    expect(within(rules).queryByText("Server defaults")).not.toBeInTheDocument();
+  });
+
+  it("folds what it can look at and AI use to a line saying what is on", async () => {
+    open(SAVED({ agent_tools: ["similar", "trending"], agent_max_steps: 10, agent_max_tokens: 150_000 }));
+
+    const sources = await screen.findByText("Your library, similar titles, trending charts");
+    expect(sources.closest("details")).not.toHaveAttribute("open");
+    const use = screen.getByText(`Stops after 10 replies or ${(150_000).toLocaleString()} tokens a list`);
+    expect(use.closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("opens what it can look at when something switched on can't work", async () => {
+    api.getAgentStatus.mockResolvedValue({ ...STATUS, web_search_available: false });
+    open(SAVED({ agent_tools: ["web"] }));
+
+    expect((await screen.findByText("Your library, web search")).closest("details")).toHaveAttribute("open");
+  });
+
+  it("opens AI use when the last list hit a limit", async () => {
+    api.getAgentRuns.mockResolvedValue({ runs: [run({ status: "capped", picks: [], error: "Out of replies." })] });
+    open(SAVED());
+
+    const use = await screen.findByText(/^Stops after/);
+    await waitFor(() => expect(use.closest("details")).toHaveAttribute("open"));
   });
 });
 

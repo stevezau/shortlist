@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { stepWords } from "@/lib/rows/agent";
+import { isOwnWords, stepWords } from "@/lib/rows/agent";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 
 describe("a look-up in words", () => {
   it("tells titles held apart from titles the row can use", () => {
@@ -24,5 +25,16 @@ describe("a look-up in words", () => {
     expect(stepWords({ tool: "search_library", asked: "", found: 2, held: null, order: "highest rated" }).title).toBe(
       "Your library, highest rated",
     );
+  });
+});
+
+describe("whether a request is the owner's own words", () => {
+  it.each([
+    ["the request a new row starts with", findRowTemplate("ai-agent")!.values.agent_prompt!, false],
+    ["whitespace only", "  \n ", false],
+    ["an example's words", " Heist films ", false],
+    ["words of their own", "Films about trains", true],
+  ])("%s", (_name, request, own) => {
+    expect(isOwnWords(request)).toBe(own);
   });
 });

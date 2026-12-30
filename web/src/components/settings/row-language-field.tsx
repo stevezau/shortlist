@@ -1,7 +1,7 @@
 import { useId } from "react";
 
-import { useModifiedMarks } from "@/components/settings/modified-marks";
-import { ModifiedDefault } from "@/components/settings/modified";
+import { settingContainer, useModifiedMarks } from "@/components/settings/modified-marks";
+import { TitleLine } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -25,9 +25,10 @@ export function RowLanguageField({ settings }: { settings: Settings }) {
   const modified = useModifiedMarks()("row.language", form.language, { label: rowLanguageLabel, reset: setLanguage });
 
   return (
-    <div id="row-language" className="space-y-3 px-4 py-4 sm:px-5">
-      <Label htmlFor={id}>Language for row names</Label>
-      <ModifiedDefault modified={modified} name="Language for row names" />
+    <div id="row-language" {...settingContainer("space-y-3 px-4 py-4 sm:px-5")}>
+      <TitleLine modified={modified} name="Language for row names">
+        <Label htmlFor={id}>Language for row names</Label>
+      </TitleLine>
       <Select
         id={id}
         className="sm:w-72"

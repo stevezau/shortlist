@@ -682,7 +682,18 @@ describe("ConnectionCard status", () => {
     card();
     expect(await screen.findByText("Connection failed")).toBeInTheDocument();
     expect(screen.getByText("TMDB rejected the key")).toBeInTheDocument();
-    expect(screen.queryByText("The catalogue Shortlist looks titles up in.")).not.toBeInTheDocument();
+    expect(screen.getByText("The catalogue Shortlist looks titles up in.")).toBeInTheDocument();
+  });
+
+  it("says what a connected service is for, above its address, also while it is edited", async () => {
+    renderCard({ "tmdb.apikey": "•••••" }, fields);
+
+    const purpose = screen.getByText("Finds similar titles.");
+    const summary = screen.getByText("API key saved");
+    expect(purpose.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByText("Finds similar titles.")).toBeInTheDocument();
   });
 
   it("says a pressed test once, in the server's words", async () => {

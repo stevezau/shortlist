@@ -3,17 +3,19 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 /** A setting's current value stays visible; its original controls stay mounted below it. */
-export function SettingDisclosure({ title, value, description, children, defaultOpen = false }: {
+export function SettingDisclosure({ title, value, description, children, defaultOpen = false, openWhen = false }: {
   title: string;
   value?: ReactNode;
   description?: string;
   children: ReactNode;
   /** Whether it starts open. A later change never closes it: the control that changed it may be inside. */
   defaultOpen?: boolean;
+  /** Opens it each time this turns true: something inside needs fixing. */
+  openWhen?: boolean;
 }) {
   const { hash, key } = useLocation();
   const ref = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen || openWhen);
   useEffect(() => {
     const target = hash ? document.getElementById(hash.slice(1)) : null;
     if (!target || !ref.current?.contains(target)) return;
@@ -21,6 +23,11 @@ export function SettingDisclosure({ title, value, description, children, default
     ref.current.open = true;
     setOpen(true);
   }, [hash, key]);
+  const [needed, setNeeded] = useState(openWhen);
+  if (openWhen !== needed) {
+    setNeeded(openWhen);
+    if (openWhen) setOpen(true);
+  }
 
   return (
     <details ref={ref} open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/setting">

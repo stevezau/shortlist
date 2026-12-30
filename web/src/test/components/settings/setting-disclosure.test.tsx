@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
@@ -46,6 +46,28 @@ describe("SettingDisclosure", () => {
     expect(details).toHaveAttribute("open");
 
     await userEvent.click(screen.getByText("AI web search"));
+    expect(details).not.toHaveAttribute("open");
+  });
+
+  it("opens when openWhen turns true after it rendered closed, and can be closed again", async () => {
+    const ui = (openWhen: boolean) => (
+      <MemoryRouter>
+        <SettingDisclosure title="AI use" openWhen={openWhen}>
+          Limits
+        </SettingDisclosure>
+      </MemoryRouter>
+    );
+    const { rerender } = render(ui(false));
+    const details = screen.getByRole("group");
+    expect(details).not.toHaveAttribute("open");
+
+    rerender(ui(true));
+    expect(details).toHaveAttribute("open");
+
+    await userEvent.click(screen.getByText("AI use"));
+    await waitFor(() => expect(details).not.toHaveAttribute("open"));
+    // Still true on the next render: it must not spring back open.
+    rerender(ui(true));
     expect(details).not.toHaveAttribute("open");
   });
 });

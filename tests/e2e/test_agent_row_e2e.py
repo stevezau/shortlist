@@ -52,8 +52,11 @@ def test_an_agent_row_is_tried_added_given_a_list_and_built(
     page.get_by_role("region", name="Try it").get_by_role("button", name="Try it", exact=True).click()
     titles = page.get_by_role("list", name="Titles")
     expect(titles.get_by_role("listitem")).to_have_count(8, timeout=RUN)
+    looked_up = page.get_by_role("region", name="Try it")
     expect(
-        page.get_by_text("Your library: ", exact=False).or_(page.get_by_text("Your library", exact=True)).first
+        looked_up.get_by_text("Your library: ", exact=False)
+        .or_(looked_up.get_by_text("Your library", exact=True))
+        .first
     ).to_be_visible()
     expect(page.get_by_text("2,400 tokens", exact=False)).to_be_visible()
     assert reset_fake_plex.collections == before

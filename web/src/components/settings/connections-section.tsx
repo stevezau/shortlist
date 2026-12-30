@@ -220,7 +220,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           service="plex"
           title="Plex"
           need="required"
-          purpose="Watch history source and row destination."
+          purpose="Where Shortlist reads what people watch and puts their rows."
           settings={settings}
           summary={at("plex.url")}
           glyph={<Server aria-hidden className="text-muted-foreground" />}
@@ -245,7 +245,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           service="tmdb"
           title="TMDB"
           need="required"
-          purpose="Title database. The API key is free."
+          purpose="Finds similar titles and supplies scores and plots. The key is free."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("tmdb.apikey"))}
@@ -351,7 +351,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="tautulli"
           title="Tautulli"
-          purpose="Supplies display names, so rows say “Sarah” instead of an email address."
+          purpose="Gives people’s names, so rows say “Sarah” instead of an email address."
           settings={settings}
           summary={at("tautulli.url")}
           glyph={<TautulliGlyph />}
@@ -372,7 +372,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // create a key, and reported it as a Shortlist bug (issue #73). The badge says it before
           // they go looking, rather than burying it mid-paragraph where it was skimmed past.
           requires="Needs paid Trakt VIP"
-          purpose="Adds Trakt’s related titles. Turn it on under Defaults → Where picks come from."
+          purpose="Adds Trakt’s related titles once you turn it on under Defaults → Where picks come from."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("trakt.client_id"))}
@@ -388,12 +388,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="mdblist"
           title="MDBList"
-          // Two consumers, not one: `requests.rating_source` gates what gets requested, and
-          // `recommendations.rating_source` orders any row set to "Highest rated". Naming only
-          // Requests left the row-ordering setting looking like it needed nothing.
-          // "off TMDB" read two ways — scores taken FROM TMDB, or a row switched AWAY from TMDB —
-          // and it means the second. Say which score is being swapped for which instead.
-          purpose="IMDb, Rotten Tomatoes, Metacritic and Trakt scores. Needed only to rank or request by those instead of TMDB."
+          // Two settings use these: `requests.rating_source` and `recommendations.rating_source` ("Highest rated").
+          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("requests.mdblist.apikey"))}
@@ -417,7 +413,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
-          purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
+          purpose="Takes requests in place of Radarr and Sonarr, and applies its own quality and approval rules. Also for Jellyseerr and Seerr."
           settings={settings}
           summary={at("requests.overseerr.url")}
           glyph={<Inbox aria-hidden className="text-primary" />}
@@ -438,7 +434,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="radarr"
           title="Radarr"
-          purpose="Downloads films missing from your server."
+          purpose="Downloads films your server doesn’t have."
           settings={settings}
           summary={at("requests.radarr.url")}
           glyph={<Film aria-hidden className="text-primary" />}
@@ -459,7 +455,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="sonarr"
           title="Sonarr"
-          purpose="Downloads shows missing from your server."
+          purpose="Downloads shows your server doesn’t have."
           settings={settings}
           summary={at("requests.sonarr.url")}
           glyph={<Tv aria-hidden className="text-primary" />}

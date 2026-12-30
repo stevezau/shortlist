@@ -33,7 +33,7 @@ In the `:dev` image until the next release:
 - An email with a few titles for each person.
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
-- Library search by title, person or description, such as "films like The Matrix but not Inception". Nothing leaves your
+- Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
   server.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude or GitHub Copilot), and single sign-on for the owner.
@@ -372,7 +372,7 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Search your own library by title, person or description, and turn a search into an AI row. See
+Search your own library by title, person, genre or description, and turn a search into an AI row. See
 [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library).
 
 ## Runs
@@ -1027,6 +1027,9 @@ show who needs more history.
 | **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
 | **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
+On an [AI row with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) these settings are
+under **Rules for every list**, and **Best match** is called **The AI’s order**.
+
 **Highest rated** uses TMDB by default. For IMDb, Trakt, Rotten Tomatoes or Metacritic, set **Rated by** in
 the row editor (it applies to every row). Those come from MDBList and need its API key. Without one, or when
 MDBList is out of quota or unreachable, the row is sorted by TMDB.
@@ -1512,9 +1515,11 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
 last checked them. **Check now** reads your libraries again.
 
-- Type a title, a person, or a description such as "people stranded in space", and press **Search**.
+- Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+- Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
+  you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
@@ -1523,7 +1528,8 @@ last checked them. **Check now** reads your libraries again.
   filters go in as words too, such as "released 2001 or later".
 - When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
-Under the search box you can filter by IMDb score, genre, age rating, country, year and length, and sort the results.
+Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
+also sort the results.
 With a filter set you can search without typing anything. Typing something like "sci-fi rated above 7", "films from
 the last 2 years" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. Your next search
 clears the ones you typed and keeps the ones you picked from a menu.
@@ -1534,22 +1540,17 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
-### Similar titles
-
-On the **Similar titles** tab, type a film or show you own and press **Find similar**. You get the titles you own that
-are closest to it. If several have that name, it asks which one you mean.
-
 ### Let AI pick
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
 they would like", or to try out your AI. It needs a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai).
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
 titles and you want older ones too, say "any year" in your request.
 
-1. Say what you are looking for, and choose films, shows or both.
+1. Say what you are looking for in the search box, click **Let AI pick**, and choose films, shows or both.
 2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
    their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
 3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
@@ -1561,7 +1562,7 @@ click a count such as **31 titles** to see up to 40 of them. **Make an AI row fr
 for one person, the row is for them only.
 
 Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
-Library → Let AI pick, after a request for anyone.
+Let AI pick on the Library page, after a request for anyone.
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
@@ -1965,8 +1966,9 @@ AI writes it once, and nightly builds use no AI. For a row that changes by itsel
 To make one:
 
 1. Click **Add a row** and pick **AI row**.
-2. Under **What should this row be?**, write what you want, for example "slow-burn heist films". It is
-   not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
+2. Under **What should this row be?**, write what you want, for example "slow-burn heist films", or
+   start from an example.
+   The request is not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
 3. Choose the [name](#naming-an-ai-row) and who gets the row, then click **Write the list**. The AI proposes a
    theme: a name, rules, TMDB tags and genres, and about 60 named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
@@ -2046,10 +2048,11 @@ libraries already hold. It needs a [connected AI](#connect-an-ai) and a model th
 
 To make one:
 
-1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days,
-   choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
-2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
-   fills in the request and the settings below it, and you can change any of them.
+1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days
+   (an example under the box can fill in both, with the settings that suit it), choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
+2. Under **What should this row do?**, check your request (10 to 2000 characters), or press **Examples** and pick one,
+   **Simple** or **Detailed**. An example fills in the request and the settings that go with it, and you can
+   change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
    **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
@@ -2064,13 +2067,19 @@ The settings:
   row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
   drops its list.
 - **New list every** is 1 to 90 days.
-- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles.
+- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles. Press it to
+  open it. It opens by itself when something you switched on can't run.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](https://shortlistapp.dev/guides/requests/). **Find missing titles** has to be on.
-- **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
+- **AI use**: **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
   reply can hold several look-ups. Once a row has a list, the page shows what it used and what that comes to in
   a month.
 - **What the AI is told** shows the instructions sent before your request.
+
+**Rules for every list** holds the libraries, how many titles, the longest running time, release years, lowest
+rating and, on a list for each person, already-watched titles. The AI works inside these, and Shortlist refuses
+titles outside them. **Recent releases** is only a preference: your request wins if it says otherwise.
+**Order on Plex** sets who sorts the row and the order. **The AI’s order** keeps the order the AI chose.
 
 Under **Change something**, say what to do differently. It applies from the next list, and the last 10
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
@@ -2079,8 +2088,9 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
-is only offered titles inside the first three; a title TMDB has no rating for is kept. Newer titles is a
+The AI is told the row's years, running time, **Lowest rating** and **Recent releases** settings before it starts. It
+is only offered library titles inside the first three; a title with no known year, length or rating is kept. Titles it
+asks for are only checked against the years. **Recent releases** is a
 preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
@@ -4637,8 +4647,9 @@ Owner browser session only: an API token is refused, because a search can use th
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
 - `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, how, total, understood}`. Owner only. No AI and no Plex call.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&max_minutes=&sort=` -> `{named, close, found, alike, alike_to, how, total, understood}`. Owner only. No AI and no Plex call.
   - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words`, `alike` or `filters`.
+  - When `words` are exactly the name of a title held (ignoring case, accents and punctuation) and titles can be compared, `alike` holds up to 12 titles most like it, through the same filters, `media` and `sort`, and `alike_to` is its `{title, year}`. A title in `named` is not repeated in `alike`, and one in `alike` is not repeated in `found`. Otherwise `alike` is empty and `alike_to` is null.
   - "like" and a title, and "not", "no", "without" or "except" and a title, genre, person or thing, are read out of `words` when the meaning is clear. A thing is read only after other words, so `no zombies` on its own is searched as typed. `understood` is then `{words, parts: [{kind, name, rest}]}`, else null: `words` are the ones left, `kind` is `like`, `without` or `media`, and `rest` is the search without that part. With no words left and no `like`, it answers as it does for filters alone.
   - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty, `found` holds up to 48 titles and `total` is how many fit. With words, `total` is null.
   - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200. `max_minutes` (1 to 600) is the longest film or usual episode of a show, and leaves out titles with no length.

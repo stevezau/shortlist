@@ -1,52 +1,36 @@
-import { useLocation, useSearchParams } from "react-router";
+import { Navigate, useLocation, useSearchParams } from "react-router";
 
-import { LetAiPick } from "@/components/library/let-ai-pick";
 import { LibraryHeader } from "@/components/library/library-header";
 import { LibraryIntro } from "@/components/library/library-intro";
 import { LibrarySearch } from "@/components/library/library-search";
-import { SimilarTitles } from "@/components/library/similar-titles";
-import { TabPanel, Tabs } from "@/components/ui/tabs";
-import { searchAsRequest } from "@/lib/library-query";
+import { parseLike } from "@/lib/library-titles";
 
-const TABS = [
-  { value: "search", label: "Search" },
-  { value: "similar", label: "Similar titles" },
-  { value: "ai", label: "Let AI pick" },
-] as const;
+/** The address of the old Similar titles tab, as the search that does its job now. */
+function fromSimilar(params: URLSearchParams): string {
+  const out = new URLSearchParams(params);
+  for (const key of ["tab", "title", "to", "as"]) out.delete(key);
+  const to = params.get("to");
+  if (to && parseLike(to)) {
+    out.set("like", to);
+    out.set("of", params.get("as") ?? "this title");
+  } else if (params.get("title")) {
+    out.set("q", params.get("title") ?? "");
+  }
+  return out.toString();
+}
 
-/** `/library`: find titles in your own library, by searching it, from one you know, or by asking an AI to pick from it. */
+/** `/library`: find titles in your own library, by searching it or by asking an AI to pick from it. */
 export function LibraryPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const { state } = useLocation();
-  const tab = TABS.find(({ value }) => value === params.get("tab"))?.value ?? "search";
+  if (params.get("tab") === "similar") {
+    return <Navigate to={{ search: fromSimilar(params) }} state={state} replace />;
+  }
   return (
     <div className="space-y-6">
       <LibraryHeader />
       <LibraryIntro />
-      <Tabs
-        id="library"
-        ariaLabel="Ways to find titles"
-        value={tab}
-        options={TABS}
-        onChange={(next) =>
-          setParams(
-            (current) => {
-              const out = new URLSearchParams(current);
-              if (next === "search") out.delete("tab");
-              else out.set("tab", next);
-              if (next !== "ai") return out;
-              // What was searched for is a start on what to ask.
-              if (!out.has("ask")) out.set("ask", searchAsRequest(out));
-              if (!out.get("ask")) out.delete("ask");
-              return out;
-            },
-            { state },
-          )
-        }
-      />
-      <TabPanel id="library" value={tab}>
-        {tab === "ai" ? <LetAiPick /> : tab === "similar" ? <SimilarTitles /> : <LibrarySearch />}
-      </TabPanel>
+      <LibrarySearch />
     </div>
   );
 }

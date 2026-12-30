@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import { NumberInput } from "@/components/fields/number-input";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ export function NumberField({
   hint,
   presets,
   presetLabel,
+  action,
 }: {
   value: number;
   onChange: (next: number) => void;
@@ -36,11 +37,18 @@ export function NumberField({
   /** Optional quick choices; the free number field always remains available. */
   presets?: readonly number[];
   presetLabel?: (preset: number) => string;
+  /** Sits at the end of the caption's line. */
+  action?: ReactNode;
 }) {
   const id = useId();
   return (
     <div className="space-y-1.5">
-      {label ? <Label htmlFor={id}>{label}</Label> : null}
+      {label ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Label htmlFor={id}>{label}</Label>
+          {action}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {presets?.map((preset) => (
           <Button
