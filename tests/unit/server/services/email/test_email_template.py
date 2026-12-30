@@ -75,6 +75,14 @@ def refusal(source: str) -> str:
     return str(caught.value)
 
 
+def allowed(source: str) -> bool:
+    try:
+        check(source)
+    except TemplateProblem:
+        return False
+    return True
+
+
 @pytest.mark.parametrize(
     ("source", "said"),
     [
@@ -450,3 +458,28 @@ def test_a_value_inside_a_tag_without_quotes_is_refused(source):
 )
 def test_a_value_in_quotes_or_between_tags_passes(source):
     check(source)
+
+
+@pytest.mark.parametrize(
+    ("source", "said"),
+    [
+        ("{{ server|trim('" + "a" * 21 + "') }}", "“|trim” takes at most 20 characters."),
+        ("{{ server|truncate(80, true, '" + "a" * 21 + "') }}", "The ending of “|truncate” is at most 20 characters."),
+    ],
+)
+def test_long_text_typed_into_a_filter_is_refused(source, said):
+    assert refusal(source) == f"Line 1: {said}"
+    check(source.replace("a" * 21, "a" * 20))
+
+
+@pytest.mark.parametrize("changed", ["title", "capitalize", "upper", "trim('" + "b" * 19 + "a')", "truncate(1500)"])
+def test_the_most_a_template_can_change_text_stays_quick(changed):
+    """The longest text a filter takes, in words of one letter, as often as three loops are allowed to."""
+    body = "{% if '" + "a " * 1000 + "'|" + changed + " %}{% endif %}"
+    times = next(count for count in range(20, 0, -1) if allowed(_LOOPS + body * count + _ENDS))
+
+    started = time.monotonic()
+    check(_LOOPS + body * times + _ENDS)
+
+    # A second or two here: the room is for a busy machine.
+    assert time.monotonic() - started < 15

@@ -4,7 +4,7 @@ A template is written by the owner or by their AI, so its parsed tree is checked
 before anything runs, and a sandbox fills it in. Every value is escaped except the boxes `message` has already
 drawn as HTML.
 
-The check also bounds the work: only lists can be gone through, at most `_DEEPEST_LOOPS` deep, nothing multiplies
+The check also bounds the work: only lists can be gone through, at most `DEEPEST_LOOPS` deep, nothing multiplies
 or stores a value, and the number of steps a fill can take is counted.
 """
 
@@ -27,28 +27,34 @@ from markupsafe import Markup, escape
 
 from shortlist.server.services.email.about import brief_reason
 from shortlist.server.services.email.message import (
+    COUNTS,
     Design,
     MailImage,
     MailTitle,
     Words,
-    _html_inbox_line,
     box_for_template,
+    html_inbox_line,
     words_for,
 )
 
 MAX_TEMPLATE_CHARS = 100_000
 MAX_FILLED_CHARS = 500_000
-_DEEPEST_LOOPS = 3
-#: The most titles one part of an email holds (`message.COUNTS`), so the most a loop goes round.
-_LONGEST_LIST = 8
+DEEPEST_LOOPS = 3
+#: The most titles one part of an email holds, so the most a loop goes round.
+_LONGEST_LIST = max(COUNTS)
 #: Python refuses to compile what is nested much deeper than this.
 _DEEPEST_NESTING = 60
 #: The most steps one fill may take, counting everything inside a loop once for each time round. A filter, a test
 #: or a `~` reads through its whole text, so each counts as `_SLOW_STEP` steps.
 _MOST_STEPS = 200_000
 _SLOW_STEP = 20
+#: `title` runs a pattern over every word, about 50 times slower than the other filters.
+_SLOWEST_STEP = 200
 #: The longest text a filter is given. No value is near it.
-_LONGEST_FILTERED = 5_000
+_LONGEST_FILTERED = 2_000
+#: The longest text typed into `trim` or as the ending of `truncate`. `trim` takes the text's length times this.
+_LONGEST_TYPED = 20
+WRITE_FIRST = "Write a template first, or choose Standard."
 _FILE = "<template>"
 
 
@@ -68,41 +74,45 @@ class TemplateProblem(ValueError):
 class Value:
     name: str
     description: str
+    #: Some emails leave it empty.
+    can_be_empty: bool = False
 
 
 VALUES: tuple[Value, ...] = (
     Value("headline", "The heading at the top of the email."),
-    Value("message", "Your message."),
-    Value("opening", "The opening lines."),
-    Value("ready", "The titles ready to watch."),
-    Value("ready_title", "The heading over the titles ready to watch. It can be empty."),
-    Value("ready_text", "The words over the titles ready to watch."),
-    Value("ask", "The titles to request."),
-    Value("ask_title", "The heading over the titles to request. It can be empty."),
-    Value("ask_text", "How to request a title."),
-    Value("closing", "Your closing words."),
-    Value("banner", "The address of your image. Empty without one."),
+    Value("message", "Your message.", True),
+    Value(
+        "opening", "The lines under the headline. With one kind of title, they include how to watch or request.", True
+    ),
+    Value("ready", "The titles ready to watch.", True),
+    Value("ready_title", "The heading over the titles ready to watch. It can be empty.", True),
+    Value("ready_text", "The words over the titles ready to watch, when the email has both kinds.", True),
+    Value("ask", "The titles to request.", True),
+    Value("ask_title", "The heading over the titles to request. It can be empty.", True),
+    Value("ask_text", "How to request a title, when the email has both kinds.", True),
+    Value("closing", "Your closing words.", True),
+    Value("banner", "The address of your image. Empty without one.", True),
     Value("server", "The name of your Plex server."),
     Value("user", "The person's name."),
     Value("date", "The day it is sent, like 31 December 2026."),
     Value("month", "The month it is sent, like December."),
-    Value("stop_link", "The person's link that stops the emails. Empty without a public address."),
+    Value("stop_link", "The person's link that stops the emails. Empty without a public address.", True),
     Value("stop_text", "The words of that link."),
 )
 TITLE_VALUES: tuple[Value, ...] = (
     Value("title", "The name of the film or show."),
-    Value("year", "The year it came out."),
-    Value("poster", "The address of its poster."),
-    Value("genres", "Its genres."),
-    Value("about", "What it is about."),
-    Value("why", "Why it was picked."),
-    Value("kind", "Movie or Show."),
-    Value("imdb", "The address of its IMDb page."),
+    Value("year", "The year it came out.", True),
+    Value("poster", "The address of its poster.", True),
+    Value("genres", "Its genres.", True),
+    Value("about", "What it is about.", True),
+    Value("why", "Why it was picked.", True),
+    Value("kind", "Movie or Show.", True),
+    Value("imdb", "The address of its IMDb page.", True),
     Value("link", "Where the button goes."),
     Value("button", "The words of the button."),
 )
-#: The values that are HTML already.
-_BOXES = {"message": "note", "opening": "intro", "ready_text": "ready_text", "ask_text": "ask_text"} | {
+#: The values that are HTML already, and the box of `message.Words` each is drawn from.
+BOXES = {"message": "note", "opening": "intro", "ready_text": "ready_text", "ask_text": "ask_text"} | {
     "closing": "closing"
 }
 #: Passed to `render` with the values, and never a name a template can use.
@@ -115,18 +125,18 @@ _WRITTEN = frozenset({_TEXT, _NUMBER, _NOTHING})
 _PRINTED = _WRITTEN | {_BOX}
 _TOP_KINDS = {
     value.name: frozenset(
-        {_LIST + _TITLE if value.name in ("ready", "ask") else _BOX if value.name in _BOXES else _TEXT}
+        {_LIST + _TITLE if value.name in ("ready", "ask") else _BOX if value.name in BOXES else _TEXT}
     )
     for value in VALUES
 }
 _TITLE_KINDS = {value.name: frozenset({_NUMBER, _TEXT} if value.name == "year" else {_TEXT}) for value in TITLE_VALUES}
-_LOOP_KINDS = {
+LOOP_KINDS = {
     **dict.fromkeys(("index", "index0", "revindex", "revindex0", "length"), frozenset({_NUMBER})),
     **dict.fromkeys(("first", "last"), frozenset({_BOOL})),
 }
 _TEXT_FILTERS = ("upper", "lower", "capitalize", "title", "trim", "truncate")
-_FILTER_NAMES = (*_TEXT_FILTERS, "length", "first", "last", "default", "batch")
-_TEST_NAMES = ("odd", "even", "divisibleby", "defined")
+FILTER_NAMES = (*_TEXT_FILTERS, "length", "first", "last", "default", "batch")
+TEST_NAMES = ("odd", "even", "divisibleby", "defined")
 
 _NO_CALLS = "A template cannot call anything, so take the brackets off."
 _NO_FILES = "A template cannot bring in another file."
@@ -254,8 +264,8 @@ class _Check:
         kinds = self.expression(node.iter, scope)
         if not all(kind.startswith(_LIST) for kind in kinds):
             raise TemplateProblem("A {% for %} can only go through ready, ask or a part of them.", line)
-        if self.loops == _DEEPEST_LOOPS:
-            raise TemplateProblem(f"Loops can only be {_DEEPEST_LOOPS} deep.", line)
+        if self.loops == DEEPEST_LOOPS:
+            raise TemplateProblem(f"Loops can only be {DEEPEST_LOOPS} deep.", line)
         inner = {
             **scope,
             node.target.name: frozenset(kind.removeprefix(_LIST) for kind in kinds),
@@ -270,7 +280,10 @@ class _Check:
     def expression(self, node: nodes.Node, scope: Mapping[str, frozenset[str]]) -> frozenset[str]:
         """What ``node`` can be, once it is allowed."""
         line = node.lineno
-        self._count(line, _SLOW_STEP if type(node) in (nodes.Filter, nodes.Test, nodes.Concat) else 1)
+        cost = _SLOW_STEP if type(node) in (nodes.Filter, nodes.Test, nodes.Concat) else 1
+        if type(node) is nodes.Filter and node.name == "title":
+            cost = _SLOWEST_STEP
+        self._count(line, cost)
         self._deeper(line)
         kinds = self._kinds(node, scope)
         self.depth -= 1
@@ -347,7 +360,7 @@ class _Check:
         owner = self.expression(node.node, scope)
         written = _written(node)
         before = f"{_written(node.node)}."
-        for kind, parts in ((_TITLE, _TITLE_KINDS), (_LOOP, _LOOP_KINDS)):
+        for kind, parts in ((_TITLE, _TITLE_KINDS), (_LOOP, LOOP_KINDS)):
             if owner == {kind}:
                 if node.attr not in parts:
                     raise _no_such(written, node.attr, list(parts), before, node.lineno)
@@ -376,8 +389,8 @@ class _Check:
         name = node.name
         if name == "safe":
             raise TemplateProblem("“safe” is not allowed. Your message boxes already keep their formatting.", line)
-        if name not in _FILTER_NAMES or node.node is None:
-            raise TemplateProblem(f"There is no “|{name}”. You can use: {', '.join(_FILTER_NAMES)}.", line)
+        if name not in FILTER_NAMES or node.node is None:
+            raise TemplateProblem(f"There is no “|{name}”. You can use: {', '.join(FILTER_NAMES)}.", line)
         if node.kwargs or node.dyn_args is not None or node.dyn_kwargs is not None:
             raise TemplateProblem(f"Write what “|{name}” takes without names or stars.", line)
         value = self.expression(node.node, scope)
@@ -407,13 +420,17 @@ class _Check:
             raise TemplateProblem(f"“|{name}” has too much in its brackets.", line)
         if name == "truncate" and node.args and _literal_int(node.args[0]) is None:
             raise TemplateProblem("“|truncate” takes a whole number, like truncate(80).", line)
+        typed = node.args[:1] if name == "trim" else node.args[2:]
+        if any(type(a) is nodes.Const and isinstance(a.value, str) and len(a.value) > _LONGEST_TYPED for a in typed):
+            what = "“|trim” takes" if name == "trim" else "The ending of “|truncate” is"
+            raise TemplateProblem(f"{what} at most {_LONGEST_TYPED} characters.", line)
         return frozenset({_TEXT})
 
     def _test(self, node: nodes.Test, scope: Mapping[str, frozenset[str]]) -> frozenset[str]:
         line = node.lineno
         name = node.name
-        if name not in _TEST_NAMES:
-            raise TemplateProblem(f"There is no “is {name}”. You can use: {', '.join(_TEST_NAMES)}.", line)
+        if name not in TEST_NAMES:
+            raise TemplateProblem(f"There is no “is {name}”. You can use: {', '.join(TEST_NAMES)}.", line)
         value = self.expression(node.node, scope)
         wanted = 1 if name == "divisibleby" else 0
         if node.kwargs or node.dyn_args is not None or node.dyn_kwargs is not None or len(node.args) != wanted:
@@ -466,7 +483,7 @@ def _sandbox() -> _Sandbox:
     environment.filters = {name: FILTERS[name] for name in ("length", "first", "last", "default")}
     environment.filters |= {name: _bounded(FILTERS[name]) for name in _TEXT_FILTERS}
     environment.filters["batch"] = _batch
-    environment.tests = {name: TESTS[name] for name in _TEST_NAMES}
+    environment.tests = {name: TESTS[name] for name in TEST_NAMES}
     return environment
 
 
@@ -559,7 +576,8 @@ def _fill_in(template: Compiled, values: Mapping[str, object]) -> str:
         raise
     except Exception as error:
         raise TemplateProblem(
-            "This line cannot be filled in. It may compare or add a word and a number, or use an empty value.",
+            "This line cannot be filled in. It may compare or add a word and a number, or use an empty value. "
+            "Put {% if %} around it, so it only runs when the value is there.",
             _template_line(error),
         ) from error
     return "".join(pieces)
@@ -626,12 +644,13 @@ def _with_stop_line(page: str, link: str, words: str) -> str:
     return page
 
 
-def render(source: str, values: Mapping[str, object]) -> str:
+def render(source: str, values: Mapping[str, object], *, on_stop_line_added: Callable[[], None] | None = None) -> str:
     """The HTML of one email from the owner's template.
 
     Args:
         source: The template.
         values: What `values_for` made for this person.
+        on_stop_line_added: Told that the template left the stop link out, so its line was added.
 
     Returns:
         The filled in template, with the inbox line at the top of its body, and a line that stops the emails added
@@ -642,14 +661,17 @@ def render(source: str, values: Mapping[str, object]) -> str:
     """
     values = dict(values)
     inbox_line = str(values.pop(_INBOX_LINE, ""))
-    page = _fill_in(_compiled(source), values)
-    page = _with_stop_line(page, str(values["stop_link"]), str(values["stop_text"]))
+    filled = _fill_in(_compiled(source), values)
+    page = _with_stop_line(filled, str(values["stop_link"]), str(values["stop_text"]))
+    added = page != filled
     if inbox_line:
         body = _BODY.search(page)
         at = body.end() if body else 0
         page = f"{page[:at]}{inbox_line}{page[at:]}"
     if len(page) > MAX_FILLED_CHARS:
         raise TemplateProblem("The filled in email is too big. Show less inside its loops.")
+    if added and on_stop_line_added:
+        on_stop_line_added()
     return page
 
 
@@ -702,7 +724,7 @@ def values_for(
         }
 
     return {
-        **{name: Markup(box_for_template(words, box, design)) for name, box in _BOXES.items()},
+        **{name: Markup(box_for_template(words, box, design)) for name, box in BOXES.items()},
         "headline": words.heading,
         "ready": [title_values(title, words.watch_button) for title in ready],
         "ready_title": words.ready_heading,
@@ -715,7 +737,7 @@ def values_for(
         "month": f"{today:%B}",
         "stop_link": stop_url,
         "stop_text": words.footer,
-        _INBOX_LINE: _html_inbox_line(words.inbox_line),
+        _INBOX_LINE: html_inbox_line(words.inbox_line),
     }
 
 

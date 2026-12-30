@@ -10,6 +10,7 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_setting_definition
 from shortlist.server.catalogs.templates import ROW_FIELD_DEFINITIONS, ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory
+from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.assistant.assistant_discovery_support import principal, service  # noqa: F401
 
 
@@ -89,6 +90,20 @@ def test_configuration_never_returns_a_password_inside_a_service_address(service
 
     assert result.data["values"]["plex.url"]["value"] == "http://plex:32400"
     assert "never-export" not in result.model_dump_json()
+
+
+def test_configuration_summarises_the_email_template(service, principal):
+    revisions = []
+    for text in ("<p>PRIVATE-ONE</p>", "<p>PRIVATE-TWO</p>"):
+        with service.state.sessions() as session:
+            SettingsStore(session, service.state.secrets).set("email.template", text)
+
+        result = service.configuration(principal, "notifications")
+
+        assert result.data["values"]["email.template"]["value"] == "18 characters"
+        assert "PRIVATE" not in result.model_dump_json()
+        revisions.append(result.data["revision"])
+    assert revisions[0] != revisions[1]
 
 
 def test_an_unknown_configuration_group_is_refused(service, principal):

@@ -889,20 +889,27 @@ def _html_lines(
 
 def _html_box(
     words: Words,
-    text: str,
-    own: bool,
+    box: str,
     colour: str,
     c: Palette,
     on: str,
-    first_solid: bool = True,
     *,
     close: bool = False,
     plain_links: bool = False,
 ) -> str:
-    """`_html_lines`, with what the box names filled in once it is drawn when the owner wrote it (``own``), so a
-    name or a title is never read as formatting."""
-    drawn = _html_lines(text, colour, c, on, first_solid, close=close, plain_links=plain_links)
-    return _fill(drawn, words.names, html.escape) if own else drawn
+    """`_html_lines` for one box of ``words``: "note", "intro" (with `Words.intro_more`), "ready_text", "ask_text" or
+    "closing". What a box names is filled in once it is drawn when the owner wrote it, so a name or a title is never
+    read as formatting."""
+    if box == "intro":
+        texts = [(words.intro, "intro" in words.own), (words.intro_more, True)]
+    else:
+        texts = [(getattr(words, box), box in ("note", "closing") or box in words.own)]
+    drawn = ""
+    for text, own in texts:
+        # Under the titles nothing competes with their buttons, so a button typed there is an outline.
+        lines = _html_lines(text, colour, c, on, box != "closing", close=close, plain_links=plain_links)
+        drawn += _fill(lines, words.names, html.escape) if own else lines
+    return drawn
 
 
 def box_for_template(words: Words, box: str, design: Design) -> str:
@@ -920,15 +927,7 @@ def box_for_template(words: Words, box: str, design: Design) -> str:
         The HTML, already escaped, or "" for an empty box.
     """
     c = replace(design.palette, heading="inherit", muted="currentColor")
-
-    def draw(text: str, own: bool) -> str:
-        return _html_box(
-            words, text, own, "inherit", c, design.palette.card, first_solid=box != "closing", plain_links=True
-        )
-
-    if box == "intro":
-        return draw(words.intro, "intro" in words.own) + draw(words.intro_more, True)
-    return draw(getattr(words, box), box in ("note", "closing") or box in words.own)
+    return _html_box(words, box, "inherit", c, design.palette.card, plain_links=True)
 
 
 def _html_heading(text: str, colour: str, *, alone: bool = False) -> str:
@@ -961,24 +960,24 @@ def _html_parts(page: _Page, titles: Sequence[MailTitle], ready: Sequence[MailTi
         return own + (watch if ready else _html_titles(page, titles, words.button, page.request(both=False)))
     ask = _html_titles(page, titles, words.button, page.request(both=True), on_panel=True)
 
-    def box(key: str, text: str, on: str) -> str:
-        return _html_box(words, text, key in words.own, c.muted, c, on, close=words.descriptions)
+    def box(key: str, on: str) -> str:
+        return _html_box(words, key, c.muted, c, on, close=words.descriptions)
 
     if words.descriptions:
         return (
-            f"{_html_panel(page, words.ready_heading, box('ready_text', words.ready_text, c.panel), watch, 16)}"
-            f"{_html_panel(page, words.ask_heading, box('ask_text', words.ask_text, c.panel), ask, 20)}"
+            f"{_html_panel(page, words.ready_heading, box('ready_text', c.panel), watch, 16)}"
+            f"{_html_panel(page, words.ask_heading, box('ask_text', c.panel), ask, 20)}"
         )
     return (
         f"{_html_heading(words.ready_heading, c.heading, alone=not words.ready_text)}"
-        f"{box('ready_text', words.ready_text, c.card)}{watch}"
+        f"{box('ready_text', c.card)}{watch}"
         f'<div {_PANEL_CLASS} style="background:{c.panel};border-radius:12px;padding:20px 20px 4px;margin:8px 0 24px">'
         f"{_html_heading(words.ask_heading, c.heading, alone=not words.ask_text)}"
-        f"{box('ask_text', words.ask_text, c.panel)}{ask}</div>"
+        f"{box('ask_text', c.panel)}{ask}</div>"
     )
 
 
-def _html_inbox_line(text: str) -> str:
+def html_inbox_line(text: str) -> str:
     """The line for an inbox, which the opened email hides. The blanks after it keep the inbox from going on with the
     start of the email."""
     if not text:
@@ -1063,12 +1062,10 @@ def html_for(
     body = (
         f"{'' if banner else image}"
         f'<h1 style="{headline};color:{c.heading};{_WRAP}">{e(words.heading)}</h1>'
-        f"{_html_box(words, words.note, True, c.text, c, c.card, close=close)}"
-        f"{_html_box(words, words.intro, 'intro' in words.own, c.muted, c, c.card, close=close)}"
-        f"{_html_box(words, words.intro_more, True, c.muted, c, c.card, close=close)}"
+        f"{_html_box(words, 'note', c.text, c, c.card, close=close)}"
+        f"{_html_box(words, 'intro', c.muted, c, c.card, close=close)}"
         f"{_html_parts(page, titles, ready)}"
-        # Under the titles nothing competes with their buttons, so a button typed there is an outline.
-        f"{_html_box(words, words.closing, True, c.muted, c, c.card, first_solid=False, close=close)}"
+        f"{_html_box(words, 'closing', c.muted, c, c.card, close=close)}"
         f'<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid {c.rule};color:{c.muted}">'
         f"{footer}</p>"
     )
@@ -1087,7 +1084,7 @@ def html_for(
         f"{scheme}<title>{e(words.subject)}</title>{style}</head>"
         f'<body style="margin:0;padding:16px;background:{c.page};font-family:Arial,Helvetica,sans-serif;'
         f'{_NO_RESIZE}">'
-        f"{_html_inbox_line(words.inbox_line)}{body}</body></html>"
+        f"{html_inbox_line(words.inbox_line)}{body}</body></html>"
     )
 
 

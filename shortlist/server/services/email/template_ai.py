@@ -28,33 +28,26 @@ _UNCHANGED = "The AI changed nothing. Say it another way."
 _NO_BLOCK = "The answer has no ```html block."
 _CUT_OFF = "The answer stopped before the template ended."
 _EMPTY = "The answer's template is empty."
-
-#: The values that are empty in some emails.
-_CAN_BE_EMPTY = (
-    "message",
-    "opening",
-    "ready",
-    "ready_title",
-    "ready_text",
-    "ask",
-    "ask_title",
-    "ask_text",
-    "closing",
-    "banner",
-    "stop_link",
-)
-_TITLE_CAN_BE_EMPTY = ("year", "poster", "genres", "about", "why", "kind", "imdb")
+#: What the owner is told for any of the three above, which are worded for the AI.
+_NOT_WHOLE = "The AI didn't send back a whole template. Your template is unchanged. Try again."
 
 
 def _listed(values: tuple[email_template.Value, ...]) -> str:
     return "\n".join(f"- {value.name}: {value.description}" for value in values)
 
 
+def _in_words(names: list[str]) -> str:
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def _system_prompt() -> str:
     # The check's own lists, so the AI is never told of something the check refuses.
-    filters = ", ".join(email_template._FILTER_NAMES)
-    tests = ", ".join(email_template._TEST_NAMES)
-    loop_parts = ", ".join(f"loop.{name}" for name in email_template._LOOP_KINDS)
+    filters = ", ".join(email_template.FILTER_NAMES)
+    tests = ", ".join(email_template.TEST_NAMES)
+    loop_parts = ", ".join(f"loop.{name}" for name in email_template.LOOP_KINDS)
+    boxes = _in_words(list(email_template.BOXES))
+    can_be_empty = ", ".join(value.name for value in email_template.VALUES if value.can_be_empty)
+    title_can_be_empty = ", ".join(f"t.{value.name}" for value in email_template.TITLE_VALUES if value.can_be_empty)
     return f"""You change the HTML template of an email that lists films and shows for one person.
 
 What an email can use:
@@ -66,7 +59,7 @@ What an email can use:
 The template uses a small part of Jinja. Allowed:
 - {{{{ value }}}}, {{% if %}}, {{% elif %}}, {{% else %}}, {{% endif %}}.
 - {{% for t in ready %}} and {{% endfor %}}, over ready, ask, a part like ready[0:2], ready|batch(2), or a row from
-  batch. At most {email_template._DEEPEST_LOOPS} loops deep.
+  batch. At most {email_template.DEEPEST_LOOPS} loops deep.
 - and, or, not, comparisons, x if y else z, ~, +, -.
 - {loop_parts}. % only as loop.index % 2 or loop.index0 % 2, with any whole number above 0.
 - Tests: {tests}. odd, even and divisibleby work only on numbers such as loop.index.
@@ -88,11 +81,11 @@ Values:
 Inside a loop, each title (t here) has:
 {_listed(email_template.TITLE_VALUES)}
 
-message, opening, ready_text, ask_text and closing are finished HTML. Print each one as it is, between tags: no
+{boxes} are finished HTML. Print each one as it is, between tags: no
 filter, no ~, never inside an attribute.
 
 These can be empty, so put {{% if %}} around anything that would look broken without them:
-{", ".join(_CAN_BE_EMPTY)}, {", ".join(f"t.{name}" for name in _TITLE_CAN_BE_EMPTY)}.
+{can_be_empty}, {title_can_be_empty}.
 Never compare or add with t.year.
 
 Rules:
@@ -212,6 +205,8 @@ def change(curator: Curator, template: str, wanted: str) -> Changed:
         problem = _problem_with(answer, template)
     if problem:
         logger.warning("email template: the AI's template did not work twice: {}", problem)
+        if answer.problem:
+            raise TemplateAIError(_NOT_WHOLE)
         stop = "" if problem.endswith((".", "?", "!")) else "."
-        raise TemplateAIError(f"The AI's template did not work: {problem}{stop} Your template is unchanged.")
+        raise TemplateAIError(f"The AI's template did not work: {problem}{stop} Your template is unchanged. Try again.")
     return Changed(answer.template, answer.said)

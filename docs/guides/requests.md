@@ -605,7 +605,7 @@ Each line you type is its own paragraph. Anything else stays as you typed it, an
 
 ### Change how the email looks
 
-On the **Look** tab, with **Standard** chosen:
+On the **Look** tab. **Style** and the two button colours are for **Standard**; the image works with both looks.
 
 - **Style** is **Light** or **Dark**.
 - **Watch button** and **Request button** set the two button colours. Left standard, the request button is grey beside
@@ -623,7 +623,7 @@ Standard email, in your colours. **What's in it** and **Words** still decide the
 plain-text copy stay as they are.
 
 To change it with AI, [connect one](ai.md#connect-an-ai), type what you want under **Tell the AI what to change**, such
-as "Bigger posters and blue headings", and press **Change with AI**. It takes up to a minute, and **Undo** puts back the
+as "Bigger posters and blue headings", and press **Change with AI**. It can take a few minutes, and **Undo** puts back the
 template from before. The AI is sent your template, never your people or what they watch.
 
 To change it yourself, edit the **HTML**:

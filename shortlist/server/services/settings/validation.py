@@ -4,7 +4,7 @@ the audit diff of a change. No request handling here, so services can use it wit
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from urllib.parse import urlsplit
 
 import httpx
@@ -81,13 +81,18 @@ SECRET_CLEARED = "cleared"
 _MAX_AUDIT_VALUE_CHARS = 200
 
 
+def template_summary(value: object) -> str:
+    """The owner's email template for a reader who does not need its text: pages of HTML."""
+    return f"{len(str(value or '')):,} characters"
+
+
 def _audit_value(key: str, value: object) -> object:
     """One settings value as it may be written to the audit log."""
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
-    # Pages of the owner's HTML: the log says that it changed and how long it is.
+    # The log says that it changed and how long it is.
     if key == "email.template":
-        return f"{len(str(value or '')):,} characters"
+        return template_summary(value)
     if key in FETCHED_URL_KEYS and isinstance(value, str):
         value = without_url_credentials(value)
     text = repr(value)
@@ -753,15 +758,18 @@ def _sent_back(key: str, value: object, stored: Mapping[str, object]) -> bool:
     return key in stored and type(stored[key]) is type(value) and stored[key] == value
 
 
-def validate_values(values: dict[str, object], *, stored: Mapping[str, object] | None = None) -> None:
+def validate_values(
+    values: dict[str, object], *, stored: Mapping[str, object] | None = None, unnamed: Collection[str] = ()
+) -> None:
     """Raise 422 naming every value a setting may not hold.
 
     ``stored`` is what is already saved. A value sent back unchanged is accepted, so a client that echoes the
-    whole settings object can still save over one bad value an older version let in.
+    whole settings object can still save over one bad value an older version let in. A key in ``unnamed`` is left
+    off its problem, for a page that shows the sentence as it is.
     """
     held = stored or {}
     problems = [
-        f"{key}: {problem}"
+        problem if key in unnamed else f"{key}: {problem}"
         for key, value in values.items()
         if not _sent_back(key, value, held) and (problem := _check(key, value))
     ]
@@ -884,13 +892,7 @@ def check_settings_change(
     if set(values) & set(resets):
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
-    others = dict(values)
-    # The page shows a template's problem as it is, so the key is not put before it.
-    if "email.template" in others:
-        source = others.pop("email.template")
-        if not _sent_back("email.template", source, stored) and (problem := _email_template(source)):
-            raise HTTPException(status_code=422, detail=problem)
-    validate_values(others, stored=stored)
+    validate_values(dict(values), stored=stored, unnamed=("email.template",))
     _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():

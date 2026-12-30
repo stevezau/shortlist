@@ -21,6 +21,7 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, providers
+from shortlist.server.services.email.template import WRITE_FIRST
 from shortlist.server.services.plans.plan import chosen_id
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import language as row_language
@@ -164,7 +165,7 @@ def plan_settings_in_session(
         and proposed("email.template_mode") == "own"
         and not str(proposed("email.template") or "").strip()
     ):
-        raise HTTPException(status_code=422, detail="Write a template first, or choose Standard.")
+        raise HTTPException(status_code=422, detail=WRITE_FIRST)
 
     if normalized.get("curator.provider") == PLAN_PROVIDER and not chosen_id(store):
         raise HTTPException(status_code=422, detail="Sign in to an AI plan first, under Settings, Connections.")

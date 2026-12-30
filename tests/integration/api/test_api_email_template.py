@@ -7,7 +7,7 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.api import email as email_api
+from shortlist.server.api import email_template as ask_api
 from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Event
@@ -152,6 +152,36 @@ def test_the_preview_draws_an_unsaved_template_with_a_stop_link_that_stops_nobod
 
 
 @pytest.mark.parametrize(
+    ("source", "added"),
+    [(OWN, True), ('<body><a href="{{ stop_link }}">stop</a></body>', False)],
+)
+def test_the_preview_says_when_it_added_the_stop_line(client, source, added):
+    save(client, email_public_url="https://shortlist.example.com")
+
+    assert preview(client, template_mode="own", template=source)["stop_line_added"] is added
+    assert preview(client, template=source)["stop_line_added"] is False
+
+
+def test_the_preview_adds_no_stop_line_to_speak_of_without_a_public_address(client):
+    assert preview(client, template_mode="own", template=OWN)["stop_line_added"] is False
+
+
+def test_the_preview_shows_the_standard_email_when_the_template_fails_for_this_person(client):
+    save(client, email_public_url="https://shortlist.example.com")
+    name = client.get("/api/users").json()[0]["display_name"]
+    # The check's made-up person is "Sam", so this passes it and fails for the real one.
+    source = f'<body>{{% if user == "{name}" %}}{{{{ headline + 1 }}}}{{% endif %}}</body>'
+    standard = preview(client)
+
+    built = preview(client, template_mode="own", template=source)
+
+    assert built["html"] == standard["html"]
+    assert built["template_problem"]["refused"] is False
+    assert built["template_problem"]["message"].startswith("This line cannot be filled in.")
+    assert built["stop_line_added"] is False
+
+
+@pytest.mark.parametrize(
     ("source", "line", "message"),
     [
         ("<p>\n{% set x = 1 %}</p>", 2, "A template cannot set a value of its own. Take {% set %} out."),
@@ -164,7 +194,8 @@ def test_the_preview_answers_a_template_problem_with_no_page(client, source, lin
     built = preview(client, template_mode="own", template=source)
 
     assert built["html"] == ""
-    assert built["template_problem"] == {"line": line, "message": message}
+    assert built["template_problem"] == {"line": line, "message": message, "refused": True}
+    assert not built["stop_line_added"]
     assert built["subject"]
 
 
@@ -181,7 +212,7 @@ def test_a_test_email_takes_no_account_or_address_and_knows_its_person(client):
 
 def stub_ai(monkeypatch, change):
     curator = object()
-    monkeypatch.setattr(email_api, "owner_curator", lambda state: curator)
+    monkeypatch.setattr(ask_api, "owner_curator", lambda state: curator)
     monkeypatch.setattr(template_ai, "change", change)
     return curator
 
@@ -225,7 +256,7 @@ def test_without_an_ai_it_says_so(client, monkeypatch):
     def none(state):
         raise NoOwnerAI("Connect one.")
 
-    monkeypatch.setattr(email_api, "owner_curator", none)
+    monkeypatch.setattr(ask_api, "owner_curator", none)
 
     refused = ask(client)
 

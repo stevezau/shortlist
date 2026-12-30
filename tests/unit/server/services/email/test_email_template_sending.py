@@ -192,6 +192,18 @@ def test_a_test_of_a_template_with_a_problem_sends_nothing(mailing, source, said
     assert mailing.mail.sent == []
 
 
+def test_a_test_of_a_template_that_fails_for_that_person_sends_the_standard_email(mailing):
+    ok, message = sender.send_test(
+        mailing.state, user_id=person_id(mailing, SAM), draft={"template_mode": "own", "template": FAILS_FOR_SAM}
+    )
+
+    assert ok, message
+    page = html_to(mailing, "owner@example.com")
+    assert "OWN " not in page and "<h1" in page
+    assert " This is the Standard email, because your template could not be filled in: Line 1: " in message
+    assert message.endswith("so it only runs when the value is there.")
+
+
 def test_a_test_for_nobody_known_is_no_answer(mailing):
     assert sender.send_test(mailing.state, user_id=9999, draft={}) is None
     assert mailing.mail.sent == []

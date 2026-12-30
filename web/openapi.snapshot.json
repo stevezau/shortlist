@@ -5743,7 +5743,7 @@
             "type": "string"
           },
           "html": {
-            "description": "The email as it would be sent. Its image and library posters are read from this server. \"\" with a `template_problem`.",
+            "description": "The email as it would be sent. Its image and library posters are read from this server. \"\" when `template_problem.refused`.",
             "title": "Html",
             "type": "string"
           },
@@ -5786,6 +5786,11 @@
             "title": "Standard Ready Text",
             "type": "string"
           },
+          "stop_line_added": {
+            "description": "Your own template left out the link that stops the emails, so its line was added.",
+            "title": "Stop Line Added",
+            "type": "boolean"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
@@ -5823,7 +5828,8 @@
           "titles",
           "ready",
           "html",
-          "template_problem"
+          "template_problem",
+          "stop_line_added"
         ],
         "title": "EmailPreviewOut",
         "type": "object"
@@ -6142,11 +6148,17 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "refused": {
+            "description": "True: a save would refuse the template, and `html` is empty. False: it cannot be filled in for this person, and `html` is the standard email they would be sent.",
+            "title": "Refused",
+            "type": "boolean"
           }
         },
         "required": [
           "line",
-          "message"
+          "message",
+          "refused"
         ],
         "title": "EmailTemplateProblemOut",
         "type": "object"

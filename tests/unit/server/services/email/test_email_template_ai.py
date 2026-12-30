@@ -6,7 +6,6 @@ import pytest
 
 from shortlist.engine.curator.base import KEY_REFUSED, NO_ANSWER
 from shortlist.server.services.email import template as email_template
-from shortlist.server.services.email import template_ai
 from shortlist.server.services.email.message import Design
 from shortlist.server.services.email.template_ai import TemplateAIError, change
 from shortlist.server.services.email.template_starter import starter
@@ -128,7 +127,7 @@ class TestRetry:
 
         assert _failure(curator) == (
             "The AI's template did not work: Line 2: There is no “headlin”. Did you mean “headline”? "
-            "Your template is unchanged."
+            "Your template is unchanged. Try again."
         )
         assert len(curator.calls) == 2
 
@@ -144,8 +143,9 @@ class TestRetry:
     def test_an_answer_without_a_whole_template_is_a_problem(self, answer, problem):
         curator = _Curator(answer, answer)
 
-        assert _failure(curator) == f"The AI's template did not work: {problem} Your template is unchanged."
+        assert _failure(curator) == "The AI didn't send back a whole template. Your template is unchanged. Try again."
         assert len(curator.calls) == 2
+        assert problem in curator.calls[1][1]
         assert "<your_last_template>" not in curator.calls[1][1]
 
     @pytest.mark.parametrize("answers", [[_answer(CURRENT)], [_answer(BROKEN), _answer(CURRENT)]])
@@ -184,17 +184,19 @@ class TestSystemPrompt:
             assert f"- {value.name}: {value.description}" in prompt
 
     def test_it_names_exactly_the_filters_and_tests_the_check_allows(self, prompt):
-        assert f"Filters: {', '.join(email_template._FILTER_NAMES)}." in prompt
-        assert f"Tests: {', '.join(email_template._TEST_NAMES)}." in prompt
-        assert all(f"loop.{name}" in prompt for name in email_template._LOOP_KINDS)
+        assert f"Filters: {', '.join(email_template.FILTER_NAMES)}." in prompt
+        assert f"Tests: {', '.join(email_template.TEST_NAMES)}." in prompt
+        assert all(f"loop.{name}" in prompt for name in email_template.LOOP_KINDS)
 
     def test_every_value_a_made_up_email_leaves_empty_is_said_to_be_possibly_empty(self):
         for parts in ("ready", "ask"):
             sample = email_template._sample(parts)
             empty = {name for name, value in sample.items() if not value and not name.startswith("_")}
-            assert empty <= set(template_ai._CAN_BE_EMPTY)
+            assert empty <= {value.name for value in email_template.VALUES if value.can_be_empty}
             for title in (*sample["ready"], *sample["ask"]):
-                assert {name for name, value in title.items() if not value} <= set(template_ai._TITLE_CAN_BE_EMPTY)
+                assert {name for name, value in title.items() if not value} <= {
+                    value.name for value in email_template.TITLE_VALUES if value.can_be_empty
+                }
 
     def test_its_stop_link_lines_pass_the_check(self, prompt):
         line = next(line for line in prompt.splitlines() if line.startswith("- Keep the link that stops"))

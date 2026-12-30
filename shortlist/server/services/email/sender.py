@@ -896,6 +896,7 @@ def _own_html(
     image_src: str,
     poster_src: Callable[[MailTitle], str],
     imdb_href: Callable[[MailTitle], str],
+    on_stop_line_added: Callable[[], None] | None = None,
 ) -> str:
     """One person's email from the owner's own template, for a message and for the preview alike.
 
@@ -903,7 +904,7 @@ def _own_html(
         template.TemplateProblem: There is no template, it is not allowed, or it cannot be filled in for them.
     """
     if not cfg.template.strip():
-        raise template.TemplateProblem("Write a template first, or choose Standard.")
+        raise template.TemplateProblem(template.WRITE_FIRST)
     values = template.values_for(
         words,
         titles,
@@ -917,7 +918,18 @@ def _own_html(
         poster_src=poster_src,
         imdb_href=imdb_href,
     )
-    return template.render(cfg.template, values)
+    return template.render(cfg.template, values, on_stop_line_added=on_stop_line_added)
+
+
+def _check_saveable(source: str) -> None:
+    """What a save of ``source`` as the owner's template would refuse.
+
+    Raises:
+        template.TemplateProblem: There is no template, or it is not allowed.
+    """
+    if not source.strip():
+        raise template.TemplateProblem(template.WRITE_FIRST)
+    template.check(source)
 
 
 def _message(
@@ -1248,23 +1260,25 @@ def send_test(
     if force_dry_run():
         would = f"{held} {'title' if held == 1 else 'titles'}"
         return False, f"Safe mode is on, so nothing was sent. It would have sent {would} to you."
-    try:
-        if cfg.template_mode == "own":
-            # What a save would refuse, so a test never passes a template that cannot be kept.
-            template.check(cfg.template)
-        message = _message(
-            state,
-            cfg,
-            server_name(state),
-            person,
-            titles,
-            ready,
-            contact.address,
-            design_of(state, cfg),
-            stop_for=owner,
-        )
-    except template.TemplateProblem as problem:
-        return False, str(problem)
+    if cfg.template_mode == "own":
+        try:
+            # So a test never passes a template that cannot be kept.
+            _check_saveable(cfg.template)
+        except template.TemplateProblem as problem:
+            return False, str(problem)
+    problems: list[template.TemplateProblem] = []
+    message = _message(
+        state,
+        cfg,
+        server_name(state),
+        person,
+        titles,
+        ready,
+        contact.address,
+        design_of(state, cfg),
+        stop_for=owner,
+        on_template_problem=problems.append,
+    )
     try:
         mail = cfg.connect(state)
         try:
@@ -1278,6 +1292,9 @@ def send_test(
         session.commit()
     if cfg.count and not asks:
         note += f" It leaves out titles to request. {cfg.ask_problem}"
+    if problems:
+        reason = str(problems[0]).rstrip(".")
+        note += f" This is the Standard email, because your template could not be filled in: {reason}."
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
     return True, f"Sent to {mask(contact.address)}{where}.{note}"
 
@@ -1365,10 +1382,15 @@ class Preview:
     standard_ready_button: str
     standard_ask_heading: str
     standard_ask_button: str
-    #: The email as it would be sent, with its pictures read from this server. "" with a `template_problem`.
+    #: The email as it would be sent, with its pictures read from this server. "" when the template is ``refused``.
     html: str
     #: What is wrong with the owner's own template, or None.
     template_problem: template.TemplateProblem | None = None
+    #: A save would refuse the template. False with a `template_problem`: it cannot be filled in for this person, and
+    #: `html` is the standard email they would be sent.
+    refused: bool = False
+    #: The owner's template left the stop link out, so its line was added.
+    stop_line_added: bool = False
 
 
 def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview | None:
@@ -1416,29 +1438,8 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         # No title is looked up for a page, so each link is drawn and goes nowhere, as the stop link does.
         return title.imdb_url or "#"
 
-    problem = None
-    if cfg.template_mode == "own":
-        try:
-            # What a save would refuse shows here too, before the owner presses it.
-            template.check(cfg.template)
-            page = _own_html(
-                cfg,
-                server,
-                name,
-                words,
-                shown[0],
-                shown[1],
-                # An address no link in a template is likely to equal, so the stop line is added when it is missing.
-                stop_url="#stop" if cfg.public_url else "",
-                design=design,
-                image_src=image_src,
-                poster_src=poster_src,
-                imdb_href=imdb_href,
-            )
-        except template.TemplateProblem as e:
-            page, problem = "", e
-    else:
-        page = html_for(
+    def standard_page() -> str:
+        return html_for(
             words,
             shown[0],
             shown[1],
@@ -1450,6 +1451,37 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
             poster_src=poster_src,
             imdb_href=imdb_href,
         )
+
+    page, problem, refused = "", None, False
+    added: list[bool] = []
+    if cfg.template_mode != "own":
+        page = standard_page()
+    else:
+        try:
+            # What a save would refuse shows here too, before the owner presses it.
+            _check_saveable(cfg.template)
+        except template.TemplateProblem as e:
+            problem, refused = e, True
+        else:
+            try:
+                page = _own_html(
+                    cfg,
+                    server,
+                    name,
+                    words,
+                    shown[0],
+                    shown[1],
+                    # An address no link in a template is likely to equal, so the stop line is added when it is
+                    # missing.
+                    stop_url="#stop" if cfg.public_url else "",
+                    design=design,
+                    image_src=image_src,
+                    poster_src=poster_src,
+                    imdb_href=imdb_href,
+                    on_stop_line_added=lambda: added.append(True),
+                )
+            except template.TemplateProblem as e:
+                page, problem = standard_page(), e
     ready_heading, ask_heading = standard_headings(len(shown[0]))
     return Preview(
         words,
@@ -1462,4 +1494,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         standard_button(cfg.overseerr),
         page,
         problem,
+        refused,
+        # Without a public address the line says how to stop, and holds no link.
+        bool(cfg.public_url and added),
     )

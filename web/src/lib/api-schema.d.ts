@@ -6877,7 +6877,7 @@ export interface components {
             heading: string;
             /**
              * Html
-             * @description The email as it would be sent. Its image and library posters are read from this server. "" with a `template_problem`.
+             * @description The email as it would be sent. Its image and library posters are read from this server. "" when `template_problem.refused`.
              */
             html: string;
             /**
@@ -6908,6 +6908,11 @@ export interface components {
              * @description What is said over titles ready to watch, without the owner's words.
              */
             standard_ready_text: string;
+            /**
+             * Stop Line Added
+             * @description Your own template left out the link that stops the emails, so its line was added.
+             */
+            stop_line_added: boolean;
             /** Subject */
             subject: string;
             /** @description What is wrong with your own template; null without a problem, and with the standard look. */
@@ -7043,6 +7048,11 @@ export interface components {
             line: number | null;
             /** Message */
             message: string;
+            /**
+             * Refused
+             * @description True: a save would refuse the template, and `html` is empty. False: it cannot be filled in for this person, and `html` is the standard email they would be sent.
+             */
+            refused: boolean;
         } & {
             [key: string]: unknown;
         };
