@@ -102,6 +102,11 @@ def test_a_home_network_address_takes_a_key_and_offers_no_sign_in(client):
     assert client.post("/assistant/oauth/token", data={"grant_type": "refresh_token"}).status_code == 404
 
 
+def test_apps_on_this_machine_may_sign_in_without_https(client):
+    assert _save(client, "http://localhost:5959").json()["sign_in"] is True
+    assert client.get(SIGN_IN_METADATA).json()["resource"] == "http://localhost:5959/mcp"
+
+
 def test_moving_the_address_keeps_keys_and_stops_answering_at_the_old_one(client):
     _save(client, HOME)
     key = _key(client)
