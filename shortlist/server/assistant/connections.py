@@ -150,7 +150,7 @@ class ConnectionService:
                 SettingsStore(session, self.state.secrets).set_in_transaction("setup.step", 2)
                 navigation_effect = {"kind": "wizard.resume", "step": 2, "persisted": True}
             session.commit()
-        base_url = self.state.assistant_auth.oauth.resource.removesuffix("/mcp")
+        base_url = self.state.assistant_auth.oauth.address
         browser_url = (
             base_url + "/setup"
             if navigation_effect is not None

@@ -118,7 +118,8 @@ The wizard has 7 steps:
    runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can
    change that on the **Rows** page.
 
-   When the run is over, **Good things to do next** links to your rows, requests and, if you have none, an AI.
+   When the run is over, **Good things to do next** links to your rows, requests, an AI if you have none, and
+   [connecting an AI app](guides/assistant-access.md) that manages Shortlist for you.
    The Dashboard keeps a longer list under [**Get more from Shortlist**](guides/interface.md#dashboard).
 
 ## Trying it safely

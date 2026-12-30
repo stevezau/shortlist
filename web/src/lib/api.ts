@@ -405,6 +405,10 @@ export const api = {
   getAssistantStatus: (): Promise<AssistantStatus> =>
     request("/api/assistant/status"),
 
+  /** Turn assistant access on at this address, or off with "". */
+  saveAssistantAddress: (address: string): Promise<AssistantStatus> =>
+    request("/api/assistant/address", { method: "PUT", body: JSON.stringify({ address }) }),
+
   getAssistantGrants: (): Promise<AssistantGrant[]> =>
     request("/assistant/grants"),
 

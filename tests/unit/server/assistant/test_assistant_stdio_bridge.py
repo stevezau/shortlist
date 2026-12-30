@@ -22,7 +22,7 @@ def test_bridge_settings_require_named_assistant_credential_and_canonical_endpoi
     invalid = (
         (
             {
-                "SHORTLIST_MCP_URL": "http://server.lan:5959/mcp",
+                "SHORTLIST_MCP_URL": "http://server.example:5959/mcp",
                 "SHORTLIST_MCP_CREDENTIAL": "shla_long-enough-credential",
             },
             "HTTPS",

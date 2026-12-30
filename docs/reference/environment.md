@@ -23,7 +23,7 @@ Everything else is set in the app and stored in its database; see the
 | `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [Similar titles in your library](../guides/title-sources.md#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
-| `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](../guides/assistant-access.md) |
+| `SHORTLIST_MCP_URL` | unset | live. Sets the address AI assistants use, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. While set, it replaces the address in Settings. Requires HTTPS outside your home network. Read at startup. See [Connect an assistant](../guides/assistant-access.md#set-it-on-the-container) |
 | `APP_BASE_PATH` | `/` | live. Serves the app from a subpath behind a reverse proxy, for example `/shortlist` or `/shortlist/`. Read at startup. The proxy forwards the prefix. See [Serving from a subpath](#serving-from-a-subpath) |
 
 `GIT_SHA` and `GIT_BRANCH` are build arguments baked into the image so the version check can tell which commit it is running. There is nothing to configure.
@@ -94,8 +94,8 @@ server settings:
 
 | Variable                       | Meaning                                                                                  |
 | ------------------------------ | ---------------------------------------------------------------------------------------- |
-| `SHORTLIST_MCP_URL`            | The same canonical `/mcp` URL configured on the Shortlist server                         |
-| `SHORTLIST_MCP_CREDENTIAL`     | A named `shla_` local credential copied once from **AI assistants**; treat as a secret |
+| `SHORTLIST_MCP_URL`            | The `/mcp` address shown on the **AI assistants** page                                   |
+| `SHORTLIST_MCP_CREDENTIAL`     | A `shla_` key copied once from **AI assistants**; treat as a secret |
 
 The bridge never accepts a credential in the URL or as a command argument.
 

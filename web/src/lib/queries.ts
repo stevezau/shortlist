@@ -238,6 +238,23 @@ export function usePrivacyStatus() {
   });
 }
 
+/** Whether AI assistants can connect, and at which address. */
+export function useAssistantStatus() {
+  return useQuery({ queryKey: queryKeys.assistantStatus, queryFn: api.getAssistantStatus });
+}
+
+/** Turn assistant access on at an address, or off with "". */
+export function useSaveAssistantAddress() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.saveAssistantAddress,
+    onSuccess: (status) => {
+      queryClient.setQueryData(queryKeys.assistantStatus, status);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.assistantGrants });
+    },
+  });
+}
+
 /** Whether an AI is connected for Ask Shortlist, and which one would answer. */
 export function useAskAvailability() {
   return useQuery({ queryKey: queryKeys.ask, queryFn: api.getAsk });

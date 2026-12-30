@@ -1,4 +1,4 @@
-import { AI_ITEM, REQUESTS_ITEM, ROWS_ITEM } from "@/components/guide/guide-items";
+import { AI_ITEM, ASSISTANT_ITEM, REQUESTS_ITEM, ROWS_ITEM } from "@/components/guide/guide-items";
 import { Button } from "@/components/ui/button";
 import { aiConnected } from "@/lib/plans";
 import { usePlans, useSettings } from "@/lib/queries";
@@ -8,7 +8,7 @@ export function NextSteps({ onGo, disabled }: { onGo: (to: string) => void; disa
   const settings = useSettings();
   const plans = usePlans();
   const needsAi = settings.data && plans.data && !aiConnected(settings.data, plans.data.plan);
-  const items = [ROWS_ITEM, REQUESTS_ITEM, ...(needsAi ? [AI_ITEM] : [])];
+  const items = [ROWS_ITEM, REQUESTS_ITEM, ...(needsAi ? [AI_ITEM] : []), ASSISTANT_ITEM];
 
   return (
     <section aria-labelledby="next-steps" className="space-y-3">

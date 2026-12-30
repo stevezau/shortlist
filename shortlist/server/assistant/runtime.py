@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import os
@@ -18,25 +19,20 @@ from starlette.responses import JSONResponse
 from shortlist import __version__
 from shortlist.server.assistant.adapters.settings import SettingsAdapter
 from shortlist.server.assistant.adapters.theme import ThemeAdapter
+from shortlist.server.assistant.address import (
+    settings_for_address,
+    settings_from_environment,
+)
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.guides import SERVER_INSTRUCTIONS
 from shortlist.server.assistant.tools import register_tools
-from shortlist.server.assistant_auth.runtime import AssistantAuthSettings, build_assistant_auth_runtime
+from shortlist.server.assistant_auth.runtime import (
+    AssistantAuthRuntime,
+    AssistantAuthSettings,
+    build_assistant_auth_runtime,
+)
 from shortlist.server.services.local_effects import apply_local_steps
-
-
-def settings_from_environment(environ: dict[str, str], *, base_path: str) -> AssistantAuthSettings:
-    """Canonical origin is explicit deployment configuration, never inferred from Host headers."""
-    resource = environ.get("SHORTLIST_MCP_URL", "").strip().rstrip("/")
-    if not resource:
-        return AssistantAuthSettings(enabled=False, issuer="", resource="")
-    if urlsplit(resource).path != f"{base_path}/mcp":
-        raise ValueError("SHORTLIST_MCP_URL must end with APP_BASE_PATH followed by /mcp")
-    settings = AssistantAuthSettings(
-        enabled=True, issuer=resource.removesuffix("/mcp") + "/assistant/oauth", resource=resource
-    )
-    settings.validate()
-    return settings
+from shortlist.server.settings_store import ASSISTANT_ADDRESS_KEY, SettingsStore
 
 
 def build_change_service(state) -> ChangeService:
@@ -66,7 +62,7 @@ def build_change_service(state) -> ChangeService:
     )
 
 
-def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer, object]:
+def build_mcp_server(state, settings: AssistantAuthSettings, auth: AssistantAuthRuntime) -> tuple[MCPServer, object]:
     """Build the official SDK resource server and its stateless HTTP application."""
     server = MCPServer(
         "Shortlist",
@@ -80,7 +76,7 @@ def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer,
             required_scopes=["instance.read"],
             validate_token_resource=True,
         ),
-        token_verifier=state.assistant_auth.token_verifier,
+        token_verifier=auth.token_verifier,
     )
     register_tools(server, state)
     parsed = urlsplit(settings.resource)
@@ -98,38 +94,116 @@ def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer,
     return server, transport
 
 
+class AssistantAccess:
+    """Assistant access while the app runs, so that an address saved in the app needs no restart."""
+
+    def __init__(self, state) -> None:
+        self._state = state
+        self._lock = asyncio.Lock()
+        self._served: AssistantAuthSettings | None = None
+        self._serving: asyncio.Task | None = None
+        self._stop = asyncio.Event()
+        state.assistant_configuration_error = None
+        self._open(None, None)
+
+    def _open(self, auth: AssistantAuthRuntime | None, transport) -> None:
+        self._state.assistant_auth = auth
+        self._state.assistant_transport = transport
+
+    async def reload(self) -> None:
+        """Serve the address in force now, or nothing when there is none or it can't be used.
+
+        A new address takes over before the old one stops. Queued work reads "off" as the owner turning assistants
+        off and refuses for good (`policy.dispatch_enabled`), so a move must never look like that, even briefly.
+        """
+        async with self._lock:
+            error = None
+            try:
+                settings = await asyncio.to_thread(self._settings)
+            except ValueError as refused:
+                settings, error = settings_for_address("", base_path=""), str(refused)
+                logger.error("Assistant access is off: its address can't be used")
+            if settings == self._served and self._serving is not None and not self._serving.done():
+                return
+            old, stop_old = self._serving, self._stop
+            started = False
+            if settings.enabled:
+                try:
+                    await self._begin(settings)
+                    started = True
+                except Exception:
+                    # An optional feature must not stop Shortlist starting, or leave the old address looking saved.
+                    logger.exception("Assistant access is off: it could not start")
+                    error = "AI assistants could not start at this address. Check it, then turn them on again."
+            if not started:
+                self._open(None, None)
+                self._served = self._serving = None
+            self._state.assistant_configuration_error = error
+            stop_old.set()
+            if old is not None:
+                await old
+
+    async def close(self) -> None:
+        async with self._lock:
+            self._open(None, None)
+            self._stop.set()
+            if self._serving is not None:
+                await self._serving
+
+    def _settings(self) -> AssistantAuthSettings:
+        base_path = self._state.base_path
+        from_container = settings_from_environment(os.environ, base_path=base_path)
+        if from_container.enabled:
+            return from_container
+        with self._state.sessions() as session:
+            address = SettingsStore(session, self._state.secrets).get(ASSISTANT_ADDRESS_KEY, "")
+        return settings_for_address(address, base_path=base_path)
+
+    async def _begin(self, settings: AssistantAuthSettings) -> None:
+        stop = asyncio.Event()
+        ready = asyncio.get_running_loop().create_future()
+        serving = asyncio.create_task(self._serve(settings, ready, stop))
+        await ready
+        self._served, self._serving, self._stop = settings, serving, stop
+
+    async def _serve(self, settings: AssistantAuthSettings, ready: asyncio.Future, stop: asyncio.Event) -> None:
+        """Hold the SDK's session manager open. It has to be left by the task that entered it, so it gets its own."""
+        state = self._state
+        transport = None
+        try:
+            hash_key = hmac.new(
+                state.session_secret.encode(), b"shortlist-assistant-credential-hashes-v1", hashlib.sha256
+            ).digest()
+            auth = build_assistant_auth_runtime(
+                sessions=state.sessions, credential_hash_key=hash_key, settings=settings
+            )
+            server, transport = build_mcp_server(state, settings, auth)
+            async with server.session_manager.run():
+                self._open(auth, transport)
+                ready.set_result(None)
+                await stop.wait()
+        except Exception as error:
+            if not ready.done():
+                ready.set_exception(error)
+                return
+            logger.exception("Assistant access stopped")
+            if state.assistant_transport is transport:
+                self._open(None, None)
+                state.assistant_configuration_error = "AI assistants stopped because of an error. Turn them on again."
+
+
 @asynccontextmanager
 async def assistant_lifespan(app):
-    """Enter the mounted SDK runtime explicitly, and close it before the database pool."""
+    """Serve assistants for as long as the app runs, and stop before the database pool closes."""
     state = app.state
-    state.assistant_auth = None
-    state.assistant_transport = None
     # Built with or without MCP: the Ask Shortlist panel plans and applies through it.
     state.assistant_changes = build_change_service(state)
-    state.assistant_configuration_error = None
+    state.assistant_access = AssistantAccess(state)
+    await state.assistant_access.reload()
     try:
-        settings = settings_from_environment(dict(os.environ), base_path=state.base_path)
-    except ValueError as error:
-        state.assistant_configuration_error = str(error)
-        logger.error("Assistant access is disabled: its canonical URL configuration is invalid")
         yield
-        return
-    if not settings.enabled:
-        yield
-        return
-    hash_key = hmac.new(
-        state.session_secret.encode(), b"shortlist-assistant-credential-hashes-v1", hashlib.sha256
-    ).digest()
-    state.assistant_auth = build_assistant_auth_runtime(
-        sessions=state.sessions, credential_hash_key=hash_key, settings=settings
-    )
-    server, transport = build_mcp_server(state, settings)
-    async with server.session_manager.run():
-        state.assistant_transport = transport
-        try:
-            yield
-        finally:
-            state.assistant_transport = None
+    finally:
+        await state.assistant_access.close()
 
 
 class AssistantEndpoint:

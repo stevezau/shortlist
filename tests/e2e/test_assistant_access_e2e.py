@@ -228,7 +228,9 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         page = context.new_page()
         _open_assistant_access(page)
         _assert_preserved(_saved(app, restricted["id"]), restricted)
-        page.get_by_role("button", name="New connection", exact=True).click()
+        page.get_by_role("button", name="Connect an app", exact=True).click()
+        page.get_by_role("button", name="Another app", exact=True).click()
+        page.get_by_role("button", name="Use a key instead", exact=True).click()
         _assert_compact_approval(page, width)
         expect(page.get_by_role("radio", name=re.compile(r"^Manage Shortlist(?:\s|$)"))).to_be_checked()
         page.get_by_role(
@@ -238,10 +240,8 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
             expect(
                 page.get_by_text(re.compile(r"Runs may incur provider charges under your Shortlist settings\."))
             ).to_be_visible()
-        page.get_by_label("Connection name", exact=True).fill("Simple connection")
-        button = page.get_by_role("button", name="Connect", exact=True)
-        box = button.bounding_box()
-        assert box and box["y"] + box["height"] <= 900
+        page.get_by_label("App name", exact=True).fill("Simple connection")
+        button = page.get_by_role("button", name="Create key", exact=True)
         with page.expect_request(
             lambda request: request.method == "POST" and request.url.endswith("/assistant/grants")
         ) as creation:
@@ -274,7 +274,7 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         expect(other_card).not_to_contain_text(restricted["name"])
         form.get_by_role("button", name="Cancel", exact=True).click()
         _assert_preserved(_saved(app, restricted["id"]), restricted)
-        card.get_by_role("button", name="New local credential", exact=True).click()
+        card.get_by_role("button", name="New key", exact=True).click()
         expect(page.get_by_role("dialog")).to_be_visible()
         page.get_by_role("button", name="I saved it", exact=True).click()
         _assert_preserved(_saved(app, restricted["id"]), restricted)

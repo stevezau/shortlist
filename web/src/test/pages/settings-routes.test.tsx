@@ -27,7 +27,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getApiToken: () => Promise.resolve({ active: false, created_at: null, last_used_at: null }),
       getSsoSettings: () =>
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
-      getAssistantStatus: () => Promise.resolve({ enabled: false, configuration_hint: "Configure the MCP URL." }),
+      getAssistantStatus: () => Promise.resolve({ enabled: false, address: null, resource: null, sign_in: false, set_by_container: false, configuration_error: null }),
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
       getTrailerStatus: () => Promise.resolve({ rows: 0, films: 0, shows: 0, preparing: false }),
     },
@@ -108,7 +108,7 @@ describe("Settings addresses", () => {
     ["#advanced", "system", "/settings/system#advanced"],
     ["#single-sign-on", "system", "/settings/system#single-sign-on"],
     ["#api-access", "system", "/settings/system#api-access"],
-    ["#assistant-access", "system", "/settings/system#assistant-access"],
+    ["#assistant-access", "connections", "/settings/connections#assistant-access"],
     ["#danger", "system", "/settings/system#danger"],
   ])("lands an old /settings%s link on the right tab, scrolled to it", async (hash, tab, landed) => {
     renderAt(`/settings${hash}`);

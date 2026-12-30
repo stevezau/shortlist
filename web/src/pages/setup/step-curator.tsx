@@ -69,6 +69,10 @@ export function StepCurator({ data, update }: StepProps) {
         }}
         onEdit={closeNext}
       />
+      <p className="text-sm text-muted-foreground">
+        Already use an AI app such as Claude Code or Codex? It can also set up rows and change settings in Shortlist for
+        you. Connect it after your first run.
+      </p>
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save that. Try again." />}
     </div>
   );

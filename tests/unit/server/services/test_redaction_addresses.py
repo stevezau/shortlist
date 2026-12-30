@@ -53,10 +53,12 @@ def test_a_known_host_that_ends_a_sentence_is_replaced_and_longer_names_are_not(
         store.set("plex.url", "http://plexbox:32400")
         store.set("sso.issuer", "https://login.example.test/realm")
         store.set("email.overseerr_url", "https://requests.example.test/base")
+        store.set("assistant.address", "https://films.example.test")
         found = known_identifiers(session, SecretBox(tmp_path))
 
     assert redact_all("cannot reach login.example.test.", found) == "cannot reach <host>."
     assert redact_all("opens requests.example.test/base", found) == "opens <host>/base"
+    assert redact_all("sent to films.example.test/mcp", found) == "sent to <host>/mcp"
     literals = {"plexbox": "<host>"}
     assert redact_all("down: plexbox.", literals) == "down: <host>."
     assert redact_all("plexbox.tv and clients.plexbox_pms", literals) == "plexbox.tv and clients.plexbox_pms"

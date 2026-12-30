@@ -2,13 +2,14 @@
 title: "MCP assistant reference"
 description: Shortlist's assistant tools, View only and Manage Shortlist access, reviewed changes and configured runs.
 heading: MCP assistant reference
-updated: 2026-12-26
+updated: 2026-12-30
 ---
 
-Shortlist serves MCP over Streamable HTTP at its configured canonical `/mcp` endpoint. It is
-disabled until `SHORTLIST_MCP_URL` is set. The optional `shortlist-mcp-stdio` command forwards the
-same protocol over a local process. See [Connect an assistant](../guides/assistant-access.md) for
-local credentials, OAuth, proxy routes and client configuration.
+Shortlist serves MCP over Streamable HTTP at `/mcp` under the address you give it. It is off until you
+turn it on under **Settings → Connections → AI assistants** or set `SHORTLIST_MCP_URL`. The optional
+`shortlist-mcp-stdio` command forwards the same protocol over a local process. See
+[Connect an assistant](../guides/assistant-access.md) for keys, OAuth, proxy routes and client
+configuration.
 
 ## Discover the contract
 
@@ -274,11 +275,13 @@ The browser management API is separate from the assistant's MCP credential. Gran
 and exact approvals require the owner browser session; mutations also require its CSRF token.
 The legacy owner API bearer and an assistant bearer cannot substitute for that session.
 
-- `GET /api/assistant/status` reports enablement, canonical resource and issuer.
+- `GET /api/assistant/status` reports whether access is on, its address, and whether apps may sign in there.
+  `PUT /api/assistant/address` turns it on at `address`, moves it, or turns it off with `""`. It returns 409
+  while `SHORTLIST_MCP_URL` is set and 422 for an address apps can't use.
 - `GET /assistant/grants` lists named grants and their effective access;
   `POST /assistant/grants` creates one with `access_role: "view"` or `"manage"`.
   `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard.
-- `POST /assistant/grants/{grant_id}/credentials` creates a one-time local credential;
+- `POST /assistant/grants/{grant_id}/credentials` creates a key, shown once;
   `POST /assistant/grants/{grant_id}/revoke` revokes the grant.
   `DELETE /assistant/grants/{grant_id}` removes a revoked grant from the list and keeps its audit
   history. It returns 409 until the grant is revoked.

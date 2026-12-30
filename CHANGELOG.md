@@ -23,6 +23,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- Turn on **AI assistants** under Settings → Connections, with no container setting and no restart. **Connect an app** gives you the text to paste for Claude Code, Codex and others, and an app on your home network can connect without `https://`. `SHORTLIST_MCP_URL` still works and takes the place of the address in Settings.
 - **Settings → Requests** has its own menu, one page at a time, and opens with **How it works**. **Don't request these automatically** is now **Always ask me about these**.
 - **Turn new people on automatically**, a switch on the Users page, and a webhook alert when someone joins your Plex server. ([#382](https://github.com/stevezau/shortlist/issues/382))
 - **OpenRouter**: sign in under setup or Settings → Connections to use Claude, GPT, Gemini or Grok models from one account. OpenRouter charges by use. ([#375](https://github.com/stevezau/shortlist/pull/375))
@@ -93,7 +94,7 @@ All notable changes to this project are documented here. This project follows
 - AI has one card under **Settings → Connections**, with the same choices as setup: API key, OpenRouter, AI plan or your own server. One is in use at a time. A new one is tested before it replaces it. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Choosing rows in setup takes one press with **Use the suggested rows**. Choose Shortlist's posters or Plex's own, and see how many titles each row holds and how often they change. Rows made there change some titles every night unless the row says otherwise. ([#375](https://github.com/stevezau/shortlist/pull/375))
 - Switching on **Find missing titles** asks whether to **Ask me first** or **Send them for me**. ([#375](https://github.com/stevezau/shortlist/pull/375))
-- Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
+- Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → Connections → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
 - The **Movie night** row template is now called **Weekly films**. Rows you already made keep their name.
 - **Last run** on the Users page leaves out runs that skipped the person.

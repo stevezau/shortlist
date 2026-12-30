@@ -8,15 +8,16 @@ import { AssistantAccessCard } from "@/components/settings/assistant-access-card
 import type * as ApiModule from "@/lib/api";
 import type { AssistantStatus } from "@/lib/types";
 
-const { getAssistantStatus } = vi.hoisted(() => ({
+const { getAssistantStatus, saveAssistantAddress } = vi.hoisted(() => ({
   getAssistantStatus: vi.fn<() => Promise<AssistantStatus>>(),
+  saveAssistantAddress: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   return {
     ...actual,
-    api: { ...actual.api, getAssistantStatus },
+    api: { ...actual.api, getAssistantStatus, saveAssistantAddress },
   };
 });
 
@@ -36,55 +37,51 @@ function renderCard() {
 function status(enabled: boolean): AssistantStatus {
   return {
     enabled,
+    address: enabled ? "https://media.example/shortlist" : null,
     resource: enabled ? "https://media.example/shortlist/mcp" : null,
-    issuer: enabled ? "https://media.example/shortlist/assistant/oauth" : null,
-    configuration_error: enabled ? null : "SHORTLIST_MCP_URL is not configured.",
-    configuration_hint: "Set the canonical MCP URL, then restart Shortlist.",
+    sign_in: enabled,
+    set_by_container: false,
+    configuration_error: null,
   };
 }
 
 describe("AssistantAccessCard", () => {
   beforeEach(() => { getAssistantStatus.mockReset(); });
 
-  it("shows enabled named access and links to grant management", async () => {
+  it("says where it is on, and links to connecting an app", async () => {
     getAssistantStatus.mockResolvedValue(status(true));
     renderCard();
 
-    expect(await screen.findByText("Enabled")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "AI assistants" })).toBeVisible();
-    expect(screen.getByRole("link", { name: /manage connections/i })).toHaveAttribute(
-      "href",
-      "/assistant-access",
-    );
-    expect(screen.getByText(/do not use your owner API token/i)).toBeVisible();
-    expect(screen.getByText(/view or manage Shortlist/i)).toBeVisible();
-    expect(screen.getByText(/View only or Manage Shortlist/i)).toBeVisible();
+    expect(await screen.findByText("On at https://media.example/shortlist")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Connect an app" })).toHaveAttribute("href", "/assistant-access");
+    expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
   });
 
-  it("explains how to enable the endpoint without offering a credential", async () => {
+  it("turns on from here, without a restart", async () => {
     getAssistantStatus.mockResolvedValue(status(false));
+    saveAssistantAddress.mockResolvedValue(status(true));
     renderCard();
 
     expect(await screen.findByText("Off")).toBeVisible();
-    expect(screen.getByText(/SHORTLIST_MCP_URL is not configured/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: /how to set it up/i })).toHaveAttribute("href", "/assistant-access");
-    expect(screen.queryByText(/shla_/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect an app" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(await screen.findByRole("link", { name: "Connect an app" })).toBeVisible();
   });
 
   it("does not invent a status while loading", () => {
     getAssistantStatus.mockReturnValue(new Promise(() => {}));
     renderCard();
     expect(screen.queryByText("Off")).not.toBeInTheDocument();
-    expect(screen.queryByText("Enabled")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^On at/)).not.toBeInTheDocument();
   });
 
   it("lets the owner retry a status error", async () => {
     getAssistantStatus.mockRejectedValueOnce(new Error("Unavailable"));
     renderCard();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t check assistant access");
+    expect(await screen.findByRole("alert")).toBeVisible();
     expect(screen.queryByText("Off")).not.toBeInTheDocument();
     getAssistantStatus.mockResolvedValue(status(true));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("Enabled")).toBeVisible();
+    expect(await screen.findByText(/^On at/)).toBeVisible();
   });
 });

@@ -1,6 +1,6 @@
 # Two layering rules for the server.
 #
-# `assistant/` is optional (off unless SHORTLIST_MCP_URL is set), so the core never depends on it. The files
+# `assistant/` is optional (off until the owner turns it on), so the core never depends on it. The files
 # exempted below are where the core hands work to it.
 #
 # A router never imports another router: an edit to one would break the other. What two share goes in

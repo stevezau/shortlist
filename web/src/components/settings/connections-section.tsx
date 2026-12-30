@@ -1,6 +1,7 @@
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { AssistantAccessCard } from "@/components/settings/assistant-access-card";
 import { AiConnection } from "@/components/ai/ai-connections";
 import {
   MdblistGlyph,
@@ -261,6 +262,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         />
       </ConnectionGroup>
       <AiConnection settings={settings} />
+      <AssistantAccessCard />
       <ConnectionGroup
         id="connections-discovery"
         title="Discovery & watch history"

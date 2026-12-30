@@ -12,7 +12,7 @@ from contextlib import closing, contextmanager
 
 import pytest
 
-from shortlist.server.net_guard import BlockedUrl, check_url, is_plain_http_url
+from shortlist.server.net_guard import BlockedUrl, check_url, is_home_network, is_plain_http_url
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 
 
@@ -266,3 +266,34 @@ class TestPlainHttpUrl:
     )
     def test_anything_more_or_less_is_not(self, url):
         assert not is_plain_http_url(url)
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("10.1.2.3", True),
+        ("172.31.0.1", True),
+        ("192.168.1.20", True),
+        ("100.101.102.103", True),  # Tailscale
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("fd00::20", True),
+        ("tower", True),
+        ("Tower.LAN", True),
+        ("nas.tail1234.ts.net", True),
+        ("3dserver", True),
+        ("134744072", False),  # 8.8.8.8
+        ("0x08080808", False),
+        ("172.32.0.1", False),
+        ("8.8.8.8", False),
+        ("100.128.0.1", False),
+        ("2606:4700::1111", False),
+        ("films.example.com", False),
+        ("lan.example.com", False),
+        ("notlocal.com", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_home_network_hosts_are_private_addresses_and_names_no_public_site_has(host, expected):
+    assert is_home_network(host) is expected

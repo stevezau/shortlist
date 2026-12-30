@@ -90,8 +90,8 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "single-sign-on-heading": { tab: "system", anchor: "single-sign-on" },
   "api-access": { tab: "system" },
   "api-access-heading": { tab: "system", anchor: "api-access" },
-  "assistant-access": { tab: "system" },
-  "assistant-access-heading": { tab: "system", anchor: "assistant-access" },
+  "assistant-access": { tab: "connections" },
+  "assistant-access-heading": { tab: "connections", anchor: "assistant-access" },
   danger: { tab: "system" },
   "danger-heading": { tab: "system", anchor: "danger" },
 };

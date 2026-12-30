@@ -9,7 +9,7 @@ The interactive API docs are off by default. Set `SHORTLIST_ENABLE_DOCS=1` to ex
 
 Assistant connections use the separately authenticated MCP endpoint. See the
 [MCP assistant reference](assistant.md) for its tool contracts and permissions, and
-[Connect an assistant](../guides/assistant-access.md) for OAuth and local credentials.
+[Connect an assistant](../guides/assistant-access.md) for OAuth and keys.
 
 ## Who can call what
 
