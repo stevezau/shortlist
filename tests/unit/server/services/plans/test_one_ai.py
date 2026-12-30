@@ -19,7 +19,7 @@ from shortlist.server import notifications
 from shortlist.server.db.models import AgentRun, Run
 from shortlist.server.services.agents import lists, rotation
 from shortlist.server.services.chatgpt import tokens
-from shortlist.server.services.plans import connection, sign_in
+from shortlist.server.services.plans import connection, conversation, sign_in
 from shortlist.server.services.plans import plan as plan_module
 from shortlist.server.services.plans.connection import Connection
 from shortlist.server.services.plans.conversation import NoTurn, take_turn
@@ -33,6 +33,9 @@ from tests.unit.engine.picking.candidates_support import FakeExtractingSearch, e
 from tests.unit.server.services import chatgpt_support
 from tests.unit.server.services.agents import lists_support
 from tests.unit.server.services.plans.plans_support import app_state
+
+#: ChatGPT's answer as its client gathers it.
+REPLY = SimpleNamespace(output=[], status="completed", incomplete_details=None)
 
 
 @pytest.fixture
@@ -124,17 +127,31 @@ def test_a_run_with_a_plan_and_exa_asks_the_plan(state, monkeypatch, mock_tmdb):
     assert asked
 
 
-def test_a_run_waits_only_minutes_for_a_busy_plan_since_it_holds_up_every_plex_write(state, monkeypatch, fake):
-    fake.install(connection.place_of(state, PROGRAMS["claude"]))
-    connection.save(state, Connection("claude", "o@example.com"))
-    chatgpt_support.put(state, "curator.provider", "plan")
-    waits: list[float] = []
-    monkeypatch.setattr(plan_module, "ProgramCurator", lambda *_a, wait_s, **_k: waits.append(wait_s) or MagicMock())
+@pytest.mark.parametrize("plan", ["chatgpt", "claude"])
+def test_a_run_stops_asking_a_plan_that_takes_too_long_since_it_holds_up_every_plex_write(
+    state, monkeypatch, fake, plan
+):
+    if plan == "chatgpt":
+        chatgpt_support.connect(state)
+        monkeypatch.setattr(ChatGPTCurator, "_request", lambda self, *_args, **_kwargs: self._token(False) and REPLY)
+    else:
+        fake.install(connection.place_of(state, PROGRAMS["claude"]))
+        connection.save(state, Connection("claude", "o@example.com"))
+        chatgpt_support.put(state, "curator.provider", "plan")
+    now = [1000.0]
+    monkeypatch.setattr(plan_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    ctx = _build(state, monkeypatch)
+    ctx.cancelled = lambda: False
 
-    _build(state, monkeypatch)
-    context_builder.saved_curator(state)
+    # The hour starts with the first question, not when the run does.
+    for later in (7200, 3599):
+        now[0] += later
+        ctx.curator.complete("s", "u")
+    now[0] += 1
+    with pytest.raises(PlanStopped, match="took too long, so the rest was done without it"):
+        ctx.curator.complete("s", "u")
 
-    assert waits == [300.0, 3600.0]
+    assert "took too long" in ctx.curator.stopped
 
 
 def test_a_program_plan_at_its_limit_is_not_started_again_in_the_same_run(state, fake):
@@ -171,11 +188,12 @@ def test_a_program_plan_that_keeps_failing_is_given_up_on(state, fake):
     assert len(fake.runs()) == 6
 
 
-def test_waiting_in_vain_for_a_busy_program_is_not_held_against_the_plan(state, fake):
+def test_waiting_in_vain_for_a_busy_program_is_not_held_against_the_plan(state, fake, monkeypatch):
     program = PROGRAMS["claude"]
     place = connection.place_of(state, program)
     fake.install(place)
-    client = ProgramCurator(program, place, "", wait_s=0.01)
+    client = ProgramCurator(program, place, "")
+    monkeypatch.setattr(conversation, "_QUEUED_S", 0.01)
     held = take_turn(program)
     # Another thread's, or this one would be told at once that it has the program already.
     held.disown()

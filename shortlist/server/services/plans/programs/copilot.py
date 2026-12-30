@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 
 import httpx
 
@@ -37,7 +38,10 @@ class CopilotProgram(Program):
 
     def prepare(self, place: Place) -> None:
         # It keeps a sign-in in the system's password store, which a container doesn't have, and otherwise asks.
-        write_private(place.home / ".copilot" / "settings.json", json.dumps({"storeTokenPlaintext": True}))
+        # `remoteExport` is on by default, and copies every session to the owner's GitHub account.
+        settings = {"storeTokenPlaintext": True, "remoteExport": False}
+        write_private(place.home / ".copilot" / "settings.json", json.dumps(settings))
+        _forget_sessions(place)
 
     def account(self, run: Run, said: str) -> str | None:
         # It has no command that says who is signed in, and signing in fails with an exit code when it didn't work.
@@ -86,6 +90,16 @@ class CopilotProgram(Program):
                 reply.tokens += model["usage"]["inputTokens"] + model["usage"]["outputTokens"]
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             reply.tokens = reply.output_tokens
+        _forget_sessions(place)
+
+
+def _forget_sessions(place: Place) -> None:
+    """Delete what it keeps of each request, which names what people watch. It has no setting to keep nothing."""
+    kept = place.home / ".copilot"
+    for folder in ("session-state", "logs"):
+        shutil.rmtree(kept / folder, ignore_errors=True)
+    for file in kept.glob("session-store.db*"):
+        file.unlink(missing_ok=True)
 
 
 COPILOT = CopilotProgram(

@@ -10,6 +10,7 @@ for when its program can't be used: called directly, with the sign-in OpenAI off
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -19,7 +20,7 @@ from shortlist.engine.curator.base import Curator, PlanError, PlanStopped, Threa
 from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN, ChatGPTCurator, plan_models
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.plans import connection
-from shortlist.server.services.plans.conversation import QUEUED_S, signed_out
+from shortlist.server.services.plans.conversation import signed_out
 from shortlist.server.services.plans.curator import ProgramCurator
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import PLAN_PROVIDER, SettingsStore, put_plan_in_use
@@ -87,13 +88,13 @@ def ai_ready(state) -> bool:
 
 
 def plan_curator(
-    state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False, wait_s: float = QUEUED_S
+    state, *, owner: bool = False, cancelled: Callable[[], bool] = lambda: False, within_s: float | None = None
 ) -> Curator | None:
     """A client for the owner's plan, or None when they never signed in. Touches no network.
 
     ``owner`` marks their own question, a test or a model list: it goes ahead of background work, and works for a
     plan that is signed in but not in use. ``cancelled`` stops a call that is still waiting for its turn, and
-    ``wait_s`` is how long background work waits for one.
+    ``within_s`` is how long all its calls may take together, from the first one: later ones are not sent.
 
     Raises:
         PlanError: the company ended the sign-in. The caller says so, and must not use another AI instead: that
@@ -103,7 +104,13 @@ def plan_curator(
     if plan is None:
         return None
 
+    began: float | None = None
+
     def still_wanted() -> bool:
+        nonlocal began
+        began = time.monotonic() if began is None else began
+        if within_s is not None and time.monotonic() - began >= within_s:
+            raise PlanStopped(f"Your {plan.title} plan took too long, so the rest was done without it.")
         now = plan_of(state)
         if now is None or (now.id, now.account) != (plan.id, plan.account):
             return False
@@ -124,9 +131,7 @@ def plan_curator(
         raise signed_out(program)
     place = connection.place_of(state, program)
     ended = partial(connection.mark_ended, state, program)
-    return ProgramCurator(
-        program, place, plan.model, ended, still_wanted, owner=owner, cancelled=cancelled, wait_s=wait_s
-    )
+    return ProgramCurator(program, place, plan.model, ended, still_wanted, owner=owner, cancelled=cancelled)
 
 
 class UnusablePlan(ThreadLocalTokenCounts):

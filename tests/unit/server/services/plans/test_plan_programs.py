@@ -162,7 +162,27 @@ def test_its_settings_name_only_shortlists_server_and_deny_the_rest(program, pla
         assert json.loads((place.tmp / "tools.json").read_text()) == {
             "mcpServers": {"shortlist": {"type": "http", "url": url, "tools": ["*"]}}
         }
-        assert json.loads((place.home / ".copilot/settings.json").read_text()) == {"storeTokenPlaintext": True}
+        assert json.loads((place.home / ".copilot/settings.json").read_text()) == {
+            "storeTokenPlaintext": True,
+            "remoteExport": False,
+        }
+
+
+@pytest.mark.parametrize("step", ["before", "after"])
+def test_what_copilot_kept_of_a_request_is_deleted_and_its_sign_in_is_not(tmp_path, step):
+    place = Place(tmp_path)
+    copilot = place.home / ".copilot"
+    for name in ("session-state/one/events.jsonl", "logs/process-1.log", "session-store.db", "session-store.db-wal"):
+        (copilot / name).parent.mkdir(parents=True, exist_ok=True)
+        (copilot / name).write_text("What someone watched.")
+    (copilot / "config.json").write_text("the sign-in")
+
+    if step == "before":
+        PROGRAMS["copilot"].prepare(place)
+    else:
+        PROGRAMS["copilot"].finish(place, Reply())
+
+    assert {path.name for path in copilot.iterdir()} - {"settings.json"} == {"config.json"}
 
 
 def test_a_claude_message_that_comes_in_parts_is_counted_once():

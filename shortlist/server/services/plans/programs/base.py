@@ -171,7 +171,7 @@ class Program:
         raise NotImplementedError
 
     def finish(self, place: Place, reply: Reply) -> None:
-        """Called once the program has ended, for a program that reports what it used in a file."""
+        """Called once the program has ended, for one that reports in a file or leaves something behind."""
 
 
 def fetch_text(http: httpx.Client, url: str) -> str:

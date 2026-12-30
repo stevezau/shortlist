@@ -637,18 +637,13 @@ def test_no_clip_is_started_once_the_pass_has_run_its_time(app):
     assert len(outcome.added) == 1 and "the rest wait" in outcome.problems[-1]
 
 
-def test_the_ai_is_asked_for_a_limited_time_since_it_holds_up_every_plex_write(app, monkeypatch):
-    ctx, clock, given = app.context(), [1000.0], {}
-    ctx.clock = lambda: clock[0]
+def test_a_plan_is_asked_for_a_limited_time_since_it_holds_up_every_plex_write(app, monkeypatch):
+    given = {}
     monkeypatch.setattr(choose, "saved_curator", lambda _state, **how: given.update(how))
 
-    outcome = trailer_state.Outcome(dry_run=False)
-    choose.choose(app.state, ctx, prepare.check(app.state, ctx, by_owner=False), set(), outcome)
+    app.prepare()
 
-    assert given["wait_s"] == 300
-    assert not given["cancelled"]()
-    clock[0] += choose._ASK_AI_FOR_S
-    assert given["cancelled"]()
+    assert given["within_s"] == 300
 
 
 def test_a_trailer_library_that_is_given_real_films_is_an_ordinary_one_again(app):

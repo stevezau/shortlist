@@ -1900,8 +1900,8 @@ You need:
 
 #### Limits and sign-outs
 
-If the plan reaches its limit, the run page lists it under **Sources that failed** with the reason, and the rest of
-that run stops asking the plan. If the company signs you out, AI features stop and the bell shows an alert. Click
+If the plan reaches its limit, fails three times in a row or takes over an hour in one run, the rest of that run is
+done without AI. The run page lists it under **Sources that failed** with the reason. If the company signs you out, AI features stop and the bell shows an alert. Click
 **Sign in again** on the **AI** card, or change to another AI. Shortlist never moves to another AI by itself.
 
 The plan's company gets what any [AI provider would](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai).

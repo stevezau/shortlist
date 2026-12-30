@@ -19,7 +19,6 @@ from shortlist.engine.curator.base import (
 )
 from shortlist.engine.curator.base import Conversation as History
 from shortlist.server.services.plans.conversation import (
-    QUEUED_S,
     Conversation,
     NoTurn,
     SignedOut,
@@ -55,12 +54,10 @@ class ProgramCurator(ThreadLocalTokenCounts):
         *,
         owner: bool = False,
         cancelled: Callable[[], bool] = lambda: False,
-        wait_s: float = QUEUED_S,
     ):
         """``on_signed_out`` is told when the company no longer accepts the sign-in. ``still_wanted`` and
         ``cancelled`` are asked while it waits for the program. ``owner`` marks the owner's own question, test or
-        model list, which goes ahead of background work. ``wait_s`` is how long background work
-        waits for the program."""
+        model list, which goes ahead of background work."""
         self.name = program.id
         self._program = program
         self._place = place
@@ -69,7 +66,6 @@ class ProgramCurator(ThreadLocalTokenCounts):
         self._still_wanted = still_wanted
         self._background = not owner
         self._cancelled = cancelled
-        self._wait_s = wait_s
         self._failed_in_a_row = 0
 
     def converse(
@@ -122,7 +118,6 @@ class ProgramCurator(ThreadLocalTokenCounts):
             tools,
             self._model,
             background=self._background,
-            wait_s=self._wait_s,
             still_wanted=self._wanted,
             cancelled=self._cancelled,
         )
@@ -156,7 +151,6 @@ class ProgramCurator(ThreadLocalTokenCounts):
         turn = take_turn(
             self._program,
             background=self._background,
-            wait_s=self._wait_s,
             still_wanted=self._still_wanted,
             cancelled=self._cancelled,
         )

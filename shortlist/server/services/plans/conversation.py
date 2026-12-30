@@ -30,9 +30,7 @@ _FORGOTTEN_S = 300.0
 #: How long the owner's own question, a test or a model list waits for a busy program.
 _BUSY_S = 90.0
 #: How long background work waits its turn. A night's lists for everyone go through one program, one at a time.
-QUEUED_S = 60 * 60.0
-#: The same for work that holds the Plex writer lock, since hiding rows from a new account waits for that lock.
-LOCKED_WAIT_S = 300.0
+_QUEUED_S = 60 * 60.0
 #: How often a waiting caller looks whether it is still wanted.
 _LOOK_S = 1.0
 #: Calls made in one reply arrive moments apart, and are answered together.
@@ -117,14 +115,13 @@ def take_turn(
     program: Program,
     *,
     background: bool = False,
-    wait_s: float = QUEUED_S,
     still_wanted: Callable[[], bool] = lambda: True,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> Turn:
     """Wait for ``program`` to be free, and return the turn now held, for the caller to release.
 
     It keeps its settings and its sign-in in one folder, so it runs once at a time. ``background`` work waits behind
-    everything else, for up to ``wait_s``. ``still_wanted`` and ``cancelled`` are asked while it waits.
+    everything else, and for much longer. ``still_wanted`` and ``cancelled`` are asked while it waits.
 
     Raises:
         NoTurn: it stayed busy, this thread already has it, or it was cancelled.
@@ -135,7 +132,7 @@ def take_turn(
     busy = NoTurn(f"{program.title} is busy with another request. Try again in a minute.")
     ticket = object()
     waiting = line.back if background else line.front
-    deadline = time.monotonic() + (wait_s if background else _BUSY_S)
+    deadline = time.monotonic() + (_QUEUED_S if background else _BUSY_S)
     with line.changed:
         if line.current is not None and line.current.thread is threading.current_thread():
             raise busy  # Waiting would be waiting on itself.
@@ -338,7 +335,6 @@ class Conversation:
         model: str,
         *,
         background: bool = False,
-        wait_s: float = QUEUED_S,
         still_wanted: Callable[[], bool] = lambda: True,
         cancelled: Callable[[], bool] = lambda: False,
     ):
@@ -347,7 +343,7 @@ class Conversation:
         Raises:
             PlanError: it is busy, is not wanted any more, or could not be started.
         """
-        turn = take_turn(program, background=background, wait_s=wait_s, still_wanted=still_wanted, cancelled=cancelled)
+        turn = take_turn(program, background=background, still_wanted=still_wanted, cancelled=cancelled)
         run = _Run(program, place, turn)
         self._run = run
         weakref.finalize(self, _close_elsewhere, run)
