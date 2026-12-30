@@ -317,7 +317,7 @@ def test_a_clip_never_finished_goes_as_soon_as_nobody_wants_it(app, monkeypatch)
     assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
 
 
-def test_a_show_whose_edit_stopped_part_way_is_made_again(app, monkeypatch):
+def test_a_show_whose_edit_stopped_part_way_is_finished_next_time(app, monkeypatch):
     real = PlexClient._edit_clip
 
     def edit(self, section_key, plex_type, rating_key, fields):
@@ -330,14 +330,12 @@ def test_a_show_whose_edit_stopped_part_way_is_made_again(app, monkeypatch):
         with pytest.raises(SystemExit):
             app.prepare()
     stopped = app.records()[SHOW].rating_key
+    app.server.sections[TV].scanning = True
 
     app.prepare()
 
-    assert app.records()[SHOW].state == "gone" and stopped not in app.server.sections[TV].items
-
-    app.prepare()
-
-    assert app.records()[SHOW].state == "ready"
+    assert (app.records()[SHOW].state, app.records()[SHOW].rating_key) == ("ready", stopped)
+    assert app.server.item(stopped).labels == [plex_clips.PLACEHOLDER_LABEL]
 
 
 def test_a_clip_whose_sort_title_was_changed_still_gives_the_real_film_its_fields_back(app):
