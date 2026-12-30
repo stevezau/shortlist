@@ -1074,6 +1074,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/search/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Search
+         * @description Search the libraries by what the owner's AI reads in the words. One AI call, kept for the same search again.
+         */
+        post: operations["read_search_api_library_search_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/status": {
         parameters: {
             query?: never;
@@ -7554,6 +7574,67 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryReadIn */
+        LibraryReadIn: {
+            /** Age Rating */
+            age_rating?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /**
+             * Leave Out
+             * @description The `key` of each part taken off.
+             */
+            leave_out?: string[];
+            /** Max Minutes */
+            max_minutes?: number | null;
+            media?: components["schemas"]["MediaType"] | null;
+            /** Min Rating */
+            min_rating?: number | null;
+            /**
+             * Sort
+             * @default best
+             * @enum {string}
+             */
+            sort: "best" | "imdb" | "newest" | "added" | "shortest";
+            /** Words */
+            words: string;
+            /** Year From */
+            year_from?: number | null;
+            /** Year To */
+            year_to?: number | null;
+        };
+        /** LibraryReadOut */
+        LibraryReadOut: {
+            /**
+             * Found
+             * @description Titles held that fit, best match first.
+             */
+            found: components["schemas"]["LibraryMatchOut"][];
+            /**
+             * Read
+             * @description What the AI read in the words, less anything already chosen.
+             */
+            read: components["schemas"]["LibraryReadPartOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** LibraryReadPartOut */
+        LibraryReadPartOut: {
+            /**
+             * Key
+             * @description What to send in `leave_out` to take this part off.
+             */
+            key: string;
+            /**
+             * Name
+             * @description The part as the page shows it, such as Thriller or Without gore.
+             */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * LibrarySectionOut
          * @description One movie/show library the probe found.
@@ -13996,6 +14077,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryFoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_search_api_library_search_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryReadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryReadOut"];
                 };
             };
             /** @description Validation Error */

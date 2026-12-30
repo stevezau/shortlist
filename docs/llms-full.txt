@@ -34,7 +34,7 @@ In the `:dev` image until the next release:
 - AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
 - Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
-  server.
+  server unless you let your AI read searches, which finds titles by mood.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude or GitHub Copilot), and single sign-on for the owner.
 
@@ -1522,7 +1522,8 @@ last checked them. **Check now** reads your libraries again.
 
 - Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
-  shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+  shows or both. It looks through titles, plots, genres, directors and main cast. Nothing leaves your server unless you
+  [let your AI read searches](#let-your-ai-read-searches).
 - Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
   you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
@@ -1545,6 +1546,21 @@ For a show, the length is that of its usual episode. Filtering by length leaves 
 Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
+
+### Let your AI read searches
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
+With a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai), turn on **Use AI to understand searches** under the search box to search by
+mood, by what a story is like, or by several things at once. "Feel good film for a rainy Sunday, nothing too long" and
+"slow burn detective shows set somewhere cold" both work, spelling mistakes included.
+
+The usual results show first. Your AI's list replaces them a few seconds later, with tags above it for each filter it
+understood, such as **110 minutes or shorter**. Click a tag to take that part off. A title typed by its name and a search
+that is only filters skip the AI.
+
+It is off until you turn it on. Your AI is sent the words you type, the filters you set, and the names of your genres and
+countries. It isn't sent your titles or anything about people. Each new search is one small request to your AI.
 
 ### Let AI pick
 
@@ -3775,6 +3791,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
 | `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI names similar titles, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
+| `library.ai_search` | `false` | **Use AI to understand searches** on the Library page. Your AI is sent what you type, never your titles. See [Let your AI read searches](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -4674,6 +4691,9 @@ Owner browser session only: an API token is refused, because a search can use th
   - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.
   - 422 with neither words nor a filter, or when `year_from` is after `year_to`.
   - Each title is `{tmdb_id, media, title, year, genres, summary, rating_key, imdb, rt_critic, rt_audience, content_rating, minutes}`. The three scores are 0 to 10 or null, and `minutes` is null when Plex gives no length.
+- `POST /api/library/search/read {words, media?, min_rating?, genre?, age_rating?, country?, year_from?, year_to?, max_minutes?, sort?, leave_out?}` -> `{found, read: [{key, name}]}`. Owner only. The owner's AI reads `words`, and `found` holds up to 24 titles in the library that fit, best first. One AI call, kept in memory for the same search again.
+  - `read` is what the AI understood beyond the filters sent, such as `{key: "genre", name: "Thriller"}`. Send a `key` in `leave_out` to search without that part, with no new AI call.
+  - 409 while `library.ai_search` is off, or when no AI is connected or it can't answer. `detail` says which.
 - `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` takes the same parameters except `words` and returns the same shape, with `how: "alike"`. 409 when the title can't be compared.
 - `GET /api/library/filters?media=` -> `{genres, age_ratings, countries, year_min, year_max, rated}`, what the titles can be filtered by. `rated` is how many have an IMDb score. Owner only, no Plex call.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.

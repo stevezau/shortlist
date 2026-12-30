@@ -14,7 +14,8 @@ from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Job
-from shortlist.server.services.library import find
+from shortlist.server.services.agents.lists import NO_PROVIDER
+from shortlist.server.services.library import ai_read, find
 from tests.unit.engine.library.meaning_support import vector
 
 
@@ -379,3 +380,33 @@ def test_likeness_from_the_titles_own_vectors(client: TestClient, monkeypatch, w
     found = client.get("/api/library/search", params={"words": words}).json()
 
     assert [t["title"] for t in found["found"]] == names
+
+
+def test_the_ai_reads_a_search_only_once_it_is_turned_on(client: TestClient, monkeypatch):
+    _hold(client, _title(1, "Harbour"), _title(2, "Jetty"))
+    asked = []
+
+    def complete(system, user, *, max_tokens=None):
+        asked.append(user)
+        return '{"media": "movie", "titles": ["Jetty"]}'
+
+    monkeypatch.setattr(ai_read, "owner_curator", lambda _state: SimpleNamespace(name="reader", complete=complete))
+    body = {"words": "  something  by the sea"}
+
+    off = client.post("/api/library/search/read", json=body)
+    assert (off.status_code, asked) == (409, [])
+
+    assert client.put("/api/settings", json={"values": {"library.ai_search": True}}).status_code == 200
+    answer = client.post("/api/library/search/read", json=body).json()
+
+    assert asked == ["something by the sea"]
+    assert answer["found"][0]["title"] == "Jetty"
+    assert answer["read"] == [{"key": "media", "name": "Films"}]
+
+
+def test_a_search_with_no_ai_connected_says_so(client: TestClient):
+    client.put("/api/settings", json={"values": {"library.ai_search": True}})
+
+    answer = client.post("/api/library/search/read", json={"words": "by the sea"})
+
+    assert (answer.status_code, answer.json()["detail"]) == (409, NO_PROVIDER)

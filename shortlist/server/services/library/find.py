@@ -95,6 +95,14 @@ def _distinct(rows: list[TitleRow], taken: set[tuple[int, MediaType]]) -> list[d
     return kept
 
 
+def listed(rows: list[TitleRow], sort: Sort, limit: int) -> list[dict]:
+    """The first ``limit`` of ``rows``, one per title, in ``sort`` order."""
+    first: dict[tuple[MediaType, int], TitleRow] = {}
+    for row in rows:
+        first.setdefault((row.media, row.tmdb_id), row)
+    return _distinct(_sorted(list(first.values())[:limit], sort), set())
+
+
 def _sorted(rows: list[TitleRow], sort: Sort) -> list[TitleRow]:
     """``rows`` in ``sort`` order; ``best`` keeps them as they are."""
     key = _SORT_KEYS.get(sort)

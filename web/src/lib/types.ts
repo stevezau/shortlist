@@ -1158,6 +1158,8 @@ export type MicrosoftCheck = Schemas["MicrosoftCheckOut"];
 export type LibraryStatus = Schemas["LibraryStatusOut"];
 export type LibraryFound = Schemas["LibraryFoundOut"];
 export type LibraryMatch = Schemas["LibraryMatchOut"];
+export type LibraryRead = Schemas["LibraryReadOut"];
+export type LibraryReadRequest = Schemas["LibraryReadIn"];
 export type LibraryFilterOptions = Schemas["LibraryFiltersOut"];
 export type LibrarySort = "best" | "imdb" | "newest" | "added" | "shortest";
 /** What a library search is narrowed and ordered by. Anything left out is not applied. */

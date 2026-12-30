@@ -1,0 +1,219 @@
+"""A search of the library that the owner's AI reads first."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from shortlist.engine.curator.base import CuratorError
+from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
+from shortlist.engine.models import MediaType
+from shortlist.server.services.agents.owner_ai import NoOwnerAI
+from shortlist.server.services.library import ai_read
+from shortlist.server.services.library.find import Filters
+
+FILM, SHOW = MediaType.MOVIE, MediaType.SHOW
+
+
+def _row(key: int, title: str, *, media=FILM, genres="Drama", summary="", year=2023, minutes=100) -> TitleRow:
+    return TitleRow(
+        section_key="1",
+        rating_key=key,
+        tmdb_id=key,
+        media=media,
+        title=title,
+        genres=genres,
+        summary=summary,
+        year=year,
+        minutes=minutes,
+        countries="France" if key == 2 else "Japan",
+    )
+
+
+ROWS = [
+    _row(1, "Harbour", genres="Thriller", summary="A lighthouse keeper goes missing."),
+    _row(2, "Jetty", genres="Thriller", summary="Gore on the jetty."),
+    _row(3, "Old Pier", genres="Thriller", year=1980),
+    _row(4, "Undertow", genres="Drama"),
+    _row(5, "Undertow", genres="War & Politics", media=SHOW, minutes=50),
+    _row(6, "The Undertow", genres="Drama"),
+    _row(7, "Trench", genres="War"),
+]
+
+
+class Reader:
+    """An AI that gives one answer."""
+
+    name = "reader"
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def complete(self, system, user, *, max_tokens=None):
+        self.asked.append((system, user))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer if isinstance(self.answer, str) else f"Here it is:\n{json.dumps(self.answer)}"
+
+
+class Similar:
+    """Likeness as given, through the caller's ``keep``."""
+
+    def __init__(self, near=(), about=()):
+        self.near, self.about, self.anchors = near, about, None
+
+    def nearest(self, to, *, keep, media=None, limit=20):
+        self.anchors = [row.title for row in to]
+        return [row for row in self.near if keep(row)]
+
+    def matching(self, words, *, keep, media=None, limit=20):
+        return [row for row in self.about if keep(row)]
+
+
+@pytest.fixture
+def ask(tmp_path, monkeypatch):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", ROWS)
+    table.save_ratings([(row.rating_key, row.tmdb_id, TitleScores(imdb=5 + row.rating_key / 2)) for row in ROWS])
+    monkeypatch.setattr(ai_read, "_readings", type(ai_read._readings)())
+
+    def search(answer, words="a storm at sea", *, media=None, filters=None, sort="best", off=(), similar=None):
+        reader = answer if isinstance(answer, Reader) else Reader(answer)
+        monkeypatch.setattr(ai_read, "owner_curator", lambda _state: reader)
+        service = SimpleNamespace(library_table=table, similar_titles=lambda: similar)
+        return ai_read.search(SimpleNamespace(run_service=service), words, media, filters or Filters(), sort, off)
+
+    return search
+
+
+def _keys(answer: dict) -> list[int]:
+    return [title["rating_key"] for title in answer["found"]]
+
+
+def _names(answer: dict) -> list[str]:
+    return [part["name"] for part in answer["read"]]
+
+
+def test_what_the_ai_thought_of_comes_first_then_what_both_lists_rank_high(ask):
+    similar = Similar(near=[ROWS[2], ROWS[0], ROWS[1]], about=[ROWS[3], ROWS[0]])
+
+    answer = ask({"words": "a storm", "titles": ["Trench", "Not Held"]}, similar=similar)
+
+    assert _keys(answer) == [7, 1, 3, 4, 2]
+    assert similar.anchors == ["Trench"]
+
+
+def test_every_filter_it_reads_is_used_and_named(ask):
+    said = {"genre": "thriller", "country": "France", "media": "movie", "from": 2021, "to": 2026, "min_rating": 5.5}
+    similar = Similar(about=ROWS)
+
+    answer = ask({**said, "max_minutes": 110, "words": "a storm"}, similar=similar)
+
+    assert _keys(answer) == [2]
+    assert _names(answer) == [
+        "Films",
+        "Thriller",
+        "From France",
+        "2021 to 2026",
+        "IMDb 5.5 or higher",
+        "110 minutes or shorter",
+    ]
+
+
+def test_a_part_taken_off_no_longer_filters_and_the_ai_is_not_asked_again(ask):
+    reader = Reader({"genre": "Thriller", "from": 2021, "without": ["gore"], "words": "a storm"})
+    similar = Similar(about=ROWS[:4])
+
+    assert _keys(ask(reader, similar=similar)) == [1]
+    answer = ask(reader, similar=similar, off=["without:gore", "years"])
+
+    assert (_keys(answer), _names(answer)) == ([1, 2, 3], ["Thriller"])
+    assert len(reader.asked) == 1
+
+
+def test_what_the_owner_chose_wins_and_is_not_listed_as_read(ask):
+    similar = Similar(about=ROWS)
+    reader = Reader({"genre": "Drama", "media": "show", "from": 2021, "min_rating": 9, "words": "a storm"})
+
+    answer = ask(reader, media=FILM, filters=Filters(genre="Thriller", year_to=1990, min_rating=6), similar=similar)
+
+    assert (_keys(answer), _names(answer)) == ([3], [])
+    assert "Films, Thriller, 1990 or earlier, IMDb 6 or higher" in reader.asked[0][1]
+
+
+def test_a_genre_it_read_does_not_hide_what_it_thought_of_but_other_filters_do(ask):
+    said = {"genre": "Thriller", "from": 2000, "titles": ["Trench", "Old Pier"]}
+
+    assert _keys(ask(said, similar=Similar())) == [7]
+
+
+def test_a_genre_covers_the_name_shows_have_for_it(ask):
+    assert _keys(ask({"genre": "War", "words": "a storm"}, similar=Similar(about=ROWS))) == [5, 7]
+
+
+def test_a_title_like_another_is_not_an_answer_to_itself(ask):
+    similar = Similar(near=[ROWS[0], ROWS[1]])
+
+    answer = ask({"like": ["Harbour"], "words": None}, similar=similar)
+
+    assert (_keys(answer), _names(answer), similar.anchors) == ([2], ["Like Harbour"], ["Harbour"])
+
+
+def test_a_name_with_and_without_the_is_not_the_same_title(ask):
+    assert sorted(_keys(ask({"titles": ["Undertow"]}, similar=Similar()))) == [4, 5]
+
+
+def test_words_are_searched_for_when_titles_cannot_be_compared(ask):
+    assert _keys(ask({"words": "lighthouse keeper"}, similar=None)) == [1]
+
+
+def test_the_order_chosen_is_kept(ask):
+    scored = [replace(row, imdb=score) for row, score in zip(ROWS, (6.1, 7.2, 8.3), strict=False)]
+
+    answer = ask({"words": "a storm"}, similar=Similar(about=scored), sort="imdb")
+
+    assert _keys(answer) == [3, 2, 1]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"genre": "Polka", "country": "Atlantis", "media": "opera"},
+        {"from": 2026, "to": 1990, "min_rating": 70, "max_minutes": "long"},
+        {"from": True, "genre": ["Drama"], "media": ["movie"], "like": 7, "without": {"a": 1}},
+    ],
+)
+def test_what_the_library_cannot_be_searched_by_is_dropped(ask, said):
+    answer = ask({**said, "words": "a storm"}, similar=Similar(about=ROWS[:2]))
+
+    assert (_keys(answer), _names(answer)) == ([1, 2], [])
+
+
+def test_no_title_or_person_is_sent(ask):
+    reader = Reader({"words": "a storm"})
+    ask(reader, "something with waves", similar=Similar())
+
+    ((system, user),) = reader.asked
+    assert user == "something with waves"
+    assert "Thriller" in system and "France" in system
+    assert not [row.title for row in ROWS if row.title in system]
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        ("I can't help with that.", ai_read.UNREADABLE),
+        ("[1, 2]", ai_read.UNREADABLE),
+        (CuratorError("Timeout", "The AI took too long."), "The AI took too long."),
+    ],
+)
+def test_an_answer_that_cannot_be_used_is_said_and_asked_for_again(ask, answer, message):
+    reader = Reader(answer)
+    for _ in range(2):
+        with pytest.raises(NoOwnerAI) as refused:
+            ask(reader)
+        assert str(refused.value) == message
+    assert len(reader.asked) == 2

@@ -196,6 +196,8 @@ DEFAULTS: dict[str, Any] = {
     # Work out on this server which titles in the libraries are alike (`library_similar`). Off makes no vectors;
     # the searchable copy of the libraries is kept either way.
     "library.similarity": True,
+    # The owner's AI reads each search of the Library page first. It is sent what was typed, so it is theirs to turn on.
+    "library.ai_search": False,
     # Which backend the web-search (llm_web) source searches with. Exactly one, always:
     #   'native'  — the curator provider's own web-search tool (Claude/GPT/Gemini only)
     #   'exa'     — the hosted Exa search API

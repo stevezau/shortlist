@@ -180,6 +180,7 @@ _SHIPPED = {
     "trailers.clip_line",
     "trailers.prepare_cron",
     "library.similarity",
+    "library.ai_search",
     "library.index_cron",
     "chatgpt.connection",
 }
