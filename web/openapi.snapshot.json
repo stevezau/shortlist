@@ -1367,6 +1367,11 @@
             "maxLength": 200,
             "title": "Page",
             "type": "string"
+          },
+          "private_report": {
+            "default": false,
+            "title": "Private Report",
+            "type": "boolean"
           }
         },
         "required": [

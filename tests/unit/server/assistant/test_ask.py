@@ -58,7 +58,7 @@ def env(request_env):
     return request_env
 
 
-def _ask(env, curator, *, cancelled=None):
+def _ask(env, curator, *, cancelled=None, private_already=False):
     async def question():
         return await ask.run_ask(
             env.state,
@@ -67,6 +67,7 @@ def _ask(env, curator, *, cancelled=None):
             "/requests",
             lambda _line: None,
             cancelled or asyncio.Event(),
+            private_already=private_already,
         )
 
     return asyncio.run(question())
@@ -609,8 +610,20 @@ def test_a_privacy_problem_never_leaves_a_public_bug_report(env, order):
     assert result.private_report
     assert result.bug_report is None
     (told,) = curator.seen[2][1][-1]
-    assert "there is no public report" in told.text
+    assert told.text == (ask.PRIVATE if order[-1] == "report_privately" else ask.NO_PUBLIC_REPORT)
     assert told.is_error == (order[-1] == "report_bug")
+
+
+def test_a_follow_up_can_not_turn_a_privacy_problem_into_a_public_bug_report(env):
+    curator = ScriptedCurator(calls(("shortlist_report_bug", REPORT)), DONE)
+
+    result = _ask(env, curator, private_already=True)
+
+    assert result.bug_report is None
+    # The private report is on the earlier answer, so it is not shown again.
+    assert result.private_report is False
+    (told,) = curator.seen[1][1][-1]
+    assert (told.text, told.is_error) == (ask.NO_PUBLIC_REPORT, True)
 
 
 def test_a_bug_report_with_nothing_in_it_goes_back_to_the_model(env):

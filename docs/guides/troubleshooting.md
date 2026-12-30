@@ -9,8 +9,8 @@ heading: Troubleshooting and backups
 **Have an issue?** in the sidebar runs read-only checks against your own server. Pick the problem you have. For
 most problems below it names the cause. It changes nothing.
 
-With an AI connected, you can also describe the problem there in your own words, and
-[Ask Shortlist](ai.md#ask-shortlist) looks for the cause.
+In the [`:dev` image](../getting-started.md#release-channels) until the next release: with an AI connected, you can also
+describe the problem there in your own words, and [Ask Shortlist](ai.md#ask-shortlist) looks for the cause.
 
 If someone can see a row or watch history that isn't theirs, don't open a public issue.
 [Report it privately](https://github.com/stevezau/shortlist/security/policy).

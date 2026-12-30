@@ -1467,6 +1467,8 @@ export async function streamRename(
 export interface AskRequest {
   messages: { role: "owner" | "assistant"; text: string }[];
   page: string;
+  /** Whether an earlier answer in this conversation showed the private report. */
+  private_report: boolean;
 }
 
 /** One server-sent event of an answer: what it is doing, then exactly one `done`. */

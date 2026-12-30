@@ -14,7 +14,7 @@ export function AskPrivateReportCard() {
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
         <p className="text-sm text-muted-foreground">
-          Only the maintainer can read it. Say who can see what, and which version of Shortlist you run.
+          Only the maintainer can read it. Say what you saw and which version of Shortlist you run.
         </p>
         <Button size="sm" asChild>
           <a href={SECURITY_POLICY_URL} target="_blank" rel="noopener noreferrer">

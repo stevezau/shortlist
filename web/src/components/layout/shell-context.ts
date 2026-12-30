@@ -6,7 +6,6 @@ export interface ShellContext {
   askAbout: (question: string) => void;
 }
 
-/** Null for a page shown outside the shell. */
-export function useShell(): ShellContext | null {
-  return useOutletContext<ShellContext | null>() ?? null;
+export function useShell(): ShellContext {
+  return useOutletContext<ShellContext>();
 }

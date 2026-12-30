@@ -151,6 +151,11 @@ PRIVATE = (
     "Nothing was sent, and there is no public report. Say in a sentence or two why it is a privacy or security "
     "problem, and point to /privacy if someone can see a row that isn't theirs."
 )
+NO_PUBLIC_REPORT = (
+    "No public bug report was written: this conversation is about a privacy or security problem, which belongs in the "
+    "private report the owner was shown. Tell them so. If this is a different problem, tell them to select Clear and "
+    "ask about it on its own."
+)
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
@@ -418,7 +423,7 @@ def _status(tool: str) -> str:
 
 
 async def _call_tool(
-    state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card], result: AskResult
+    state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card], result: AskResult, private_already: bool
 ) -> ToolResult:
     def answer(body: str, is_error: bool = False) -> ToolResult:
         return ToolResult(call.id, call.name, _for_the_model(body), is_error)
@@ -449,8 +454,8 @@ async def _call_tool(
         result.bug_report = None
         return answer(PRIVATE)
     if call.name == _REPORT_TOOL:
-        if result.private_report:
-            return answer(PRIVATE, True)
+        if result.private_report or private_already:
+            return answer(NO_PUBLIC_REPORT, True)
         result.bug_report = BugReport(**data)
         return answer(REPORTED)
     kept = {key: value for key, value in data.items() if key not in ("next_action", "review_url")}
@@ -464,11 +469,14 @@ async def run_ask(
     page: str,
     on_status: Callable[[str], None],
     cancelled: asyncio.Event,
+    *,
+    private_already: bool = False,
 ) -> AskResult:
     """Answer the last of ``messages`` (``{role, text}``), running the tools the model calls.
 
-    The caller must have verified the browser owner. ``cancelled`` is checked before each model and tool call;
-    a provider call already sent cannot be taken back.
+    The caller must have verified the browser owner. ``private_already`` says an earlier answer in the conversation
+    showed the private report, so no public one is written now. ``cancelled`` is checked before each model and tool
+    call; a provider call already sent cannot be taken back.
     """
     grant = await asyncio.to_thread(ensure_ask_grant, state.sessions, state.owner_account_id())
     server = build_ask_server(state, grant)
@@ -528,7 +536,7 @@ async def run_ask(
                     answers.append(ToolResult(call.id, call.name, _ENOUGH_SEARCHES, True))
                     continue
                 on_status(_status(call.name))
-                answers.append(await _call_tool(state, server, call, prepared, result))
+                answers.append(await _call_tool(state, server, call, prepared, result, private_already))
                 result.change_ids = [card.change_id for card in prepared.values()]
             conversation.append(answers)
             # Each call carries the whole conversation, so the next one costs at least what this one did.

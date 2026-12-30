@@ -36,7 +36,6 @@ import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
-import { noticeAccepted } from "@/lib/ask-notice";
 import { whenFollowed } from "@/lib/click-target";
 import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy/privacy-attention";
@@ -53,6 +52,7 @@ import {
 } from "@/lib/queries";
 import { clearCachedReports } from "@/lib/report-cache";
 import { useAsk } from "@/lib/hooks/use-ask";
+import { useAskNotice } from "@/lib/hooks/use-ask-notice";
 import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 import { useRailCollapsed } from "@/lib/hooks/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
@@ -354,15 +354,16 @@ export function AppShell() {
   const askAvailability = useAskAvailability().data;
   // Held here so the conversation survives closing the panel and changing page.
   const ask = useAsk();
+  const notice = useAskNotice(askAvailability?.provider);
   const [asking, setAsking] = useState(false);
   const openAsk = askAvailability ? () => setAsking(true) : undefined;
   const { pathname } = useLocation();
   const askAbout = (question: string) => {
     setAsking(true);
     if (!question) return;
-    // It waits in the box while the notice is still to be read, or another answer is being written.
-    ask.setDraft(question);
-    if (askAvailability && noticeAccepted(askAvailability.provider)) void ask.send(pathname, question);
+    // It stays in the box while the notice is still to be read, or another answer is being written.
+    ask.hold(question);
+    if (notice.accepted) void ask.send(pathname, question);
   };
   return (
     // The sidebar's width, for fixed elements that must centre on the page beside it.
@@ -415,7 +416,9 @@ export function AppShell() {
         }}
       />
       <WhatsNewDialog />
-      {askAvailability && <AskPanel ask={ask} {...askAvailability} open={asking} onClose={() => setAsking(false)} />}
+      {askAvailability && (
+        <AskPanel ask={ask} notice={notice} {...askAvailability} open={asking} onClose={() => setAsking(false)} />
+      )}
       {/* Mobile top bar: wordmark + hamburger. Hidden once the sidebar appears at md. */}
       {/* `h-14` is what every bar that sticks below this one offsets itself by (`top-14`). */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">

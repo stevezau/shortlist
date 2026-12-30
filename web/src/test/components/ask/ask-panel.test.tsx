@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
 import { ApiError, type AskEvent } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { AssistantChangeReview } from "@/lib/types";
 import { IssuePage } from "@/pages/issue";
 
@@ -187,6 +188,7 @@ describe("Ask Shortlist", () => {
     expect(streamAsk.mock.calls[0]![0]).toEqual({
       messages: [{ role: "owner", text: "What is new?" }],
       page: "/rows",
+      private_report: false,
     });
   });
 
@@ -358,6 +360,13 @@ describe("Ask Shortlist", () => {
 
     expect(await screen.findByRole("link", { name: "Report it privately" })).toHaveAttribute("href", PRIVATELY);
     expect(screen.queryByRole("link", { name: "Open on GitHub" })).not.toBeInTheDocument();
+    expect(streamAsk.mock.calls[0]![0].private_report).toBe(false);
+
+    // Every later question says so, or a follow-up could still get a public report about it.
+    await userEvent.type(screen.getByRole("textbox", { name: "Your question" }), "Write me a bug report");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(streamAsk).toHaveBeenCalledTimes(2));
+    expect(streamAsk.mock.calls[1]![0].private_report).toBe(true);
   });
 
   describe("from Have an issue?", () => {
@@ -384,7 +393,11 @@ describe("Ask Shortlist", () => {
       expect(within(panel).getByText(ASKED)).toBeInTheDocument();
       expect(within(panel).getByRole("textbox", { name: "Your question" })).toHaveValue("");
       expect(streamAsk).toHaveBeenCalledOnce();
-      expect(streamAsk.mock.calls[0]![0]).toEqual({ messages: [{ role: "owner", text: ASKED }], page: "/issue" });
+      expect(streamAsk.mock.calls[0]![0]).toEqual({
+        messages: [{ role: "owner", text: ASKED }],
+        page: "/issue",
+        private_report: false,
+      });
     });
 
     it("the question waits for the notice, and is sent when it is accepted", async () => {
@@ -398,6 +411,42 @@ describe("Ask Shortlist", () => {
       await userEvent.click(screen.getByRole("button", { name: "OK" }));
       expect(await screen.findByText("Last night's run failed.")).toBeInTheDocument();
       expect(streamAsk).toHaveBeenCalledOnce();
+    });
+
+    it("a browser that keeps no storage asks once, then sends each question", async () => {
+      localStorage.clear();
+      const refuse = () => {
+        throw new Error("storage is off");
+      };
+      const stored = [
+        vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse),
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse),
+      ];
+      try {
+        answer(done("Last night's run failed."));
+        renderIssuePage();
+        await askOnThePage("The first one");
+        await userEvent.click(await screen.findByRole("button", { name: "OK" }));
+        await userEvent.click(screen.getByRole("button", { name: "Close" }));
+        await askOnThePage();
+
+        await waitFor(() => expect(streamAsk).toHaveBeenCalledTimes(2));
+        expect(streamAsk.mock.calls[1]![0].messages.at(-1)).toEqual({ role: "owner", text: ASKED });
+      } finally {
+        stored.forEach((spy) => spy.mockRestore());
+      }
+    });
+
+    it("OK sends only what a page asked, never something half typed", async () => {
+      const client = renderShell();
+      await openPanel();
+      await userEvent.type(screen.getByRole("textbox", { name: "Your question" }), "Half a");
+      getAsk.mockResolvedValue({ available: true, provider: "openai" });
+      await act(() => client.invalidateQueries({ queryKey: queryKeys.ask }));
+      await userEvent.click(await screen.findByRole("button", { name: "OK" }));
+
+      expect(screen.getByRole("textbox", { name: "Your question" })).toHaveValue("Half a");
+      expect(streamAsk).not.toHaveBeenCalled();
     });
 
     it("a question asked while another is being answered stays in the box", async () => {

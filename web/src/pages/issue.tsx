@@ -18,7 +18,7 @@
  * here, so the format is decided and unit-tested in one place.
  */
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -38,6 +38,7 @@ import { DownloadButton } from "@/components/download-button";
 import { useShell } from "@/components/layout/shell-context";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { PrivateReportLink } from "@/components/private-report-link";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,7 +48,7 @@ import { api, apiErrorMessage } from "@/lib/api";
 import { ASK_MESSAGE_MAX } from "@/lib/hooks/use-ask";
 import { queryKeys, useAskAvailability, useVersion } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { DISCUSSIONS_URL, newBugReportUrl, SECURITY_POLICY_URL } from "@/lib/support";
+import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
 import type {
   SupportHealth,
@@ -367,14 +368,18 @@ export function IssuePage() {
       setScrollTo(null);
     },
   });
-  /** For a list, which shows a failure where its results would be. */
-  const startChecks = () => {
-    if (!enabled && !switchOn.isPending) switchOn.mutate();
-  };
-  /** For a button, which has to wait for them and shows a failure of its own. */
+  const switching = useRef<Promise<unknown> | null>(null);
+  /** The checks refuse until they are switched on, so whatever needs one waits for this first. */
   const needChecks = async () => {
-    if (!enabled) await switchOn.mutateAsync();
+    if (enabled) return;
+    // Shared, so two clicks at once switch them on once.
+    switching.current ??= switchOn.mutateAsync().finally(() => {
+      switching.current = null;
+    });
+    await switching.current;
   };
+  /** For a list, which shows a failure where its results would be. */
+  const startChecks = () => void needChecks().catch(() => undefined);
   // A list whose checks are neither showing nor on their way has nothing open, whatever was picked before.
   const shownFrom = enabled || switchOn.isPending ? openFrom : null;
 
@@ -419,6 +424,8 @@ export function IssuePage() {
         block: "start",
         behavior: scrollBehavior(),
       });
+      // Done with, or the checks switching on again later would scroll away from what was clicked then.
+      setScrollTo(null);
     });
     return () => cancelAnimationFrame(frame);
   }, [scrollTo, enabled]);
@@ -443,7 +450,12 @@ export function IssuePage() {
       />
     ) : null;
   };
-  const canAsk = availability.data?.available === true && shell !== null;
+  const readForReport = () => {
+    // A problem picked before they were on may open now, but the report button keeps its place.
+    setScrollTo(null);
+    return needChecks();
+  };
+  const canAsk = availability.data?.available === true;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -593,7 +605,7 @@ export function IssuePage() {
       {/* Not behind the checks: someone who only wants to report a bug needs nothing switched on. Its two
           buttons that read the checks switch them on themselves, and are left out only when the server
           can't be reached. */}
-      {!status.isLoading && <ReportSection needChecks={status.data ? needChecks : null} />}
+      {!status.isLoading && <ReportSection needChecks={status.data ? readForReport : null} />}
     </div>
   );
 }
@@ -653,7 +665,7 @@ function ModeLine({
   const minutes = Math.floor((status.seconds_remaining % 3600) / 60);
   return (
     <p className="text-sm text-muted-foreground">
-      The checks are on for {hours}h {minutes}m.{" "}
+      The checks are on for another {hours}h {minutes}m.{" "}
       <button type="button" disabled={busy} onClick={onSwitchOff} className={textLinkClass}>
         Switch off
       </button>
@@ -1171,15 +1183,7 @@ function ReportSection({
 
       <p className="text-xs text-muted-foreground">
         Can someone see a row or data that isn&rsquo;t theirs? Don&rsquo;t open a public issue.{" "}
-        <a
-          href={SECURITY_POLICY_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={textLinkClass}
-        >
-          Report it privately
-        </a>
-        .
+        <PrivateReportLink />.
       </p>
 
       {/* Specific about what IS and ISN'T in there, and honest that it is best effort. "No passwords

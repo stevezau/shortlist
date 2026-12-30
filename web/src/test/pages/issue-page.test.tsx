@@ -283,7 +283,7 @@ describe("IssuePage — the mode", () => {
   it("says when the mode will switch itself off, in plain words", async () => {
     renderPage();
     expect(
-      await screen.findByText(/the checks are on for 23h 41m/i),
+      await screen.findByText(/the checks are on for another 23h 41m/i),
     ).toBeTruthy();
   });
 
@@ -991,6 +991,38 @@ describe("IssuePage — reporting without the checks switched on", () => {
 
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(1));
     expect(enableSupport.mock.invocationCallOrder[0]!).toBeLessThan(fetched.mock.invocationCallOrder[0]!);
+  });
+
+  it("switches them on once for a problem picked and a report asked for together", async () => {
+    let switchedOn: (status: SupportStatus) => void = () => {};
+    enableSupport.mockReturnValue(new Promise<SupportStatus>((resolve) => (switchedOn = resolve)));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+    await userEvent.click(screen.getByRole("button", { name: /copy the summary/i }));
+    switchedOn(ON);
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith("=== the report ==="));
+    expect(enableSupport).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays at the report button when a problem picked earlier opens late", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      enableSupport.mockRejectedValueOnce(new Error("boom"));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /something went wrong/i }));
+      await screen.findByRole("alert");
+      await userEvent.click(screen.getByRole("button", { name: /copy the summary/i }));
+
+      expect(await screen.findByRole("heading", { name: "Logged errors" })).toBeTruthy();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(scrolled).toEqual([]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it("reads nothing when they can't be switched on, and says so on the button", async () => {

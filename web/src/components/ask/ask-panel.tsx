@@ -1,5 +1,5 @@
 import { Loader2, Send, Square } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useLocation } from "react-router";
 
 import { AskAnswer } from "@/components/ask/ask-answer";
@@ -9,8 +9,8 @@ import { AskPrivateReportCard } from "@/components/ask/ask-private-report-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { acceptNotice, noticeAccepted } from "@/lib/ask-notice";
 import { ASK_MESSAGE_MAX, type Ask } from "@/lib/hooks/use-ask";
+import type { AskNotice } from "@/lib/hooks/use-ask-notice";
 import { findProvider } from "@/lib/providers";
 import { planWords } from "@/lib/plans";
 
@@ -35,12 +35,14 @@ function providerName(provider: string): string {
 /** The right-hand "Ask Shortlist" sheet. The conversation is held by the shell, so closing keeps it. */
 export function AskPanel({
   ask,
+  notice,
   available,
   provider,
   open,
   onClose,
 }: {
   ask: Ask;
+  notice: AskNotice;
   /** Whether an AI is connected. Without one the panel says how to connect it. */
   available: boolean;
   provider: string;
@@ -48,13 +50,11 @@ export function AskPanel({
   onClose: () => void;
 }) {
   const { pathname } = useLocation();
-  /** The provider accepted just now, for a browser that keeps no storage. */
-  const [accepted, setAccepted] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const unlocked = available && (accepted === provider || noticeAccepted(provider));
+  const unlocked = available && notice.accepted;
 
   const last = ask.turns.at(-1);
   const answered = last?.role === "assistant";
@@ -66,10 +66,8 @@ export function AskPanel({
   }, [open, answered, ask.turns.length, ask.status]);
 
   const accept = () => {
-    acceptNotice(provider);
-    setAccepted(provider);
-    // A question another page asked has been waiting in the box for this.
-    void ask.send(pathname);
+    notice.accept();
+    if (ask.waiting) void ask.send(pathname);
     // The box is still disabled until this renders.
     setTimeout(() => inputRef.current?.focus());
   };
@@ -155,7 +153,7 @@ export function AskPanel({
             </div>
           )}
           {/* Not beside a question already waiting for the notice above. */}
-          {ask.turns.length === 0 && (unlocked || !ask.draft) && (
+          {ask.turns.length === 0 && (unlocked || !ask.waiting) && (
             <div className="flex flex-col items-start gap-2">
               {SUGGESTIONS.map((suggestion) => (
                 <Button

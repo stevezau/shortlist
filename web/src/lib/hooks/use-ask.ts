@@ -22,6 +22,8 @@ const HISTORY_TEXT_MAX = 4000;
 export function useAsk() {
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [draft, setDraft] = useState("");
+  /** Whether the draft is a question another page asked, still to be sent. */
+  const [waiting, setWaiting] = useState(false);
   /** What the running question says it is doing, or null when none is running. */
   const [status, setStatus] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
@@ -47,10 +49,12 @@ export function useAsk() {
     ].map((turn) => ({ role: turn.role, text: turn.text.slice(0, HISTORY_TEXT_MAX) }));
     add({ role: "owner", text });
     setDraft("");
+    setWaiting(false);
     setStatus("Thinking…");
     try {
       await streamAsk(
-        { messages, page },
+        // It would be public, so nothing asked after a private report may write one about the same thing.
+        { messages, page, private_report: turns.some((turn) => turn.privateReport) },
         (event: AskEvent) => {
           if (controller.signal.aborted) return;
           if (event.type === "status") setStatus(event.text);
@@ -80,6 +84,12 @@ export function useAsk() {
     }
   };
 
+  /** Puts another page's question in the box, to be sent once it can be. */
+  const hold = (question: string) => {
+    setDraft(question);
+    setWaiting(true);
+  };
+
   const abort = () => {
     running.current?.abort();
     running.current = null;
@@ -100,7 +110,7 @@ export function useAsk() {
 
   const dismiss = useCallback((changeId: string) => setDismissed((all) => new Set(all).add(changeId)), []);
 
-  return { turns, draft, setDraft, status, busy: status !== null, send, stop, clear, dismissed, dismiss };
+  return { turns, draft, setDraft, waiting, hold, status, busy: status !== null, send, stop, clear, dismissed, dismiss };
 }
 
 export type Ask = ReturnType<typeof useAsk>;

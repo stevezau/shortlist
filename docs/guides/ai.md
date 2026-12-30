@@ -135,7 +135,8 @@ If something fails and neither your settings nor these docs explain it, Ask Shor
 change what you like. **See if it’s already reported** looks for the same problem on GitHub. Then press **Open on GitHub**. Names, addresses and keys are
 taken out, but GitHub shows the report to everyone, so read it first. Nothing is posted until you submit it there.
 
-If someone can see a row or data that isn't theirs, it shows you how to report that privately.
+If someone can see a row or data that isn't theirs, or you find another security problem, it shows you how to report
+that privately.
 
 Questions about people send their names and what they watched to your AI provider, or to your AI plan's company when
 you use a plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
