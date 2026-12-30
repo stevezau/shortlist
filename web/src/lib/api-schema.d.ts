@@ -3799,7 +3799,7 @@ export interface paths {
         };
         /**
          * Look For Trailer Setup
-         * @description Find the libraries and a folder Plex and Shortlist can both open. Writes nothing.
+         * @description Find a folder Plex and Shortlist can both open, for these libraries or the suggested ones. Writes nothing.
          */
         get: operations["look_for_trailer_setup_api_trailers_setup_get"];
         put?: never;
@@ -11349,6 +11349,11 @@ export interface components {
             /** On */
             on: boolean;
             /**
+             * Paused
+             * @description Shortlist is paused, so no clip is added or removed until it is resumed.
+             */
+            paused: boolean;
+            /**
              * Preparing
              * @description A preparation is waiting or running.
              */
@@ -17861,6 +17866,10 @@ export interface operations {
             query?: {
                 /** @description The shared folder as Shortlist sees it, if typed. */
                 folder?: string;
+                /** @description The film library to check. Blank leaves films out. */
+                films?: string | null;
+                /** @description The TV library to check. Blank leaves TV out. */
+                shows?: string | null;
             };
             header?: never;
             path?: never;

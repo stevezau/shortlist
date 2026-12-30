@@ -231,13 +231,13 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "summary": "Titles your server does not have",
     "blurb": "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist asks for it.",
     "highlights": [
-      "Clip libraries"
+      "In your own libraries"
     ],
     "values": {
       "name": "{library_name}: add to your Watchlist to get it",
       "build": "per_person",
       "trailer_row": true,
-      "size": 15
+      "size": 10
     }
   },
   {

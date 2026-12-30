@@ -2598,7 +2598,7 @@ the new row is built.
 - Safe mode is off. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
 - Plex empties its trash. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
   scan**.
-- Overseerr doesn't scan the film library you chose, or it takes every clip for a film you have.
+- Overseerr doesn't scan the film library you chose. If it did, it would take every clip for a film you have.
 
 ### If Shortlist finds no shared folder
 
@@ -2611,8 +2611,8 @@ shows the line to add to Shortlist's Docker setup. In Docker Compose it goes und
       - /plexmedia:/plexmedia
 ```
 
-The left side is the folder on your computer. If Plex also runs in Docker, copy the left side from the same folder
-in Plex's setup. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
+If Plex also runs in Docker, copy the line Plex has for that folder instead. The left side is the folder on your
+computer. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
 another name, enter it under **Shortlist can already open it under another name**.
 
 ### What people see
@@ -2624,9 +2624,11 @@ who can open neither library doesn't get the row, and neither do accounts with a
 
 With Plex Pass, a title's page also has the real trailer when Plex has one.
 
+A title Agregarr already has a trailer for in the same library is not offered.
+
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
 on the Requests page, when it arrives in your libraries, or 14 days after it was first offered. The row changes on
-its next run. When the real title arrives, its clip is removed within seconds and Plex shows the title as usual.
+its next run. When the real title arrives, its clip is removed, usually within a few minutes, and Plex shows the title as usual.
 Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
@@ -3887,7 +3889,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 ### Row in Plex
 
 The words on the clips of [**Titles to ask for** rows](https://shortlistapp.dev/guides/requests/#show-them-in-plex). Turn the row on and
-off on the same settings page. The assistant can read these settings but not change them.
+off under Settings → Requests → Row in Plex. The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

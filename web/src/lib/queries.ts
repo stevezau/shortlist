@@ -799,13 +799,14 @@ export function useTrailerStatus(enabled: boolean) {
   });
 }
 
-/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or "". */
-export function useTrailerLook(folder: string, enabled: boolean) {
+/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or ""; `libraries` the ones
+ *  they picked, or null. */
+export function useTrailerLook(folder: string, libraries: { films: string; shows: string } | null, enabled: boolean) {
   return useQuery({
-    queryKey: [...queryKeys.trailerLook, folder] as const,
-    queryFn: () => api.getTrailerSetup(folder),
+    queryKey: [...queryKeys.trailerLook, folder, libraries] as const,
+    queryFn: () => api.getTrailerSetup(folder, libraries),
     enabled,
-    // The last answer stays while another folder is looked at.
+    // The last answer stays while another folder or library is looked at.
     placeholderData: (previous) => previous,
   });
 }

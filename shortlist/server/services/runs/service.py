@@ -952,6 +952,9 @@ class RunService:
             return
         try:
             await asyncio.to_thread(queue_first, self.state)
+        except Exception as e:  # its own try: the privacy jobs below must start whatever happens to the clips
+            log_failure(f"run {run_id}: could not queue the first clips", e, "WARNING")
+        try:
             await jobs.drain_now(self.state, f"run {run_id} finished")
         except Exception as e:  # defensive: drain_now already swallows, this is the belt
             log_failure(f"run {run_id}: could not drain the job queue", e, "WARNING")

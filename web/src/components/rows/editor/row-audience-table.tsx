@@ -98,7 +98,7 @@ export function RowAudienceTable({
   // Shortlist doesn't know which libraries each share opens, only which ones the row lands in, so
   // every line names the same libraries and the note under the table says what decides the rest.
   const where = input.trailer_row
-    ? "The clip libraries"
+    ? "The libraries with clips"
     : libraries === null
       ? "Every library of its type"
       : libraries.length === 0

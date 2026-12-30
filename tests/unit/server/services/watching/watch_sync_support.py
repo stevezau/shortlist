@@ -81,6 +81,8 @@ class FakePms:
     def placeholder_keys(self, section_key, media_type) -> frozenset[int]:
         return self.trailers.get(str(section_key), frozenset())
 
+    stand_in_keys = placeholder_keys
+
     def section_signature(self, section) -> str:
         return f"{id(self)}:{section.key}:{sum(len(titles) for titles in self.library.values())}"
 

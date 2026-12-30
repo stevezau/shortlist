@@ -59,9 +59,9 @@ def on_server(
         for section in readable_sections:
             if section_kind(section) is not media_type:
                 continue
-            section_placeholders = plex.placeholder_keys(section.key, media_type)
-            if section_placeholders is None:
+            if plex.placeholder_keys(section.key, media_type) is None:
                 return None
+            section_placeholders = plex.stand_in_keys(section.key, media_type)
             placeholders.update(section_placeholders)
             titles.update(
                 tmdb_id

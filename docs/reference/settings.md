@@ -195,7 +195,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 ### Row in Plex
 
 The words on the clips of [**Titles to ask for** rows](../guides/requests.md#show-them-in-plex). Turn the row on and
-off on the same settings page. The assistant can read these settings but not change them.
+off under Settings → Requests → Row in Plex. The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

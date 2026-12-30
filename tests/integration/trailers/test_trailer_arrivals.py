@@ -7,6 +7,7 @@ import pytest
 from shortlist.server.db.models import Event, Job, TrailerFile
 from shortlist.server.services import jobs
 from shortlist.server.services.trailers import prepare
+from shortlist.server.services.trailers import state as trailer_state
 from tests.fakes.fake_plex import FakeMovie
 from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW, TV
 
@@ -80,6 +81,20 @@ def test_nothing_is_queued_while_shortlist_is_paused(app):
     assert _queued(app) == []
 
 
+def test_a_removal_queued_before_a_pause_waits_for_the_next_preparation(app):
+    app.prepare()
+    app.arrives(FILMS, "Far Away", FILM)
+    app.set("paused_all", True)
+    app.server.writes.clear()
+
+    prepare.run_remove(app.state, {"arrived": [["movie", FILM]]})
+    assert len(app.clips()) == 2 and app.server.writes == []
+
+    app.set("paused_all", False)
+    app.prepare()
+    assert app.records()[FILM].state == "gone"
+
+
 def test_safe_mode_takes_no_clip_away(app):
     app.prepare()
     app.arrives(FILMS, "Far Away", FILM)
@@ -94,8 +109,8 @@ def test_safe_mode_takes_no_clip_away(app):
 
 
 @pytest.mark.parametrize("keyed", [False, True])
-def test_a_clip_read_before_it_had_its_label_is_never_taken_for_the_real_title(app, keyed):
-    """The library Shortlist keeps can hold a clip it listed before the clip was held back."""
+def test_a_clip_read_before_it_was_known_is_never_taken_for_the_real_title(app, monkeypatch, keyed):
+    """The library Shortlist keeps can hold a clip Plex matched while the library was being listed."""
     app.prepare()
     app.clip_item(FILM).labels = []
     with app.state.sessions() as session:
@@ -103,7 +118,9 @@ def test_a_clip_read_before_it_had_its_label_is_never_taken_for_the_real_title(a
         record.state = "new"
         record.rating_key = record.rating_key if keyed else None
         session.commit()
-    owned = prepare.owned_titles(app.state, [("movie", FILM)])
+    with monkeypatch.context() as unknown:
+        unknown.setattr(trailer_state, "clip_keys", lambda _session: frozenset())
+        owned = prepare.owned_titles(app.state, [("movie", FILM)])
     assert owned == {("movie", FILM)}
 
     result = prepare.run_remove(app.state, {"arrived": [["movie", FILM]]})

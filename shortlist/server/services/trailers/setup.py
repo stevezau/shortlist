@@ -125,13 +125,16 @@ def turn_on(
     Raises:
         NotReady: Something has to be sorted out first. Nothing changed.
     """
+    with state.sessions() as session:
+        before = trailer_state.setup_of(session)
     found = look(state, ctx, chosen=libraries, given=given)
     if not found.chosen:
         raise NotReady("Choose a library for films or for TV.")
     if found.needs:
         raise NotReady(found.needs[0])
     shared, problem = None, "Shortlist and Plex have no folder they can both open."
-    for candidate in found.shared:
+    # The folder of last time first: its clips and its place in the libraries may not be gone yet.
+    for candidate in sorted(found.shared, key=lambda shared: str(Path(shared.local) / NAME) != before.local):
         if not (problem := prove(ctx.plex, candidate)):
             shared = candidate
             break
@@ -140,9 +143,11 @@ def turn_on(
     setup = trailer_state.Setup(
         on=True, local=str(Path(shared.local) / NAME), plex=folder_below(shared.plex, NAME), libraries=found.chosen
     )
-    _set_up_folders(state, setup)
+    if before.local and before.local != setup.local:
+        raise NotReady("The clips from last time are still being removed. Try again in a minute.")
     names = {media.value: dict(found.libraries[media])[key] for media, key in found.chosen.items()}
-    with state.sessions() as session:
+    with trailer_state.FOLDER_LOCK, state.sessions() as session:
+        _set_up_folders(state, setup)
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         store = SettingsStore(session, state.secrets)
         needed = {} if store.get("requests.enabled") else {"requests.enabled": True}
@@ -151,27 +156,25 @@ def turn_on(
         steps = [schedule_rebuild_step()]
         if needed:
             steps += save_settings_in_session(session, state.secrets, needed, actor=actor)[0].steps
-        off = _rows(session, enabled=False)
-        if not _rows(session, enabled=True) and not off:
+        # Once on, the row is the owner's to switch off or delete.
+        needs_row = not before.on and not _rows(session, enabled=True)
+        off = _rows(session, enabled=False) if needs_row else []
+        if needs_row and not off:
             template = get_template_definition("trailers", str(store.get("row.language")))
             create_row_in_session(session, state.secrets, CollectionIn(**template.values))
-        was_on = trailer_state.setup_of(session).on
         trailer_state.update_in_transaction(
             session,
             on=True,
             folder={"local": setup.local, "plex": setup.plex},
             libraries={media.value: key for media, key in setup.libraries.items()},
             names=names,
-            first=not was_on or bool(trailer_state.read(session).get("first")),
+            first=not before.on or bool(trailer_state.read(session).get("first")),
             waiting=0,
         )
         add_audit(session, "trailers.turn_on", "info", folder=setup.plex, libraries=names, actor=actor)
         jobs.enqueue_in_session(session, "trailers.prepare")
         session.commit()
-        on = _rows(session, enabled=True)
-    if not on:
-        steps += _switch_rows(state, off[:1], actor, enabled=True)
-    return steps
+    return steps + _switch_rows(state, off[:1], actor, enabled=True)
 
 
 def turn_off(state: State, *, actor: dict) -> list[dict]:

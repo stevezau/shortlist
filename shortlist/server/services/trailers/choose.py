@@ -69,7 +69,7 @@ def choose(
         state: The app state.
         ctx: The pass's engine context.
         libraries: The library clips of each kind can go into now.
-        owned: Which titles the libraries hold.
+        owned: Which titles the libraries hold, as themselves or as another tool's trailer.
         outcome: The pass's outcome.
     """
     now = datetime.now(UTC)

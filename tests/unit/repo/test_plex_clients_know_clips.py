@@ -72,4 +72,4 @@ def test_every_plex_client_marks_our_clips_or_reads_no_titles():
                 openers[f"{path.relative_to(SERVER)}:{name}"] = ast.get_source_segment(source, node) or ""
 
     assert set(openers) == MARKS | set(READS_NO_TITLES)
-    assert all(".clip_keys = " in openers[name] for name in MARKS)
+    assert all(".clip_keys = " in openers[name] and ".clips_waiting = " in openers[name] for name in MARKS)

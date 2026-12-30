@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import date
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.library.reader import refresh_section
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import TRAILER_SOURCE, MediaType, RowSpec, UserProfile, UserType
 from shortlist.engine.pipeline import run as engine_run
@@ -77,25 +80,6 @@ def test_the_library_index_and_table_do_not_hold_a_title_the_server_has_only_as_
     assert ONLY_CLIP not in server[2].build_library_index(_films(server[2]))
 
 
-def test_a_clip_is_in_the_index_once_the_real_film_is_in_its_item(server):
-    server[0].item(CLIP_KEY).file = "/media/clips/x {edition-Trailer}.mp4"
-    server[0].item(CLIP_KEY).more_files = ["/media/Movies/x.mkv"]
-
-    assert server[2].build_library_index(_films(server[2]))[ONLY_CLIP] == CLIP_KEY
-
-
-def test_a_search_and_the_top_rated_list_leave_a_clip_out(server):
-    plex = server[2]
-
-    assert plex.search_titles(CLIP_TITLE) == []
-    assert ONLY_CLIP not in [tmdb_id for tmdb_id, _ in plex.top_rated(_films(plex), 5)]
-    # Both would have found it: it is the best rated film there.
-    plex.clip_keys = frozenset()
-    plex._top_rated_cache.clear()
-    assert [title.title for title in plex.search_titles(CLIP_TITLE)] == [CLIP_TITLE]
-    assert plex.top_rated(_films(plex), 5)[0][0] == ONLY_CLIP
-
-
 def test_the_request_check_does_not_count_a_clip_as_owned(server, tmp_path):
     state, _ = _state(server, tmp_path)
     real = next(iter(server[0].movies.values())).tmdb_id
@@ -128,24 +112,47 @@ def test_a_title_only_a_deleted_library_held_is_no_longer_owned(server, tmp_path
     assert title_state.owned_titles(state, [("movie", 888888)], refresh=False) == set()
 
 
-def test_playing_a_clip_is_never_watch_history(server):
-    state, pms_url, plex = server
+def _where_it_counts(server, tmp_path) -> dict[str, bool]:
+    """Whether each part of the app takes the clip's item, which sarah has played, for a title the server holds."""
+    state, pms_url, _ = server
+    plex = clip_client(state, pms_url)
     plextv = clients(state, pms_url)[1]
     sarah = next(u for u in roster(plextv) if u.username == "sarah")
     state.scrobble(sarah.plex_account_id, CLIP_KEY)
     state.history.append(FakeHistoryEntry(account_id=sarah.plex_account_id, rating_key=CLIP_KEY, viewed_at=1))
-    token = f"server-{sarah.plex_account_id}"
-
+    films, table = _films(plex), LibraryTable(tmp_path / "library.db")
+    refresh_section(table, plex, films, None)
     watched = ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token).fetch(sarah)
-    copied = plex.read_watch_state([(FILMS, MediaType.MOVIE)], token)
+    copied = plex.read_watch_state([(FILMS, MediaType.MOVIE)], f"server-{sarah.plex_account_id}")
+    return {
+        "index": ONLY_CLIP in plex.build_library_index(films),
+        "library table": bool(table.by_tmdb(MediaType.MOVIE, [ONLY_CLIP])),
+        "search": bool(plex.search_titles(CLIP_TITLE)),
+        "top rated": ONLY_CLIP in [tmdb_id for tmdb_id, _ in plex.top_rated(films, 5)],
+        "watch history": CLIP_KEY in [w.rating_key for w in watched],
+        "watch copy": CLIP_KEY in [item.rating_key for item in copied.items.values()],
+        "play log": CLIP_KEY not in events._trailer_keys(plex),
+        "by its key alone": CLIP_KEY not in plex.clips(),
+    }
 
-    assert CLIP_KEY not in [w.rating_key for w in watched]
-    assert CLIP_KEY not in [item.rating_key for item in copied.items.values()]
-    assert CLIP_KEY in events._trailer_keys(plex)
-    plex.clip_keys = frozenset()
-    assert CLIP_KEY in [
-        item.rating_key for item in plex.read_watch_state([(FILMS, MediaType.MOVIE)], token).items.values()
-    ]
+
+@pytest.mark.parametrize("without", ["nothing", "a label", "readable labels", "an answer about the clip"])
+def test_a_clip_counts_as_a_title_nowhere(server, tmp_path, monkeypatch, without):
+    server[0].ignores_label_filter = without == "readable labels"
+    if without == "a label":  # matched, and not held back yet
+        server[0].item(CLIP_KEY).labels = []
+    if without == "an answer about the clip":
+        server[0].item(CLIP_KEY).labels = []
+        monkeypatch.setattr(PlexClient, "clip_items", MagicMock(side_effect=ConnectionError("Plex is restarting")))
+
+    assert [part for part, counts in _where_it_counts(server, tmp_path).items() if counts] == []
+
+
+def test_the_real_film_in_a_clips_item_counts_everywhere(server, tmp_path):
+    """Plex puts it there, and the clip's label and record stay until the next job."""
+    server[0].item(CLIP_KEY).more_files = ["/media/Movies/x.mkv"]
+
+    assert [part for part, counts in _where_it_counts(server, tmp_path).items() if not counts] == []
 
 
 def test_a_run_picks_a_clip_for_no_ordinary_row(server):

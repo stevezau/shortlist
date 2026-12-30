@@ -184,7 +184,7 @@ def test_a_crash_between_the_record_and_the_file_is_finished_next_time(app, monk
 
 def test_a_crash_after_the_file_and_before_the_label_is_finished_next_time(app, monkeypatch):
     with monkeypatch.context() as patched:
-        patched.setattr(PlexClient, "hold_back", MagicMock(side_effect=RuntimeError("stopped")))
+        patched.setattr(prepare, "_finish", MagicMock(side_effect=RuntimeError("stopped")))
         with pytest.raises(RuntimeError):
             app.prepare()
     assert [r.state for r in app.records().values()] == ["new"]
@@ -509,7 +509,8 @@ def test_each_clips_folder_is_scanned_once_after_the_last_delete(app, monkeypatc
             session.add(TrailerFile(**copied | {"tmdb_id": tmdb_id}))
         session.commit()
     done: list = []
-    monkeypatch.setattr(removal.files, "delete", lambda *_: done.append("delete"))
+    delete = removal.files.delete
+    monkeypatch.setattr(removal.files, "delete", lambda *clip: done.append("delete") or delete(*clip))
     ctx = app.context()
     monkeypatch.setattr(ctx.plex, "scan_folder", lambda key, path: done.append((key, path)))
     # A folder already owed a scan by an earlier step is asked once too.

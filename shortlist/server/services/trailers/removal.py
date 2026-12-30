@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import threading
+from collections.abc import Callable, Mapping
 from collections.abc import Collection as Keys
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 from loguru import logger
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_clips import LibraryFoldersError
+from shortlist.engine.clients.plex_clips import ClipItem, LibraryFoldersError
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick
@@ -28,7 +30,20 @@ KEEP_FOR = timedelta(days=14)
 _NOTICE_WAIT_S = 60.0
 _NOTICE_POLL_S = 1.0
 #: Plex skips a folder whose changed time, in whole seconds, is the one it saw last.
-_NEXT_SECOND_S = 1.1
+NEXT_SECOND_S = 1.1
+
+
+def on_record(state: State, scope: str, write: Callable[[], object], **details) -> None:
+    """Make one Plex write and audit it, also when it fails: Plex may have made the change and its answer been lost.
+    A ``write`` that returns False had nothing to change."""
+    try:
+        changed = write() is not False
+    except Exception as e:
+        if getattr(e, "sent", True):
+            _audit(state, scope, level="warning", **details, verified=False, dry_run=False)
+        raise
+    if changed:
+        _audit(state, scope, **details, dry_run=False)
 
 
 def in_place(record: TrailerFile, setup: Setup) -> bool:
@@ -41,7 +56,7 @@ def in_place(record: TrailerFile, setup: Setup) -> bool:
     )
 
 
-def _on_disk(state: State) -> list[TrailerFile]:
+def on_disk(state: State) -> list[TrailerFile]:
     with state.sessions() as session:
         return session.query(TrailerFile).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
 
@@ -54,9 +69,9 @@ def leave_old_places(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
             kinds = [media.value for media in setup.libraries]
             session.query(TrailerPick).filter(TrailerPick.media.not_in(kinds)).delete()
             session.commit()
-    for record in _on_disk(state):
+    for record in on_disk(state):
         if not in_place(record, setup):
-            _take_away(state, ctx, record, outcome)
+            take_away(state, ctx, record, outcome)
     settle(state, ctx, outcome)
 
 
@@ -74,17 +89,17 @@ def remove_idle(
     with state.sessions() as session:
         row_on = session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first() is not None
     now = datetime.now(UTC)
-    for record in _on_disk(state):
+    for record in on_disk(state):
         key = (record.media, record.tmdb_id)
         idle = key not in wanted and (not row_on or now - record.last_used_at >= KEEP_FOR)
         if idle or key in owned:
-            _take_away(state, ctx, record, outcome)
+            take_away(state, ctx, record, outcome)
 
 
 def confirm_owned(state: State, ctx: EngineContext, owned: Keys[Key]) -> set[Key]:
     """``owned`` without the titles whose only copy is our clip: the copy of a library Shortlist keeps can hold a clip
     it read before the clip had its label."""
-    records = {(r.media, r.tmdb_id): r for r in _on_disk(state) if (r.media, r.tmdb_id) in owned}
+    records = {(r.media, r.tmdb_id): r for r in on_disk(state) if (r.media, r.tmdb_id) in owned}
     items = ctx.plex.clip_items([record.rating_key for record in records.values() if record.rating_key])
     apart = set()
     for media in MediaType:
@@ -105,9 +120,9 @@ def confirm_owned(state: State, ctx: EngineContext, owned: Keys[Key]) -> set[Key
 def remove_titles(state: State, ctx: EngineContext, titles: Keys[Key]) -> Outcome:
     """Delete the clips of these titles now, such as the ones that just arrived."""
     outcome = Outcome(dry_run=ctx.config.dry_run)
-    for record in _on_disk(state):
+    for record in on_disk(state):
         if (record.media, record.tmdb_id) in titles:
-            _take_away(state, ctx, record, outcome)
+            take_away(state, ctx, record, outcome)
     settle(state, ctx, outcome)
     return outcome
 
@@ -128,10 +143,10 @@ def remove_all(
     with state.sessions() as session:
         setup = trailer_state.setup_of(session)
     out_of_reach = bool(setup.local) and any(files.folder_problem(setup.root(media)) for media in MediaType)
-    for record in _on_disk(state):
+    for record in on_disk(state):
         if stop is not None and stop.is_set():
             return outcome
-        _take_away(state, ctx, record, outcome, close_anyway=out_of_reach)
+        take_away(state, ctx, record, outcome, close_anyway=out_of_reach)
     if out_of_reach:  # the files are still there for Plex, so its libraries have to let go of the folder first
         leave_libraries(state, ctx, setup, outcome, keep={}, rescan=True)
     settle(state, ctx, outcome)
@@ -148,17 +163,21 @@ def remove_all(
 def _take_folder_away(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> None:
     if not leave_libraries(state, ctx, setup, outcome, keep={}):
         return
-    try:
-        gone = [files.take_down(setup.root(media)) for media in MediaType]
-        with contextlib.suppress(FileNotFoundError):
-            Path(setup.local).rmdir()
-    except OSError:
-        gone = [False]
-    if not all(gone) or Path(setup.local).exists():
-        outcome.problems.append(f"The clips folder {setup.local} could not be deleted. You can delete it yourself")
-    with state.sessions() as session:
-        trailer_state.update_in_transaction(session, folder=None, libraries={}, names={})
-        session.commit()
+    with trailer_state.FOLDER_LOCK:
+        with state.sessions() as session:
+            if trailer_state.setup_of(session) != setup:
+                return  # turned on again meanwhile, and the folder is in use
+        try:
+            gone = [files.take_down(setup.root(media)) for media in MediaType]
+            with contextlib.suppress(FileNotFoundError):
+                Path(setup.local).rmdir()
+        except OSError:
+            gone = [False]
+        if not all(gone) or Path(setup.local).exists():
+            outcome.problems.append(f"The clips folder {setup.local} could not be deleted. You can delete it yourself")
+        with state.sessions() as session:
+            trailer_state.update_in_transaction(session, folder=None, libraries={}, names={})
+            session.commit()
 
 
 def leave_libraries(
@@ -177,18 +196,22 @@ def leave_libraries(
             folder = setup.plex_root(media)
             if folder not in section.locations or keep.get(media) == str(section.key):
                 continue
+            details = {"removed": folder, "section": str(section.key), "library": section.title}
+            if outcome.dry_run:
+                _audit(state, "trailers.folder", **details, dry_run=True)
+                continue
             try:
-                if not outcome.dry_run and ctx.plex.remove_library_folder(section.key, folder):
-                    _audit(state, "trailers.folder", removed=folder, section=str(section.key), library=section.title)
-                    if rescan:
-                        ctx.plex.scan_library(section.key)
+                take_out = functools.partial(ctx.plex.remove_library_folder, section.key, folder)
+                on_record(state, "trailers.folder", take_out, **details)
+                if rescan:
+                    ctx.plex.scan_library(section.key)
             except LibraryFoldersError as e:
                 all_out = False
                 outcome.problems.append(f"{section.title}: {str(e).rstrip('.')}")
     return all_out
 
 
-def _take_away(
+def take_away(
     state: State, ctx: EngineContext, record: TrailerFile, outcome: Outcome, *, close_anyway: bool = False
 ) -> None:
     """Delete one recorded clip from the folder it was made in. `settle` has Plex notice.
@@ -218,17 +241,23 @@ def _take_away(
 def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
     """Have Plex look at the clips folders again, then close the record of each deleted clip Plex has dropped.
 
-    Plex puts a real title into its clip's own item. That item stays, so it gets its dates, ratings and place in the
-    alphabet back. A clip Plex still lists stays "leaving", and the next pass asks again.
+    Plex puts a real title into its clip's own item, and Agregarr's trailer of the title too. That item stays, so it
+    gets its dates, ratings and place in the alphabet back. A clip Plex still lists stays "leaving", and the next pass
+    asks again.
     """
     if outcome.dry_run:
         return
     with state.sessions() as session:
         leaving = session.query(TrailerFile).filter(TrailerFile.state == "leaving").all()
+    for record in leaving:
+        # The disk was away when this record was closed (`take_away`), and is back.
+        if files.holds_clip(record.root, MediaType(record.media), record.folder):
+            with contextlib.suppress(files.TrailerFileError, OSError):  # Plex still lists it, which is told below
+                files.delete(record.root, MediaType(record.media), record.folder)
     libraries = {str(section.key) for section in ctx.plex.sections()}
     scans = outcome.unscanned | {(record.section_key, record.plex_root) for record in leaving}
     if scans:
-        ctx.sleep(_NEXT_SECOND_S)
+        ctx.sleep(NEXT_SECOND_S)
     for section_key, folder in sorted(scans):
         if section_key not in libraries:
             continue
@@ -237,29 +266,48 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         except Exception as e:
             logger.warning("trailers: Plex was not asked to look at the clips folder ({})", describe_error(e))
     outcome.unscanned.clear()
-    keys = [record.rating_key for record in leaving if record.rating_key]
+    folders = {record.rating_key: files.plex_dir(record.plex_root) for record in leaving if record.rating_key}
+
+    def holds_our_clip(item: ClipItem) -> bool:
+        folder = folders[item.rating_key]
+        return any(file.startswith(f"{folder}/") for file in ctx.plex.clip_files(item))
+
+    def look() -> tuple[dict[int, bool], set[int]]:
+        """Whether each item Plex still lists holds the real title, and which are still our clip."""
+        items = ctx.plex.clip_items(list(folders))
+        real = {key: ctx.plex.holds_real_title(item) for key, item in items.items()}
+        return real, {key for key, item in items.items() if not real[key] and holds_our_clip(item)}
+
     deadline = ctx.clock() + _NOTICE_WAIT_S
-    try:
-        listed = ctx.plex.clip_items(keys)
-        still = {key for key in listed if not ctx.plex.holds_real_title(listed[key])}
-        while still and ctx.clock() < deadline:
+
+    def look_until_dropped() -> tuple[dict[int, bool], set[int]]:
+        while True:
+            last = ctx.clock() >= deadline
+            try:
+                listed, still = look()
+                if last or not still:
+                    return listed, still
+            except httpx.HTTPError:  # a 404 when Plex drops a show between two of these reads
+                if last:
+                    raise
             ctx.sleep(_NOTICE_POLL_S)
-            listed = ctx.plex.clip_items(keys)
-            still = {key for key in listed if not ctx.plex.holds_real_title(listed[key])}
+
+    try:
+        listed, still = look_until_dropped()
         for record in leaving:
             if record.rating_key in still and record.section_key in libraries:
                 outcome.could_not(record.title, "Plex still lists its clip", clip=record.id)
                 continue
             if record.rating_key in listed:
-                ctx.plex.release_item(record.section_key, MediaType(record.media), record.rating_key)
-                _audit(
-                    state,
-                    "trailers.release",
-                    title=record.title,
-                    tmdb_id=record.tmdb_id,
-                    section=record.section_key,
-                    dry_run=False,
+                details = {"title": record.title, "tmdb_id": record.tmdb_id, "section": record.section_key}
+                release = functools.partial(
+                    ctx.plex.release_item,
+                    record.section_key,
+                    MediaType(record.media),
+                    record.rating_key,
+                    still_a_trailer=not listed[record.rating_key],
                 )
+                on_record(state, "trailers.release", release, **details)
             with state.sessions() as session:
                 row = session.get(TrailerFile, record.id)
                 row.state, row.rating_key = "gone", None
@@ -268,7 +316,7 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         logger.warning("trailers: Plex could not say which clips it dropped ({})", describe_error(e))
 
 
-def _audit(state: State, scope: str, **details) -> None:
+def _audit(state: State, scope: str, *, level: str = "info", **details) -> None:
     with state.sessions() as session:
-        add_audit(session, scope, "info", **details)
+        add_audit(session, scope, level, **details)
         session.commit()

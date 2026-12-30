@@ -3,20 +3,28 @@
 from __future__ import annotations
 
 import errno
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_clips import folder_below
+from shortlist.engine.clients.plex_clips import ClipsWaiting, folder_below
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TrailerFile
+from shortlist.server.services.trailers.files import plex_dir
 from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
 from shortlist.server.text import count_of
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
 Key = tuple[str, int]
+
+#: How far the clocks of Shortlist and Plex may be apart.
+CLOCKS_APART = timedelta(hours=1)
+#: Held while the clips folder is made or taken away, so turning on never meets the end of turning off.
+FOLDER_LOCK = threading.Lock()
 
 #: What the disk said, in the owner's words.
 _DISK_REASONS = {
@@ -107,9 +115,22 @@ def setup_of(session: Session) -> Setup:
 
 
 def clip_keys(session: Session) -> frozenset[int]:
-    """The rating keys of every item in Plex that is a clip of ours, or was until Plex has noticed it is gone."""
+    """The rating keys of every item in Plex a clip of ours was matched to. It may have left one, or been joined."""
     listed = session.query(TrailerFile.rating_key).filter(TrailerFile.rating_key.is_not(None))
     return frozenset(key for (key,) in listed)
+
+
+def clips_waiting(session: Session) -> tuple[ClipsWaiting, ...]:
+    """The clips on disk that Plex had not listed when they were last looked at, by library and folder."""
+    unknown = session.query(TrailerFile).filter(TrailerFile.state == "new", TrailerFile.rating_key.is_(None))
+    oldest: dict[tuple[str, str, str], datetime] = {}
+    for record in unknown:
+        place = record.section_key, record.media, record.plex_root
+        oldest[place] = min(record.made_at, oldest.get(place, record.made_at))
+    return tuple(
+        ClipsWaiting(library, MediaType(media), plex_dir(folder), since - CLOCKS_APART)
+        for (library, media, folder), since in oldest.items()
+    )
 
 
 def read(session: Session) -> dict:

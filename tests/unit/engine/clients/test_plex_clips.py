@@ -107,6 +107,20 @@ def test_an_item_holding_the_real_film_beside_the_clip_is_told_from_one_holding_
 
 
 @respx.mock
+def test_agregarrs_trailer_in_a_show_clips_episode_is_seen_beside_ours(plex):
+    respx.get(f"{_PMS}/library/metadata/323").mock(return_value=httpx.Response(200, text=_body("clip_merged_item")))
+    _serve("/library/metadata/323/allLeaves", "clip_shared_episode")
+
+    show = plex.clip_items([323])[323]
+
+    assert show.section_key == "2"
+    assert plex.clip_files(show) == (
+        f"{_CLIPS}/tv/Andor (2022) {{tmdb-83867}}/Season 00/Andor (2022) - S00E00.Trailer.mp4",
+        "/data/TV/Andor (2022)/Season 00/Andor (2022) S00E00.Trailer.mp4",
+    )
+
+
+@respx.mock
 def test_items_plex_has_none_of_are_an_empty_answer(plex):
     respx.get(f"{_PMS}/library/metadata/5").mock(return_value=httpx.Response(404))
 

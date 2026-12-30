@@ -1449,7 +1449,8 @@ class TrailerFile(Base):
     # The title's own folder, below `root`.
     folder: Mapped[str] = mapped_column(String(512))
     rating_key: Mapped[int | None] = mapped_column(Integer, nullable=True)  # NULL until Plex has matched it
-    # new | ready | gone | failed (Plex matched it to something else) | later (not written, or not listed in time)
+    # new | ready | leaving (deleted, but Plex may still list it) | gone | failed (Plex matched it to something else)
+    # | later (not written, or not listed in time)
     state: Mapped[str] = mapped_column(String(16), default="new", server_default="new")
     made_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     last_used_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

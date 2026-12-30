@@ -940,7 +940,7 @@ class TestBuildRequestsPicks:
         policy = ledger_policy({"1": {1: 11, 2: 22}}, trailers=frozenset({11}))
         picks = build_requests_picks(policy, SPEC, [library_section()], 20, ledger, now=NOW)
         assert [p.tmdb_id for p in picks["1"]] == [2]
-        policy.ctx.plex.placeholder_keys.assert_called_with("1", MediaType.MOVIE)
+        policy.ctx.plex.stand_in_keys.assert_called_with("1", MediaType.MOVIE)
         results = {r["tmdb_id"]: r["result"] for r in policy.report.trace["selection"][0]["requests"]}
         assert results == {1: "not_on_plex", 2: "in_row"}
 

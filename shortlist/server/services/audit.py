@@ -123,8 +123,10 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         # Watch history copied to another Plex account, and that copy undone.
         "watching_account.transfer",
         "watching_account.undo",
-        # Trailer stand-ins: files written and deleted, their items dated and labelled, their folder added to a library,
-        # and the marks of one taken off when the real title joins it.
+        # Trailer stand-ins: the row turned on and off, files written and deleted, their items dated and labelled, their
+        # folder added to a library, and the marks of one taken off when another file of the title is in its item.
+        "trailers.turn_on",
+        "trailers.turn_off",
         "trailers.add",
         "trailers.remove",
         "trailers.reword",

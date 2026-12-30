@@ -146,6 +146,8 @@ class FakeSection:
     scanning: bool = False
     #: Plex answers 200 to a folder change and keeps what it had.
     refuses_folders: bool = False
+    #: A folder the next folder change drops, though it was sent.
+    drops_folder: str = ""
     #: Newest-first listings a new item is in before Plex matches it.
     match_delay: int = 1
     #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
@@ -1050,7 +1052,11 @@ def _add_file(state: FakePlexState, section: FakeSection, file: str, relative: s
             return
     numbered = re.search(r"S(\d+)E(\d+)", relative.rsplit("/", 1)[-1])
     season, number = (int(numbered[1]), int(numbered[2])) if numbered else (1, 1)
-    sibling = next((e for e in state.episodes_of(owner.rating_key) if e.parent_index == season), None)
+    siblings = [e for e in state.episodes_of(owner.rating_key) if e.parent_index == season]
+    if same := next((e for e in siblings if e.index == number and e.file), None):
+        same.more_files.append(file)  # another version of the episode (pms_clip_shared_episode.xml.txt)
+        return
+    sibling = siblings[0] if siblings else None
     season_key = sibling.parent_rating_key if sibling else state.new_rating_key()
     episode = FakeMovie(state.new_rating_key(), f"Episode {number}", 2024, now, 0, 0.0, media_type="episode")
     episode.grandparent_rating_key, episode.parent_rating_key = owner.rating_key, season_key
@@ -1461,7 +1467,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         # The whole list is replaced by what is sent, what was only in a folder left out goes, and Plex scans.
         section = state.sections[section_id]
         if not section.refuses_folders:
-            before, section.locations = section.locations, request.query_params.getlist("location")
+            sent = [path for path in request.query_params.getlist("location") if path != section.drops_folder]
+            before, section.locations, section.drops_folder = section.locations, sent, ""
             if state.empties_trash:
                 for folder in set(before) - set(section.locations):
                     _empty_trash(section, folder, set())
@@ -1793,6 +1800,19 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 if (section := state.section_of(item.rating_key)) is not None:
                     element.set("librarySectionKey", f"/library/sections/{section.key}")
                     element.set("librarySectionTitle", section.title)
+        return _xml(root)
+
+    @app.get("/library/metadata/{rating_key}/allLeaves")
+    def episodes_of_a_show(rating_key: int) -> Response:
+        if state.item(rating_key) is None:
+            raise HTTPException(status_code=404)
+        episodes = state.episodes_of(rating_key)
+        root = _container(size=len(episodes))
+        for episode in episodes:
+            _part_xml(
+                _el(root, "Video", ratingKey=episode.rating_key, parentIndex=episode.parent_index, index=episode.index),
+                episode,
+            )
         return _xml(root)
 
     @app.get("/library/metadata/{rating_key}/children")

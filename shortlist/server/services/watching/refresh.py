@@ -151,7 +151,7 @@ def _title_facts(state, rating_key: int) -> _Facts | None:
         return _Facts(row.tmdb_id, row.title, row.year, row.section_key, tuple(row.genres.split("\n")))
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
     found = plex.title_facts(rating_key)
-    if found is None or rating_key in plex.clip_keys:
+    if found is None or rating_key in plex.clips():
         return None  # a trailer clip stands in for a title nobody has watched
     return _Facts(
         found["tmdb_id"], found["title"], found["year"], found["section_key"], tuple(found.get("genres") or ())

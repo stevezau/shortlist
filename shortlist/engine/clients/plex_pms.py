@@ -627,9 +627,10 @@ class PlexClient(ClipReads):
         # delete one, so it is busted on exactly those two operations. Item edits, label adds and
         # promotes mutate the cached Collection objects in place, so they need no busting.
         self._sections_cache: list[LibrarySection] | None = None
-        #: Rating keys of the items Shortlist's own stand-in clips were matched to (`server.services.trailers`). Set by
-        #: whoever builds the client, before its first read.
-        self.clip_keys: frozenset[int] = frozenset()
+        # Which of `clip_keys` are clips now, once read. None in it means Plex could not say.
+        self._own_clips_memo: list[dict[int, str] | None] = []
+        self._own_clips_lock = threading.Lock()
+        self._seasons_seen: dict[int, set[str]] = {}
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
         # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
@@ -836,10 +837,9 @@ class PlexClient(ClipReads):
         """
         # A title with both a real copy and an Agregarr trailer resolves to the real copy, whichever Plex
         # lists last; a trailer-only title keeps the trailer, so it stays pickable (#151).
-        labelled = self.placeholder_keys(section.key, section_kind(section))
-        trailers = labelled or frozenset()
+        trailers = self.stand_in_keys(str(section.key), section_kind(section))
         # A clip of ours is never a title the server holds, so no other row picks it.
-        clips = self.clip_keys if labelled is None else self.clip_keys & labelled
+        clips = trailers & self.clips()
         index: dict[int, int] = {}
         items = section.all()
         if listing is not None:
@@ -887,6 +887,34 @@ class PlexClient(ClipReads):
         """
         guids = self.placeholder_guids(section_key, media_type)
         return None if guids is None else frozenset(guids)
+
+    def stand_in_keys(self, section_key: str | int, media_type: MediaType) -> frozenset[int]:
+        """The items of one library to treat as holding no real film or show: Agregarr's trailers and our clips.
+
+        A clip of ours counts with or without its label, and every one on record does when Plex can't be asked.
+        """
+        labelled, ours = self.placeholder_keys(section_key, media_type) or frozenset(), self._own_clips()
+        if ours is None:
+            return labelled | self.clip_keys
+        return (labelled - self.clip_keys) | {key for key, library in ours.items() if library == str(section_key)}
+
+    def clips(self) -> frozenset[int]:
+        """The items, in any library, that hold a clip of ours and nothing real. No request while there are none."""
+        ours = self._own_clips()
+        return self.clip_keys if ours is None else frozenset(ours)
+
+    def _own_clips(self) -> dict[int, str] | None:
+        """`_find_own_clips`, read once per client, or None when Plex could not say."""
+        if not (self.clip_keys or self.clips_waiting):
+            return {}
+        with self._own_clips_lock:
+            if not self._own_clips_memo:
+                try:
+                    self._own_clips_memo.append(self._find_own_clips())
+                except Exception as e:
+                    logger.warning("trailers: Plex could not say which items are clips ({})", type(e).__name__)
+                    self._own_clips_memo.append(None)
+            return self._own_clips_memo[0]
 
     def placeholder_guids(self, section_key: str | int, media_type: MediaType) -> dict[int, str] | None:
         """The same placeholders as `placeholder_keys`, each with its Plex guid (`plex://movie/<hex>`).
@@ -960,20 +988,12 @@ class PlexClient(ClipReads):
         library index and a "Your requests" row treat the show as before #151.
         """
         try:
-            r = http_retry.get(
-                self._server.url(f"/library/metadata/{show_key}/children", includeToken=False),
-                headers={"X-Plex-Token": self._token},
-                timeout=self._timeout,
-            )
-            r.raise_for_status()
-            # Seasons carry an `index`; the "All episodes" entry a real PMS lists beside them does not.
-            indexes = [el.get("index") for el in ET.fromstring(r.text) if el.get("index") is not None]
+            return self._seasons_once(show_key) == {"0"}
         except Exception as e:
             logger.warning(
                 "placeholder read: show {} seasons unreadable ({}), so its plays count", show_key, type(e).__name__
             )
             return False
-        return bool(indexes) and all(index == "0" for index in indexes)
 
     def section_signature(self, section: LibrarySection) -> str | None:
         """A cheap fingerprint of a section's contents for the cross-run index cache — its item count
@@ -992,8 +1012,9 @@ class PlexClient(ClipReads):
         stamp = int(updated.timestamp()) if hasattr(updated, "timestamp") else updated
         signature = f"{total}:{stamp}"
         key = getattr(section, "key", None)
-        if key is not None and (trailers := self.placeholder_keys(key, section_kind(section))):
-            marked = (f"{trailer}{'c' if trailer in self.clip_keys else ''}" for trailer in sorted(trailers))
+        if key is not None and (trailers := self.stand_in_keys(key, section_kind(section))):
+            clips = self.clips()
+            marked = (f"{trailer}{'c' if trailer in clips else ''}" for trailer in sorted(trailers))
             signature += ":ph" + hashlib.sha256(",".join(marked).encode()).hexdigest()[:12]
         return signature
 
@@ -1062,9 +1083,10 @@ class PlexClient(ClipReads):
         if cache_key in self._top_rated_cache:
             return self._top_rated_cache[cache_key]
         out: list[tuple[int, object]] = []
+        clips = self.clips()
         for item in section.search(sort="audienceRating:desc", limit=limit * 2):
             tmdb_id = _tmdb_guid(item)
-            if tmdb_id is None or item.ratingKey in self.clip_keys:
+            if tmdb_id is None or item.ratingKey in clips:
                 continue
             out.append((tmdb_id, item))
             if len(out) == limit:
@@ -1175,9 +1197,10 @@ class PlexClient(ClipReads):
         if not query:
             return []
         found: dict[tuple[int, MediaType], LibraryTitle] = {}
+        clips = self.clips()
         for section in self.sections():
             hits = section.search(title=query, maxresults=max(limit, _TITLE_SEARCH_PAGE))
-            for title in _library_titles([hit for hit in hits if hit.ratingKey not in self.clip_keys], section):
+            for title in _library_titles([hit for hit in hits if hit.ratingKey not in clips], section):
                 found.setdefault((title.tmdb_id, title.media_type), title)
         wanted = query.casefold()
 
@@ -2463,6 +2486,7 @@ class PlexClient(ClipReads):
         items: dict[int, ItemState] = {}
         unreadable: list[str] = []
         rejected = _FutureStamps()
+        clips = self.clips()
         for section_key, media_type in sections:
             plex_type = 1 if media_type is MediaType.MOVIE else 4
             kind = "movie" if media_type is MediaType.MOVIE else "episode"
@@ -2475,7 +2499,7 @@ class PlexClient(ClipReads):
                         unreadable.append(str(section_key))
                     for el in rows:
                         parsed = self._leaf_state(el, kind, rejected)
-                        if parsed is None or not self.clip_keys.isdisjoint((parsed.rating_key, parsed.show_rating_key)):
+                        if parsed is None or not clips.isdisjoint((parsed.rating_key, parsed.show_rating_key)):
                             continue  # playing a clip is not watching its title
                         # The two reads overlap on a title that is both watched and in progress. Merge
                         # rather than overwrite: whichever read came second would otherwise erase the

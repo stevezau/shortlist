@@ -589,7 +589,11 @@ describe("describeChange — the variants inside a scope", () => {
     ["trailers.turn_off", {}, "Row in Plex", "", "Turned off"],
     ["trailers.folder", { added: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder added: `/m/films`"],
     ["trailers.folder", { removed: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder removed: `/m/films`"],
-    ["trailers.release", { title: "Heat", dry_run: false }, "Heat", "Clip", "The real title has arrived, so the clip’s details were cleared from it"],
+    ["trailers.release", { title: "Heat", dry_run: false }, "Heat", "Clip", "The title in the clip’s place got its own dates back"],
+    ["trailers.folder", { added: "/m/films", library: "Movies", dry_run: true }, "Movies", "Library", "Clips folder would be added: `/m/films`"],
+    ["trailers.folder", { removed: "/m/films", library: "Movies", verified: false }, "Movies", "Library", "Tried to remove the clips folder `/m/films`, but Plex didn’t confirm it"],
+    ["trailers.release", { title: "Heat", verified: false }, "Heat", "Clip", "Tried to remove the clip’s dates from the title in its place, but Plex didn’t confirm it"],
+    ["trailers.add", { title: "Heat", verified: false }, "Heat", "Clip", "Tried to set the clip’s dates and label, but Plex didn’t confirm it"],
   ])("describes %s %j", (scope, message, who, what, change) => {
     expect(describeChange(event(scope, message))).toEqual({ who, what, change });
   });

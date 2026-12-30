@@ -84,6 +84,7 @@ def _watched_in_play_log(state: State, accounts: set[int]) -> tuple[int | None, 
         if plex is None:
             return None, None
         events = plex.play_history(since=datetime.now(UTC) - timedelta(days=POPULAR_DAYS))
+        clips = plex.clips()
         owner = None
         if any(event.plex_account_id == LOCAL_OWNER_ACCOUNT_ID for event in events):
             with state.sessions() as session:
@@ -94,7 +95,7 @@ def _watched_in_play_log(state: State, accounts: set[int]) -> tuple[int | None, 
     watchers: dict[int, set[int]] = defaultdict(set)
     for event in events:
         account = canonical_account_id(event.plex_account_id, owner)
-        a_clip = not plex.clip_keys.isdisjoint((event.rating_key, event.show_rating_key))
+        a_clip = not clips.isdisjoint((event.rating_key, event.show_rating_key))
         if account in accounts and not a_clip:
             watchers[event.show_rating_key or event.rating_key].add(account)
     return (

@@ -25,5 +25,6 @@ def plex_client(signature: str | None = "4:100", trailers: frozenset[int] = froz
     plex = MagicMock()
     plex.section_signature.return_value = signature
     plex.placeholder_keys.return_value = trailers
+    plex.stand_in_keys.return_value = trailers or frozenset()
     plex.library_moved.return_value = False
     return plex

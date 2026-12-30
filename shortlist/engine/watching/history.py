@@ -187,7 +187,7 @@ class ShareTokenWatchSource:
         the cache may still delete what a complete read leaves out — which is how a trailer play already
         cached goes away.
         """
-        trailers = self._plex.placeholder_keys(section.key, media_type)
+        trailers = self._plex.stand_in_keys(section.key, media_type)
         if not trailers:
             return read
         kept = [w for w in read.items if w.rating_key not in trailers]

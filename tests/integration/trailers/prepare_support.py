@@ -54,7 +54,7 @@ class App:
     def context(self, **kwargs):
         plex, plextv = clients(self.server, self.pms_url)
         with self.state.sessions() as session:
-            plex.clip_keys = trailer_state.clip_keys(session)
+            plex.clip_keys, plex.clips_waiting = trailer_state.clip_keys(session), trailer_state.clips_waiting(session)
         ctx = engine_ctx(
             self.server,
             plex,

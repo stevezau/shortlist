@@ -9,6 +9,7 @@ import pytest
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Collection, Event, Job
 from shortlist.server.services.trailers import files, folder, setup
+from shortlist.server.services.trailers.folder import SharedFolder
 from tests.fakes.fake_plex import FakeMovie
 from tests.integration.trailers.prepare_support import CLIPS, FILM, FILMS, SHOW, TV, trailer_rows
 
@@ -102,6 +103,19 @@ def test_a_film_library_overseerr_does_not_scan_can_be_used(server_app, monkeypa
     server_app.turn_on()
 
     assert server_app.saved()["on"] is True
+
+
+def test_what_stands_in_the_way_is_worked_out_for_the_libraries_picked(server_app, monkeypatch):
+    app = server_app
+    _seerr_scans_films(app, monkeypatch)
+    app.server.add_section(7, "movie", "Kids").locations = ["/plexmedia/Kids"]
+
+    suggested = setup.look(app.state, app.context())
+    picked = setup.look(app.state, app.context(), chosen={MediaType.MOVIE: "7"})
+
+    assert suggested.chosen == {MediaType.MOVIE: str(FILMS), MediaType.SHOW: str(TV)}
+    assert "Overseerr scans Movies" in suggested.needs[0]
+    assert (picked.chosen, picked.needs) == ({MediaType.MOVIE: "7"}, [])
 
 
 def test_with_no_library_chosen_nothing_is_turned_on(server_app):
@@ -203,14 +217,15 @@ def test_the_clips_folder_is_not_taken_out_while_plex_cannot_open_one_of_the_lib
     assert app.saved()["folder"]
 
 
-def test_a_change_plex_does_not_take_is_put_back_and_said(app):
+def test_a_change_plex_does_not_take_is_said(app):
     app.server.sections[FILMS].refuses_folders = True
 
     result = app.prepare()
 
     assert "Plex didn't take the change" in result["detail"]
     sent = [query["location"] for _, _, path, query in app.server.writes if path == f"/library/sections/{FILMS}"]
-    assert sent == [f"{CLIPS}/films", "/plexmedia/Movies"]
+    assert sent == [f"{CLIPS}/films"]  # no folder was lost, so there is nothing to put back
+    assert app.folders(FILMS) == ["/plexmedia/Movies"]
 
 
 def test_a_library_that_holds_nothing_is_scanned_whole(server_app):
@@ -223,6 +238,16 @@ def test_a_library_that_holds_nothing_is_scanned_whole(server_app):
     assert app.server.scans.count((FILMS, "")) == 1
     assert (TV, "") not in app.server.scans
     assert app.records()[FILM].state == "ready"
+
+
+def test_a_library_with_titles_is_never_scanned_whole_however_slow_plex_is(server_app):
+    app = server_app
+    app.turn_on()
+    app.server.sections[FILMS].match_delay = 10**6
+
+    app.prepare()
+
+    assert (FILMS, "") not in app.server.scans
 
 
 def test_choosing_another_library_moves_the_clips_into_it(app):
@@ -242,6 +267,56 @@ def test_choosing_another_library_moves_the_clips_into_it(app):
     assert record.rating_key in app.server.sections[7].items
     assert len(app.clips()) == 2
     assert [item.title for item in app.server.sections[FILMS].items.values() if item.file] == []
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_changing_the_libraries_leaves_a_row_the_owner_switched_off_or_deleted_alone(app, deleted):
+    with app.state.sessions() as session:
+        for row in trailer_rows(session):
+            row.enabled = False
+            if deleted:
+                session.delete(row)
+        session.commit()
+
+    app.turn_on({MediaType.MOVIE: str(FILMS)})
+
+    assert app.saved()["libraries"] == {"movie": str(FILMS)}
+    with app.state.sessions() as session:
+        assert [row.enabled for row in trailer_rows(session)] == ([] if deleted else [False])
+
+
+def test_turning_on_again_uses_the_folder_whose_clips_are_still_going(app, monkeypatch, tmp_path):
+    app.prepare()
+    app.turn_off()
+    other = tmp_path / "other"
+    for name in ("Movies", "TV"):
+        (other / name).mkdir(parents=True)
+    shared = setup.find(app.context().plex, ["/plexmedia"])
+    monkeypatch.setattr(setup, "find", lambda *_args, **_kwargs: [SharedFolder(str(other), "/plexmedia"), *shared])
+
+    app.turn_on()
+
+    assert app.saved()["folder"]["local"] == str(app.media / folder.NAME)
+
+
+def test_turning_on_waits_until_the_clips_in_another_folder_are_gone(app, monkeypatch, tmp_path):
+    app.prepare()
+    app.turn_off()
+    monkeypatch.setattr(setup, "find", lambda *_args, **_kwargs: [SharedFolder(str(tmp_path / "other"), "/other")])
+    monkeypatch.setattr(setup, "prove", lambda *_: "")
+
+    with pytest.raises(setup.NotReady, match="still being removed"):
+        app.turn_on()
+
+    assert app.saved()["on"] is False
+    assert app.saved()["folder"]["local"] == str(app.media / folder.NAME)
+    assert not (tmp_path / "other").exists()
+
+    app.prepare()
+    (tmp_path / "other").mkdir()
+    app.turn_on()
+
+    assert app.saved()["folder"]["local"] == str(tmp_path / "other" / folder.NAME)
 
 
 def test_leaving_tv_out_takes_its_clips_and_its_titles_away(app):

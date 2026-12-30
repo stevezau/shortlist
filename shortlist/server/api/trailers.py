@@ -19,6 +19,7 @@ from shortlist.server.services.audit import actor_of
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.trailers import card, setup
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/trailers", tags=["trailers"], dependencies=[Depends(require_owner)])
 
@@ -41,6 +42,7 @@ class TrailerStatusOut(PassthroughModel):
     missing_on_file: bool = Field(description="Rows have found missing titles, which clips are made from.")
     no_access: int = Field(description="People who can open none of the libraries, at the last preparation.")
     safe_mode: bool
+    paused: bool = Field(description="Shortlist is paused, so no clip is added or removed until it is resumed.")
     preparing: bool = Field(description="A preparation is waiting or running.")
     last: TrailerLastOut | None
 
@@ -89,6 +91,7 @@ def _status(session) -> dict:
         "missing_on_file": session.query(MissingPick.user_id).first() is not None,
         "no_access": int(saved.get("no_access") or 0),
         "safe_mode": force_dry_run(),
+        "paused": bool(SettingsStore(session).get("paused_all")),
         "preparing": preparing.first() is not None,
         "last": saved.get("last"),
     }
@@ -98,13 +101,20 @@ def _status(session) -> dict:
 async def look_for_trailer_setup(
     request: Request,
     folder: str = Query(default="", max_length=500, description="The shared folder as Shortlist sees it, if typed."),
+    films: str | None = Query(
+        default=None, max_length=64, description="The film library to check. Blank leaves films out."
+    ),
+    shows: str | None = Query(default=None, max_length=64, description="The TV library to check. Blank leaves TV out."),
 ) -> dict:
-    """Find the libraries and a folder Plex and Shortlist can both open. Writes nothing."""
+    """Find a folder Plex and Shortlist can both open, for these libraries or the suggested ones. Writes nothing."""
     state = request.app.state
+    given = {MediaType.MOVIE: films, MediaType.SHOW: shows}
+    # With neither, the ones in use or suggested.
+    chosen = None if films is None and shows is None else {media: key for media, key in given.items() if key}
 
     def read() -> dict:
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-        found = setup.look(state, ctx, given=folder)
+        found = setup.look(state, ctx, chosen=chosen, given=folder)
         listed = {media: [{"key": k, "title": t} for k, t in found.libraries[media]] for media in MediaType}
         return {
             "films": listed[MediaType.MOVIE],

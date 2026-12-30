@@ -1198,7 +1198,9 @@ class TestGroupLabels:
 
 
 def _video(tmdb_id: int, title: str) -> SimpleNamespace:
-    return SimpleNamespace(type="movie", title=title, year=2020, guids=[SimpleNamespace(id=f"tmdb://{tmdb_id}")])
+    return SimpleNamespace(
+        type="movie", title=title, year=2020, ratingKey=tmdb_id, guids=[SimpleNamespace(id=f"tmdb://{tmdb_id}")]
+    )
 
 
 def _library(key: str, kind: str, found: list) -> MagicMock:

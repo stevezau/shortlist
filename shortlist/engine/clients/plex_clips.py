@@ -39,6 +39,21 @@ _PAGE = 200
 class LibraryFoldersError(RuntimeError):
     """A library's folders could not be changed safely. The message is for the owner."""
 
+    def __init__(self, message: str, *, sent: bool = False) -> None:
+        super().__init__(message)
+        self.sent = sent  # whether Plex was asked for a change first
+
+
+@dataclass(frozen=True)
+class ClipsWaiting:
+    """Clips of one folder that were on their way into a library when they were last looked at, so nobody has written
+    down which items they are."""
+
+    section_key: str
+    media_type: MediaType
+    folder: str  # as the Plex server sees it, with forward slashes
+    since: datetime
+
 
 @dataclass(frozen=True)
 class LibraryFile:
@@ -65,7 +80,8 @@ class ClipItem:
     """The item a clip is in, or was, as one account sees it."""
 
     rating_key: int
-    files: tuple[str, ...]  # a film's; a show's are on its episodes
+    section_key: str
+    files: tuple[str, ...]  # a film's, with forward slashes; a show's are on its episodes
     episodes: int  # 0 for a film
     plays: int
     last_played: int
@@ -86,6 +102,10 @@ def folder_below(path: str, *names: str) -> str:
     return slash.join([path.rstrip(slash), *names])
 
 
+def _files(element: ET.Element) -> tuple[str, ...]:
+    return tuple((part.get("file") or "").replace("\\", "/") for part in element.iter("Part"))
+
+
 def _tmdb_id(element: ET.Element) -> int | None:
     ids = (parse_tmdb_guid(guid.get("id", "")) for guid in element.findall("Guid"))
     return next((found for found in ids if found is not None), None)
@@ -98,6 +118,13 @@ class ClipReads:
     _http: requests.Session
     _token: str
     _timeout: int
+
+    #: The items Shortlist's own stand-in clips were matched to, and the clips it has yet to find the items of
+    #: (`server.services.trailers`). Set by whoever builds the client, before its first read. The real title can since
+    #: have joined one of the items, so ask `own_clips` whether it still is a clip.
+    clip_keys: frozenset[int] = frozenset()
+    clips_waiting: tuple[ClipsWaiting, ...] = ()
+    _seasons_seen: dict[int, set[str]]
 
     def _read_clips(self, path: str, params: dict | None = None, *, page: tuple[int, int] | None = None) -> ET.Element:
         headers = {"X-Plex-Token": self._token}
@@ -144,7 +171,7 @@ class ClipReads:
         before = self._library_to_edit(section_key)
         if folder in before.folders:
             return False
-        self._set_folders(before, [*before.folders, folder])
+        self._set_folders(before, before.folders, [folder])
         return True
 
     def remove_library_folder(self, section_key: str | int, folder: str) -> bool:
@@ -158,21 +185,21 @@ class ClipReads:
         """
         if (found := self.library_folders(section_key)) is None or folder not in found.folders:
             return False
-        before = self._library_to_edit(section_key)
+        before = self._library_to_edit(section_key, leaving=folder)
         rest = [kept for kept in before.folders if kept != folder]
         if not rest:
-            raise LibraryFoldersError("It is the library's only folder, so it was left there.")
-        self._set_folders(before, rest)
+            raise LibraryFoldersError("The clips folder is this library's only folder, so it was left there.")
+        self._set_folders(before, rest, [])
         return True
 
-    def _library_to_edit(self, section_key: str | int) -> LibraryFolders:
+    def _library_to_edit(self, section_key: str | int, *, leaving: str = "") -> LibraryFolders:
         """Plex takes the whole list of folders on every edit, and empties what it is not given. So the list is only
-        written back while Plex can open each folder in it."""
+        written back while Plex can open each folder that stays in it."""
         library = self.library_folders(section_key)
         if library is None or not library.folders or not library.agent:
             raise LibraryFoldersError("Plex no longer has that library.")
         for folder in library.folders:
-            if not self._sees(folder):
+            if folder != leaving and not self._sees(folder):
                 raise LibraryFoldersError(f"Plex can't open {folder} right now, so the library was left as it is.")
         return library
 
@@ -182,14 +209,26 @@ class ClipReads:
         # A hidden folder, a share or the top of a drive is never listed, but what is in it is.
         return bool(self.subfolders(folder))
 
-    def _set_folders(self, before: LibraryFolders, folders: list[str]) -> None:
-        path = f"/library/sections/{before.key}"
-        self._write_clips(path, [("agent", before.agent), *(("location", folder) for folder in folders)])
+    def _set_folders(self, before: LibraryFolders, kept: Sequence[str], new: Sequence[str]) -> None:
+        """Give a library the folders ``kept`` and ``new``. One the owner adds meanwhile is never dropped."""
+
+        def put(folders: Iterable[str]) -> None:
+            fields = [("agent", before.agent), *(("location", folder) for folder in folders)]
+            self._write_clips(f"/library/sections/{before.key}", fields)
+
+        # Looking into each folder takes a while on a sleeping disk, and Plex would lose one added in that time.
+        now = self.library_folders(before.key)
+        if now is None or now.folders != before.folders:
+            raise LibraryFoldersError("The library's folders were being changed in Plex, so it was left as it is.")
+        put([*kept, *new])
         after = self.library_folders(before.key)
-        if after is not None and set(after.folders) == set(folders):
-            return
-        self._write_clips(path, [("agent", before.agent), *(("location", folder) for folder in before.folders)])
-        raise LibraryFoldersError("Plex didn't take the change to the library's folders, so it was put back.")
+        found = after.folders if after is not None else ()
+        lost = [folder for folder in kept if folder not in found]
+        if lost:
+            put([*found, *lost])
+            raise LibraryFoldersError("Plex dropped a folder of the library, so it was put back.", sent=True)
+        if set(found) & (set(before.folders) - set(kept)) or not set(new) <= set(found):
+            raise LibraryFoldersError("Plex didn't take the change to the library's folders.", sent=True)
 
     def empties_trash(self) -> bool:
         """Whether Plex takes a deleted file's title out of the library after a scan. Without it the title stays."""
@@ -244,9 +283,9 @@ class ClipReads:
                 owners[key] = (ids.get(show), ((2, show), (3, season), (4, key)))
                 rows.append((key, show, element))
         return [
-            LibraryFile((part.get("file") or "").replace("\\", "/"), owners[key][0], owner, owners[key][1])
+            LibraryFile(file, owners[key][0], owner, owners[key][1])
             for key, owner, element in rows
-            for part in element.iter("Part")
+            for file in _files(element)
         ]
 
     def _items(self, rating_keys: Sequence[int], *, guids: bool = False) -> Iterable[ET.Element]:
@@ -268,7 +307,8 @@ class ClipReads:
             key = int(element.get("ratingKey", 0))
             found[key] = ClipItem(
                 rating_key=key,
-                files=tuple(part.get("file") or "" for part in element.iter("Part")),
+                section_key=element.get("librarySectionID", ""),
+                files=_files(element),
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
@@ -279,11 +319,41 @@ class ClipReads:
         """Whether the real film, or an episode of the real show, is in this item, beside our clip or without it."""
         if item.files:
             return any(_TRAILER_EDITION not in file for file in item.files)
-        if item.episodes > 1:
-            return True
+        return item.episodes > 1 or bool(self._season_numbers(item.rating_key) - {"0"})
+
+    def _season_numbers(self, show_key: int) -> set[str]:
         # The "All episodes" entry a real PMS lists beside the seasons has no index.
-        seasons = self._read_clips(f"/library/metadata/{item.rating_key}/children")
-        return any(season.get("index") not in (None, "0") for season in seasons)
+        seasons = self._read_clips(f"/library/metadata/{show_key}/children")
+        return {index for season in seasons if (index := season.get("index")) is not None}
+
+    def _seasons_once(self, show_key: int) -> set[str]:
+        """`_season_numbers`, read once per client: each library read and every clip asks for the same shows."""
+        if show_key not in self._seasons_seen:
+            self._seasons_seen[show_key] = self._season_numbers(show_key)
+        return self._seasons_seen[show_key]
+
+    def clip_files(self, item: ClipItem) -> tuple[str, ...]:
+        """Every file of a film, or of a show's episodes, with forward slashes. Agregarr's trailer of the same title
+        shares an item with our clip."""
+        return item.files or _files(self._read_clips(f"/library/metadata/{item.rating_key}/allLeaves"))
+
+    def _find_own_clips(self) -> dict[int, str]:
+        """The items that hold a clip of ours and nothing real, each with its library's key.
+
+        Plex says, not the label: a clip has none until it has been held back.
+        """
+        keys = set(self.clip_keys)
+        for waiting in self.clips_waiting:
+            for found in self.files_added_since(waiting.section_key, waiting.media_type, waiting.since):
+                if found.file.startswith(f"{waiting.folder}/"):
+                    keys.add(found.rating_key)
+
+        def is_a_clip(item: ClipItem) -> bool:
+            if item.files:
+                return not self.holds_real_title(item)
+            return item.episodes <= 1 and not self._seasons_once(item.rating_key) - {"0"}
+
+        return {key: item.section_key for key, item in self.clip_items(sorted(keys)).items() if is_a_clip(item)}
 
     def hold_back(self, section_key: str | int, item: LibraryFile, title: str, year: int | None) -> None:
         """Label a clip's item and keep it off the shelves: old dates, no ratings, and last in the alphabet.
@@ -312,12 +382,17 @@ class ClipReads:
             fields = dates | owner_only if rating_key == item.rating_key else dates
             self._edit_clip(section_key, plex_type, rating_key, fields)
 
-    def release_item(self, section_key: str | int, media_type: MediaType, rating_key: int) -> None:
-        """Undo `hold_back` on an item that now holds the real title, and have Plex fill the fields in again. It counts
-        as added now."""
-        locks = ("originallyAvailableAt", "year", "rating", "audienceRating", "titleSort", "label", "addedAt")
-        fields = {f"{name}.locked": 0 for name in locks}
-        fields |= {"label[].tag.tag-": PLACEHOLDER_LABEL, "addedAt.value": int(time.time())}
+    def release_item(
+        self, section_key: str | int, media_type: MediaType, rating_key: int, *, still_a_trailer: bool = False
+    ) -> None:
+        """Undo `hold_back` on an item our clip has left, and have Plex fill the fields in again. It is then new.
+
+        ``still_a_trailer`` keeps the label, for an item that holds another tool's trailer and not the real title.
+        """
+        locks = ("originallyAvailableAt", "year", "rating", "audienceRating", "titleSort", "addedAt")
+        fields = {f"{name}.locked": 0 for name in locks} | {"addedAt.value": int(time.time())}
+        if not still_a_trailer:
+            fields |= {"label.locked": 0, "label[].tag.tag-": PLACEHOLDER_LABEL}
         self._edit_clip(section_key, 1 if media_type is MediaType.MOVIE else 2, rating_key, fields)
         self._write_clips(f"/library/metadata/{rating_key}/refresh", {})
 

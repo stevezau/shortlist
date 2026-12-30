@@ -26,7 +26,17 @@ class TestOnServer:
         plex.section_signature.side_effect = lambda section: f"sig-{section.key}"
         plex.build_library_index.side_effect = lambda section, genre_counts=None: dict(library.get(section.key, {}))
         plex.placeholder_keys.side_effect = lambda key, _media: (trailers or {}).get(key, frozenset())
+        # The client's own rule: a library's trailers, and our clips in it (none here).
+        plex.stand_in_keys.side_effect = lambda key, media: plex.placeholder_keys(key, media) or frozenset()
         return plex
+
+    def test_one_of_our_clips_is_listed_like_a_placeholder(self, seeded_sessions):
+        plex = self._plex({"1": {10: 100, 11: 101}})
+        plex.stand_in_keys.side_effect = lambda _key, _media: frozenset({101})
+
+        found = on_server_module.on_server(plex, seeded_sessions, SECTIONS, MediaType.MOVIE)
+
+        assert found == OnServer(titles=frozenset({10}), placeholders=frozenset({101}))
 
     def test_an_unreadable_placeholder_list_is_could_not_tell(self, seeded_sessions):
         plex = self._plex({"1": {10: 100}})
@@ -60,7 +70,7 @@ class TestOnServer:
         found = on_server_module.on_server(plex, seeded_sessions, [SECTIONS[0]], MediaType.MOVIE)
 
         assert found is not None and found.titles == {10}
-        plex.placeholder_keys.assert_called_once_with("1", MediaType.MOVIE)
+        assert {call.args for call in plex.placeholder_keys.call_args_list} == {("1", MediaType.MOVIE)}
         plex.build_library_index.assert_called_once()
         assert plex.build_library_index.call_args.args[0] is SECTIONS[0]
 

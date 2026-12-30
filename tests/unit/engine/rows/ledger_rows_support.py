@@ -22,7 +22,7 @@ def ledger_policy(section_index, *, watched_movies=(), watched_shows=None, visib
     policy = MagicMock()
     policy.user = ledger_person(1)
     policy.ctx.section_index = section_index
-    policy.ctx.plex.placeholder_keys.return_value = trailers
+    policy.ctx.plex.stand_in_keys.return_value = trailers
     policy.ctx.plex.fetch_items.side_effect = lambda keys: (
         [MagicMock(ratingKey=k, title=f"t{k}", year=2020) for k in keys],
         [],

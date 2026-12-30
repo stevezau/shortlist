@@ -293,8 +293,8 @@ throwaway PMS 1.43.6; shapes in `tests/fixtures/pms_clip_*.xml.txt`, `pms_browse
 
 - A hidden folder added as a library's own extra folder is scanned. A hidden folder is skipped when Plex scans the
   folder around it, so `.shortlist-clips` can sit beside or inside a library (2026-12-31).
-- Editing a library replaces its whole folder list, so the list is written back only while Plex can open every folder
-  in it, read back, and put back if Plex didn't take it.
+- Editing a library replaces its whole folder list, so it is written only while Plex can open every folder that stays,
+  read again just before (the owner can add one meanwhile), and a folder Plex then lacks is put back.
 - `GET /library/sections/{key}/refresh?path=…` is ignored while the library holds no titles. A whole refresh works.
 - A real file merges into the clip's item within about 1 s, and the clip's part goes 0.4 s after the file is deleted.
   `release_item` then unlocks title sort, `originallyAvailableAt`, `addedAt` and ratings and refreshes metadata,
@@ -304,7 +304,10 @@ throwaway PMS 1.43.6; shapes in `tests/fixtures/pms_clip_*.xml.txt`, `pms_browse
   the marker file. Never through a link, never recursively, never a file over 5 MB.
 - An item is edited only when it matched the title its clip was written for and holds no real file
   (`PlexClient.holds_real_title`).
-- A clip is told apart by rating key (`PlexClient.clip_keys`), and Plex keeps a deleted file's title without
-  **Empty trash automatically**, so the row can't be turned on without it.
+- A clip is told apart by its item's rating key and files, never by the label alone, which it lacks until it has been
+  held back (`PlexClient.clips`, `stand_in_keys`). A clip Plex matched since the last look is found by its folder.
+- Agregarr's trailer of the same title joins our clip's item in the same library, films and shows alike. When our file
+  goes the item stays with theirs, so it gets its fields back and keeps the label (2026-12-31).
+- Plex keeps a deleted file's title without **Empty trash automatically**, so the row can't be turned on without it.
 - Overseerr marks a film in any library it scans as available, so the row can't use a film library it scans.
 - Not measured: a real Plex Pass server, and a row of clips on someone's Home screen.

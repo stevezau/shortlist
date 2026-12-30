@@ -168,7 +168,10 @@ function NoFolder({
     <div className="space-y-3 text-sm">
       {look.to_share ? (
         <>
-          <p>Shortlist and Plex need one folder they can both open. Add this line to Shortlist’s Docker setup and restart it:</p>
+          <p>
+            Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it. Add this line to
+            Shortlist’s Docker setup and restart it:
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 break-all rounded-md border bg-elevated px-2 py-1 font-mono">{line}</code>
             <CopyButton text={line} />
@@ -178,7 +181,7 @@ function NoFolder({
           </p>
         </>
       ) : (
-        <p>Shortlist and Plex need one folder they can both open.</p>
+        <p>Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it.</p>
       )}
       {given && !checking && (
         <p role="status" className="text-warning [overflow-wrap:anywhere]">
@@ -207,7 +210,7 @@ function TurnOn({ active }: { active: boolean }) {
   const [given, setGiven] = useState("");
   const [picked, setPicked] = useState<Choice | null>(null);
   const [changing, setChanging] = useState(false);
-  const look = useTrailerLook(given, active);
+  const look = useTrailerLook(given, picked, active);
   const turnOn = useTurnTrailersOn();
 
   if (!look.data) {
@@ -243,7 +246,10 @@ function TurnOn({ active }: { active: boolean }) {
       <Warnings needs={found.needs} />
       {found.folder && (
         <div className="flex flex-wrap gap-2">
-          <Button onClick={submit} disabled={found.needs.length > 0 || names.length === 0 || turnOn.isPending}>
+          <Button
+            onClick={submit}
+            disabled={look.isPlaceholderData || found.needs.length > 0 || names.length === 0 || turnOn.isPending}
+          >
             {turnOn.isPending ? "Turning on…" : "Turn on"}
           </Button>
           {found.needs.length > 0 && (
@@ -293,14 +299,13 @@ function ClipCount({ status }: { status: TrailerStatus }) {
 function OnLibraries({ status, active }: { status: TrailerStatus; active: boolean }) {
   const [changing, setChanging] = useState(false);
   const [picked, setPicked] = useState<Choice | null>(null);
-  const look = useTrailerLook("", active && changing);
+  const current = useTrailerLook("", null, active && changing);
+  const look = useTrailerLook("", picked, active && changing);
   const turnOn = useTurnTrailersOn();
-  const choice = picked ?? (look.data ? suggested(look.data) : null);
+  const inUse = current.data ? suggested(current.data) : null;
+  const choice = picked ?? inUse;
   const changed =
-    changing &&
-    picked !== null &&
-    look.data !== undefined &&
-    (picked.films !== suggested(look.data).films || picked.shows !== suggested(look.data).shows);
+    changing && picked !== null && inUse !== null && (picked.films !== inUse.films || picked.shows !== inUse.shows);
   useReportUnsaved(changed);
   const close = () => {
     setChanging(false);
@@ -324,7 +329,13 @@ function OnLibraries({ status, active }: { status: TrailerStatus; active: boolea
           <Warnings needs={look.data.needs} />
           <Button
             onClick={submit}
-            disabled={!changed || look.data.needs.length > 0 || (!choice.films && !choice.shows) || turnOn.isPending}
+            disabled={
+              !changed ||
+              look.isPlaceholderData ||
+              look.data.needs.length > 0 ||
+              (!choice.films && !choice.shows) ||
+              turnOn.isPending
+            }
           >
             Save
           </Button>
@@ -436,6 +447,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
               )}
               <Problems status={data} />
               {data.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no clip is added or removed.</p>}
+              {data.paused && <p className="text-sm text-warning">Shortlist is paused, so no clip is added or removed.</p>}
             </div>
             <SettingDisclosure title="Change what the clip says" value={reworded ? "Your words" : "Standard"}>
               <div className="space-y-4">
@@ -482,7 +494,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
               {data.removing && (
                 <>
                   <p role="status" className="text-sm">
-                    Removing the clips…
+                    {data.paused ? "Shortlist is paused, so the clips are removed after you resume it." : "Removing the clips…"}
                   </p>
                   <Problems status={data} />
                 </>

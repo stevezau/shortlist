@@ -160,7 +160,7 @@ class TestIngest:
         newest = NOW - timedelta(hours=1)
         plex = MagicMock()
         plex.sections.return_value = [MagicMock(key="1", type="movie"), MagicMock(key="2", type="show")]
-        plex.placeholder_keys.side_effect = lambda key, kind: {"1": frozenset({10}), "2": frozenset({31})}[key]
+        plex.stand_in_keys.side_effect = lambda key, kind: {"1": frozenset({10}), "2": frozenset({31})}[key]
         plex.play_history.return_value = [
             PlayEvent(99, 10, None, "movie", NOW - timedelta(hours=3), "h1"),  # a trailer film
             PlayEvent(99, 30, 31, "episode", NOW - timedelta(hours=2), "h2"),  # a trailer show's Season 0
@@ -177,7 +177,7 @@ class TestIngest:
                 (20, "history"),
                 (30, "trailer"),
             ]
-        assert [c.args[1] for c in plex.placeholder_keys.call_args_list] == [MediaType.MOVIE, MediaType.SHOW]
+        assert [c.args[1] for c in plex.stand_in_keys.call_args_list] == [MediaType.MOVIE, MediaType.SHOW]
         store.set.assert_called_once_with(CURSOR_KEY, newest.isoformat())
 
     def test_a_trailer_play_is_not_read_again_as_a_play_of_the_title_that_replaced_it(self, world):
@@ -188,7 +188,7 @@ class TestIngest:
         plex.play_history.return_value = [PlayEvent(99, 510, None, "movie", NOW, "h1")]
         with world() as s:
             for trailers in (frozenset({510}), frozenset()):
-                plex.placeholder_keys.return_value = trailers
+                plex.stand_in_keys.return_value = trailers
                 assert ingest_play_history(s, plex, store) == 0
                 s.commit()
 
@@ -207,12 +207,12 @@ class TestIngest:
             assert ingest_play_history(s, plex, store) == 0
             assert s.query(WatchEvent).count() == 0
 
-    def test_an_unreadable_trailer_list_records_every_play(self, sessions):
+    def test_with_no_trailer_known_every_play_is_recorded(self, sessions):
         store = MagicMock()
         store.get.return_value = None
         plex = MagicMock()
         plex.sections.return_value = [MagicMock(key="1", type="movie")]
-        plex.placeholder_keys.return_value = None
+        plex.stand_in_keys.return_value = frozenset()
         plex.play_history.return_value = [PlayEvent(99, 10, None, "movie", NOW, "h1")]
 
         with sessions() as s:

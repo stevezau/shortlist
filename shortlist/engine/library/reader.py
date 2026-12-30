@@ -204,7 +204,7 @@ def refresh_section(
             since = table.revision()
         items = section.all() if listing is None else listing
         media = section_kind(section)
-        skip = plex.placeholder_keys(str(section.key), media) or frozenset()
+        skip = plex.stand_in_keys(str(section.key), media)
         rows = title_rows(items, str(section.key), media, skip=skip)
         count = table.replace_section(str(section.key), f"{signature or ''}|{_UNSETTLED}", rows)
         # Plex first: it can take long enough for a live update to be written. 0 is a new file, with nothing to replace.
@@ -246,10 +246,9 @@ def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySectio
         return 0
     media = section_kind(section)
     items = plex.library_items(section, sorted(keys))
-    skip = plex.placeholder_keys(section_key, media)
-    rows = title_rows(items, section_key, media, skip=skip or frozenset())
+    rows = title_rows(items, section_key, media, skip=plex.stand_in_keys(section_key, media))
     changed = table.update_titles(section_key, rows, keys - {row.rating_key for row in rows})
-    if skip is None:
+    if plex.placeholder_keys(section_key, media) is None:
         contents = (table.signature(section_key) or "").partition("|")[0]
         table.set_signature(section_key, f"{contents}|{_UNSETTLED}")
     return changed

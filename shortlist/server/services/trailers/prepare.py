@@ -9,6 +9,8 @@ A clip is recorded in ``trailer_files`` before it is written, so a crash leaves 
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -18,7 +20,9 @@ from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_clips import LibraryFile, LibraryFoldersError
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
+from shortlist.engine.library.reader import title_rows
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick, User, iso_utc
 from shortlist.server.db.scopes import BUILT_FOR
@@ -30,14 +34,18 @@ from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import choose, chosen
 from shortlist.server.services.trailers.removal import (
+    NEXT_SECOND_S,
     confirm_owned,
     in_place,
     leave_libraries,
     leave_old_places,
+    on_disk,
+    on_record,
     remove_all,
     remove_idle,
     remove_titles,
     settle,
+    take_away,
 )
 from shortlist.server.services.trailers.state import Key, Outcome, Setup
 from shortlist.server.settings_store import SettingsStore
@@ -53,11 +61,7 @@ _FULL_SCAN_AFTER_S = 15.0
 _COLLECT_FOR_S = 300.0
 #: How long a clip waits for a busy Plex before it is given up.
 _WAIT_FOR_PLEX = timedelta(hours=6)
-#: How far the clocks of Shortlist and Plex may be apart.
-_CLOCKS_APART = timedelta(hours=1)
-#: Plex skips a folder whose changed time, in whole seconds, is the one it saw last.
-_NEXT_SECOND_S = 1.1
-#: This many clips in a row that could not be written end that library's turn: the fault is the folder's.
+#: This many clips in a row that could not be written, or that Plex refused, end that library's turn.
 _GIVE_UP_AFTER = 3
 
 
@@ -146,13 +150,14 @@ def _owned(state: State, ctx: EngineContext) -> set[Key]:
 
 
 def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> None:
-    ready = _ready_libraries(state, ctx, setup, outcome)
     owned = _owned(state, ctx)
     # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
     played.sweep(state, ctx, owned)
+    # Before a new library gets the folder: the clips still in it would become titles there that nobody has on record.
     leave_old_places(state, ctx, setup, outcome)
     leave_libraries(state, ctx, setup, outcome, keep=dict(setup.libraries))
-    wanted = choose(state, ctx, ready, owned, outcome)
+    ready = _ready_libraries(state, ctx, setup, outcome)
+    wanted = choose(state, ctx, ready, owned | _others_trailers(ctx, ready), outcome)
     made = _make(state, ctx, setup, ready, wanted, outcome) if ready else None
     remove_idle(state, ctx, wanted, owned, outcome)
     if made:  # after the removals, so a clip on its way out is not written first
@@ -160,24 +165,44 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     settle(state, ctx, outcome)
 
 
+def _others_trailers(ctx: EngineContext, ready: dict[MediaType, str]) -> set[Key]:
+    """The titles another tool has put a trailer of in these libraries. A clip of ours would join its item."""
+    titles: set[Key] = set()
+    for section in ctx.plex.sections():
+        media, key = section_kind(section), str(section.key)
+        others = ctx.plex.stand_in_keys(key, media) - ctx.plex.clips() if ready.get(media) == key else frozenset()
+        if others:
+            rows = title_rows(ctx.plex.library_items(section, sorted(others)), key, media)
+            titles |= {(media.value, row.tmdb_id) for row in rows if row.tmdb_id}
+    return titles
+
+
 def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> dict[MediaType, str]:
     """The libraries clips can go into now, each with the clips folder added to it if it was not there."""
     ready = {}
     libraries = {str(section.key): section for section in ctx.plex.sections()}
+    stuck = set() if outcome.dry_run else {record.media for record in on_disk(state) if not in_place(record, setup)}
     for media, key in setup.libraries.items():
         section, folder = libraries.get(key), setup.plex_root(media)
+        if media.value in stuck:
+            continue  # an old clip could not be deleted, and the pass has said so
         if section is None:
             outcome.problems.append(f"{_plural(media)}: Plex no longer has the library. Choose another one")
             continue
         if problem := files.folder_problem(setup.root(media)):
             outcome.problems.append(f"{_plural(media)}: {problem.rstrip('.')}")
             continue
+        details = {"added": folder, "section": key, "library": section.title}
         try:
-            if folder not in section.locations and not outcome.dry_run and ctx.plex.add_library_folder(key, folder):
+            if folder in section.locations:
+                pass
+            elif outcome.dry_run:
                 with state.sessions() as session:
-                    details = {"added": folder, "section": key, "library": section.title}
-                    add_audit(session, "trailers.folder", "info", **details)
+                    add_audit(session, "trailers.folder", "info", **details, dry_run=True)
                     session.commit()
+            else:
+                add = functools.partial(ctx.plex.add_library_folder, key, folder)
+                on_record(state, "trailers.folder", add, **details)
         except LibraryFoldersError as e:
             outcome.problems.append(f"{section.title}: {str(e).rstrip('.')}")
             continue
@@ -186,33 +211,44 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
 
 
 def _record(state: State, outcome: Outcome, *, resumed: bool) -> None:
+    if outcome.dry_run:
+        _record_dry_run(state, outcome)
+        return
     with state.sessions() as session:
-        if outcome.dry_run:
-            for scope, titles in (
-                ("trailers.add", outcome.added),
-                ("trailers.remove", outcome.removed),
-                ("trailers.reword", outcome.reworded),
-            ):
-                for title in titles:
-                    add_audit(session, scope, "info", title=title, dry_run=True)
-        else:
-            before = (trailer_state.read(session).get("last") or {}).get("added", 0) if resumed else 0
-            last = {
-                "at": iso_utc(datetime.now(UTC)),
-                "added": before + len(outcome.added),
-                "removed": len(outcome.removed),
-                "problems": outcome.problems,
-            }
-            known = {} if resumed else {"no_access": outcome.no_access}
-            trailer_state.update_in_transaction(session, last=last, waiting=outcome.waiting, **known)
+        before = (trailer_state.read(session).get("last") or {}).get("added", 0) if resumed else 0
+        last = {
+            "at": iso_utc(datetime.now(UTC)),
+            "added": before + len(outcome.added),
+            "removed": len(outcome.removed),
+            "problems": outcome.problems,
+        }
+        known = {} if resumed else {"no_access": outcome.no_access}
+        trailer_state.update_in_transaction(session, last=last, waiting=outcome.waiting, **known)
+        session.commit()
+
+
+def _record_dry_run(state: State, outcome: Outcome) -> None:
+    with state.sessions() as session:
+        for scope, titles in (
+            ("trailers.add", outcome.added),
+            ("trailers.remove", outcome.removed),
+            ("trailers.reword", outcome.reworded),
+        ):
+            for title in titles:
+                add_audit(session, scope, "info", title=title, dry_run=True)
         session.commit()
 
 
 def run_remove(state: State, payload: dict) -> dict:
     """The ``trailers.remove`` job: take away the clips of ``payload["arrived"]``, once Plex confirms it has them."""
+    with state.sessions() as session:
+        if SettingsStore(session, state.secrets).get("paused_all"):
+            return {"detail": "Shortlist is paused, so no clip was removed", "quiet": True}
     arrived = {(str(media), int(tmdb_id)) for media, tmdb_id in payload["arrived"]}
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
     outcome = remove_titles(state, ctx, confirm_owned(state, ctx, arrived))
+    if outcome.dry_run:
+        _record_dry_run(state, outcome)
     return {"detail": outcome.detail(), "quiet": not outcome.changed}
 
 
@@ -345,35 +381,46 @@ def _collect(
 ) -> None:
     """Have Plex look at the clips folder, and finish each clip as soon as Plex has matched it."""
     section_key, waiting = setup.libraries[media], dict(written)
-    since = min(clip.made_at for clip in waiting.values()) - _CLOCKS_APART
-    ctx.sleep(_NEXT_SECOND_S)
+    since = min(clip.made_at for clip in waiting.values()) - trailer_state.CLOCKS_APART
+    ctx.sleep(NEXT_SECOND_S)
     ctx.plex.scan_folder(section_key, setup.plex_root(media))
-    started = heard = ctx.clock()
+    refused, started = 0, ctx.clock()
+    heard = started
     listed: dict[str, LibraryFile] = {}
-    scanned_all = False
+    empty = any(str(section.key) == section_key and not section.totalSize for section in ctx.plex.sections())
     while waiting:
         listed = {found.file: found for found in ctx.plex.files_added_since(section_key, media, since)}
         # Plex lists a file a moment before it matches it.
         matched = [file for file in waiting if file in listed and listed[file].tmdb_id is not None]
         items = ctx.plex.clip_items([listed[file].rating_key for file in matched])
+        _note_items(state, {waiting[file].record_id: listed[file].rating_key for file in matched})
         for file in matched:
             clip, found = waiting.pop(file), listed[file]
-            why = ""
+            why, shared = "", ""
             if found.tmdb_id != clip.tmdb_id:
                 why = "Plex matched it to a different title"
             elif (item := items.get(found.rating_key)) is None or ctx.plex.holds_real_title(item):
-                why = "Plex already has the title"
+                why = shared = "Plex already has the title"
+            elif any(other != file for other in ctx.plex.clip_files(item)):
+                why = shared = "Plex already has a trailer in its place"
+            if shared:
+                _note_items(state, {clip.record_id: None})  # the item is not ours, and stays when the clip goes
             if why:
                 _give_up(state, setup, media, clip, why, "failed", outcome)
+            elif refused < _GIVE_UP_AFTER and _finish(state, ctx, section_key, found, clip, outcome):
+                refused = 0
             else:
-                _finish(state, ctx, section_key, found, clip, outcome)
+                refused += 1
+                with state.sessions() as session:
+                    record = session.get(TrailerFile, clip.record_id)
+                take_away(state, ctx, record, outcome)
         now = ctx.clock()
         heard = now if matched else heard
         if not waiting or now - started >= _COLLECT_FOR_S or now - heard >= _MATCH_WAIT_S:
             break
-        if not scanned_all and not listed and now - started >= _FULL_SCAN_AFTER_S:
+        if empty and not listed and now - started >= _FULL_SCAN_AFTER_S:
             ctx.plex.scan_library(section_key)
-            scanned_all = True
+            empty = False
         ctx.sleep(_MATCH_POLL_S)
     if not waiting:
         return
@@ -387,21 +434,31 @@ def _collect(
         _give_up(state, setup, media, clip, why, "later", outcome)
 
 
+def _note_items(state: State, items: Mapping[int, int | None]) -> None:
+    """Store which item each clip is, by record id, before any is edited: one nobody has on record reads as a title the
+    server holds."""
+    with state.sessions() as session:
+        for record_id, rating_key in items.items():
+            session.get(TrailerFile, record_id).rating_key = rating_key
+        session.commit()
+
+
 def _finish(
     state: State, ctx: EngineContext, section_key: str, found: LibraryFile, clip: _Written, outcome: Outcome
-) -> None:
-    """Keep a matched clip off the shelves. Its key is stored first: an item with our label and no record would be
-    read as another tool's."""
-    with state.sessions() as session:
-        session.get(TrailerFile, clip.record_id).rating_key = found.rating_key
-        session.commit()
-    ctx.plex.hold_back(section_key, found, clip.title, clip.year)
+) -> bool:
+    """Keep a matched clip off the shelves. Returns whether Plex took it."""
+    details = {"title": clip.title, "tmdb_id": clip.tmdb_id, "section": section_key}
+    try:
+        hold_back = functools.partial(ctx.plex.hold_back, section_key, found, clip.title, clip.year)
+        on_record(state, "trailers.add", hold_back, **details)
+    except Exception as e:
+        outcome.could_not(clip.title, describe_error(e), clip=clip.record_id)
+        return False
     with state.sessions() as session:
         session.get(TrailerFile, clip.record_id).state = "ready"
-        details = {"title": clip.title, "tmdb_id": clip.tmdb_id, "section": section_key}
-        add_audit(session, "trailers.add", "info", **details, dry_run=False)
         session.commit()
     outcome.added.append(clip.title)
+    return True
 
 
 def _give_up(
@@ -417,7 +474,8 @@ def _give_up(
     outcome.unscanned.add((setup.libraries[media], setup.plex_root(media)))
     with state.sessions() as session:
         record = session.get(TrailerFile, clip.record_id)
-        record.state, record.rating_key, record.last_used_at = left_as, None, datetime.now(UTC)
+        # Its item stays on record until Plex has dropped it, so it is never taken for a title.
+        record.state, record.last_used_at = left_as, datetime.now(UTC)
         session.commit()
 
 

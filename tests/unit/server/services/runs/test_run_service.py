@@ -1172,7 +1172,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
             drained.append(state.run_service.is_running())
 
         monkeypatch.setattr(run_service_mod.jobs, "drain_now", fake_drain)
-        service.state = SimpleNamespace(run_service=service)
+        service.state = SimpleNamespace(run_service=service, sessions=sessions)
         return service, drained
 
     def test_it_drains_as_soon_as_the_run_finishes(self, sessions, tmp_path, monkeypatch):
@@ -1200,6 +1200,22 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
         assert run.status == "error"
         assert drained == [False], "a failed run still owes the queue its turn"
+
+    def test_it_drains_even_when_the_first_clips_could_not_be_queued(self, sessions, tmp_path, monkeypatch):
+        """A waiting `privacy.sync` must not be held up by the clips that share this moment."""
+        service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())
+        asked: list[bool] = []
+
+        def boom(state):
+            asked.append(True)
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(run_service_mod, "queue_first", boom)
+
+        run = run_to_completion(service, sessions)
+
+        assert (asked, drained, run.status) == ([True], [False], "ok")
 
     def test_a_broken_queue_never_fails_an_otherwise_good_run(self, sessions, service, monkeypatch):
         """The drain is opportunistic: the queue is durable and the worker re-ticks regardless."""

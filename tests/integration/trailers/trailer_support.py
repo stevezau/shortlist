@@ -22,6 +22,7 @@ def add_clip(state: FakePlexState) -> None:
         tmdb_id=ONLY_CLIP,
         audience_rating=10.0,
         labels=[PLACEHOLDER_LABEL],
+        file="/media/clips/x {edition-Trailer}.mp4",
     )
 
 

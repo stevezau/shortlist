@@ -118,7 +118,7 @@ def prove(plex: PlexClient, shared: SharedFolder) -> str:
         probe.mkdir(parents=True)
     except OSError as e:
         logger.warning("trailers: the clips folder could not be made ({})", describe_error(e))
-        return f"Shortlist can't write to {shared.local}."
+        return f"Shortlist can't write to {shared.local}. Give it write access to that folder."
     try:
         listed = plex.subfolders(folder_below(shared.plex, NAME))
     finally:
@@ -127,4 +127,7 @@ def prove(plex: PlexClient, shared: SharedFolder) -> str:
             clips.rmdir()
     if probe.name in {_name(path) for path in listed}:
         return ""
-    return f"Plex can't open {shared.plex} as the folder Shortlist sees at {shared.local}."
+    return (
+        f"{shared.plex} in Plex and {shared.local} in Shortlist are not the same folder. "
+        "Check the folders in both Docker setups."
+    )
