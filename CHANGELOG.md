@@ -131,6 +131,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
+- On the **Users** page, **Select people** and a search no longer push the buttons onto a line of their own. **Select visible** is now in the bar above the list, with **Pause rebuilding** and **Resume rebuilding**. ([#401](https://github.com/stevezau/shortlist/pull/401))
 - **Copy** buttons now work when you open Shortlist over plain http, as most home servers do. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - Going between pages with full page loads could leave Shortlist hanging for up to 30 seconds. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - The end of setup now names a row for everyone that wasn't built or had a problem, and says why. ([#384](https://github.com/stevezau/shortlist/pull/384))

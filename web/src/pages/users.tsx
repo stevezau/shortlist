@@ -369,39 +369,62 @@ function UsersSkeleton() {
   );
 }
 
-/** What can be done to the people ticked in selection mode. */
+/** Everything selection mode adds, shown for as long as it is on: ticking a person must not move the list. */
 function BulkBar({
   count,
+  visible,
+  selectedVisible,
   busy,
+  onSelectVisible,
   onClear,
   onPause,
 }: {
   count: number;
+  visible: number;
+  selectedVisible: number;
   busy: boolean;
+  onSelectVisible: (checked: boolean) => void;
   onClear: () => void;
   onPause: (paused: boolean) => void;
 }) {
+  const nobody = count === 0;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-strong bg-elevated px-4 py-3">
+    <div role="group" aria-label="Selected people" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-strong bg-elevated px-4 py-3 lg:px-3">
       <div className="text-sm">
-        <strong>{count} selected</strong>
-        <button
-          type="button"
-          className="ml-3 text-xs text-muted-foreground underline"
-          disabled={busy}
-          onClick={onClear}
-        >
-          Clear
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <label className={`flex cursor-pointer items-center gap-3 ${coarseHitArea}`}>
+            <input
+              type="checkbox"
+              aria-label="Select visible users"
+              checked={visible > 0 && selectedVisible === visible}
+              ref={(box) => {
+                if (box) box.indeterminate = selectedVisible > 0 && selectedVisible < visible;
+              }}
+              disabled={busy || visible === 0}
+              onChange={(event) => onSelectVisible(event.target.checked)}
+              className="size-4 shrink-0 accent-primary"
+            />
+            Select visible
+          </label>
+          <strong className="tabular-nums">{count} selected</strong>
+          <button
+            type="button"
+            className="text-xs text-muted-foreground underline disabled:opacity-50"
+            disabled={busy || nobody}
+            onClick={onClear}
+          >
+            Clear
+          </button>
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">
           Pausing takes their rows off Home until you resume; nothing is deleted. Off accounts stay off.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => onPause(false)}>
+        <Button size="sm" variant="outline" disabled={busy || nobody} onClick={() => onPause(false)}>
           Resume rebuilding
         </Button>
-        <Button size="sm" variant="outline" loading={busy} onClick={() => onPause(true)}>
+        <Button size="sm" variant="outline" loading={busy} disabled={nobody} onClick={() => onPause(true)}>
           Pause rebuilding
         </Button>
       </div>
@@ -948,33 +971,17 @@ export function UsersPage() {
               </div>
             </div>
             <div role="group" aria-label="User list controls" className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
-              <p role="status" className={visibleUsers.length === list.length ? "sr-only" : undefined}>
-                Showing {visibleUsers.length} of {people(list.length)}
-              </p>
-              {selecting ? (
-                  <>
-                    <Button size="sm" variant="outline" disabled={batchBusy} onClick={stopSelecting}>Done selecting</Button>
-                    <label className={`flex cursor-pointer items-center gap-2 text-foreground ${coarseHitArea}`}>
-                      <input
-                        type="checkbox"
-                        aria-label="Select visible users"
-                        checked={visibleUsers.length > 0 && selectedVisible.length === visibleUsers.length}
-                        ref={(box) => {
-                          if (box) {
-                            box.indeterminate =
-                              selectedVisible.length > 0 && selectedVisible.length < visibleUsers.length;
-                          }
-                        }}
-                        disabled={batchBusy || visibleUsers.length === 0}
-                        onChange={(event) => selectVisible(event.target.checked)}
-                        className="size-4 shrink-0 accent-primary"
-                      />
-                      Select visible
-                    </label>
-                  </>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
-                )}
+              {/* One width for both labels, and nothing else in this group changes: a wider group drops below the filters. */}
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-28"
+                disabled={batchBusy}
+                onClick={selecting ? stopSelecting : () => setSelecting(true)}
+                title={selecting ? undefined : "Pick people to pause or resume together"}
+              >
+                {selecting ? "Done selecting" : "Select people"}
+              </Button>
               {/* Beside the people it is about, not in a Settings section: "is everyone's row actually
                   hidden from everyone else" is a question the owner asks while looking at this list. */}
               <Button size="sm" variant="ghost" asChild>
@@ -995,10 +1002,13 @@ export function UsersPage() {
               )}
             </div>
             </div>
-            {selecting && selectedUsers.length > 0 && (
+            {selecting && (
               <BulkBar
                 count={selectedUsers.length}
+                visible={visibleUsers.length}
+                selectedVisible={selectedVisible.length}
                 busy={batchBusy}
+                onSelectVisible={selectVisible}
                 onClear={() => setSelected(new Set())}
                 onPause={(paused) => void pauseSelected(paused)}
               />
@@ -1044,6 +1054,9 @@ export function UsersPage() {
                 </Table>
               </div>
             )}
+            <p role="status" className={visibleUsers.length === list.length ? "sr-only" : "text-xs text-muted-foreground"}>
+              Showing {visibleUsers.length} of {people(list.length)}
+            </p>
           </div>
         )}
       </QueryBoundary>

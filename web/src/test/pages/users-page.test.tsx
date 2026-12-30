@@ -205,12 +205,13 @@ describe("UsersPage", () => {
     await screen.findByRole("link", { name: "sarah" });
     const controls = screen.getByRole("group", { name: "User list controls" });
     await userEvent.click(within(controls).getByRole("button", { name: "Select people" }));
-    const select = within(controls).getByRole("checkbox", { name: "Select visible users" });
+    const select = screen.getByRole("checkbox", { name: "Select visible users" });
     const filters = screen.getByRole("group", { name: "Filter and sort users" });
     expect(within(filters).getByRole("combobox", { name: "Sort users" })).toBeVisible();
     expect(within(filters).getByRole("searchbox", { name: "Search users" })).toBeVisible();
     expect(filters.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(controls.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(select.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await userEvent.type(screen.getByRole("searchbox", { name: "Search users" }), "sarah");
     await userEvent.click(select);
     expect(screen.getByRole("checkbox", { name: "Select sarah" })).toBeChecked();
@@ -1001,8 +1002,16 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     await userEvent.click(screen.getByRole("button", { name: "Select people" }));
     expect(screen.getByRole("checkbox", { name: "Select sarah" })).toBeInTheDocument();
 
+    // Nobody is ticked yet, so there is nobody to pause.
+    expect(screen.getByRole("button", { name: "Pause rebuilding" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Resume rebuilding" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select sarah" }));
+    expect(screen.getByRole("button", { name: "Pause rebuilding" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Resume rebuilding" })).toBeEnabled();
+
     await userEvent.click(screen.getByRole("button", { name: "Done selecting" }));
     expect(screen.queryByRole("checkbox", { name: "Select sarah" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pause rebuilding" })).toBeNull();
   });
 
   it("says what pausing really does: rows come off Home, nothing is deleted", async () => {
