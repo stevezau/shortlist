@@ -4,6 +4,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
+import { EmailSendNow } from "@/components/settings/email-send-now";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -586,8 +587,9 @@ export function EmailAccount({
             >
               Change
             </Button>
+            <EmailSendNow status={data} disabled={dirty} />
           </div>
-          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send yourself a test.</p>}
+          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send.</p>}
         </>
       )}
       {answer && (

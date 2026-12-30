@@ -1354,10 +1354,12 @@ def _unwatch_trailer(state, payload: dict) -> dict:
 
 @handler("email.send")
 def _send_email(state, payload: dict) -> dict:
-    """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""
-    from shortlist.server.services.email.sender import run_email
+    """Send the missing-picks email to whoever is due one, or to the people named in ``payload``. Writes nothing to
+    Plex."""
+    from shortlist.server.services.email.sender import ByHand, run_email
 
-    return _heard_if_asked_for(payload, run_email(state, dry_run=bool(payload.get("dry_run", False))))
+    by_hand = ByHand(payload["send"], frozenset(payload["user_ids"])) if payload.get("send") else None
+    return _heard_if_asked_for(payload, run_email(state, dry_run=bool(payload.get("dry_run", False)), by_hand=by_hand))
 
 
 @handler("backup.take")

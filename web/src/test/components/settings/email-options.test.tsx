@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,10 +9,13 @@ import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
 import type { EmailDraft } from "@/lib/types";
 
+import { emailLacks, emailShows, withHtml } from "./email-preview-support";
+
 const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
 const putSettings = vi.fn();
 const patchUser = vi.fn();
+const sendEmailNow = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
@@ -23,6 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getEmailPreview: (...args: unknown[]) => getEmailPreview(...args),
       putSettings: (values: unknown) => putSettings(values),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
+      sendEmailNow: (ids: number[]) => sendEmailNow(ids),
     },
   };
 });
@@ -59,7 +63,7 @@ beforeEach(() => {
     ],
   });
   getEmailPreview.mockReset().mockImplementation((_id: number, words: EmailDraft) =>
-    Promise.resolve({
+    Promise.resolve(withHtml({
       subject: words.subject || "1 film you might want",
       heading: "Alex, want this one?",
       note: words.note,
@@ -70,13 +74,52 @@ beforeEach(() => {
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
       ready: [],
-    }),
+    })),
   );
   putSettings.mockReset().mockResolvedValue({});
   patchUser.mockReset().mockResolvedValue({});
+  sendEmailNow.mockReset().mockResolvedValue({ job_id: 1 });
 });
 
 describe("Settings, Email: the owner's own words and schedule", () => {
+  it("saves the time of day as the job's own schedule", async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText("Time"), { target: { value: "18:30" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.send_cron": "30 18 * * *" });
+  });
+
+  it("starts Custom from the chosen day and takes plain words for it", async () => {
+    show();
+    await screen.findByLabelText("Time");
+    await userEvent.click(screen.getByRole("button", { name: "Custom" }));
+    const box = screen.getByLabelText("Schedule");
+    expect(box).toHaveValue("0 6 * * 5");
+    await userEvent.clear(box);
+    await userEvent.type(box, "every 30 minutes{Enter}");
+    expect(screen.getByText("An email goes once a week at most. It isn’t saved.")).toBeVisible();
+    await userEvent.clear(box);
+    await userEvent.type(box, "tuesdays at 7pm{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.when": "custom", "email.send_cron": "0 19 * * 2" });
+  });
+
+  it("sends now only to the people ticked, after asking once more", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Send now…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Choose people" })).toBeDisabled();
+    // Sam has no address and Kim stopped the emails, so neither has a tick.
+    expect(dialog.getAllByRole("checkbox")).toHaveLength(1);
+    await userEvent.click(dialog.getByRole("checkbox", { name: /Alex/ }));
+    await userEvent.click(dialog.getByRole("button", { name: "Send to 1 person" }));
+    expect(dialog.getByText(/^Alex will get it/)).toBeVisible();
+    expect(sendEmailNow).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole("button", { name: "Yes, send 1 email" }));
+    expect(sendEmailNow).toHaveBeenCalledExactlyOnceWith([1]);
+    expect(await screen.findByText(/^Sending 1 email\./)).toBeVisible();
+  });
+
   it("previews the subject and message as typed, and saves them", async () => {
     show();
     await openWording();
@@ -87,10 +130,42 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "Hello");
 
     const draft = { count: 3, ready_count: 0, request_in: "plex", subject: "New films", note: "Hello", intro: "" };
-    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, draft));
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining(draft)));
     expect(await screen.findByText("New films")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.subject": "New films", "email.note": "Hello" });
+  });
+
+  it("shows the person's name in the subject, as the server wrote it", async () => {
+    getEmailPreview.mockImplementation((_id: number, words: EmailDraft) =>
+      Promise.resolve(withHtml({ subject: words.subject.replace("{user}", "Alex"), titles: [], ready: [] })),
+    );
+    show();
+    await openWording();
+    expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/\{user\} is each person’s name/);
+
+    await userEvent.click(await screen.findByRole("textbox", { name: "Subject" }));
+    await userEvent.paste("{user}, new films");
+
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining({ subject: "{user}, new films" })));
+  });
+
+  it("previews a headline and a closing line as typed, and saves them", async () => {
+    show();
+    await openWording();
+    const headline = await screen.findByRole("textbox", { name: "Headline" });
+    await waitFor(() => expect(headline).toHaveAttribute("placeholder", "Alex, want this one?"));
+
+    // A brace is a key name to `userEvent.type`, so the placeholder is pasted.
+    await userEvent.click(headline);
+    await userEvent.paste("{user}, film night");
+    await userEvent.type(screen.getByRole("textbox", { name: "Closing line" }), "See you");
+    await userEvent.click(within(screen.getByRole("group", { name: "Format Closing line" })).getByRole("button", { name: "Bold" }));
+
+    const typed = { heading: "{user}, film night", closing: "See you****" };
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, expect.objectContaining(typed)));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.heading": typed.heading, "email.closing": typed.closing });
   });
 
   it("starts an edit of how to ask from the standard words, and saves it", async () => {
@@ -103,7 +178,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
     await userEvent.type(words, " Ask away.");
 
-    expect(await screen.findByText("Not on Den yet. Ask away.", { selector: "p" })).toBeVisible();
+    await emailShows("Not on Den yet. Ask away.");
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.intro": "Not on Den yet. Ask away." });
   });
@@ -124,13 +199,13 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
   it("never shows the last person's email under the next one's name while theirs loads", async () => {
     show();
-    expect(await screen.findByText("Alex, want this one?")).toBeVisible();
+    await emailShows("Alex, want this one?");
     getEmailPreview.mockReturnValue(new Promise(() => {}));
 
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Preview for" }), "Kim");
 
     expect(await screen.findByRole("heading", { name: "What Kim gets" })).toBeVisible();
-    expect(screen.queryByText("Alex, want this one?")).not.toBeInTheDocument();
+    emailLacks("Alex, want this one?");
   });
 
   it("calls a refused address by its name on the page", async () => {

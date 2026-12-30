@@ -73,6 +73,8 @@ def choose(
     watched: Sequence[str] = (),
     curator: Curator | None = None,
     allow: Callable[[list[PoolTitle]], list[PoolTitle]] | None = None,
+    media: MediaType | None = None,
+    ask_for: int | None = None,
 ) -> list[Offer]:
     """Up to ``count`` titles from one person's ``pool``, best first.
 
@@ -87,6 +89,9 @@ def choose(
         watched: Titles they watched lately, newest first, for the AI. No name goes with them.
         curator: The AI that orders and words the choice; None, or one that cannot answer, leaves score order.
         allow: A last check on the shortlist that costs a read per title, e.g. the download apps' exclusions.
+        media: Only films, or only shows. Applied before the AI is asked, so it is told of none it cannot use.
+        ask_for: How many the AI is asked to pick and word, when that is fewer than ``count``. The rest follow
+            its choice in score order.
     """
     if restricted or count <= 0:
         return []
@@ -95,6 +100,7 @@ def choose(
         t
         for t in pool
         if t.votes >= MIN_VOTES
+        and media in (None, t.media_type)
         and (t.tmdb_id, t.media_type) not in skip
         and not is_blocked(blocked, t.tmdb_id, t.media_type)
         and not excluded & {g.casefold() for g in t.genres}
@@ -105,7 +111,8 @@ def choose(
         shortlist = allow(shortlist)
     if not shortlist:
         return []
-    picked = _ask(curator, shortlist, watched, count) if curator is not None and curator.can_complete else []
+    asked = min(count, ask_for or count)
+    picked = _ask(curator, shortlist, watched, asked) if curator is not None and curator.can_complete else []
     taken = {(o.title.tmdb_id, o.title.media_type) for o in picked}
     picked += [Offer(t, default_reason(t)) for t in shortlist if (t.tmdb_id, t.media_type) not in taken]
     return picked[:count]

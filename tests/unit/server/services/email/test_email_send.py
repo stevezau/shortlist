@@ -413,3 +413,43 @@ def test_an_age_limit_is_known_without_an_address(monkeypatch):
     found = sender.addresses(SimpleNamespace(client_id="c"), "token", [])
 
     assert found == {7: MailContact("", rated=True), 8: MailContact("")}
+
+
+def test_sending_by_hand_reaches_only_the_ticked_people_and_a_retry_never_mails_twice(sessions, secrets, monkeypatch):
+    """It goes while the email is off, on any day and soon after the last one."""
+    mailing = world(sessions, secrets, monkeypatch, pool=9)
+    sender.run_email(mailing.state)
+    mailing.mail.sent.clear()
+    with mailing.sessions() as session:
+        ids = {user.plex_account_id: user.id for user in session.query(User)}
+        sam = session.get(User, ids[SAM])
+        sam.email_picks, sam.email_stopped_at = False, datetime.now(UTC)
+        session.commit()
+    mailing.set("email.enabled", False)
+    mailing.set("email.audience", "nobody")
+    by_hand = sender.ByHand("one", frozenset(ids.values()))
+
+    first = sender.run_email(mailing.state, by_hand=by_hand)
+    again = sender.run_email(mailing.state, by_hand=by_hand)
+
+    assert recipients(mailing) == [ADDRESSES[ALEX]]
+    assert first["detail"].startswith("Sent 1 email") and "stopped the emails themselves" in first["detail"]
+    assert again["detail"].startswith("Sent 0 emails")
+
+
+def test_an_email_sent_by_hand_leaves_the_schedule_alone_and_repeats_no_title(sessions, secrets, monkeypatch):
+    mailing = world(sessions, secrets, monkeypatch, pool=9)
+    with mailing.sessions() as session:
+        alex = session.query(User).filter_by(plex_account_id=ALEX).one().id
+    sender.run_email(mailing.state, by_hand=sender.ByHand("one", frozenset({alex})))
+    by_hand = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    with mailing.sessions() as session:
+        assert sender.last_sent(SettingsStore(session, secrets)) == {alex: FRIDAY.date().isoformat()}
+
+    # The scheduled one, the same day.
+    assert sender.run_email(mailing.state)["detail"].startswith("Sent 2 emails")
+    scheduled = next(m for m in mailing.mail.sent[1:] if m["To"] == ADDRESSES[ALEX]).get_body(("plain",)).get_content()
+    assert "alex film 1 " in by_hand and "alex film 1 " not in scheduled
+    # One by hand after it does not let the schedule go twice.
+    sender.run_email(mailing.state, by_hand=sender.ByHand("two", frozenset({alex})))
+    assert sender.run_email(mailing.state)["detail"].startswith("Sent 0 emails")

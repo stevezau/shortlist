@@ -176,16 +176,18 @@ def set_up_email(app: ShortlistApp) -> None:
 
 
 def open_email_preview(page: Page) -> Locator:
-    """Settings, at the email preview; returns its white card. TMDB's poster is served from disk."""
+    """Settings, at the email preview; returns the email's card, which is drawn inside the preview's frame. TMDB's
+    poster is served from disk."""
     assert REQUESTABLE_POSTER.is_file(), f"{REQUESTABLE_POSTER} is missing: run scripts/fetch_demo_posters.py"
     page.route(
         f"https://image.tmdb.org/t/p/w154{REQUESTABLE_POSTER_PATH}",
         lambda route: route.fulfill(path=REQUESTABLE_POSTER, content_type="image/jpeg"),
     )
     page.goto("/settings/requests#email")
-    expect(page.locator("#email").get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
-    expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
-    return page.locator("#email .bg-white.rounded-xl")
+    email = page.frame_locator("#email iframe")
+    expect(email.get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
+    expect(email.get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
+    return email.locator("body > div")
 
 
 def wait_for_images(element: Locator) -> None:

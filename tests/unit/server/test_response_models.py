@@ -119,6 +119,7 @@ UNMODELLED_ROUTES = {
     "ask_question": "a server-sent events stream",
     "pick_poster": "an image",
     "get_poster_image": "an image",
+    "get_email_image": "an image",
     "preview_poster": "an image",
     "clip_picture": "an image",
     "user_avatar": "an image",

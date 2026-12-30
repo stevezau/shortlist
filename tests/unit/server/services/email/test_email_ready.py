@@ -8,14 +8,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
-from shortlist.engine.models import TRAILER_SOURCE, HoldFilter, MediaType, RequestConfig, UserRunReport
-from shortlist.server.db.models import Collection, MissingPick, PickOffer, PickRow, Run, Server, User, WatchedTitle
+from shortlist.engine.models import TRAILER_SOURCE, HoldFilter, MediaType, RequestConfig
+from shortlist.server.db.models import Collection, MissingPick, PickOffer, PickRow, Server, User, WatchedTitle
 from shortlist.server.services.email import sender, transport
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
-from shortlist.server.services.runs.persistence import _persist_shared_row_report, _persist_user_report
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, OWNER, SAM, world
+from tests.unit.server.services.email.ready_support import deliver, film, person_id
 
 MACHINE = "0123456789abcdef"
 #: The films a library holds: Plex key = 1000 + TMDB id.
@@ -42,56 +42,8 @@ def mailing(sessions, secrets, monkeypatch, tmp_path):
     return box
 
 
-def film(n: int, **changed) -> TitleRow:
-    fields = {"slug": f"held-{n}", "genres": "Crime\nDrama", "year": 1999, "summary": "s", **changed}
-    return TitleRow("1", 1000 + n, n, MediaType.MOVIE, f"Held {n}", **fields)
-
-
 def hold(table: LibraryTable, ids) -> None:
     table.replace_section("1", f"holds {list(ids)}", [film(n) for n in ids])
-
-
-def deliver(
-    box, account: int, titles, *, row: str = "picked", sources=(), shared: bool = False, reason: str = "Because of {}."
-) -> None:
-    """Record a row as delivered, the way a run does."""
-    with box.sessions() as session:
-        user = session.query(User).filter_by(plex_account_id=account).one()
-        run = Run(trigger="manual", status="ok", started_at=datetime.now(UTC))
-        session.add(run)
-        session.flush()
-        report = UserRunReport(username=user.username, slug=f"shared_{row}" if shared else user.slug, status="ok")
-        report.breakdown = [
-            {
-                "row_slug": row,
-                "library_key": "1",
-                "library_title": "Films",
-                "rating_key": 9000 + account + len(row),
-                "audience": None,
-                "picks": [
-                    {
-                        "tmdb_id": n,
-                        "rating_key": 1000 + n,
-                        "media_type": "movie",
-                        "rank": rank,
-                        "title": f"Held {n}",
-                        "reason": reason.format(n),
-                        "sources": list(sources),
-                    }
-                    for rank, n in enumerate(titles, 1)
-                ],
-            }
-        ]
-        if shared:
-            _persist_shared_row_report(session, run.id, report, False)
-        else:
-            _persist_user_report(session, run.id, user, report, False)
-        session.commit()
-
-
-def person_id(box, account: int) -> int:
-    with box.sessions() as session:
-        return session.query(User).filter_by(plex_account_id=account).one().id
 
 
 def body(box, account: int, kind: str = "plain") -> str:
@@ -248,7 +200,7 @@ def test_a_title_with_no_public_page_has_the_one_link(mailing):
     sender.run_email(mailing.state)
 
     page = body(mailing, ALEX, "html")
-    assert "watch.plex.tv" not in page and "@media" not in page
+    assert "watch.plex.tv" not in page and ".phone{" not in page
     assert page.count("Watch on Plex</a>") == 1
 
 

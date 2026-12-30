@@ -47,7 +47,14 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.services.email.message import COUNTS as EMAIL_COUNTS
-from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
+from shortlist.server.services.email.message import (
+    IMAGE_POSITIONS,
+    MAX_MESSAGE_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_SUBJECT_CHARS,
+    STYLES,
+)
+from shortlist.server.services.email.mix import KINDS as EMAIL_KINDS
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
@@ -480,9 +487,18 @@ def _one_line(longest: int) -> Callable[[object], str | None]:
     return check
 
 
-def _email_note(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > MAX_NOTE_CHARS:
-        return f"must be at most {MAX_NOTE_CHARS} characters"
+def _text_up_to(longest: int) -> Callable[[object], str | None]:
+    def check(value: object) -> str | None:
+        if not isinstance(value, str) or len(value) > longest:
+            return f"must be at most {longest} characters"
+        return None
+
+    return check
+
+
+def _button_color(value: object) -> str | None:
+    if not isinstance(value, str) or (value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value)):
+        return "must be a colour such as #d92b40, or empty for the standard one"
     return None
 
 
@@ -504,6 +520,13 @@ def _public_url(value: object) -> str | None:
     if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
         return message
     return None
+
+
+def _https_url(value: object) -> str | None:
+    # A mail app may refuse a picture that is not https.
+    if isinstance(value, str) and value.strip() and not value.strip().lower().startswith("https://"):
+        return "must be an https address such as https://example.com/banner.jpg"
+    return _public_url(value)
 
 
 #: The wizard has a handful of steps; this only refuses nonsense.
@@ -592,17 +615,31 @@ VALIDATORS = {
     "email.username": _header_text,
     "email.from_name": _header_text,
     "email.from_address": _mail_address,
-    "email.when": _one_of("weekly", "fortnightly", "monthly"),
+    "email.when": _one_of("weekly", "fortnightly", "monthly", "custom"),
     "email.subject": _one_line(MAX_SUBJECT_CHARS),
-    "email.note": _email_note,
-    "email.intro": _email_note,
+    "email.note": _text_up_to(MAX_MESSAGE_CHARS),
+    "email.standard_words": _is_bool,
+    "email.ready_text": _text_up_to(MAX_NOTE_CHARS),
+    "email.intro": _text_up_to(MAX_NOTE_CHARS),
     "email.public_url": _public_url,
+    "email.style": _one_of(*STYLES),
+    "email.button_color": _button_color,
+    "email.request_button_color": _button_color,
+    "email.imdb_links": _is_bool,
+    "email.image_position": _one_of(*IMAGE_POSITIONS),
+    "email.image_url": _https_url,
+    "email.heading": _one_line(MAX_SUBJECT_CHARS),
+    "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
+    "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
     "email.count": _one_of_ints(*EMAIL_COUNTS),
     "email.ready_count": _one_of_ints(*EMAIL_COUNTS),
+    "email.media": _one_of(*EMAIL_KINDS),
+    "email.kind_labels": _is_bool,
+    "email.descriptions": _is_bool,
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,

@@ -16,6 +16,7 @@ from shortlist.engine.models import MediaType, is_blocked
 from shortlist.engine.requests.offers import may_link
 from shortlist.server.db.models import Collection, PickRow, User, WatchedTitle
 from shortlist.server.prefs import blocked_keys
+from shortlist.server.services.email import mix
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
 
@@ -35,7 +36,14 @@ class ReadyTitle:
 
 
 def ready_for(
-    session: Session, table: LibraryTable, user: User, count: int, *, sent: Container[str] = ()
+    session: Session,
+    table: LibraryTable,
+    user: User,
+    count: int,
+    *,
+    sent: Container[str] = (),
+    media: MediaType | None = None,
+    mixed: bool = False,
 ) -> list[ReadyTitle]:
     """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing.
 
@@ -49,6 +57,8 @@ def ready_for(
         user: The person.
         count: The most titles to return.
         sent: Titles an earlier email held.
+        media: Only films, or only shows.
+        mixed: One film and one show when they have both (`mix.top`).
     """
     if count <= 0 or user.restriction_profile:
         return []
@@ -68,13 +78,13 @@ def ready_for(
     blocked = blocked_keys(dict(user.prefs or {}))
     held = {row.rating_key: row for row in table.get([pick.rating_key for pick in picks])}
 
-    chosen: dict[str, ReadyTitle] = {}
+    ranked: dict[str, ReadyTitle] = {}
     for pick in picks:
-        if len(chosen) >= count:
-            break
         title = held.get(pick.rating_key)
         # A Plex key can be given to another title once its own is deleted.
         if title is None or (title.media.value, title.tmdb_id) != (pick.media_type, pick.tmdb_id):
+            continue
+        if media not in (None, title.media):
             continue
         if pick.watched_at is not None or (pick.media_type, pick.tmdb_id) in watched:
             continue
@@ -82,8 +92,10 @@ def ready_for(
             continue
         ready = ReadyTitle(title, _STANDARD_REASON if may_link(pick.reason) else pick.reason)
         if ready.key not in sent:
-            chosen.setdefault(ready.key, ready)
-    return list(chosen.values())
+            ranked.setdefault(ready.key, ready)
+    return mix.top(
+        list(ranked.values()), count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed
+    )
 
 
 def still_recent(sent: Mapping[str, str] | None, today: date) -> dict[str, str]:

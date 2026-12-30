@@ -42,6 +42,31 @@ def is_mail_address(value: str) -> bool:
     return plain and len(value) <= 254 and bool(_ADDRESS.fullmatch(value))
 
 
+#: The most addresses one person's email goes to, and what is put between them when they are kept.
+MAX_ADDRESSES = 5
+_BETWEEN = "; "
+
+
+def split_addresses(value: str) -> list[str]:
+    """What an owner typed as one person's addresses, apart: separated by ``;`` or ``,``, without the empty parts
+    and without an address a second time, whatever its capitals. Nothing here says a part is an address."""
+    parts: dict[str, str] = {}
+    for part in re.split(r"[;,]", value):
+        if part.strip():
+            parts.setdefault(part.strip().casefold(), part.strip())
+    return list(parts.values())
+
+
+def joined_addresses(value: str) -> str | None:
+    """``value`` as it is kept: its addresses with ``; `` between them. None unless there are one to five, each
+    one plain address (`is_mail_address`), in no more characters than one address may have."""
+    parts = split_addresses(value)
+    kept = _BETWEEN.join(parts)
+    if not 0 < len(parts) <= MAX_ADDRESSES or len(kept) > 254 or not all(map(is_mail_address, parts)):
+        return None
+    return kept
+
+
 def check_mail_host(host: str) -> None:
     """The guard other owner-typed hosts get (`net_guard`): private and loopback stay allowed.
 
@@ -99,12 +124,15 @@ class Connection:
         """Hand one message over.
 
         Raises:
-            NotSent: the server refused this recipient or this message.
+            NotSent: the server refused every recipient, or this message.
             ServerUnreachable: the sender was refused, so none can go. Nothing was sent.
             MailError: the connection broke, so it is not known whether this message went.
         """
         try:
-            self._smtp.send_message(message)
+            # With several addresses the message goes if the server takes any of them, and it names the rest.
+            refused = self._smtp.send_message(message)
+            if refused:
+                logger.warning("email: a message went, without {} of its addresses the server refused", len(refused))
         except smtplib.SMTPSenderRefused:
             raise ServerUnreachable("The mail server refused the address the email comes from.") from None
         except (

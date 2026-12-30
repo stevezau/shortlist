@@ -47,7 +47,7 @@ from shortlist.server.catalogs.models import (
     ValueType,
 )
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.services.email.message import COUNTS
+from shortlist.server.services.email.message import COUNTS, IMAGE_POSITIONS, STYLES
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
@@ -963,7 +963,25 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.subject",
         "Email subject",
-        "The subject of the email. Blank writes one from the titles.",
+        "The subject of the email, where {user} is the person's name and {date} the day it is sent. "
+        "Blank writes one from the titles.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.heading",
+        "Headline",
+        "The line at the top of the email, where {user} is the person's name and {date} the day it is sent. "
+        "Blank uses the standard one.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.inbox_line",
+        "Inbox line",
+        "What an inbox shows after the subject, with the same names in braces. Blank shows the start of the email.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -977,9 +995,34 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
+        "email.standard_words",
+        "Use standard words for empty boxes",
+        "Off leaves out the opening line that counts the titles, and the lines for How to watch and How to ask "
+        "when their boxes are empty.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.ready_text",
+        "How to watch",
+        "Your own words above the titles ready to watch. Blank uses the standard words.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
         "email.intro",
         "How to ask",
         "How to ask for a title, in your own words. Blank uses the standard words.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.closing",
+        "Closing line",
+        "Your own words under the titles.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -994,13 +1037,64 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
+        "email.style",
+        "Email style",
+        "Light or dark colours for the email.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(tuple(STYLES), {"light": "Light", "dark": "Dark"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.button_color",
+        "Email button colour",
+        "The colour of the main button, such as #d92b40. Blank uses the standard one.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.request_button_color",
+        "Email request button colour",
+        "The colour of the button on a title to request, such as #4f46e5. Blank uses the standard one.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.imdb_links",
+        "Link to IMDb",
+        "Each title in the email links to its page on IMDb.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.image_position",
+        "Email image position",
+        "Where the email's image sits: across the top as a banner, or as a logo on the left, in the centre or on "
+        "the right.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(IMAGE_POSITIONS, {"full": "Full width", "left": "Left", "center": "Centre", "right": "Right"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.image_url",
+        "Web address of the image",
+        "Where the same image is online, https only. The email links to it, instead of carrying it. Blank carries it.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
         "email.when",
         "When to email",
         "Every week or every two weeks on one day, or on the first of each month.",
         SettingGroup.NOTIFICATIONS,
         options=_options(
-            ("weekly", "fortnightly", "monthly"),
-            {"weekly": "Weekly", "fortnightly": "Every 2 weeks", "monthly": "First of the month"},
+            ("weekly", "fortnightly", "monthly", "custom"),
+            {"weekly": "Weekly", "fortnightly": "Every 2 weeks", "monthly": "First of the month", "custom": "Custom"},
         ),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -1041,6 +1135,32 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "The most titles from the person's own rows in one email. None leaves them out.",
         SettingGroup.NOTIFICATIONS,
         options=_EMAIL_COUNTS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.media",
+        "Movies or shows",
+        "Whether the email holds movies, shows or both. With both, a part of two or more titles holds at least one "
+        "of each when the person has one.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("both", "movie", "show"), {"both": "Both", "movie": "Movies", "show": "Shows"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.kind_labels",
+        "Label movies and shows",
+        "Each title in the email says whether it is a movie or a show, when the email holds both.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.descriptions",
+        "Say what each title is about",
+        "Each title in the email has a sentence or two about it, from your library or from TMDB.",
+        SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),

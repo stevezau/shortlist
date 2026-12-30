@@ -3,8 +3,11 @@ import { Link, useLocation } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
+import { CronInput } from "@/components/fields/cron-input";
 import { Segmented } from "@/components/fields/segmented";
+import { FormatTextarea } from "@/components/fields/format-textarea";
 import { EmailAccount, Field } from "@/components/settings/email-account";
+import { EmailDesign, type EmailStyle, type ImagePosition } from "@/components/settings/email-design";
 import { useReportUnsaved } from "@/components/settings/unsaved";
 import { EmailPeople } from "@/components/settings/email-people";
 import { NoTitlesYet, PreviewCard } from "@/components/settings/email-preview";
@@ -16,8 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
+import { cronFromTime, dailyCronTime, isAtMostWeekly } from "@/lib/cron";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
@@ -38,15 +41,31 @@ interface Form {
   fromName: string;
   subject: string;
   note: string;
+  standardWords: boolean;
+  readyText: string;
   intro: string;
-  when: "weekly" | "fortnightly" | "monthly";
+  when: "weekly" | "fortnightly" | "monthly" | "custom";
   day: number;
   audience: "nobody" | "chosen" | "everyone";
+  media: "both" | "movie" | "show";
   readyCount: Count;
   count: Count;
   requestIn: "plex" | "overseerr";
   overseerrUrl: string;
   publicUrl: string;
+  style: EmailStyle;
+  buttonColor: string;
+  imagePosition: ImagePosition;
+  imageUrl: string;
+  requestButtonColor: string;
+  imdbLinks: boolean;
+  kindLabels: boolean;
+  descriptions: boolean;
+  heading: string;
+  inboxLine: string;
+  /** `email.send_cron`, "" for the standard time. */
+  sendCron: string;
+  closing: string;
 }
 
 function formFrom(settings: Settings): Form {
@@ -56,15 +75,30 @@ function formFrom(settings: Settings): Form {
     fromName: text("email.from_name"),
     subject: text("email.subject"),
     note: text("email.note"),
+    standardWords: settings["email.standard_words"] !== false,
+    readyText: text("email.ready_text"),
     intro: text("email.intro"),
     publicUrl: text("email.public_url"),
     when: text("email.when", "weekly") as Form["when"],
     day: Number(settings["email.day"] ?? 4),
     audience: text("email.audience", "nobody") as Form["audience"],
+    media: text("email.media", "both") as Form["media"],
     readyCount: text("email.ready_count", "0") as Count,
     count: text("email.count", "3") as Count,
     requestIn: text("email.request_in", "plex") as Form["requestIn"],
     overseerrUrl: text("email.overseerr_url"),
+    style: text("email.style", "light") as EmailStyle,
+    buttonColor: text("email.button_color"),
+    imagePosition: text("email.image_position", "full") as ImagePosition,
+    imageUrl: text("email.image_url"),
+    requestButtonColor: text("email.request_button_color"),
+    imdbLinks: settings["email.imdb_links"] !== false,
+    kindLabels: settings["email.kind_labels"] === true,
+    descriptions: settings["email.descriptions"] === true,
+    heading: text("email.heading"),
+    inboxLine: text("email.inbox_line"),
+    sendCron: text("email.send_cron"),
+    closing: text("email.closing"),
   };
 }
 
@@ -85,15 +119,30 @@ function changes(form: Form, saved: Form): Settings {
     fromName: ["email.from_name", form.fromName],
     subject: ["email.subject", form.subject],
     note: ["email.note", form.note],
+    standardWords: ["email.standard_words", form.standardWords],
+    readyText: ["email.ready_text", form.readyText],
     intro: ["email.intro", form.intro],
     publicUrl: ["email.public_url", form.publicUrl],
     when: ["email.when", form.when],
     day: ["email.day", form.day],
     audience: ["email.audience", form.audience],
+    media: ["email.media", form.media],
     readyCount: ["email.ready_count", Number(form.readyCount)],
     count: ["email.count", Number(form.count)],
     requestIn: ["email.request_in", form.requestIn],
     overseerrUrl: ["email.overseerr_url", form.overseerrUrl],
+    style: ["email.style", form.style],
+    buttonColor: ["email.button_color", form.buttonColor],
+    imagePosition: ["email.image_position", form.imagePosition],
+    imageUrl: ["email.image_url", form.imageUrl.trim()],
+    requestButtonColor: ["email.request_button_color", form.requestButtonColor],
+    imdbLinks: ["email.imdb_links", form.imdbLinks],
+    kindLabels: ["email.kind_labels", form.kindLabels],
+    descriptions: ["email.descriptions", form.descriptions],
+    heading: ["email.heading", form.heading],
+    inboxLine: ["email.inbox_line", form.inboxLine],
+    sendCron: ["email.send_cron", form.sendCron],
+    closing: ["email.closing", form.closing],
   };
   return Object.fromEntries(
     (Object.keys(keys) as (keyof Form)[]).filter((key) => form[key] !== saved[key]).map((key) => keys[key]),
@@ -115,10 +164,24 @@ function usePreview(status: EmailStatus | undefined, form: Form) {
   const preview = useEmailPreview(person?.user_id ?? null, {
     count: Number(form.count),
     ready_count: Number(form.readyCount),
+    media: form.media,
     request_in: form.requestIn,
     subject: useDebouncedValue(form.subject, 400),
     note: useDebouncedValue(form.note, 400),
+    standard_words: form.standardWords,
+    ready_text: useDebouncedValue(form.readyText, 400),
     intro: useDebouncedValue(form.intro, 400),
+    style: form.style,
+    // A colour box reports every shade the pointer passes over.
+    button_color: useDebouncedValue(form.buttonColor, 400),
+    image_position: form.imagePosition,
+    request_button_color: useDebouncedValue(form.requestButtonColor, 400),
+    imdb_links: form.imdbLinks,
+    kind_labels: form.kindLabels,
+    descriptions: form.descriptions,
+    heading: useDebouncedValue(form.heading, 400),
+    inbox_line: useDebouncedValue(form.inboxLine, 400),
+    closing: useDebouncedValue(form.closing, 400),
   });
   return { candidates, person, preview, choose: setChosenId };
 }
@@ -200,6 +263,48 @@ function Preview({
   );
 }
 
+/** The time of day the email goes. A schedule written by hand that is no such time shows under Custom. */
+function SendTime({
+  cron,
+  standard,
+  onChange,
+}: {
+  cron: string;
+  standard: string | null;
+  onChange: (cron: string) => void;
+}) {
+  // A time box with a part cleared reports "", which is no time at all: the last whole one is kept.
+  const [cleared, setCleared] = useState(false);
+  const time = cron ? dailyCronTime(cron) : standard;
+  if (!time) {
+    return (
+      <p className="!mt-2 text-sm text-muted-foreground">
+        Its time is a schedule of its own. Choose Custom to see it.
+      </p>
+    );
+  }
+  return (
+    <Field id="email-time" label="Time">
+      <Input
+        id="email-time"
+        type="time"
+        className="w-36"
+        value={cleared ? "" : time}
+        aria-describedby="email-time-hint"
+        onBlur={() => setCleared(false)}
+        onChange={(event) => {
+          const next = cronFromTime(event.target.value);
+          setCleared(next === null);
+          if (next) onChange(next);
+        }}
+      />
+      <p id="email-time-hint" className="text-sm text-muted-foreground">
+        In your server’s time zone. After the night’s runs, everyone has fresh titles.
+      </p>
+    </Field>
+  );
+}
+
 /** Settings, Requests, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
 export function EmailSection({ settings }: { settings: Settings }) {
   const { pathname, hash } = useLocation();
@@ -221,17 +326,41 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const leftOut = needed?.to && form.readyCount !== "0" ? needed : null;
   const sentForm: Form = leftOut ? { ...form, count: "0" } : form;
   const shown = usePreview(status.data, sentForm);
-  const standardIntro = shown.preview.data?.standard_intro;
+  // With the standard words off, an empty box writes nothing, so it promises none.
+  const standardIntro = form.standardWords ? shown.preview.data?.standard_intro : undefined;
+  const standardReadyText = form.standardWords ? shown.preview.data?.standard_ready_text : undefined;
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setJustSaved(false);
     setForm((current) => ({ ...current, [key]: value }));
   };
+  // Custom starts from the schedule that was chosen, and leaving it keeps its time of day when it names one.
+  const setWhen = (when: Form["when"]) => {
+    const time = (form.sendCron ? dailyCronTime(form.sendCron) : status.data?.send_time) ?? "06:00";
+    const [hour, minute] = time.split(":").map(Number);
+    if (when === "custom" && form.when !== "custom") {
+      const day = form.when === "monthly" ? "1 * *" : `* * ${(form.day + 1) % 7}`;
+      set("sendCron", `${minute} ${hour} ${day}`);
+    } else if (when !== "custom" && form.when === "custom") {
+      const [minute = "", hour = ""] = form.sendCron.split(" ");
+      set("sendCron", cronFromTime(`${hour}:${minute.padStart(2, "0")}`) ?? "0 6 * * *");
+    }
+    set("when", when);
+  };
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
   useReportUnsaved(dirty);
   const connected = Boolean(status.data?.connected_as);
-  const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);
+  const reworded = [saved.fromName, saved.subject, saved.inboxLine, saved.heading, saved.note, saved.readyText, saved.intro, saved.closing].some(Boolean) || !saved.standardWords;
+  const imageVersion = status.data?.image_version ?? null;
+  const designed =
+    saved.style !== "light" ||
+    Boolean(saved.buttonColor || saved.requestButtonColor) ||
+    !saved.imdbLinks ||
+    saved.kindLabels ||
+    saved.descriptions ||
+    imageVersion !== null;
+  const standardHeading = form.heading ? undefined : shown.preview.data?.heading;
   // Disconnecting switches the email off on the server, so the form must not still show it on.
   const switchedOff = () => {
     setSavedForm((current) => ({ ...current, enabled: false }));
@@ -319,10 +448,11 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 { value: "weekly", label: `Every ${DAYS[form.day]}` },
                 { value: "fortnightly", label: "Every 2 weeks" },
                 { value: "monthly", label: "First of the month" },
+                { value: "custom", label: "Custom" },
               ]}
-              onChange={(value) => set("when", value)}
+              onChange={setWhen}
             />
-            {form.when !== "monthly" && (
+            {(form.when === "weekly" || form.when === "fortnightly") && (
               <Field id="email-day" label="Day">
                 <Select id="email-day" value={form.day} onChange={(event) => set("day", Number(event.target.value))}>
                   {DAYS.map((day, index) => (
@@ -333,9 +463,41 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 </Select>
               </Field>
             )}
-            {status.data?.send_time && (
-              <p className="!mt-2 text-sm text-muted-foreground">Sent at {status.data.send_time}.</p>
+            {form.when === "custom" ? (
+              <Field id="email-cron" label="Schedule">
+                <CronInput
+                  id="email-cron"
+                  value={form.sendCron}
+                  onChange={(cron) => set("sendCron", cron)}
+                  example="tuesdays at 7pm"
+                  hint="Try “tuesdays at 7pm”, or a cron like 0 19 1,15 * * for the 1st and 15th. Once a week at most."
+                  refuse={(cron) => (isAtMostWeekly(cron) ? null : "An email goes once a week at most.")}
+                />
+              </Field>
+            ) : (
+              status.data && <SendTime
+                cron={form.sendCron}
+                standard={status.data.send_time}
+                onChange={(cron) => set("sendCron", cron)}
+              />
             )}
+            <div className="space-y-2">
+              <Segmented<Form["media"]>
+                legend="Movies or shows"
+                value={form.media}
+                options={[
+                  { value: "both", label: "Both" },
+                  { value: "movie", label: "Movies" },
+                  { value: "show", label: "Shows" },
+                ]}
+                onChange={(value) => set("media", value)}
+              />
+              {form.media === "both" && (
+                <p className="text-sm text-muted-foreground">
+                  With two or more titles, each part of the email has a movie and a show when the person has both.
+                </p>
+              )}
+            </div>
             <div className="space-y-2">
               <Segmented<Count>
                 legend="Titles ready to watch"
@@ -398,33 +560,98 @@ export function EmailSection({ settings }: { settings: Settings }) {
                   id="email-subject"
                   value={form.subject}
                   maxLength={150}
-                  placeholder={shown.preview.data?.subject}
+                  placeholder={form.subject ? undefined : shown.preview.data?.subject}
+                  aria-describedby="email-subject-hint"
                   onChange={(event) => set("subject", event.target.value)}
                 />
+                <p id="email-subject-hint" className="text-sm text-muted-foreground">
+                  You can put these in the subject, the inbox line and the headline: {"{user}"} is each person’s name,{" "}
+                  {"{title}"} their first pick, {"{titles}"} their picks (“Heat, Alien and 3 more”), {"{date}"} the day
+                  it is sent (“Jan 8”) and {"{month}"} its month (“January”).
+                </p>
+              </Field>
+              <Field id="email-inbox-line" label="Inbox line">
+                <Input
+                  id="email-inbox-line"
+                  value={form.inboxLine}
+                  maxLength={150}
+                  placeholder="Optional"
+                  aria-describedby="email-inbox-line-hint"
+                  onChange={(event) => set("inboxLine", event.target.value)}
+                />
+                <p id="email-inbox-line-hint" className="text-sm text-muted-foreground">
+                  What an inbox shows after the subject, like {"{titles}"}. Empty shows the start of the email.
+                </p>
+              </Field>
+              <Field id="email-heading" label="Headline">
+                <Input
+                  id="email-heading"
+                  value={form.heading}
+                  maxLength={150}
+                  placeholder={standardHeading}
+                  aria-describedby="email-heading-hint"
+                  onChange={(event) => set("heading", event.target.value)}
+                />
+                <p id="email-heading-hint" className="text-sm text-muted-foreground">
+                  Takes the same names in braces as the subject.
+                </p>
               </Field>
               <Field id="email-note" label="Your message">
-                <Textarea
+                <FormatTextarea
                   id="email-note"
+                  label="Your message"
                   value={form.note}
-                  maxLength={600}
+                  maxLength={1500}
                   placeholder="Optional"
-                  onChange={(event) => set("note", event.target.value)}
+                  onValueChange={(value) => set("note", value)}
                 />
               </Field>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="email-standard-words">Use standard words for empty boxes</Label>
+                  <Switch
+                    id="email-standard-words"
+                    checked={form.standardWords}
+                    aria-describedby="email-standard-words-hint"
+                    onCheckedChange={(on) => set("standardWords", on)}
+                  />
+                </div>
+                <p id="email-standard-words-hint" className="text-sm text-muted-foreground">
+                  Off leaves those lines out, including the opening line that counts the titles.
+                </p>
+              </div>
+              {form.readyCount !== "0" && (
+                <Field id="email-ready-text" label="How to watch">
+                  <FormatTextarea
+                    id="email-ready-text"
+                    label="How to watch"
+                    value={form.readyText}
+                    maxLength={600}
+                    placeholder={standardReadyText}
+                    aria-describedby="email-ready-text-hint"
+                    onValueChange={(value) => set("readyText", value)}
+                  />
+                  <p id="email-ready-text-hint" className="text-sm text-muted-foreground">
+                    Shown above the titles ready to watch.{form.standardWords && " Clear the box for the standard words."}
+                  </p>
+                </Field>
+              )}
               {form.count !== "0" && (
                 <Field id="email-intro" label="How to ask">
-                  <Textarea
+                  <FormatTextarea
                     id="email-intro"
+                    label="How to ask"
                     className="min-h-28"
                     value={form.intro}
                     maxLength={600}
                     placeholder={standardIntro}
                     aria-describedby={form.intro ? "email-intro-hint" : undefined}
-                    onChange={(event) => set("intro", event.target.value)}
+                    onValueChange={(value) => set("intro", value)}
                   />
                   {form.intro ? (
                     <p id="email-intro-hint" className="text-sm text-muted-foreground">
-                      These stay as you wrote them if you change how people request. Clear the box for the standard words.
+                      These stay as you wrote them if you change how people request.
+                      {form.standardWords && " Clear the box for the standard words."}
                     </p>
                   ) : (
                     standardIntro && (
@@ -435,7 +662,42 @@ export function EmailSection({ settings }: { settings: Settings }) {
                   )}
                 </Field>
               )}
+              <Field id="email-closing" label="Closing line">
+                <FormatTextarea
+                  id="email-closing"
+                  label="Closing line"
+                  value={form.closing}
+                  maxLength={1500}
+                  placeholder="Optional"
+                  aria-describedby="email-closing-hint"
+                  onValueChange={(value) => set("closing", value)}
+                />
+                <p id="email-closing-hint" className="text-sm text-muted-foreground">
+                  Shown under the titles, above the line about stopping the emails.
+                </p>
+              </Field>
             </div>
+          </SettingDisclosure>
+          <SettingDisclosure title="Change the design" value={designed ? "Your design" : "Standard"} defaultOpen={designed}>
+            <EmailDesign
+              style={form.style}
+              buttonColor={form.buttonColor}
+              imageVersion={imageVersion}
+              imagePosition={form.imagePosition}
+              imageUrl={form.imageUrl}
+              requestButtonColor={form.requestButtonColor}
+              imdbLinks={form.imdbLinks}
+              kindLabels={form.kindLabels}
+              descriptions={form.descriptions}
+              onStyle={(value) => set("style", value)}
+              onButtonColor={(value) => set("buttonColor", value)}
+              onImagePosition={(value) => set("imagePosition", value)}
+              onImageUrl={(value) => set("imageUrl", value)}
+              onRequestButtonColor={(value) => set("requestButtonColor", value)}
+              onImdbLinks={(value) => set("imdbLinks", value)}
+              onKindLabels={(value) => set("kindLabels", value)}
+              onDescriptions={(value) => set("descriptions", value)}
+            />
           </SettingDisclosure>
           <div className="space-y-5 p-4 sm:px-5">
             <Field id="email-public-url" label="Web address of Shortlist (optional)">

@@ -8,6 +8,8 @@ import { EmailSection } from "@/components/settings/email-section";
 import type * as Api from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
+import { emailShows, withHtml } from "./email-preview-support";
+
 const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
 const putSettings = vi.fn();
@@ -60,7 +62,7 @@ const openWording = async () => userEvent.click(await screen.findByText("Change 
 
 beforeEach(() => {
   getEmailStatus.mockReset().mockResolvedValue(status("wait"));
-  getEmailPreview.mockReset().mockResolvedValue({
+  getEmailPreview.mockReset().mockResolvedValue(withHtml({
     subject: "1 film you might want",
     heading: "Alex, want any of these?",
     intro: "They aren't on the server yet.",
@@ -69,7 +71,7 @@ beforeEach(() => {
     footer: "Reply to stop.",
     titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
     ready: [],
-  });
+  }));
   putSettings.mockReset().mockResolvedValue({});
   patchUser.mockReset().mockResolvedValue({});
 });
@@ -78,13 +80,13 @@ describe("Settings, Requests, Email", () => {
   it("shows what the chosen person gets and says who has no address", async () => {
     show();
     expect(await screen.findByRole("heading", { name: "What Alex gets" })).toBeVisible();
-    expect(await screen.findByText("Aftersun (2022)")).toBeVisible();
+    await emailShows("Aftersun (2022)");
     const sam = screen.getByText("No email address").closest("li")!;
     expect(sam).toHaveTextContent("Sam");
     expect(within(sam).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/1 person chosen/)).toBeVisible();
     expect(screen.getByRole("checkbox", { name: /Alex/ })).toBeChecked();
-    expect(screen.getByText("Sent at 06:00.")).toBeVisible();
+    expect(screen.getByLabelText("Time")).toHaveValue("06:00");
   });
 
   const three = () => ({

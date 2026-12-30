@@ -618,12 +618,16 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 
 ## Email
 
-The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address; `""` clears it, and anything that is not one address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address: one address, or up to 5 with `;` or `,` between them, kept with `; ` between. `""` clears it, and a part that is not an address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
 
 ```text
 GET  /api/email
 POST /api/email/preview        # {"user_id": 1, "ready_count": 3, "count": 2}
 POST /api/email/test
+POST /api/email/send           # {"user_ids": [1, 2]}
+POST /api/email/image         # multipart: file
+GET  /api/email/image
+DELETE /api/email/image
 POST /api/email/lookup
 POST /api/email/connect
 POST /api/email/disconnect
@@ -633,10 +637,12 @@ GET  /api/email/stop?t=<token>
 POST /api/email/stop?t=<token>
 ```
 
-- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request. `ready_count`, `count`, `request_in`, `subject`, `note` and `intro` preview values you have not saved.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped, last_sent}], default_sender_name, send_time, image_version}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. `last_sent` is the day of their last email, or null. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`. `image_version` is null without an image, and changes when the image does.
+- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request. `html` is the email as it would be sent, with its image and library posters read from this server. No title is looked up for it, so each **More on IMDb** link in it goes nowhere. `ready_count`, `count`, `media`, `request_in`, `subject`, `inbox_line`, `heading`, `note`, `standard_words`, `ready_text`, `intro`, `closing`, `style`, `button_color`, `request_button_color`, `imdb_links`, `kind_labels`, `descriptions` and `image_position` preview values you have not saved.
+- `POST /api/email/image` -> `{ok, image_version}`. Takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
+- `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing. It answers `409` while another send is waiting or running, without an email account, or for someone who is not switched on. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
 - `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.

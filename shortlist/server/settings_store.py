@@ -71,17 +71,31 @@ DEFAULTS: dict[str, Any] = {
     "email.username": "",
     "email.from_name": "",
     "email.from_address": "",
-    "email.when": "weekly",  # weekly | fortnightly | monthly (the first)
+    "email.when": "weekly",  # weekly | fortnightly | monthly (the first) | custom (`email.send_cron` alone)
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
     "email.count": 3,  # titles the server lacks; 0 leaves them out
     "email.ready_count": 0,  # titles from their own rows, ready to watch; 0 leaves them out
     "email.request_in": "plex",  # plex | overseerr: where the button of a title the server lacks goes
     "email.overseerr_url": "",  # where people open Overseerr; `requests.overseerr.url` is often a local address
-    "email.subject": "",  # "" writes the subject from the titles
+    "email.descriptions": False,  # each title says what it is about, in a sentence or two
+    "email.kind_labels": False,  # each title says whether it is a movie or a show, in an email that holds both
+    "email.media": "both",  # both | movie | show: the kinds of title an email holds
+    "email.subject": "",  # {user} is the person's name; "" writes the subject from the titles
     "email.note": "",  # the owner's own message, above the standard words
+    "email.standard_words": True,  # False writes nothing for a box left empty, and no opening line
+    "email.ready_text": "",  # the owner's words over the titles ready to watch; "" is the standard words
     "email.intro": "",  # how to ask for a title, in the owner's words; "" is the standard words
     "email.public_url": "",  # where this Shortlist is reached from outside; "" leaves the stop link out
+    "email.style": "light",  # light | dark
+    "email.button_color": "",  # #rrggbb; "" is the style's own
+    "email.request_button_color": "",  # #rrggbb, for the button of a title to request; "" is the style's own
+    "email.imdb_links": True,  # each title links to its IMDb page
+    "email.image_position": "full",  # full (a banner) | left | center | right (a logo)
+    "email.image_url": "",  # where the image is online; "" puts it inside each message
+    "email.heading": "",  # the owner's own headline, where {user} is the person's name; "" is the standard one
+    "email.inbox_line": "",  # what an inbox shows after the subject; "" leaves it to the start of the email
+    "email.closing": "",  # the owner's own last words, under the titles
     # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
     "trailers.movie_path": "",
     "trailers.movie_plex_path": "",

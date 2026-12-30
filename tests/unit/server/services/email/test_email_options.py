@@ -52,6 +52,23 @@ def test_every_two_weeks_sends_on_every_second_chosen_day(mailing, monkeypatch, 
     assert sent_on == days_sent
 
 
+def test_a_custom_schedule_decides_the_day_alone(mailing, monkeypatch):
+    mailing.set("email.when", "custom")
+    assert sender.run_email(mailing.state)["detail"] == "It has no schedule yet"
+    # Written past the settings page, which refuses more than once a week.
+    mailing.set("email.send_cron", "0 19 * * 2,4")
+    sent_on = []
+    for days in range(8):
+        monkeypatch.setattr(sender, "local_now", lambda days=days: FRIDAY + timedelta(days=days))
+        before = len(mailing.mail.sent)
+        detail = sender.run_email(mailing.state)["detail"]
+        if "Not due today" not in detail:
+            sent_on.append(days)
+            assert (len(mailing.mail.sent) > before) == (days == 4)
+
+    assert sent_on == [4, 6]
+
+
 def test_another_day_says_it_goes_every_two_weeks(mailing):
     mailing.set("email.when", "fortnightly")
     mailing.set("email.day", 0)
@@ -70,7 +87,7 @@ def test_the_owners_subject_and_message_are_sent_escaped_above_the_standard_word
     message = mailing.mail.sent[0]
     assert message["Subject"] == "Films for <you>"
     plain = message.get_body(("plain",)).get_content()
-    assert "Hello <b>there</b>\n\nSecond line\n\nPicked for you, and not on Den yet." in plain
+    assert "Hello <b>there</b>\n\n\nSecond line\n\nPicked for you, and not on Den yet." in plain
     markup = message.get_body(("html",)).get_content()
     assert "<b>there" not in markup
     assert (
@@ -87,7 +104,7 @@ def test_the_owners_way_to_ask_replaces_the_standard_words_and_is_escaped(mailin
 
     message = mailing.mail.sent[0]
     plain = message.get_body(("plain",)).get_content()
-    assert "want any of these?\n\nTap <b>Open in Plex</b>.\n\nThen the bookmark.\n\n" in plain
+    assert "want any of these?\n\nTap <b>Open in Plex</b>.\n\n\nThen the bookmark.\n\n" in plain
     assert "Not on Den" not in plain
     markup = message.get_body(("html",)).get_content()
     assert "Tap &lt;b&gt;Open in Plex&lt;/b&gt;.</p>" in markup

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Event, User
-from shortlist.server.services.email import stop
+from shortlist.server.services.email import sender, stop
 from tests.unit.server.assistant.assistant_discovery_support import principal  # noqa: F401
 
 ADDRESS = "sarah.typed@example.net"
@@ -40,14 +42,51 @@ def test_a_typed_address_is_saved_shown_to_the_owner_and_cleared(client):
     assert client.patch(f"/api/users/{uid}", json={"email_address": ""}).json()["email_address"] == ""
 
 
-def test_something_that_is_not_an_address_is_refused(client):
+@pytest.mark.parametrize(
+    ("typed", "detail"),
+    [
+        ("sarah", "That doesn't look like an email address."),
+        (
+            "sarah, mike@example.com",
+            "One of those doesn't look like an email address. Use up to 5, with ; between them.",
+        ),
+        (
+            "a@example.com;\r\nBcc: b@example.com",
+            "One of those doesn't look like an email address. Use up to 5, with ; between them.",
+        ),
+        (
+            "; ".join(f"p{n}@example.com" for n in range(6)),
+            "One of those doesn't look like an email address. Use up to 5, with ; between them.",
+        ),
+    ],
+)
+def test_something_that_is_not_an_address_is_refused(client, typed, detail):
     uid = person(client)["id"]
 
-    response = client.patch(f"/api/users/{uid}", json={"email_address": "sarah, mike@example.com"})
+    response = client.patch(f"/api/users/{uid}", json={"email_address": typed})
 
     assert response.status_code == 422
-    assert response.json()["detail"] == "That doesn't look like an email address."
+    assert response.json()["detail"] == detail
+    assert "example.com" not in response.json()["detail"]
     assert person(client)["email_address"] == ""
+
+
+def test_several_addresses_are_saved_as_one_tidy_list_and_masked_on_the_email_page(client, monkeypatch):
+    uid = person(client)["id"]
+    typed = " joe@example.com ,debra@example.com; JOE@example.com;"
+
+    saved = client.patch(f"/api/users/{uid}", json={"email_address": typed})
+
+    assert saved.json()["email_address"] == "joe@example.com; debra@example.com"
+    assert person(client)["email_address"] == "joe@example.com; debra@example.com"
+    monkeypatch.setattr(
+        sender,
+        "PlexTvClient",
+        lambda *args, **kwargs: SimpleNamespace(mail_contacts=lambda **_: {555000100: MailContact("")}),
+    )
+    client.put("/api/settings", json={"values": {"plex.token": "tok"}})
+    listed = next(p for p in client.get("/api/email").json()["people"] if p["user_id"] == uid)
+    assert listed["address"] == "j***@example.com, d***@example.com"
 
 
 def test_the_audit_entry_says_an_address_was_set_and_not_which(client):
@@ -91,7 +130,8 @@ def test_removing_a_person_clears_their_address(client):
         ("email.public_url", "https://shortlist.example.com:port"),
         ("email.subject", "a\nb"),
         ("email.subject", "x" * 151),
-        ("email.note", "x" * 601),
+        ("email.note", "x" * 1501),
+        ("email.intro", "x" * 601),
     ],
 )
 def test_an_unusable_value_is_refused(client, key, value):
@@ -110,7 +150,7 @@ def test_the_preview_takes_a_typed_subject_and_message(client):
     body = client.post("/api/email/preview", json={"user_id": uid, "subject": "Mine", "note": "Hi\nall"}).json()
 
     assert (body["subject"], body["note"]) == ("Mine", "Hi\nall")
-    assert client.post("/api/email/preview", json={"user_id": uid, "note": "x" * 601}).status_code == 422
+    assert client.post("/api/email/preview", json={"user_id": uid, "note": "x" * 1501}).status_code == 422
 
 
 def _stop_path(client, user_id: int) -> str:
@@ -225,3 +265,22 @@ def test_a_server_named_settings_keeps_its_name(client):
     assert client.put("/api/settings", json={"values": {"email.public_url": "http://settings"}}).status_code == 200
 
     assert client.get("/api/settings").json()["email.public_url"] == "http://settings"
+
+
+def test_sending_now_queues_one_send_to_known_people(client, monkeypatch):
+    uid = person(client)["id"]
+    assert client.post("/api/email/send", json={"user_ids": [uid]}).json()["detail"].startswith("Connect your email")
+
+    monkeypatch.setattr(sender.EmailConfig, "connected_as", "films@example.org")
+    assert client.post("/api/email/send", json={"user_ids": []}).status_code == 422
+    assert client.post("/api/email/send", json={"user_ids": [uid, 9999]}).status_code == 409
+    queued = []
+
+    async def run_now(state, kind, payload, *, background):
+        queued.append((kind, payload["user_ids"], bool(payload["send"]), background))
+        return SimpleNamespace(id=7)
+
+    monkeypatch.setattr("shortlist.server.api.email.run_now", run_now)
+    sent = client.post("/api/email/send", json={"user_ids": [uid, uid]})
+    assert sent.status_code == 202 and sent.json() == {"job_id": 7}
+    assert queued == [("email.send", [uid], True, True)]

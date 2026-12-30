@@ -1178,6 +1178,7 @@ export type EmailDraft = Required<{
   [K in Exclude<keyof Schemas["EmailPreviewIn"], "user_id">]: NonNullable<Schemas["EmailPreviewIn"][K]>;
 }>;
 export type EmailTestResult = Schemas["EmailTestOut"];
+export type EmailImageSaved = Schemas["EmailImageOut"];
 
 /** GET /api/trailers and POST /api/trailers/check. */
 export type TrailerStatus = Schemas["TrailerStatusOut"];

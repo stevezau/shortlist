@@ -193,6 +193,18 @@ export function neverRuns(expression: string): boolean {
   });
 }
 
+/** Whether a valid cron leaves at least a week between two runs: one time, on one weekday or on dates 7 days apart. */
+export function isAtMostWeekly(expression: string): boolean {
+  if (!isValidCron(expression)) return false;
+  const [minute = "", hour = "", day = "", , weekday = ""] = expression.trim().split(/\s+/);
+  if (!/^\d+$/.test(minute) || !/^\d+$/.test(hour)) return false;
+  if (weekday !== "*") return day === "*" && /^(\d|[a-z]{3})$/i.test(weekday);
+  if (!/^\d+(,\d+)*$/.test(day)) return false;
+  const dates = [...new Set(day.split(",").map(Number))].sort((a, b) => a - b);
+  // The shortest month has 28 days.
+  return dates.every((date, at) => (dates[at + 1] ?? (dates[0] ?? 0) + 28) - date >= 7);
+}
+
 type TimeOfDay = {
   hour: number;
   minute: number;
