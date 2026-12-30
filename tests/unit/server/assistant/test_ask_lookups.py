@@ -482,6 +482,15 @@ class TestSearchLibrary:
         assert not {"titles_that_fit", "shown"} & found.keys()
         assert "no number" in found["note"]
 
+    def test_titles_like_the_one_named_are_passed_on_after_it(self, state, monkeypatch):
+        table = state.run_service.library_table
+        similar = SimpleNamespace(nearest=lambda to, **_: table.by_title(["Heat"]), matching=lambda words, **_: [])
+        monkeypatch.setattr(state.run_service, "similar_titles", lambda: similar)
+
+        found = ask_lookups.search_library(state, "dune", "both", Filters(), "best")
+
+        assert [title["title"] for title in found["titles"]] == ["Dune", "Heat"]
+
     def test_a_genre_is_matched_whatever_its_case(self, state):
         found = ask_lookups.search_library(state, "", "both", Filters(genre="science fiction"), "best")
 

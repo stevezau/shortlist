@@ -429,7 +429,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
     if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
     found = find.search(state, words, kind, filters, sort)
-    titles = [*found["named"], *found["close"], *found["found"]][:LINES]
+    titles = [*found["named"], *found["close"], *found.get("alike", []), *found["found"]][:LINES]
     # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
     counts = (
         {"note": "These are only the closest matches and nobody counted the rest, so give the owner no number."}

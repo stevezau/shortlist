@@ -18,6 +18,8 @@ WORDS_MAX = 300
 FOUND_LIMIT = 24
 #: With filters and no words there is nothing else to show, so more of them.
 FILTERED_LIMIT = 48
+#: Titles like the one the words name, beside the other results.
+ALIKE_LIMIT = 12
 #: How many of the best matches for the other words are put in order of likeness to a title.
 _WORDS_POOL = 150
 
@@ -116,6 +118,8 @@ def _keep(
 def search(state, words: str, media: MediaType | None, filters: Filters, sort: Sort) -> dict:
     """Titles with these words in their name, then the ones whose story fits them best.
 
+    A title typed by its exact name also brings the titles like it, in ``alike``.
+
     "like The Matrix" and "without Inception" are read out of the words first (`asked.read`), and ``understood``
     says so. With no words left, the first titles that fit the filters, and how many do in ``total``.
     """
@@ -179,12 +183,35 @@ def _by_words(
     spelled = [] if named else [row for row in table.by_close_name(words, media, **narrowed) if asked.passes(row)]
     close = _distinct(_sorted(spelled, sort), taken)
     keep = _keep(table, media, filters, asked)
+    anchor = _called(table, typed, words, by_name=_sorted(by_name, sort))
+    # Before `found`, so a title in both is listed here.
+    alike, alike_to = [], None
+    if anchor is not None and similar is not None:
+        nearest = similar.nearest(
+            anchor,
+            media=media,
+            limit=ALIKE_LIMIT,
+            keep=lambda row: (row.tmdb_id, row.media) not in taken and (keep is None or keep(row)),
+        )
+        if nearest:
+            alike = _distinct(_sorted(nearest, sort), taken)
+            alike_to = {"title": anchor.title, "year": anchor.year}
     how: How = "description"
     found = similar.matching(words, media=media, limit=FOUND_LIMIT, keep=keep) if similar else None
     if found is None:
         how = "words"
         found = table.search(words, media=media, limit=FOUND_LIMIT, keep=asked.passes, **narrowed)
-    return {"named": named, "close": close, "found": _distinct(_sorted(found, sort), taken), "how": how}
+    listed = _distinct(_sorted(found, sort), taken)
+    return {"named": named, "close": close, "alike": alike, "alike_to": alike_to, "found": listed, "how": how}
+
+
+def _called(table: LibraryTable, typed: str, words: str, *, by_name: list[TitleRow]) -> TitleRow | None:
+    """The title held under exactly these words: the first one listed by name, else one the filters or the choice of
+    films or shows leave out, which can still have titles like it that they keep."""
+    listed = next((row for row in by_name if title_words(row.title) == typed), None)
+    if listed is not None:
+        return listed
+    return next((row for row in table.by_name(words, None, FOUND_LIMIT) if title_words(row.title) == typed), None)
 
 
 def _count(table: LibraryTable, asked: Asked, media: MediaType | None, narrowed: dict[str, Any]) -> int:

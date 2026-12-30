@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Search, SearchX, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Search, SearchX, Sparkles, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
+import { LetAiPick } from "@/components/library/let-ai-pick";
 import { FilterBar, SortBy } from "@/components/library/library-filters";
 import { Titles, TitlesLoading } from "@/components/library/library-titles";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
@@ -14,11 +15,11 @@ import { plural } from "@/lib/format";
 import { FILTER_KEYS, type FilterKey, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery, searchAsRequest } from "@/lib/library-query";
-import { parseLike, withYear } from "@/lib/library-titles";
+import { LIBRARY_BOX_ID, parseLike, withYear } from "@/lib/library-titles";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
-import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { AGENT_PROMPT_MAX, aiAccess, useAgentStatus } from "@/lib/rows/agent";
 import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
-import type { LibraryFound, LibraryMatch } from "@/lib/types";
+import type { LibraryFilterOptions, LibraryFound, LibraryMatch } from "@/lib/types";
 
 /** One of each kind of search: by what a title is about, by its facts, and by who is in it. */
 const BY_DESCRIPTION = "people stranded in space";
@@ -27,12 +28,13 @@ const EXAMPLES = ["sci-fi rated above 7", "Tom Hanks"];
 /** What a search can set in the address besides its words. */
 type AddressKey = FilterKey | "media";
 
-const BOX_ID = "library-search-box";
-
 /** The API's limit on a search. */
 const WORDS_MAX = 300;
 
-/** The owner's search of their own library. The search, its filters and any "More like this" live in the address. */
+/**
+ * The owner's one box over their own library. The search, its filters, any "More like this" and whether Let AI pick
+ * is open (`tab=ai`) live in the address.
+ */
 export function LibrarySearch() {
   const [params, setParams] = useSearchParams();
   const words = params.get("q") ?? "";
@@ -44,6 +46,14 @@ export function LibrarySearch() {
   const filters = filtersFrom(params);
   const filtered = narrows(filters);
   const asked = like !== null || words !== "" || filtered;
+  const ai = params.get("tab") === "ai";
+  const { sort: order, ...picking } = filters;
+  const count = Object.values(picking).filter((value) => value !== undefined).length;
+  // Until the button is pressed, open when a filter is set.
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const filtersOpen = toggled ?? count > 0;
+  const filtersId = useId();
+  const panelId = useId();
 
   // The lists the dropdowns show, to know a genre or country when it is typed.
   const options = useLibraryFilters(only);
@@ -56,6 +66,8 @@ export function LibrarySearch() {
     setParams(
       (current) => {
         const out = new URLSearchParams(current);
+        // Anything done to the search closes Let AI pick.
+        out.delete("tab");
         edit(out);
         // Kept for Let AI pick: its answer is for the films or shows it was asked for, and a request that only
         // repeats the last search follows the new one.
@@ -92,7 +104,7 @@ export function LibrarySearch() {
     queryKey: queryKeys.libraryFound(like ? `like ${like.of}-${like.id}` : `words ${words}`, only, filters),
     queryFn: () =>
       like ? api.getAlikeTitles(like.of, like.id, only, filters) : api.searchLibraryTitles(words, only, filters),
-    enabled: asked,
+    enabled: asked && !ai,
   });
 
   // The button pressed is gone with the old results, so the keyboard goes on from the new heading.
@@ -112,7 +124,7 @@ export function LibrarySearch() {
   }, [likeKey]);
   const searchFor = (next: string): string => {
     const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
-    if (read.words === words && !like && Object.keys(read.filters).length === 0) void found.refetch();
+    if (!ai && read.words === words && !like && Object.keys(read.filters).length === 0) void found.refetch();
     // Searching an emptied box keeps every filter.
     else search(read.words, read.filters, next ? typed : []);
     return read.words;
@@ -121,86 +133,252 @@ export function LibrarySearch() {
   back.delete("like");
   back.delete("of");
 
+  const [text, setText] = useState(ai ? (params.get("ask") ?? "") : words);
+  const [waiting, setWaiting] = useState(false);
+  // Going back or forward changes the address under the box: only then do its words replace what is typed.
+  const likeAt = params.get("like");
+  const [seen, setSeen] = useState({ words, like: likeAt, ai });
+  if (seen.words !== words || seen.like !== likeAt || seen.ai !== ai) {
+    setSeen({ words, like: likeAt, ai });
+    if (seen.ai !== ai) {
+      if (ai) setText(params.get("ask") ?? "");
+      // A request that only repeats the search goes back to the words searched. Anything typed since is kept.
+      else if (text === searchAsRequest(params)) setText(words);
+    }
+    if (seen.words !== words) setText(words);
+    // They have moved on, so a search still waiting would take them back.
+    setWaiting(false);
+  }
+
+  const box = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (waiting && ready) form.current?.requestSubmit();
+  }, [waiting, ready]);
+
+  const submit = () => {
+    setWaiting(!ready);
+    if (!ready) return;
+    const next = text.trim().slice(0, WORDS_MAX);
+    if (ai && next === searchAsRequest(params)) backToSearch();
+    else if (next || filtered) setText(searchFor(next));
+    else {
+      if (ai) change(() => {});
+      box.current?.focus();
+    }
+  };
+
+  const openAi = () => {
+    const typedNow = text.trim();
+    // What was searched for, filters included, is a start on what to ask.
+    const request = (typedNow === words ? searchAsRequest(params) : typedNow).slice(0, AGENT_PROMPT_MAX);
+    setText(request);
+    setWaiting(false);
+    setParams(
+      (current) => {
+        const out = new URLSearchParams(current);
+        out.set("tab", "ai");
+        // An answer belongs to the request it was asked with.
+        if (request !== (out.get("ask") ?? "")) out.delete("run");
+        if (request) out.set("ask", request);
+        else out.delete("ask");
+        return out;
+      },
+      { state: { typed } },
+    );
+  };
+  const backToSearch = () => {
+    setParams(
+      (current) => {
+        const out = new URLSearchParams(current);
+        out.delete("tab");
+        return out;
+      },
+      { state: { typed } },
+    );
+    box.current?.focus();
+  };
+  // Kept for a reload, but never put in place of the request an answer was for.
+  const keepRequest = () => {
+    const request = text.trim();
+    if (!ai || params.has("run") || request === (params.get("ask") ?? "")) return;
+    setParams(
+      (current) => {
+        const out = new URLSearchParams(current);
+        if (request) out.set("ask", request);
+        else out.delete("ask");
+        return out;
+      },
+      { replace: true, state: { typed } },
+    );
+  };
+
   return (
     <div className="space-y-5">
-      <SearchForm
-        words={words}
-        media={media}
-        searching={found.isFetching}
+      <SearchBox
+        box={box}
+        form={form}
+        text={text}
+        ai={ai}
+        panelId={panelId}
         ready={ready}
-        like={likeKey}
-        filtered={filtered}
-        // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
-        onMedia={(next) => pick("media", next === "both" ? "" : next)}
-        onSearch={searchFor}
-        sort={<SortBy value={filters.sort ?? ""} onChange={(value) => pick("sort", value)} />}
+        searching={(!ai && found.isFetching) || waiting}
+        onText={setText}
+        onBlur={keepRequest}
+        onSearch={submit}
+        onAi={ai ? backToSearch : openAi}
       />
-      <FilterBar
-        params={params}
-        media={only}
-        onChange={pick}
-        onClear={() =>
-          change(
-            (out) => {
-              for (const key of FILTER_KEYS) out.delete(key);
-            },
-            typed.filter((key) => key === "media"),
-          )
-        }
-      />
-      {!asked && !options.isPending && <Examples ready={ready} onPick={searchFor} />}
-      {like && (
-        <div className="space-y-1">
-          <Link
-            to={{ search: back.toString() }}
-            state={{ typed }}
-            className="inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground"
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" />
-            {words ? "Back to your search" : "Back to search"}
-          </Link>
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="scroll-mt-32 text-lg font-semibold [overflow-wrap:anywhere] focus:outline-none md:scroll-mt-20"
-          >
-            Like {likeName}
-          </h2>
+      {ai ? (
+        <div id={panelId} className="space-y-6">
+          <Button type="button" variant="ghost" size="sm" className="-ml-3" onClick={backToSearch}>
+            <ArrowLeft aria-hidden="true" />
+            Back to search
+          </Button>
+          <LetAiPick text={text} onText={setText} />
         </div>
+      ) : (
+        <>
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Kept apart from a search, so "More like this" stays open when only films or shows is changed. */}
+                <Segmented
+                  ariaLabel="Films or shows"
+                  joined
+                  value={media}
+                  options={MEDIA_OPTIONS}
+                  onChange={(next) => pick("media", next === "both" ? "" : next)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-expanded={filtersOpen}
+                  aria-controls={filtersId}
+                  onClick={() => setToggled(!filtersOpen)}
+                >
+                  {count > 0 ? `Filters (${count})` : "Filters"}
+                </Button>
+                {(filtered || order !== undefined) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setToggled(filtersOpen);
+                      change(
+                        (out) => {
+                          for (const key of FILTER_KEYS) out.delete(key);
+                        },
+                        typed.filter((key) => key === "media"),
+                      );
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </div>
+              <SortBy value={order ?? ""} onChange={(value) => pick("sort", value)} />
+            </div>
+            <div id={filtersId} hidden={!filtersOpen}>
+              <FilterBar
+                params={params}
+                media={only}
+                onChange={(key, value) => {
+                  setToggled(true);
+                  pick(key, value);
+                }}
+              />
+            </div>
+            {options.data?.rated === 0 && (
+              <p className="text-sm text-muted-foreground">
+                Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.
+              </p>
+            )}
+          </div>
+          {!asked && !options.isPending && (
+            <Examples ready={ready} media={only} options={options.data} onPick={(next) => setText(searchFor(next))} />
+          )}
+          {like && (
+            <div className="space-y-1">
+              <Link
+                to={{ search: back.toString() }}
+                state={{ typed }}
+                className="inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground"
+              >
+                <ArrowLeft aria-hidden="true" className="size-4" />
+                {words ? "Back to your search" : "Back to search"}
+              </Link>
+              <h2
+                ref={heading}
+                tabIndex={-1}
+                className="scroll-mt-32 text-lg font-semibold [overflow-wrap:anywhere] focus:outline-none md:scroll-mt-20"
+              >
+                Like {likeName}
+              </h2>
+            </div>
+          )}
+          {asked &&
+            (found.isPending ? (
+              <TitlesLoading />
+            ) : found.data === undefined ? (
+              <ErrorState error={found.error} onRetry={() => void found.refetch()} />
+            ) : (
+              <Results
+                found={found.data}
+                words={words}
+                media={media}
+                filtered={filtered}
+                alike={like !== null}
+                request={describeSearch(words, filters, only)}
+                onMoreLike={moreLike}
+                onSearchFor={(next) => {
+                  change((out) => {
+                    if (next) out.set("q", next);
+                    else out.delete("q");
+                  });
+                  // The button pressed is gone, so the keyboard goes on from the box it changed.
+                  box.current?.focus();
+                }}
+              />
+            ))}
+        </>
       )}
-      {asked &&
-        (found.isPending ? (
-          <TitlesLoading />
-        ) : found.data === undefined ? (
-          <ErrorState error={found.error} onRetry={() => void found.refetch()} />
-        ) : (
-          <Results
-            found={found.data}
-            words={words}
-            media={media}
-            filtered={filtered}
-            alike={like !== null}
-            request={describeSearch(words, filters, only)}
-            onMoreLike={moreLike}
-            onSearchFor={(next) => {
-              change((out) => {
-                if (next) out.set("q", next);
-                else out.delete("q");
-              });
-              // The button pressed is gone, so the keyboard goes on from the box it changed.
-              document.getElementById(BOX_ID)?.focus();
-            }}
-          />
-        ))}
     </div>
   );
 }
 
 /** What the search is for and what can be typed, where the results will be. */
-function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string) => void }) {
+function Examples({
+  ready,
+  media,
+  options,
+  onPick,
+}: {
+  ready: boolean;
+  media: "movie" | "show" | null;
+  options: LibraryFilterOptions | undefined;
+  onPick: (example: string) => void;
+}) {
   const status = useLibraryStatus(true, () => false).data;
+  // Any first year matches every dated title, best IMDb score first: a title to say "like" about that is held.
+  const best = useQuery({
+    queryKey: queryKeys.libraryFound("example", media, {}),
+    queryFn: () => api.searchLibraryTitles("", media, { year_from: 1850 }),
+    enabled: (status?.titles ?? 0) > 0,
+  });
   if (!status || status.titles === 0) return null;
-  const examples = status.enabled && status.ready > 0 ? [BY_DESCRIPTION, ...EXAMPLES] : EXAMPLES;
+  // Only a name that reads back as a name: digits and punctuation can be taken for a filter or a second part.
+  const known = best.data?.found.find(
+    ({ title }) =>
+      /^[\p{L} ]{2,30}$/u.test(title) &&
+      Object.keys(readQuery(`like ${title}`, options ?? { genres: [], age_ratings: [], countries: [] }).filters)
+        .length === 0,
+  );
+  const examples = [
+    ...(status.enabled && status.ready > 0 ? [BY_DESCRIPTION] : []),
+    ...(known ? [`like ${known.title}`] : []),
+    ...EXAMPLES,
+  ];
   return (
     <div className="space-y-3 pt-2">
       <p className="text-sm text-muted-foreground">
@@ -236,93 +414,84 @@ function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string)
   );
 }
 
-function SearchForm({
-  words,
-  media,
-  searching,
+/** The one box, with its two ways on: search the library, or ask an AI to pick from it. */
+function SearchBox({
+  box,
+  form,
+  text,
+  ai,
+  panelId,
   ready,
-  like,
-  filtered,
-  onMedia,
+  searching,
+  onText,
+  onBlur,
   onSearch,
-  sort,
+  onAi,
 }: {
-  words: string;
-  media: Media;
-  searching: boolean;
+  box: RefObject<HTMLInputElement | null>;
+  form: RefObject<HTMLFormElement | null>;
+  text: string;
+  /** Let AI pick is open, so the words are a request and Enter sends nothing. */
+  ai: boolean;
+  panelId: string;
   /** The library's genres, ages and countries are here. Until then a search waits, or "comedies" would be a title. */
   ready: boolean;
-  /** The title "More like this" is open for, as in the address. */
-  like: string | null;
-  /** A filter is set, so a search needs no words. */
-  filtered: boolean;
-  onMedia: (media: Media) => void;
-  /** Returns the words left to show in the box, once any filters are read out of them. */
-  onSearch: (words: string) => string;
-  /** The order of the results, beside films or shows. */
-  sort: ReactNode;
+  searching: boolean;
+  onText: (text: string) => void;
+  onBlur: () => void;
+  onSearch: () => void;
+  onAi: () => void;
 }) {
-  const [text, setText] = useState(words);
-  const [waiting, setWaiting] = useState(false);
-  // Going back or forward changes the address under the form: only then do its words replace what is typed.
-  const [searched, setSearched] = useState({ words, like });
-  if (searched.words !== words || searched.like !== like) {
-    setSearched({ words, like });
-    if (searched.words !== words) setText(words);
-    // They have moved on, so a search still waiting would take them back.
-    setWaiting(false);
-  }
-  const box = useRef<HTMLInputElement>(null);
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (waiting && ready) form.current?.requestSubmit();
-  }, [waiting, ready]);
   return (
     <form
       ref={form}
       role="search"
-      className="space-y-3"
-      onSubmit={(event) => {
+      className="flex flex-wrap gap-2"
+      onSubmit={(event: FormEvent) => {
         event.preventDefault();
-        setWaiting(!ready);
-        if (!ready) return;
-        const next = text.trim();
-        if (next || filtered) setText(onSearch(next));
-        else box.current?.focus();
+        if (!ai) onSearch();
       }}
     >
-      <div className="flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={box}
-            id={BOX_ID}
-            type="search"
-            value={text}
-            aria-label="Title, person or description"
-            maxLength={WORDS_MAX}
-            placeholder="Title, person or description"
-            className="h-12 bg-card pl-11 text-base"
-            onChange={(event) => setText(event.target.value)}
-          />
-        </div>
-        <Button type="submit" loading={searching || waiting} className="h-12 px-6">
-          Search
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <Segmented
-          ariaLabel="Films or shows"
-          joined
-          value={media}
-          options={MEDIA_OPTIONS}
-          onChange={onMedia}
+      <div className="relative min-w-0 flex-1 basis-full sm:basis-0">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-foreground"
         />
-        {sort}
+        <Input
+          ref={box}
+          id={LIBRARY_BOX_ID}
+          type="search"
+          value={text}
+          aria-label={ai ? "What are you looking for?" : "Title, person, genre or description"}
+          maxLength={ai ? AGENT_PROMPT_MAX : WORDS_MAX}
+          placeholder="Title, person, genre or description"
+          className="h-12 bg-card pl-11 text-base"
+          onChange={(event) => onText(event.target.value)}
+          onBlur={onBlur}
+        />
       </div>
+      {/* Keyed, so a press that closes Let AI pick can't turn into a second, submitting press. */}
+      <Button
+        key={ai ? "leave" : "submit"}
+        type={ai ? "button" : "submit"}
+        loading={searching}
+        disabled={ai && !ready}
+        className="h-12 flex-1 px-6 sm:flex-none"
+        onClick={ai ? onSearch : undefined}
+      >
+        Search
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={ai}
+        aria-controls={ai ? panelId : undefined}
+        className="h-12 flex-1 px-4 sm:flex-none"
+        onClick={onAi}
+      >
+        <Sparkles aria-hidden="true" />
+        Let AI pick
+      </Button>
     </form>
   );
 }
@@ -350,7 +519,9 @@ function Results({
 }) {
   const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
-  if (found.named.length + found.close.length + found.found.length === 0) {
+  const alikeTo = found.alike_to;
+  const likeness = alikeTo ? (found.alike ?? []) : [];
+  if (found.named.length + found.close.length + likeness.length + found.found.length === 0) {
     const hint = !filtered ? "Try other words." : words ? "Try other words or fewer filters." : "Try fewer filters.";
     return (
       <div className="space-y-6">
@@ -395,6 +566,14 @@ function Results({
           onMoreLike={onMoreLike}
         />
       )}
+      {alikeTo && likeness.length > 0 && (
+        <Titles
+          heading={`Titles like ${withYear(alikeTo)}`}
+          action={named.length + close.length === 0 && makeRow}
+          titles={likeness}
+          onMoreLike={onMoreLike}
+        />
+      )}
       {found.found.length > 0 && (
         <Titles
           heading={
@@ -404,7 +583,7 @@ function Results({
                 ? "Titles with those words"
                 : "Closest matches"
           }
-          action={named.length + close.length === 0 && makeRow}
+          action={named.length + close.length + likeness.length === 0 && makeRow}
           titles={found.found}
           onMoreLike={onMoreLike}
         >

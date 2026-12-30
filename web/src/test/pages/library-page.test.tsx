@@ -102,6 +102,13 @@ function renderAt(at = "/library") {
 }
 
 const prompt = () => screen.findByRole("textbox", { name: "What should this row do?" });
+const filtersButton = () => screen.getByRole("button", { name: /^Filters/ });
+async function openFilters() {
+  const button = await screen.findByRole("button", { name: /^Filters/ });
+  if (button.getAttribute("aria-expanded") === "false") await userEvent.click(button);
+}
+/** The searches made for the person, without the one that picks a title for the "like" example. */
+const searches = () => api.searchLibraryTitles.mock.calls.filter(([, , filters]) => filters.year_from !== 1850);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -179,6 +186,7 @@ describe("LibraryPage: status", () => {
     api.getLibraryFilters.mockResolvedValue({ ...OPTIONS, genres: [...OPTIONS.genres, "Western"] });
 
     await waitFor(() => expect(button).toBeEnabled(), { timeout: 8000 });
+    await openFilters();
     expect(await screen.findByRole("option", { name: "Western" })).toBeInTheDocument();
   });
 
@@ -235,7 +243,7 @@ describe("LibraryPage: examples", () => {
 describe("LibraryPage: search", () => {
   it("searches from the box, puts it in the address and heads the two lists", async () => {
     const router = renderAt();
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "heat{Enter}");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "heat{Enter}");
     expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Closest matches" })).toBeInTheDocument();
     expect(api.searchLibraryTitles).toHaveBeenCalledWith("heat", null, {});
@@ -245,8 +253,9 @@ describe("LibraryPage: search", () => {
   it("turns typed words into filters and empties the box", async () => {
     api.getLibraryFilters.mockResolvedValue({ ...OPTIONS, genres: ["Drama", "Science Fiction"] });
     const router = renderAt();
+    await openFilters();
     await screen.findByRole("option", { name: "Science Fiction" });
-    const box = screen.getByRole("searchbox", { name: "Title, person or description" });
+    const box = screen.getByRole("searchbox", { name: "Title, person, genre or description" });
 
     await userEvent.type(box, "sci-fi with rating above 7{Enter}");
 
@@ -266,7 +275,7 @@ describe("LibraryPage: search", () => {
     let arrive = (_: LibraryFilterOptions) => {};
     api.getLibraryFilters.mockReturnValue(new Promise<LibraryFilterOptions>((resolve) => (arrive = resolve)));
     const router = renderAt();
-    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+    const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
     await screen.findByText(/Checked/);
     expect(screen.queryByText(/Try one of these/)).not.toBeInTheDocument();
 
@@ -278,9 +287,7 @@ describe("LibraryPage: search", () => {
     arrive(OPTIONS);
     await waitFor(() => expect(router.state.location.search).toBe("?genre=Drama&length=90"));
     expect(box).toHaveValue("");
-    await waitFor(() =>
-      expect(api.searchLibraryTitles.mock.calls).toEqual([["", null, { genre: "Drama", max_minutes: 90 }]]),
-    );
+    await waitFor(() => expect(searches()).toEqual([["", null, { genre: "Drama", max_minutes: 90 }]]));
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
 
@@ -295,6 +302,7 @@ describe("LibraryPage: search", () => {
     expect(opened).toContain("like=");
 
     arrive(OPTIONS);
+    await openFilters();
     await screen.findByRole("option", { name: "Drama" });
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
     expect(router.state.location.search).toBe(opened);
@@ -303,6 +311,7 @@ describe("LibraryPage: search", () => {
   it("while the lists for only films load, the menus and examples stay and a search waits", async () => {
     let arrive = (_: LibraryFilterOptions) => {};
     const router = renderAt();
+    await openFilters();
     await screen.findByRole("option", { name: "Drama" });
     api.getLibraryFilters.mockReturnValue(new Promise<LibraryFilterOptions>((resolve) => (arrive = resolve)));
     await userEvent.click(screen.getByRole("button", { name: "Films" }));
@@ -320,7 +329,7 @@ describe("LibraryPage: search", () => {
   it("still searches by words when the genres can’t be read", async () => {
     api.getLibraryFilters.mockRejectedValue(new Error("down"));
     const router = renderAt();
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "heat{Enter}");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "heat{Enter}");
     expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
     expect(router.state.location.search).toBe("?q=heat");
   });
@@ -330,12 +339,13 @@ describe("LibraryPage: search", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Search" }));
     expect(screen.getByRole("searchbox")).toHaveFocus();
     expect(router.state.location.search).toBe("");
-    expect(api.searchLibraryTitles).not.toHaveBeenCalled();
+    expect(searches()).toEqual([]);
   });
 
   describe("filters set by typed words", () => {
     const typing = async (words: string) => {
-      const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+      const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
+      await openFilters();
       await screen.findByRole("option", { name: "Crime" });
       await userEvent.clear(box);
       await userEvent.type(box, `${words}{Enter}`);
@@ -439,7 +449,7 @@ describe("LibraryPage: search", () => {
 
   it("keeps the box focused after a search, and words not searched yet when shows are picked", async () => {
     renderAt();
-    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+    const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
     await userEvent.type(box, "heat{Enter}");
     await screen.findByText("Heat (1995)");
     expect(box).toHaveFocus();
@@ -485,13 +495,13 @@ describe("LibraryPage: search", () => {
 
   it("a typed year replaces both ends of the stored range", async () => {
     const router = renderAt("/library?from=1980&to=1989");
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "after 2000{Enter}");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "after 2000{Enter}");
     expect(router.state.location.search).toBe("?from=2001");
   });
 
   it("a typed kind picks films or shows", async () => {
     const router = renderAt();
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "80s shows{Enter}");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "80s shows{Enter}");
     expect(router.state.location.search).toBe("?media=show&from=1980&to=1989");
   });
 
@@ -499,6 +509,7 @@ describe("LibraryPage: search", () => {
     api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [RONIN], how: "filters" });
     const router = renderAt();
 
+    await openFilters();
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Rated at least (IMDb)" }), "7.5");
 
     expect(await screen.findByText("Ronin (1998)")).toBeInTheDocument();
@@ -522,7 +533,7 @@ describe("LibraryPage: search", () => {
 
   it("keeps filters in the address across a new search", async () => {
     const router = renderAt("/library?genre=Crime&from=1995&sort=imdb");
-    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+    const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
 
     await userEvent.type(box, "heat{Enter}");
 
@@ -547,7 +558,7 @@ describe("LibraryPage: search", () => {
 
   it("a typed length sets the length menu, which can then be changed", async () => {
     const router = renderAt();
-    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+    const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
 
     await userEvent.type(box, "films under 90 minutes{Enter}");
     expect(router.state.location.search).toBe("?media=movie&length=90");
@@ -646,5 +657,92 @@ describe("LibraryPage: like and without", () => {
     renderAt("/library?q=heat,+without+ronin");
 
     expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
+  });
+});
+
+describe("LibraryPage: the box", () => {
+  it("has no tabs, and keeps the filters behind a button until one is set", async () => {
+    renderAt();
+    await screen.findByText(/Checked/);
+
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(filtersButton()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Genre" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toBeInTheDocument();
+
+    await userEvent.click(filtersButton());
+    expect(filtersButton()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Genre" })).toBeInTheDocument();
+  });
+
+  it("opens the filters an address already has, counts them, and keeps Clear filters when they are closed", async () => {
+    const router = renderAt("/library?genre=Crime&from=1995&sort=imdb");
+    expect(await screen.findByRole("combobox", { name: "Genre" })).toBeInTheDocument();
+    expect(filtersButton()).toHaveTextContent("Filters (2)");
+
+    await userEvent.click(filtersButton());
+    expect(screen.queryByRole("combobox", { name: "Genre" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(router.state.location.search).toBe("");
+    expect(filtersButton()).toHaveTextContent(/^Filters$/);
+  });
+
+  it("offers to search for one like a title the library holds", async () => {
+    const router = renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "like Ronin" }));
+
+    expect(router.state.location.search).toBe("?q=like+Ronin");
+  });
+
+  it("lists the titles like one typed by its name, between the name and the closest matches", async () => {
+    const collateral = { ...HEAT, tmdb_id: 1538, title: "Collateral", year: 2004 };
+    api.searchLibraryTitles.mockResolvedValue({
+      ...FOUND,
+      alike: [collateral],
+      alike_to: { title: "Heat", year: 1995 },
+    });
+    renderAt("/library?q=Heat");
+
+    await screen.findByRole("heading", { name: "Titles like Heat (1995)" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(
+      expect.arrayContaining(["Titles named “Heat”", "Titles like Heat (1995)", "Closest matches"]),
+    );
+    const order = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+    expect(order.indexOf("Titles named “Heat”")).toBeLessThan(order.indexOf("Titles like Heat (1995)"));
+    expect(order.indexOf("Titles like Heat (1995)")).toBeLessThan(order.indexOf("Closest matches"));
+    expect(screen.getByText("Collateral (2004)")).toBeInTheDocument();
+  });
+});
+
+describe("LibraryPage: old Similar titles addresses", () => {
+  it("searches for the name that was typed there", async () => {
+    const router = renderAt("/library?tab=similar&title=Heat&media=movie");
+
+    await waitFor(() => expect(router.state.location.search).toBe("?media=movie&q=Heat"));
+    expect(api.searchLibraryTitles).toHaveBeenCalledWith("Heat", "movie", {});
+  });
+
+  it("shows the titles like the one that was picked there", async () => {
+    const router = renderAt("/library?tab=similar&title=Heat&to=movie-949&as=Heat+%281995%29");
+
+    expect(await screen.findByRole("heading", { name: "Like Heat (1995)" })).toBeInTheDocument();
+    expect(api.getAlikeTitles).toHaveBeenCalledWith("movie", 949, null, {});
+    expect(router.state.location.search).toBe("?like=movie-949&of=Heat+%281995%29");
+  });
+});
+
+describe("What is this page?", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("goes when it was read, stays gone, and hands the keyboard to the box", async () => {
+    renderAt();
+    await userEvent.click(screen.getByRole("button", { name: "Got it" }));
+
+    expect(screen.queryByRole("heading", { name: "What is this page?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+
+    renderAt();
+    expect(screen.queryByRole("heading", { name: "What is this page?" })).not.toBeInTheDocument();
   });
 });
