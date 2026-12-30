@@ -48,6 +48,8 @@ from shortlist.engine.picking.candidates import KNOWN_SOURCES as CANDIDATE_SOURC
 from shortlist.engine.picking.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.notifications import PERMANENT_DISMISSALS
+from shortlist.server.services.email.message import STYLES as EMAIL_STYLES
+from shortlist.server.services.settings.validation import _at_most_weekly
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[3] / "web" / "src"
@@ -190,3 +192,27 @@ def test_the_star_link_answers_an_ask_the_bell_really_makes() -> None:
     """With an id the server doesn't know, the sidebar's star would be saved as an answer to nothing."""
     found = re.search(r'STAR_ASK_ID = "([^"]+)"', _typescript("lib/support.ts"))
     assert found and found.group(1) in PERMANENT_DISMISSALS
+
+
+def test_the_email_design_shows_the_standard_button_colours():
+    source = _typescript("components/settings/email-design.tsx")
+    button = re.search(r'STANDARD_BUTTON = "(#\w{6})"', source)
+    request = re.search(r'STANDARD_REQUEST = \{ light: "(#\w{6})", dark: "(#\w{6})" \}', source)
+
+    assert button and request, "the standard colours moved: look for them in email-design.tsx"
+    assert {style.button for style in EMAIL_STYLES.values()} == {button[1]}
+    assert (EMAIL_STYLES["light"].quiet, EMAIL_STYLES["dark"].quiet) == request.groups()
+
+
+@pytest.mark.parametrize("weekly", [True, False])
+def test_the_page_and_the_server_agree_on_what_is_at_most_weekly(weekly):
+    """The schedules `isAtMostWeekly` is tested with, which its own test says are allowed or refused."""
+    tests = re.search(
+        r'describe\("isAtMostWeekly".*?^\}\);', _typescript("test/lib/cron.test.ts"), re.DOTALL | re.MULTILINE
+    )
+    assert tests, "the isAtMostWeekly tests moved: look for them in cron.test.ts"
+    lists = re.findall(r"it\.each\(\[(.*?)\]\)", tests[0], re.DOTALL)
+    assert len(lists) == 2
+    crons = re.findall(r'"([^"]+)"', lists[0 if weekly else 1])
+
+    assert crons and {cron: _at_most_weekly(cron) for cron in crons} == dict.fromkeys(crons, weekly)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import smtplib
+import tempfile
 from datetime import datetime
 from email.message import EmailMessage
+from pathlib import Path
 from types import SimpleNamespace
 
 from shortlist.engine.clients.plextv import MailContact
@@ -15,6 +17,8 @@ from shortlist.server.settings_store import SettingsStore
 #: A Friday, which the default `email.day` is.
 FRIDAY = datetime(2026, 12, 25, 10, 0)
 ALEX, SAM, OWNER = 101, 102, 1
+#: A config folder that is never made, for a test that keeps nothing in one.
+NO_CONFIG = Path(tempfile.gettempdir()) / "shortlist-tests-no-config-folder"
 ADDRESSES = {ALEX: "alex.address@example.com", SAM: "sam.address@example.com"}
 
 
@@ -61,7 +65,7 @@ def fake_smtp(mail: Mail):
     return _Smtp
 
 
-def world(sessions, secrets, monkeypatch, *, pool: int = 3):
+def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = NO_CONFIG):
     """Alex and Sam, each with ``pool`` missing titles, the email switched on for everyone."""
     monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
     with sessions() as session:
@@ -131,6 +135,8 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         secrets=secrets,
         client_id="shortlist",
         session_secret="a-signing-secret",
+        config_dir=config_dir,
+        base_path="",
         run_service=SimpleNamespace(
             build_requests_context=lambda: (None, tmdb),
             build_tmdb_only=lambda: tmdb,

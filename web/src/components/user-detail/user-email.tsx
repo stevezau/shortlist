@@ -70,7 +70,7 @@ export function UserEmail({ user }: { user: User }) {
         label="Email address"
         placeholder=""
         maxLength={254}
-        help="Leave empty to use the address on their Plex account."
+        help="Leave empty to use the address on their Plex account. For more than one, put ; between them."
         errorText="Couldn’t save. Nothing changed."
       />
     </div>

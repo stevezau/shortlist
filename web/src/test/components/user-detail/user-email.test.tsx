@@ -64,6 +64,21 @@ describe("A person's email switch", () => {
     expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_address: "sarah@example.net" });
   });
 
+  it("takes more than one address in the same box, and says how", async () => {
+    show("everyone");
+    const box = screen.getByRole("textbox", { name: "Email address" });
+    expect(screen.getByText(/For more than one, put ; between them\./)).toBeVisible();
+    // A box for one email address would refuse the semicolon on a phone.
+    expect(box).not.toHaveAttribute("type", "email");
+
+    await userEvent.type(box, "joe@example.com; debra@example.com");
+    await userEvent.tab();
+
+    expect(patchUser).toHaveBeenCalledWith(expect.any(Number), {
+      email_address: "joe@example.com; debra@example.com",
+    });
+  });
+
   it("says nobody gets the email yet, and what to do", async () => {
     const toggle = show("nobody", { email_picks: true });
     expect(await screen.findByText("Nobody gets the email yet. Choose who does there.")).toBeVisible();

@@ -87,7 +87,7 @@ Watchlist requests come with the next release. Until then they are in the
 If you only want Watchlists turned into requests, use Pulsarr or Seerr. They check far more often.
 
 <figure class="shot">
-  <img src="{{ '/images/email-request.webp' | relative_url }}" width="428" height="1052" loading="lazy"
+  <img src="{{ '/images/email-request.webp' | relative_url }}" width="394" height="916" loading="lazy"
        alt="An email titled 4 films and shows you might like. Fight Club, Severance and Parasite have a Watch on Plex button. Under Request this one, Anatomy of a Fall says to open it in Plex and add it to the Watchlist.">
   <figcaption>Shortlist's email to one person: titles to watch now, then titles to ask for. Pictures here are from a test library.</figcaption>
 </figure>

@@ -1,5 +1,7 @@
 import type { components } from "./api-schema";
 import type {
+  EmailImageSaved,
+  EmailSendStarted,
   EmailConnect,
   EmailDraft,
   EmailPreview,
@@ -529,7 +531,16 @@ export const api = {
     request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
   trailerClipUrl: (heading: string, line: string): string =>
     apiUrl(`/api/trailers/clip.png?${new URLSearchParams({ heading, line })}`),
+  emailImageUrl: (version: string): string => apiUrl(`/api/email/image?v=${encodeURIComponent(version)}`),
+  uploadEmailImage: (file: File): Promise<EmailImageSaved> => {
+    const form = new FormData();
+    form.append("file", file);
+    return request("/api/email/image", { method: "POST", body: form });
+  },
+  deleteEmailImage: (): Promise<EmailImageSaved> => request("/api/email/image", { method: "DELETE" }),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+  sendEmailNow: (userIds: number[]): Promise<EmailSendStarted> =>
+    request("/api/email/send", { method: "POST", body: JSON.stringify({ user_ids: userIds }) }),
   connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
     request("/api/email/connect", { method: "POST", body: JSON.stringify(body) }),
   lookupEmail: (address: string): Promise<MailServerLookup | null> =>

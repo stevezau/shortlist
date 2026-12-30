@@ -1,108 +1,81 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
-import { TitlePoster } from "@/components/title-poster";
+import { Field } from "@/components/settings/email-account";
+import type { Form } from "@/components/settings/email-form";
+import type { usePreview } from "@/components/settings/use-email-preview";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
 import { queryKeys, useRecentRuns, useSchedule, useStartRun } from "@/lib/queries";
-import type { SetupStep } from "@/lib/requests/watchlist-setup";
-import type { EmailPreview, EmailPreviewTitle } from "@/lib/types";
+import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
+import type { EmailPreview, EmailStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
 
-function Paragraphs({ text, className }: { text: string; className?: string }) {
-  return text.split("\n").map((line, index) => (
-    <p key={index} className={cn("text-[15px] leading-6", className)}>
-      {line}
-    </p>
-  ));
-}
+/** How wide the preview draws the email. */
+type Width = "computer" | "phone";
 
-function Titles({
-  titles,
-  button,
-  more,
-  dark = false,
-}: {
-  titles: EmailPreviewTitle[];
-  button: string;
-  more: string;
-  dark?: boolean;
-}) {
+/** The email itself, drawn by the same code that sends it. It runs no script and takes no click or key. */
+function EmailFrame({ html, title }: { html: string; title: string }) {
+  const [height, setHeight] = useState(0);
+  const watching = useRef<ResizeObserver | null>(null);
+  useEffect(() => () => watching.current?.disconnect(), []);
+  // As tall as what it holds, which grows as its pictures arrive and as the page narrows.
+  const fit = (frame: HTMLIFrameElement) => {
+    const page = frame.contentDocument?.documentElement;
+    const body = frame.contentDocument?.body;
+    if (!page || !body) return;
+    // A scroll bar of its own would take width from the email, which makes it taller than was measured.
+    page.style.overflow = "hidden";
+    const measure = () => setHeight(Math.ceil(Math.max(page.getBoundingClientRect().height, body.scrollHeight)));
+    measure();
+    watching.current?.disconnect();
+    watching.current = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watching.current?.observe(page);
+    watching.current?.observe(body);
+  };
   return (
-    <ul>
-      {titles.map((title) => (
-        <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
-          {title.rating_key ? (
-            <TitlePoster ratingKey={title.rating_key} className="h-24 w-16 rounded-md border-0 sm:h-24 sm:w-16" />
-          ) : title.poster_url ? (
-            <img src={title.poster_url} alt="" width={64} height={96} className="h-24 w-16 shrink-0 rounded-md" />
-          ) : (
-            <div className="h-24 w-16 shrink-0 rounded-md bg-[#d8d8de]" />
-          )}
-          <div className="min-w-0 space-y-2">
-            <div>
-              <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
-              {title.genres && <p className="text-sm text-[#55555c]">{title.genres}</p>}
-            </div>
-            <p className="text-[15px] leading-6 text-[#55555c]">{title.reason}</p>
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[15px]">
-              <span className={cn("rounded-lg px-4 py-2 font-semibold", dark ? "bg-[#2b2b31] text-white" : "bg-[#f5b722]")}>
-                {button}
-              </span>
-              <span className="text-[#55555c] underline">{more}</span>
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <iframe
+      title={title}
+      srcDoc={html}
+      sandbox="allow-same-origin"
+      tabIndex={-1}
+      scrolling="no"
+      className="pointer-events-none block w-full border-0"
+      style={{ height }}
+      onLoad={(event) => fit(event.currentTarget)}
+    />
   );
 }
 
-/** One person's email, as `email/message.py` lays it out. */
+/** One person's email: who it is from in this page's own words, then the email as it would be sent. */
 export function PreviewCard({
   preview,
   sender,
   address,
+  width,
 }: {
   preview: EmailPreview;
   sender: string;
   address: string | null;
+  width: Width;
 }) {
   return (
-    <div className="space-y-4 break-words rounded-xl bg-white p-5 text-[#1a1a1e] sm:p-7">
-      <div className="space-y-1 border-b border-[#e2e2e6] pb-3">
+    <div className={cn("overflow-hidden rounded-xl border bg-card", width === "phone" && "mx-auto max-w-[360px]")}>
+      <div className="space-y-1 break-words border-b p-4 sm:px-5">
         <p className="font-semibold">{preview.subject}</p>
-        <p className="text-sm text-[#55555c]">
+        {preview.inbox_line && <p className="text-sm">{preview.inbox_line}</p>}
+        <p className="text-sm text-muted-foreground">
           From {sender}
           {address && ` <${address}>`}
         </p>
       </div>
-      <p className="text-xl font-semibold">{preview.heading}</p>
-      {preview.note && <Paragraphs text={preview.note} />}
-      <Paragraphs text={preview.intro} className="text-[#55555c]" />
-      {preview.ready.length > 0 && (
-        <div className="space-y-2">
-          {preview.ready_heading && <p className="text-lg font-semibold">{preview.ready_heading}</p>}
-          {preview.ready_text && <Paragraphs text={preview.ready_text} className="text-[#55555c]" />}
-          <Titles titles={preview.ready} button={preview.watch_button} more={preview.more} />
-        </div>
-      )}
-      {preview.titles.length > 0 && (
-        <div className={cn("space-y-2", preview.ask_heading && "rounded-xl bg-[#f4f4f6] px-5 pt-5")}>
-          {preview.ask_heading && <p className="text-lg font-semibold">{preview.ask_heading}</p>}
-          {preview.ask_text && <Paragraphs text={preview.ask_text} className="text-[#55555c]" />}
-          <Titles
-            titles={preview.titles}
-            button={preview.button}
-            more={preview.more}
-            dark={Boolean(preview.ask_heading)}
-          />
-        </div>
-      )}
-      <p className="border-t border-[#e2e2e6] pt-3 text-sm text-[#55555c]">{preview.footer}</p>
+      <EmailFrame html={preview.html} title={`The email: ${preview.subject}`} />
     </div>
   );
 }
@@ -155,5 +128,98 @@ export function NoTitlesYet({ children, needs }: { children: string; needs: Requ
       )}
       {startRun.isError && <MutationAlert error={startRun.error} fallback="Couldn’t start the run. Try again." />}
     </div>
+  );
+}
+
+/** The kinds of title chosen for the email that this person has none of, in words, or null. */
+function missingTitles(name: string, form: Form, held: { ask: number; ready: number }): string | null {
+  if (held.ask + held.ready === 0) return `There is nothing to suggest to ${name} yet, so they would get no email.`;
+  if (form.count !== "0" && held.ask === 0)
+    return `There is nothing for ${name} to request yet, so the email leaves that part out.`;
+  if (form.readyCount !== "0" && held.ready === 0)
+    return `Nothing in ${name}’s rows is ready for the email yet, so it leaves that part out.`;
+  return null;
+}
+
+/** Settings, Email, beside the form: whose email is shown, how wide, and the email. */
+export function Preview({
+  status,
+  form,
+  shown,
+  findMissing,
+  leftOut,
+}: {
+  status: EmailStatus;
+  form: Form;
+  shown: ReturnType<typeof usePreview>;
+  /** What must be switched on before a run looks for titles the server lacks. */
+  findMissing: ReturnType<typeof findMissingSetup>;
+  /** What must be switched on before the titles to request go too, while the email goes without them. */
+  leftOut: SetupStep | null;
+}) {
+  const [width, setWidth] = useState<Width>("computer");
+  const { candidates, person, preview, choose } = shown;
+  // Spaces collapsed as the message's own header has them.
+  const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
+  if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
+  const wantsAsk = form.count !== "0";
+  const wantsReady = form.readyCount !== "0";
+  const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
+  const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
+  const choice = candidates.length > 1;
+  return (
+    <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
+      {/* With somebody to choose between, the box below already names them. */}
+      <h3 id="email-preview-heading" className={choice ? "sr-only" : "font-semibold tracking-tight"}>
+        What {person.name} gets
+      </h3>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {choice && (
+          <Field id="email-preview-person" label="Preview for">
+            <Select
+              id="email-preview-person"
+              value={person.user_id}
+              onChange={(event) => choose(Number(event.target.value))}
+            >
+              {candidates.map((entry) => (
+                <option key={entry.user_id} value={entry.user_id}>
+                  {entry.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Segmented<Width>
+          ariaLabel="Preview width"
+          value={width}
+          options={[
+            { value: "computer", label: "Computer" },
+            { value: "phone", label: "Phone" },
+          ]}
+          onChange={setWidth}
+        />
+      </div>
+      {preview.isLoading && <Skeleton className="h-64 w-full" />}
+      {preview.data && held && held.ask + held.ready > 0 && (
+        <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} width={width} />
+      )}
+      {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
+      {leftOut?.to && (
+        <p className="text-sm">
+          The titles to request are left out for now.{" "}
+          <Link to={leftOut.to} className="underline underline-offset-4">
+            {leftOut.text}
+          </Link>
+          .
+        </p>
+      )}
+      {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
+      {wantsAsk && (
+        <p className="text-sm text-muted-foreground">
+          With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched
+          lately, never who they are.
+        </p>
+      )}
+    </section>
   );
 }

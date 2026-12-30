@@ -779,6 +779,14 @@ export function useMicrosoftCheck(code: string, enabled: boolean) {
   });
 }
 
+export function useSendEmailNow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.sendEmailNow,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.email }),
+  });
+}
+
 export function useSendEmailTest() {
   return useMutation({ mutationFn: api.sendEmailTest });
 }

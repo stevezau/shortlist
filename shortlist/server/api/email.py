@@ -9,11 +9,13 @@ person's whole address: only the owner's own sending address is returned.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Literal
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse
+from loguru import logger
 from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
@@ -21,8 +23,19 @@ from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.email import account, lookup, microsoft, providers, sender, stop
-from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS, MailTitle
+from shortlist.server.services.audit import actor_of, write_audit
+from shortlist.server.services.email import account, image, lookup, microsoft, providers, sender, stop
+from shortlist.server.services.email.message import (
+    MAX_MESSAGE_CHARS,
+    MAX_NOTE_CHARS,
+    MAX_SECTION_CHARS,
+    MAX_SUBJECT_CHARS,
+    STANDARD_READY_TEXT,
+    MailTitle,
+)
+from shortlist.server.services.jobs import AlreadyQueued, run_now
+from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
+from shortlist.server.services.runs.context_builder import local_now
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
@@ -55,6 +68,7 @@ class EmailPersonOut(PassthroughModel):
     restricted: bool  # a restriction profile or an age rating limit on Plex: they are offered nothing
     address: str | None  # masked, e.g. a***@example.com; null when there is none
     stopped: bool  # off because they pressed the link in an email
+    last_sent: str | None = Field(description="The day they were last sent the email, YYYY-MM-DD.")
 
 
 class EmailProviderOut(PassthroughModel):
@@ -80,6 +94,12 @@ class EmailStatusOut(PassthroughModel):
     default_sender_name: str
     #: The time of day the send job runs, "HH:MM" on the server's clock. Null if its schedule never fires.
     send_time: str | None
+    #: Null without an image. It changes when the image does, so `GET /api/email/image?v=` is never a stale one.
+    image_version: str | None
+    next_send: str | None = Field(
+        description="When the next scheduled email goes, as a local date and time without a zone. Null when the "
+        "email is off, paused, unscheduled or nobody gets it."
+    )
 
 
 class EmailTitleOut(PassthroughModel):
@@ -98,20 +118,25 @@ class EmailTitleOut(PassthroughModel):
 
 class EmailPreviewOut(PassthroughModel):
     subject: str
+    inbox_line: str = Field(description='What an inbox shows after the subject. "" is the start of the email.')
     heading: str
-    intro: str
-    button: str
-    more: str
-    footer: str
-    note: str
-    watch_button: str
-    ready_heading: str = Field(description='"" unless the email has both kinds of title, like the next three.')
-    ready_text: str
-    ask_heading: str
-    ask_text: str
     standard_intro: str = Field(description="How to ask for a title, without the owner's own words.")
+    standard_ready_text: str = Field(description="What is said over titles ready to watch, without the owner's words.")
+    standard_ready_heading: str
+    standard_ready_button: str
+    standard_ask_heading: str
+    standard_ask_button: str
     titles: list[EmailTitleOut] = Field(description="Titles the server lacks.")
     ready: list[EmailTitleOut] = Field(description="Titles from the person's own rows, ready to watch.")
+    html: str = Field(
+        description="The email as it would be sent. Its image and library posters are read from this server."
+    )
+
+
+class EmailImageOut(PassthroughModel):
+    ok: bool
+    image_version: str | None
+    image_url: str = Field(description='``email.image_url`` now. "" once the image changes, as it named the old one.')
 
 
 class EmailTestOut(PassthroughModel):
@@ -130,13 +155,37 @@ class EmailConnectIn(StrictRequestModel):
 
 
 class EmailPreviewIn(StrictRequestModel):
+    # Every field but `user_id` is named as in `sender.EmailConfig`, over which it is laid.
     user_id: int
     count: int | None = Field(default=None, ge=0, le=8, description="Titles the server lacks.")
     ready_count: int | None = Field(default=None, ge=0, le=8, description="Titles ready to watch.")
     request_in: Literal["plex", "overseerr"] | None = None
+    media: Literal["both", "movie", "show"] | None = None
+    one_of_each: bool | None = None
+    reasons: bool | None = None
+    genres: bool | None = None
+    ready_heading: str | None = Field(default=None, max_length=MAX_SECTION_CHARS)
+    ready_button: str | None = Field(default=None, max_length=MAX_SECTION_CHARS)
+    ask_heading: str | None = Field(default=None, max_length=MAX_SECTION_CHARS)
+    ask_button: str | None = Field(default=None, max_length=MAX_SECTION_CHARS)
+    image_url: str | None = Field(default=None, max_length=2000)
     subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
-    note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    note: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
     intro: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    style: Literal["light", "dark"] | None = None
+    button_color: str | None = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
+    image_position: Literal["full", "left", "center", "right"] | None = None
+    request_button_color: str | None = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
+    imdb_links: bool | None = None
+    ready_text: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    standard_words: bool | None = None
+    kind_labels: bool | None = None
+    descriptions: bool | None = None
+    heading: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS, description="{user} is their name.")
+    inbox_line: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    closing: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
+    from_name: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    public_url: str | None = Field(default=None, max_length=2000, description="Only whether there is one shows.")
 
 
 class EmailLookupIn(StrictRequestModel):
@@ -177,6 +226,12 @@ def _send_time(app) -> str | None:
     return f"{first:%H:%M}" if first else None
 
 
+def _next_send(app, cfg: sender.EmailConfig, last_on: dict[int, date], wanted: list[int]) -> str | None:
+    cron = effective_cron(app, "email.send_cron")
+    when = sender.next_send(cfg, last_on, wanted, crontab_trigger(cron) if cron else None, local_now())
+    return when.isoformat(timespec="minutes") if when else None
+
+
 @router.get("", response_model=EmailStatusOut)
 async def email_status(request: Request) -> dict:
     state = request.app.state
@@ -187,6 +242,9 @@ async def email_status(request: Request) -> dict:
             cfg = sender.saved_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
+            sent = sender.last_sent(store)
+            tried = sender.scheduled_on(store)
+            paused = bool(store.get("paused_all"))
         found: dict[int, MailContact] = {}
         read_ok = False
         if token:
@@ -195,7 +253,9 @@ async def email_status(request: Request) -> dict:
                 read_ok = True
             except RuntimeError:
                 pass  # said by `addresses_read`
+        saved = image.load(state.config_dir)
         return {
+            "image_version": saved.version if saved else None,
             "provider": cfg.provider,
             "connected_as": cfg.connected_as,
             "providers": _offered(),
@@ -203,6 +263,9 @@ async def email_status(request: Request) -> dict:
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
             "send_time": _send_time(request.app),
+            "next_send": _next_send(
+                request.app, cfg, tried, [] if paused else sender.on_the_schedule(cfg, everyone, found)
+            ),
             "people": [
                 {
                     "user_id": p.id,
@@ -211,6 +274,7 @@ async def email_status(request: Request) -> dict:
                     "restricted": p.restricted or bool(contact and contact.rated),
                     "address": sender.mask(contact.address) if contact and contact.address else None,
                     "stopped": p.stopped,
+                    "last_sent": sent.get(p.id),
                 }
                 for p in everyone
                 for contact in [found.get(p.account_id)]
@@ -239,21 +303,131 @@ def _title_out(title: MailTitle) -> dict:
 @router.post("/preview", response_model=EmailPreviewOut)
 async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
     """Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used."""
-    built = await asyncio.to_thread(sender.preview, request.app.state, **body.model_dump())
+    draft = body.model_dump(exclude_none=True, exclude={"user_id"})
+    built = await asyncio.to_thread(sender.preview, request.app.state, body.user_id, draft)
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {
-        **vars(built.words),
+        "subject": built.words.subject,
+        "inbox_line": built.words.inbox_line,
+        "heading": built.words.heading,
         "standard_intro": built.standard_intro,
+        "standard_ready_text": STANDARD_READY_TEXT,
+        "standard_ready_heading": built.standard_ready_heading,
+        "standard_ready_button": built.standard_ready_button,
+        "standard_ask_heading": built.standard_ask_heading,
+        "standard_ask_button": built.standard_ask_button,
         "titles": [_title_out(title) for title in built.titles],
         "ready": [_title_out(title) for title in built.ready],
+        "html": built.html,
     }
+
+
+_TOO_BIG = f"The image is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB. Use a smaller one."
+
+
+def _forget_image_url(state) -> None:
+    """``email.image_url`` names the picture that was uploaded before, so it goes when that one does."""
+    with state.sessions() as session:
+        SettingsStore(session, state.secrets).set("email.image_url", "")
+
+
+@router.post("/image", response_model=EmailImageOut)
+async def upload_email_image(
+    request: Request, file: Annotated[UploadFile, File()], auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
+    """Keep an image for every email, a banner or a logo, in place of any there was.
+
+    It is scaled to at most 1120 pixels wide and saved as a PNG if any of it is see-through, else as a JPEG.
+    """
+    # As the row poster upload: the 4 KB is the multipart envelope, which Content-Length counts.
+    declared = request.headers.get("content-length")
+    if declared is not None and declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES + 4096:
+        raise HTTPException(status_code=413, detail=_TOO_BIG)
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if not raw:
+        raise HTTPException(status_code=422, detail="no file was uploaded")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=_TOO_BIG)
+    state = request.app.state
+
+    def store() -> str | None:
+        image.save(state.config_dir, image.normalize(raw))
+        _forget_image_url(state)
+        write_audit(state, "email.image", "info", action="upload", actor=actor_of(auth, request))
+        saved = image.load(state.config_dir)
+        return saved.version if saved else None
+
+    try:
+        return {"ok": True, "image_version": await asyncio.to_thread(store), "image_url": ""}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except OSError as exc:
+        logger.warning("email: the image could not be saved ({})", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="The image could not be saved in the config folder.") from exc
+
+
+@router.get("/image")
+async def get_email_image(request: Request) -> Response:
+    saved = await asyncio.to_thread(image.load, request.app.state.config_dir)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="The email has no image.")
+    return Response(saved.data, media_type=f"image/{saved.subtype}", headers={"Cache-Control": "private, no-cache"})
+
+
+@router.delete("/image", response_model=EmailImageOut)
+async def delete_email_image(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+    state = request.app.state
+
+    def remove() -> None:
+        _forget_image_url(state)
+        if image.remove(state.config_dir):
+            write_audit(state, "email.image", "info", action="remove", actor=actor_of(auth, request))
+
+    await asyncio.to_thread(remove)
+    return {"ok": True, "image_version": None, "image_url": ""}
 
 
 @router.post("/test", response_model=EmailTestOut)
 async def email_test(request: Request) -> dict:
     ok, message = await asyncio.to_thread(sender.send_test, request.app.state)
     return {"ok": ok, "message": message}
+
+
+class EmailSendIn(StrictRequestModel):
+    user_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class EmailSendOut(PassthroughModel):
+    job_id: int
+
+
+@router.post("/send", response_model=EmailSendOut, status_code=202)
+async def email_send(request: Request, body: EmailSendIn) -> dict:
+    """Send the email now to these people, whether or not it is switched on or due. The Jobs page says how it went.
+
+    Someone who pressed the link that stops the emails, or has an age limit on Plex, still gets nothing.
+    """
+    state = request.app.state
+
+    def refusal() -> str:
+        with state.sessions() as session:
+            cfg = sender.saved_config(SettingsStore(session, state.secrets))
+            known = {p.id for p in sender.people(session)}
+        if not cfg.connected_as:
+            return "Connect your email account first."
+        return "" if known.issuperset(body.user_ids) else "One of those people can't be emailed now. Reload the page."
+
+    if problem := await asyncio.to_thread(refusal):
+        raise HTTPException(status_code=409, detail=problem)
+    payload = {"send": uuid4().hex, "user_ids": sorted(set(body.user_ids))}
+    try:
+        job = await run_now(state, "email.send", payload, background=True)
+    except AlreadyQueued:
+        raise HTTPException(
+            status_code=409, detail="An email is being sent already. Try again when it has finished."
+        ) from None
+    return {"job_id": job.id}
 
 
 @router.post("/connect", response_model=EmailTestOut)
