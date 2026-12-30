@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { AssistantGrant, AssistantStatus } from "@/lib/types";
 import { AssistantAccessPage } from "@/pages/assistant-access";
 
@@ -41,6 +42,7 @@ function grant(overrides: Partial<AssistantGrant> = {}): AssistantGrant {
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter><AssistantAccessPage /></MemoryRouter></QueryClientProvider>);
+  return client;
 }
 
 describe("simple assistant owner access", () => {
@@ -162,6 +164,37 @@ describe("simple assistant owner access", () => {
     });
     expect(await screen.findByRole("heading", { name: "Claude Code" })).toBeVisible();
     expect(screen.getByText(/shla_made-up/)).toBeVisible();
+  });
+
+  it("keeps a new key on screen when a refresh fails, and while another app is looked at", async () => {
+    const user = userEvent.setup();
+    getAssistantStatus.mockResolvedValue(atHome);
+    getAssistantGrants.mockResolvedValueOnce([]).mockRejectedValue(new Error("offline"));
+    const client = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create key" }));
+    expect(await screen.findByText(/shla_made-up/)).toBeVisible();
+    await waitFor(() => expect(client.getQueryState(queryKeys.assistantGrants)?.status).toBe("error"));
+    getAssistantStatus.mockRejectedValue(new Error("offline"));
+    await client.invalidateQueries({ queryKey: queryKeys.assistantStatus });
+    await waitFor(() => expect(client.getQueryState(queryKeys.assistantStatus)?.status).toBe("error"));
+    expect(screen.getByText(/shla_made-up/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    expect(screen.getByText(/shla_made-up/)).not.toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Claude Code" }));
+    expect(screen.getByText(/shla_made-up/)).toBeVisible();
+    expect(createAssistantGrant).toHaveBeenCalledOnce();
+  });
+
+  it("shows an app that signed in from another tab, without a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    getAssistantGrants.mockResolvedValueOnce([]).mockResolvedValue([grant({ name: "Codex on the desk" })]);
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Connect an app" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Codex on the desk" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await screen.findByRole("heading", { name: "Codex on the desk" })).toBeVisible();
+    vi.useRealTimers();
   });
 
   it("gives Codex its settings, with only the access that was chosen", async () => {

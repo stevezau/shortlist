@@ -23,6 +23,7 @@ covered: the fetch resolves it again.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from urllib.parse import urlsplit
 
@@ -54,6 +55,7 @@ _HOME_NETS = tuple(
         "fe80::/10",
     )
 )
+_NUMERIC_HOST = re.compile(r"\d+|0x[0-9a-f]*", re.IGNORECASE)
 _HOME_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.net")
 
 ALLOWED_SCHEMES = ("http", "https")
@@ -83,8 +85,10 @@ def is_home_network(host: str | None) -> bool:
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        # A name with no dot is a machine or Docker service name: no public address has one.
-        return "." not in host or host.lower().endswith(_HOME_SUFFIXES)
+        # A name with no dot is a machine or Docker service name, unless it is a whole IPv4 address as one number.
+        if "." not in host:
+            return not _NUMERIC_HOST.fullmatch(host)
+        return host.lower().endswith(_HOME_SUFFIXES)
     return address.is_loopback or any(address in net for net in _HOME_NETS)
 
 

@@ -45,7 +45,7 @@ function WithKey({ app, appName, mcpUrl }: { app: AssistantAppId; appName: strin
       made.current ??= (
         await api.createAssistantGrant({ client_id: localClientId(), name: name.trim(), access_role: role })
       ).id;
-      return api.issueAssistantCredential(made.current, 90);
+      return api.issueAssistantCredential(made.current);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.assistantGrants }),
   });
@@ -179,7 +179,12 @@ export function ConnectApp({ mcpUrl, signIn, onClose }: { mcpUrl: string; signIn
         onChange={setApp}
         options={ASSISTANT_APPS.map(({ id, name }) => ({ value: id, label: name }))}
       />
-      <Instructions key={app} app={app} mcpUrl={mcpUrl} signIn={signIn} />
+      {/* All of them stay mounted: a key made for one app must still be there after a look at another. */}
+      {ASSISTANT_APPS.map(({ id }) => (
+        <div key={id} hidden={id !== app}>
+          <Instructions app={id} mcpUrl={mcpUrl} signIn={signIn} />
+        </div>
+      ))}
     </section>
   );
 }

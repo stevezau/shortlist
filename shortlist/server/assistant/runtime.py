@@ -20,17 +20,19 @@ from shortlist import __version__
 from shortlist.server.assistant.adapters.settings import SettingsAdapter
 from shortlist.server.assistant.adapters.theme import ThemeAdapter
 from shortlist.server.assistant.address import (
-    ADDRESS_KEY,
-    URL_ENV,
     settings_for_address,
     settings_from_environment,
 )
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.guides import SERVER_INSTRUCTIONS
 from shortlist.server.assistant.tools import register_tools
-from shortlist.server.assistant_auth.runtime import AssistantAuthSettings, build_assistant_auth_runtime
+from shortlist.server.assistant_auth.runtime import (
+    AssistantAuthRuntime,
+    AssistantAuthSettings,
+    build_assistant_auth_runtime,
+)
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import ASSISTANT_ADDRESS_KEY, SettingsStore
 
 
 def build_change_service(state) -> ChangeService:
@@ -60,7 +62,7 @@ def build_change_service(state) -> ChangeService:
     )
 
 
-def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer, object]:
+def build_mcp_server(state, settings: AssistantAuthSettings, auth: AssistantAuthRuntime) -> tuple[MCPServer, object]:
     """Build the official SDK resource server and its stateless HTTP application."""
     server = MCPServer(
         "Shortlist",
@@ -74,7 +76,7 @@ def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer,
             required_scopes=["instance.read"],
             validate_token_resource=True,
         ),
-        token_verifier=state.assistant_auth.token_verifier,
+        token_verifier=auth.token_verifier,
     )
     register_tools(server, state)
     parsed = urlsplit(settings.resource)
@@ -98,74 +100,96 @@ class AssistantAccess:
     def __init__(self, state) -> None:
         self._state = state
         self._lock = asyncio.Lock()
-        self._stop = asyncio.Event()
+        self._served: AssistantAuthSettings | None = None
         self._serving: asyncio.Task | None = None
-        self._close()
+        self._stop = asyncio.Event()
+        state.assistant_configuration_error = None
+        self._open(None, None)
 
-    def _close(self) -> None:
-        self._state.assistant_auth = None
-        self._state.assistant_transport = None
+    def _open(self, auth: AssistantAuthRuntime | None, transport) -> None:
+        self._state.assistant_auth = auth
+        self._state.assistant_transport = transport
 
     async def reload(self) -> None:
-        """Serve the address in force now, or nothing when there is none or it can't be used."""
+        """Serve the address in force now, or nothing when there is none or it can't be used.
+
+        A new address takes over before the old one stops. Queued work reads "off" as the owner turning assistants
+        off and refuses for good (`policy.dispatch_enabled`), so a move must never look like that, even briefly.
+        """
         async with self._lock:
-            await self._end()
-            self._state.assistant_configuration_error = None
+            error = None
             try:
                 settings = await asyncio.to_thread(self._settings)
-            except ValueError as error:
-                self._state.assistant_configuration_error = str(error)
+            except ValueError as refused:
+                settings, error = settings_for_address("", base_path=""), str(refused)
                 logger.error("Assistant access is off: its address can't be used")
+            if settings == self._served and self._serving is not None and not self._serving.done():
                 return
+            old, stop_old = self._serving, self._stop
+            started = False
             if settings.enabled:
-                await self._begin(settings)
+                try:
+                    await self._begin(settings)
+                    started = True
+                except Exception:
+                    # An optional feature must not stop Shortlist starting, or leave the old address looking saved.
+                    logger.exception("Assistant access is off: it could not start")
+                    error = "AI assistants could not start at this address. Check it, then turn them on again."
+            if not started:
+                self._open(None, None)
+                self._served = self._serving = None
+            self._state.assistant_configuration_error = error
+            stop_old.set()
+            if old is not None:
+                await old
 
     async def close(self) -> None:
         async with self._lock:
-            await self._end()
+            self._open(None, None)
+            self._stop.set()
+            if self._serving is not None:
+                await self._serving
 
     def _settings(self) -> AssistantAuthSettings:
         base_path = self._state.base_path
-        if os.environ.get(URL_ENV, "").strip():
-            return settings_from_environment(os.environ, base_path=base_path)
+        from_container = settings_from_environment(os.environ, base_path=base_path)
+        if from_container.enabled:
+            return from_container
         with self._state.sessions() as session:
-            address = SettingsStore(session, self._state.secrets).get(ADDRESS_KEY, "")
+            address = SettingsStore(session, self._state.secrets).get(ASSISTANT_ADDRESS_KEY, "")
         return settings_for_address(address, base_path=base_path)
 
     async def _begin(self, settings: AssistantAuthSettings) -> None:
-        self._stop.clear()
+        stop = asyncio.Event()
         ready = asyncio.get_running_loop().create_future()
-        self._serving = asyncio.create_task(self._serve(settings, ready))
+        serving = asyncio.create_task(self._serve(settings, ready, stop))
         await ready
+        self._served, self._serving, self._stop = settings, serving, stop
 
-    async def _end(self) -> None:
-        self._close()
-        if self._serving is not None:
-            self._stop.set()
-            await self._serving
-            self._serving = None
-
-    async def _serve(self, settings: AssistantAuthSettings, ready: asyncio.Future) -> None:
+    async def _serve(self, settings: AssistantAuthSettings, ready: asyncio.Future, stop: asyncio.Event) -> None:
         """Hold the SDK's session manager open. It has to be left by the task that entered it, so it gets its own."""
         state = self._state
+        transport = None
         try:
             hash_key = hmac.new(
                 state.session_secret.encode(), b"shortlist-assistant-credential-hashes-v1", hashlib.sha256
             ).digest()
-            state.assistant_auth = build_assistant_auth_runtime(
+            auth = build_assistant_auth_runtime(
                 sessions=state.sessions, credential_hash_key=hash_key, settings=settings
             )
-            server, transport = build_mcp_server(state, settings)
+            server, transport = build_mcp_server(state, settings, auth)
             async with server.session_manager.run():
-                state.assistant_transport = transport
+                self._open(auth, transport)
                 ready.set_result(None)
-                await self._stop.wait()
+                await stop.wait()
         except Exception as error:
-            self._close()
-            if ready.done():
-                logger.exception("Assistant access stopped")
-            else:
+            if not ready.done():
                 ready.set_exception(error)
+                return
+            logger.exception("Assistant access stopped")
+            if state.assistant_transport is transport:
+                self._open(None, None)
+                state.assistant_configuration_error = "AI assistants stopped because of an error. Turn them on again."
 
 
 @asynccontextmanager

@@ -17,7 +17,7 @@ def connections(principal, app_sessions):
     state = SimpleNamespace(
         sessions=app_sessions,
         secrets=None,
-        assistant_auth=SimpleNamespace(oauth=SimpleNamespace(resource="https://example.test/shortlist/mcp")),
+        assistant_auth=SimpleNamespace(oauth=SimpleNamespace(address="https://example.test/shortlist")),
     )
     with state.sessions() as session:
         # These cases exercise connection cards after setup; fresh-wizard routing is covered separately.

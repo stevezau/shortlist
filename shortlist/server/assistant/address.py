@@ -9,11 +9,12 @@ import re
 from collections.abc import Mapping
 from urllib.parse import urlsplit
 
+from pydantic import AnyHttpUrl, ValidationError
+
 from shortlist.server.assistant_auth.runtime import AssistantAuthSettings
 from shortlist.server.net_guard import has_unsafe_characters, is_home_network, is_plain_http_url
 
 URL_ENV = "SHORTLIST_MCP_URL"
-ADDRESS_KEY = "assistant.address"
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 # The app puts the address in a command to paste in a terminal, so a host name holds nothing a shell would act on.
@@ -62,7 +63,12 @@ def normalise_address(raw: str, *, base_path: str) -> str:
         )
     host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
     shown_port = "" if port in (None, _DEFAULT_PORTS[parts.scheme]) else f":{port}"
-    return f"{parts.scheme}://{host}{shown_port}{base_path}"
+    saved = f"{parts.scheme}://{host}{shown_port}{base_path}"
+    try:
+        AnyHttpUrl(saved)  # the MCP SDK reads it as one, and refuses hosts such as 192.168.1.300
+    except ValidationError as error:
+        raise not_an_address from error
+    return saved
 
 
 def settings_for_address(address: str, *, base_path: str) -> AssistantAuthSettings:
@@ -73,9 +79,14 @@ def settings_for_address(address: str, *, base_path: str) -> AssistantAuthSettin
     return AssistantAuthSettings(enabled=True, issuer=f"{address}/assistant/oauth", resource=f"{address}/mcp")
 
 
+def container_url(environ: Mapping[str, str]) -> str:
+    """The `/mcp` address the container setting gives, or "" when it is unset."""
+    return environ.get(URL_ENV, "").strip().rstrip("/")
+
+
 def settings_from_environment(environ: Mapping[str, str], *, base_path: str) -> AssistantAuthSettings:
     """Assistant access as the container setting has it; off when it is unset."""
-    resource = environ.get(URL_ENV, "").strip().rstrip("/")
+    resource = container_url(environ)
     if not resource:
         return AssistantAuthSettings(enabled=False, issuer="", resource="")
     if urlsplit(resource).path != f"{base_path}/mcp":

@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from shortlist.server.assistant.address import ADDRESS_KEY, URL_ENV, AddressError, normalise_address
+from shortlist.server.assistant.address import URL_ENV, AddressError, container_url, normalise_address
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.review_wording import review_lines
 from shortlist.server.auth import BrowserOwner, BrowserOwnerDep, require_browser_owner
@@ -19,7 +19,7 @@ from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.themes.season_catalogue import row_language
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import ASSISTANT_ADDRESS_KEY, SettingsStore
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 catalog_router = APIRouter(prefix="/catalogs", tags=["catalogs"], dependencies=[Depends(require_browser_owner)])
@@ -86,10 +86,6 @@ class ApprovedChangeOut(PassthroughModel):
     operation_id: str | None
 
 
-def _set_by_container() -> bool:
-    return bool(os.environ.get(URL_ENV, "").strip())
-
-
 @catalog_router.get("/settings", response_model=list[SettingDefinitionOut])
 def settings_catalog() -> list[dict]:
     return [item.model_dump(mode="json") for item in get_settings_catalog()]
@@ -107,10 +103,10 @@ def status(request: Request) -> dict:
     runtime = getattr(request.app.state, "assistant_auth", None)
     return {
         "enabled": runtime is not None,
-        "address": runtime.oauth.resource.removesuffix("/mcp") if runtime else None,
+        "address": runtime.oauth.address if runtime else None,
         "resource": runtime.oauth.resource if runtime else None,
         "sign_in": runtime is not None and runtime.oauth.allows_sign_in,
-        "set_by_container": _set_by_container(),
+        "set_by_container": bool(container_url(os.environ)),
         "configuration_error": getattr(request.app.state, "assistant_configuration_error", None),
     }
 
@@ -119,7 +115,7 @@ def status(request: Request) -> dict:
 async def save_address(body: AssistantAddressIn, request: Request, owner: BrowserOwnerDep) -> dict:
     """Turn assistant access on at this address, move it, or turn it off. It takes effect at once."""
     state = request.app.state
-    if _set_by_container():
+    if container_url(os.environ):
         raise HTTPException(
             status_code=409,
             detail=f"{URL_ENV} in the container settings sets this address. Change or remove it there.",
@@ -132,10 +128,10 @@ async def save_address(body: AssistantAddressIn, request: Request, owner: Browse
     def save() -> None:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            before = store.get(ADDRESS_KEY, "")
+            before = store.get(ASSISTANT_ADDRESS_KEY, "")
             if before == address:
                 return
-            store.set_in_transaction(ADDRESS_KEY, address)
+            store.set_in_transaction(ASSISTANT_ADDRESS_KEY, address)
             add_audit(
                 session,
                 "assistant.address",

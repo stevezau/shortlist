@@ -281,13 +281,15 @@ class TestPlainHttpUrl:
         ("tower", True),
         ("Tower.LAN", True),
         ("nas.tail1234.ts.net", True),
+        ("3dserver", True),
+        ("134744072", False),  # 8.8.8.8
+        ("0x08080808", False),
         ("172.32.0.1", False),
         ("8.8.8.8", False),
         ("100.128.0.1", False),
         ("2606:4700::1111", False),
         ("films.example.com", False),
         ("lan.example.com", False),
-        ("evil-local", True),  # no dot, so nothing public answers to it
         ("notlocal.com", False),
         ("", False),
         (None, False),

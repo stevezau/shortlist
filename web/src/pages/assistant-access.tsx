@@ -104,7 +104,7 @@ function AddressPanel({ address, setByContainer, hasApps }: { address: string; s
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogTitle>Turn off AI assistants?</DialogTitle>
-          <DialogDescription>Every connected app stops working now. Your connections are kept for when you turn it on again.</DialogDescription>
+          <DialogDescription>Connected apps can’t start anything new. What one is doing right now may still finish. Your connections are kept for when you turn it on again.</DialogDescription>
           {turnOff.isError && <MutationAlert error={turnOff.error} fallback="Couldn’t turn it off. Try again." />}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>Keep it on</Button>
@@ -148,7 +148,7 @@ export function AssistantAccessPage() {
     },
   });
   const issue = useMutation({
-    mutationFn: (grant: AssistantGrant) => api.issueAssistantCredential(grant.id, 90),
+    mutationFn: (grant: AssistantGrant) => api.issueAssistantCredential(grant.id),
     onSuccess: (created) => {
       setCredential({ value: created.credential, expiresAt: created.expires_at });
       void queryClient.invalidateQueries({ queryKey: queryKeys.assistantGrants });
@@ -184,7 +184,8 @@ export function AssistantAccessPage() {
   }
 
   if (status.isPending) return <div><Skeleton className="h-96" /></div>;
-  if (status.isError) return <div><ErrorState error={status.error} onRetry={() => void status.refetch()} /></div>;
+  // A failed refresh keeps what is on screen: a key shown there can't be shown again.
+  if (!status.data) return <div><ErrorState error={status.error} onRetry={() => void status.refetch()} /></div>;
 
   return <div>
     <PageHeader
@@ -222,16 +223,16 @@ export function AssistantAccessPage() {
 
     {!status.data.enabled ? (
       <section className="space-y-4 rounded-lg border bg-card p-5 sm:p-6">
-        <p className="max-w-prose text-sm">Check the address, then turn it on. No app can connect until you add it.</p>
+        <p className="max-w-prose text-sm">Check the address, then turn it on. Nothing can connect until you add an app.</p>
         <TurnOnAssistants error={status.data.configuration_error} setByContainer={status.data.set_by_container} />
       </section>
     ) : <div className="space-y-6">
       <AddressPanel address={status.data.address!} setByContainer={status.data.set_by_container} hasApps={(grants.data?.length ?? 0) > 0} />
-      {grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : <>
+      {grants.isPending ? <Skeleton className="h-64" /> : !grants.data ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : <>
       {connecting && <ConnectApp mcpUrl={status.data.resource!} signIn={status.data.sign_in} onClose={grants.data.length > 0 ? () => setConnecting(false) : undefined} />}
       {grants.data.length > 0 && <div className="divide-y rounded-xl border bg-card">
       {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 px-4 py-5 sm:px-5">
-        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry stays as it is. OAuth clients must reconnect to request newly available permissions.</p></div>
+        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving gives this connection every permission at the level you pick. Its expiry stays the same. An app that signed in through your browser must reconnect to get them.</p></div>
         <AssistantPermissionFields role={role} setRole={setRole} />
         {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <MutationAlert error={update.error} fallback="Couldn’t update this connection. Try again." />)}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</Button><Button type="submit" loading={update.isPending} disabled={role === grant.access_role && grant.full_management}>Save access</Button></div>

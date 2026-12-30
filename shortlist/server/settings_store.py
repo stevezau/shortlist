@@ -23,6 +23,10 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 #: The one provider account that may sign in (`sso_store`). Private: only connect and disconnect write it.
 SSO_CONNECTION_KEY = "sso.connection"
 
+#: Where AI assistants reach this server. Private: saving it opens `/mcp`, so only the owner's browser may, through
+#: its own endpoint (`assistant/routes.py`).
+ASSISTANT_ADDRESS_KEY = "assistant.address"
+
 #: The company whose AI plan the owner signed in to (`plans/connection.py`), except ChatGPT. Holds no secret.
 PLAN_CONNECTION_KEY = "plans.program"
 
@@ -456,9 +460,7 @@ PRIVATE_KEYS = {
     "sso.client_id",
     "sso.client_secret",
     SSO_CONNECTION_KEY,
-    # Where AI assistants reach this server (`assistant/address.py`). Saving it opens `/mcp`, so only the owner's
-    # browser may, through its own endpoint.
-    "assistant.address",
+    ASSISTANT_ADDRESS_KEY,
     # Bookkeeping the sync and the first boot keep for themselves (`services/watching/sync.py`,
     # `services/watching/events.py`, `seed_from_env`).
     "report.watch_synced_at",

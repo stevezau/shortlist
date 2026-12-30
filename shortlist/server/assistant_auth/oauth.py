@@ -37,6 +37,11 @@ class OAuthService:
         self.resource = resource
 
     @property
+    def address(self) -> str:
+        """Where Shortlist itself is reached: the resource without its `/mcp`."""
+        return self.resource.removesuffix("/mcp")
+
+    @property
     def allows_sign_in(self) -> bool:
         """Whether apps may sign in through the browser here.
 

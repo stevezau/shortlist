@@ -225,13 +225,13 @@ def _configured_hosts(session: Session, secrets: SecretBox) -> dict[str, str]:
     left out rather than stopping the export.
     """
     from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
-    from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
+    from shortlist.server.settings_store import ASSISTANT_ADDRESS_KEY, SECRET_KEYS, SettingsStore
 
     store = SettingsStore(session, secrets)
     values: dict[str, str] = {}
     # The sign-in issuer, the assistants' address and the addresses put in the email are not fetched from a settings
     # save, so they are not in FETCHED_URL_KEYS.
-    for key in (*FETCHED_URL_KEYS, "sso.issuer", "assistant.address", "email.public_url", "email.overseerr_url"):
+    for key in (*FETCHED_URL_KEYS, "sso.issuer", ASSISTANT_ADDRESS_KEY, "email.public_url", "email.overseerr_url"):
         value = store.readable_secret(key) if key in SECRET_KEYS else store.get(key)
         host = _hostname(str(value or ""))
         if not host or is_loopback(host):

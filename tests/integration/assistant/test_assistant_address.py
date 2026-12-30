@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.assistant import runtime
+from shortlist.server.assistant.runtime import AssistantAccess
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Event, Server
 from shortlist.server.main import create_app
@@ -105,6 +112,51 @@ def test_moving_the_address_keeps_keys_and_stops_answering_at_the_old_one(client
     assert _mcp(client, key, host="192.168.1.20:5959").status_code == 421
 
 
+def test_moving_never_looks_like_turning_it_off(client, monkeypatch):
+    """Queued requests that read "off", even for a moment, are refused for good."""
+    _save(client, HOME)
+    opened = []
+    real = AssistantAccess._open
+    monkeypatch.setattr(
+        AssistantAccess, "_open", lambda self, auth, transport: (opened.append(auth), real(self, auth, transport))
+    )
+    _save(client, WEB)
+    assert [auth.oauth.address for auth in opened] == [WEB]
+
+
+def test_saving_the_same_address_again_leaves_it_running(client, app):
+    _save(client, HOME)
+    transport = app.state.assistant_transport
+    assert _save(client, HOME).json()["enabled"] is True
+    assert app.state.assistant_transport is transport
+
+
+def test_a_crash_says_so_and_can_be_turned_on_again(client, app, monkeypatch):
+    class Crashing:
+        @asynccontextmanager
+        async def run(self):
+            async with anyio.create_task_group() as group:
+                yield
+                group.start_soon(anyio.sleep, 0)
+                raise RuntimeError("the session manager broke")
+
+    real = runtime.build_mcp_server
+    monkeypatch.setattr(
+        runtime, "build_mcp_server", lambda *args: (SimpleNamespace(session_manager=Crashing()), real(*args)[1])
+    )
+    _save(client, HOME)
+    access = app.state.assistant_access
+    client.portal.call(access._stop.set)
+    client.portal.call(asyncio.wait, [access._serving])
+    status = client.get("/api/assistant/status").json()
+    assert status["enabled"] is False
+    assert "stopped because of an error" in status["configuration_error"]
+
+    monkeypatch.setattr(runtime, "build_mcp_server", real)
+    again = _save(client, HOME).json()
+    assert (again["enabled"], again["configuration_error"]) == (True, None)
+
+
 def test_turning_it_off_stops_every_app_at_once(client):
     _save(client, HOME)
     key = _key(client)
@@ -122,6 +174,26 @@ def test_the_saved_address_is_served_after_a_restart(app):
     assert app.state.assistant_transport is None
     with TestClient(app, base_url=HOME) as client:
         assert _mcp(client, key, host="192.168.1.20:5959").status_code == 200
+
+
+def test_shortlist_starts_without_assistants_when_they_cannot(app, monkeypatch):
+    with TestClient(app, base_url=HOME) as client:
+        _sign_in(client, app)
+        _save(client, HOME)
+
+    def broken(*args):
+        raise ValueError("the SDK refused the address")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "build_mcp_server", broken)
+        with TestClient(app, base_url=HOME) as client:
+            _sign_in(client, app)
+            status = client.get("/api/assistant/status").json()
+            assert status["enabled"] is False
+            assert "could not start" in status["configuration_error"]
+    with TestClient(app, base_url=HOME) as client:
+        _sign_in(client, app)
+        assert client.get("/api/assistant/status").json()["enabled"] is True
 
 
 def test_a_refused_address_changes_nothing(client):

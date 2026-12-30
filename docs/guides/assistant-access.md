@@ -48,15 +48,15 @@ Shortlist fills in the address your browser has open. What that address is decid
 - **`https://`**: any app. Claude and ChatGPT on the web also need it to open away from home.
 - **`http://` on your home network**, such as `http://192.168.1.20:5959`: apps on your network, each with a key. The
   key is sent without encryption, as your Shortlist sign-in already is at that address. Private IP addresses,
-  Tailscale addresses, names with no dot and names ending in `.local`, `.lan`, `.home` or `.internal` count as your
-  home network.
+  Tailscale addresses, names with no dot and names ending in `.local`, `.lan`, `.home`, `.internal` or
+  `.home.arpa` count as your home network.
 - **`http://localhost`**: apps on the same machine.
 
 Plain `http://` at any other address is refused. If Shortlist runs under a subpath, the address ends with it.
 
 Shortlist answers apps only at this address. **Change address** moves it, and each connected app then needs the new
-one: a key keeps working, and an app that signed in through the browser signs in again. **Turn off** stops every app at
-once and keeps your connections.
+one: a key keeps working, and an app that signed in through the browser signs in again. After **Turn off** no app
+can start anything new, though what one is doing at that moment may still finish. Your connections are kept.
 
 ### Set it on the container
 
@@ -145,7 +145,7 @@ env_vars = ["SHORTLIST_MCP_URL", "SHORTLIST_MCP_CREDENTIAL"]
 ```
 
 Export both values before launching the client. `SHORTLIST_MCP_URL` must be the address on the **AI assistants** page,
-with its `/mcp`. The bridge refuses URL credentials, a legacy `shl_` owner token, and plain HTTP outside your home
+with its `/mcp`. The bridge refuses URL credentials, the owner's API token (`shl_`), and plain HTTP outside your home
 network. It writes protocol messages only to stdout and sends a redacted startup
 error to stderr.
 

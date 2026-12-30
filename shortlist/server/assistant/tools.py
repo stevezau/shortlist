@@ -242,11 +242,7 @@ def register_tools(server: MCPServer, state, *, principal: Callable[[], GrantCon
 
     def planned(who, kind: str, payload: dict) -> ToolResult:
         result = state.assistant_changes.prepare(who, kind, payload)
-        base = (
-            state.base_path
-            if state.assistant_auth is None
-            else state.assistant_auth.oauth.resource.removesuffix("/mcp")
-        )
+        base = state.base_path if state.assistant_auth is None else state.assistant_auth.oauth.address
         result["review_url"] = f"{base}/assistant/changes/{result['change_id']}"
         return ToolResult(
             summary="Prepared a change. Configuration and Plex have not been changed.",
