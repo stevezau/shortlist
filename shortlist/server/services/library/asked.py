@@ -71,7 +71,10 @@ _LIMITS = frozenset(
 #: Other names for a genre, and the names a server may list it under. The search box reads filters out of the same words
 #: with `ALIASES` in web/src/lib/library-query.ts; a test keeps the two the same.
 GENRE_ALIASES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (("sci-fi", "scifi", "sci fi", "science fiction"), ("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi")),
+    (
+        ("sci-fi", "scifi", "sci fi", "sifi", "si-fi", "science fiction"),
+        ("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi"),
+    ),
     (("docs", "documentaries"), ("Documentary",)),
     (("kids", "children", "children's", "family"), ("Family", "Children", "Kids")),
     (("animated", "cartoons"), ("Animation",)),

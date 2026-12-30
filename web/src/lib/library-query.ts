@@ -10,7 +10,7 @@ type Found = Partial<Record<FilterKey | "media", string>>;
 type Options = Pick<LibraryFilterOptions, "genres" | "age_ratings" | "countries">;
 
 const FILLER = new Set(
-  "with a an the and that are is some good best great please find any film films movie movies show shows tv series title titles in my library on imdb new to watch something anything".split(
+  "with a an the and that are is some good best great please find any film films movie movies show shows tv series title titles releases in my library on imdb new to watch something anything".split(
     " ",
   ),
 );
@@ -39,6 +39,14 @@ const RATING_PATTERNS = [
 /** "7+" and "7 or higher", which need no other word. */
 const PLUS = pattern(
   String.raw`${LEAD}((?:${SCORE}\s+)*)${NUMBER}(?:\+|${OR_MORE})((?:${ON_IMDB}|\s+${A_SCORE})?)`,
+);
+
+/** Praise with no number, read as this score or higher. */
+const HIGHLY_RATED = "7";
+const RATED_HIGHLY = pattern(String.raw`${LEAD}(?:high|highly|highest|top|well|best)[\s-]+rated${ON_IMDB}?`);
+/** These can also be part of a story, so they count only when all the rest is filters. */
+const PRAISED = pattern(
+  String.raw`${LEAD}(?:(?:critically\s+)?acclaimed|(?:good|great|excellent|high|strong)\s+(?:reviews?|ratings?|scores?))`,
 );
 
 const YEAR = String.raw`(18[89]\d|19\d\d|20\d\d)`;
@@ -92,6 +100,16 @@ const YEAR_PATTERNS: [RegExp, (match: RegExpExecArray, thisYear: number) => Year
     },
   ],
 ];
+/** How many years back "new" goes. */
+const NEW_YEARS = 2;
+const NEW = String.raw`(?:brand\s+)?(?:new|newest|newer|latest|recent)`;
+/** "new films about chefs": sure, whatever else is said. Not "a new series of murders". */
+const NEW_TITLES = pattern(String.raw`${LEAD}${NEW}(?=\s+(?:films|movies|shows|tv\s+(?:shows|series))(?![\p{L}\p{N}'’-]))`);
+/** "new sci-fi" and "sci-fi 2026" count only when all the rest is filters, or "new york" and "2012" would be read. */
+const NEW_ALONE = pattern(LEAD + NEW);
+const YEAR_ALONE = pattern(YEAR);
+/** More than one title is asked for, so a year beside it is not a name: "2012 films", but not "2012 film". */
+const SEVERAL = pattern(String.raw`(?:films|movies|shows|series|tv|releases)`);
 /** Before a year or decade, these rule it out or make it about something else: "not from the 90s", "in his 40s". */
 const NOT_A_RELEASE = /\b(?:set|about|early|late|mid|after|before|since|to|of|not|no|his|her|their|my|your|our)$/iu;
 
@@ -227,7 +245,7 @@ function readYears(text: string, thisYear: number): { from?: number; to?: number
 /** Other names for a genre, and the names a server may list it under, best first. */
 const ALIASES: [string[], string[]][] = [
   [
-    ["sci-fi", "scifi", "sci fi", "science fiction"],
+    ["sci-fi", "scifi", "sci fi", "sifi", "si-fi", "science fiction"],
     ["Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi"],
   ],
   [["docs", "documentaries"], ["Documentary"]],
@@ -370,12 +388,88 @@ export function searchAsRequest(params: URLSearchParams): string {
   return describeSearch(params.get("q") ?? "", filtersFrom(params), null);
 }
 
+/** Words one letter away from a genre that are not that genre spelled wrong. */
+const NOT_A_GENRE = new Set(["auction", "mastery", "realty"]);
+/** Shorter genres are one letter away from too many other words. */
+const SPELLED_MIN = 6;
+
+/** Whether one letter added, left out, changed or swapped with the next turns `typed` into `name`. */
+function oneLetterOff(typed: string, name: string): boolean {
+  let start = 0;
+  while (start < typed.length && typed[start] === name[start]) start += 1;
+  const [a, b] = [typed.slice(start), name.slice(start)];
+  const swapped = a.length > 1 && a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2);
+  return swapped || a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1);
+}
+
+/** The text with "horor" and "commedies" spelled as the genres they stand for. */
+function withGenresSpelled(text: string, genres: string[]): string {
+  const names = [...genreNames(genres).keys()].filter((name) => /^\p{L}+$/u.test(name));
+  const long = names.filter((name) => name.length >= SPELLED_MIN && !names.includes(name.slice(0, -1)));
+  return text.replace(/\p{L}{5,}/gu, (typed) => {
+    const word = typed.toLowerCase();
+    if (NOT_A_GENRE.has(word) || FILLER.has(word) || names.includes(word)) return typed;
+    return long.find((name) => name[0] === word[0] && oneLetterOff(word, name)) ?? typed;
+  });
+}
+
 /** The filters in what was typed, named as the address has them, and the words left to search for. */
 export function readQuery(
   text: string,
   options: Options,
   thisYear = new Date().getFullYear(),
 ): { words: string; filters: Found } {
+  const spelled = withGenresSpelled(text, options.genres);
+  // One word alone may be a title. With words left over, what was typed is searched for as it is.
+  if (spelled !== text && /\S\s+\S/.test(text)) {
+    const read = readSpelled(spelled, options, thisYear);
+    if (read.filters.genre) return read;
+  }
+  return readSpelled(text, options, thisYear);
+}
+
+/** Praise, "new" and a year with no word that introduces it. What is read here never replaces a number or a year given. */
+function readLoose(
+  text: string,
+  taken: Part[],
+  given: { rating: boolean; years: boolean },
+  options: Options,
+  thisYear: number,
+): { filters: Found; parts: Part[] } {
+  const find = (regex: RegExp, beside: Part[] = taken) =>
+    matches(text, regex)
+      .map(span)
+      .filter(({ start, end }) => !beside.some((part) => start < part.end && part.start < end))
+      .filter(({ start }) => !/\b(?:not|no|nothing)\s*$/iu.test(text.slice(0, start)));
+  const rated = find(RATED_HIGHLY);
+  const newTitles = find(NEW_TITLES);
+  const sure = [...taken, ...rated, ...newTitles];
+  const praised = find(PRAISED, sure);
+  const newAlone = find(NEW_ALONE, sure);
+  const yearAt = given.years ? [] : find(YEAR_ALONE, sure);
+  const year = yearAt.length === 1 && yearAt[0] ? Number(text.slice(yearAt[0].start, yearAt[0].end)) : undefined;
+
+  const parts = [...rated, ...newTitles];
+  let isNew = newTitles.length > 0;
+  let isRated = rated.length > 0;
+  const filters: Found = {};
+  const loose = [...praised, ...newAlone, ...yearAt];
+  const rest = without(text, [...sure, ...loose]);
+  const chosen = Object.keys(readChoices(rest, options)).length > 0;
+  const asksForTitles = chosen || sure.length > 0 || praised.length > 0;
+  const named = asksForTitles || matches(rest, SEVERAL).length > 0 || (newAlone.length > 0 && readKind(rest) !== undefined);
+  if (loose.length > 0 && yearAt.length < 2 && (year ?? 0) <= thisYear + 1 && named && (chosen || onlyFiller(rest))) {
+    parts.push(...loose);
+    isNew ||= newAlone.length > 0;
+    isRated ||= praised.length > 0;
+    if (year) Object.assign(filters, { from: String(year), to: String(year) });
+  }
+  if (isRated && !given.rating) filters.rating = HIGHLY_RATED;
+  if (isNew && !given.years && !filters.from) filters.from = String(thisYear - NEW_YEARS);
+  return { filters, parts };
+}
+
+function readSpelled(text: string, options: Options, thisYear: number): { words: string; filters: Found } {
   const filters: Found = {};
   const rating = readRating(text);
   const length = readLength(text, options);
@@ -401,6 +495,10 @@ export function readQuery(
       parts.push(rating.part);
     }
   }
+  const given = { rating: filters.rating !== undefined, years: years.parts.length > 0 };
+  const loose = readLoose(text, parts, given, options, thisYear);
+  Object.assign(filters, loose.filters);
+  parts.push(...loose.parts);
   const rest = without(text, parts);
   const choices = readChoices(rest, options);
   Object.assign(filters, choices);
