@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.services.trailers import state as trailer_state
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -492,6 +493,20 @@ class TestUninstallSurvivesADepartedUser:
         assert order[-1] == "clips" and order.count("clips") == 1 and "restore" in order
         assert report["trailers_deleted"] == (0 if fails else 1)
         assert bool(report["trailers_left"]) is fails
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_row_in_plex_is_off_afterwards_so_the_nightly_job_removes_what_is_left(
+        self, client: TestClient, monkeypatch, dry_run
+    ):
+        fake_context(monkeypatch, client)
+        with client.app.state.sessions() as session:
+            trailer_state.update_in_transaction(session, on=True)
+            session.commit()
+
+        client.post("/api/system/uninstall", json={"confirm": "UNINSTALL", "dry_run": dry_run})
+
+        with client.app.state.sessions() as session:
+            assert trailer_state.read(session)["on"] is dry_run
 
     def test_a_trailer_folder_that_hangs_loses_no_record_of_a_restored_filter(self, client: TestClient, monkeypatch):
         fake_context(monkeypatch, client)

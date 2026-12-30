@@ -591,11 +591,9 @@ def test_what_the_disk_said_is_told_in_plain_words(code, said):
 
 def test_a_clip_that_was_ready_stays_on_record_when_another_file_joins_it(app):
     app.prepare()
-    with app.state.sessions() as session:
-        record = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
-        record.state = "new"
-        (app.films / record.folder / "Far Away (2024).mkv").write_bytes(b"a real film")
-        session.commit()
+    record = app.records()[FILM]
+    del app.server.sections[FILMS].items[record.rating_key]  # so the clip is written again
+    (app.films / record.folder / "Far Away (2024).mkv").write_bytes(b"a real film")
 
     result = app.prepare()
 
@@ -603,13 +601,16 @@ def test_a_clip_that_was_ready_stays_on_record_when_another_file_joins_it(app):
     assert app.records()[FILM].state == "new"
 
 
-def test_a_clip_whose_first_pass_stopped_early_stays_on_record_when_its_next_write_is_refused(app):
-    app.prepare()
-    with app.state.sessions() as session:
-        record = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
-        record.state, record.rating_key = "new", None  # written, but never matched
-        (app.films / record.folder / "notes.nfo").write_text("")
-        session.commit()
+def _stopped(*_args, **_kwargs):
+    raise SystemExit
+
+
+def test_a_clip_whose_first_pass_stopped_early_stays_on_record_when_its_next_write_is_refused(app, monkeypatch):
+    with monkeypatch.context() as patched:
+        patched.setattr(prepare, "_collect", _stopped)  # written, but never matched
+        with pytest.raises(SystemExit):
+            app.prepare()
+    (app.films / app.records()[FILM].folder / "notes.nfo").write_text("")
 
     app.prepare()
 

@@ -10,7 +10,6 @@ A clip is recorded in ``trailer_files`` before it is written, so a crash leaves 
 from __future__ import annotations
 
 import functools
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -326,8 +325,9 @@ def _write(
     now, root = datetime.now(UTC), setup.root(media)
     with state.sessions() as session:
         records = {r.tmdb_id: r for r in session.query(TrailerFile).filter_by(media=media.value)}
-        ready = [r.rating_key for r in records.values() if r.state == "ready" and r.rating_key]
-        listed = ctx.plex.clip_items(ready)
+        listed = ctx.plex.clip_items(
+            [r.rating_key for r in records.values() if r.state in TRAILER_ON_DISK and r.rating_key]
+        )
         written: dict[str, _Written] = {}
         failed = 0
         for tmdb_id, (title, year) in titles.items():
@@ -335,8 +335,9 @@ def _write(
             had_clip = bool(record and record.state in TRAILER_ON_DISK)
             if record and (record.state == "leaving" or (had_clip and not in_place(record, setup))):
                 continue  # its old place could not be cleared, and the pass has said so
-            if record and record.state == "ready" and record.rating_key in listed:
-                record.last_used_at = now
+            item = listed.get(record.rating_key) if record and record.state in TRAILER_ON_DISK else None
+            if record and item and (record.state == "ready" or item.held_back):  # or stopped right after the edit
+                record.state, record.last_used_at = "ready", now
                 session.commit()
                 continue
             if outcome.dry_run:
@@ -393,18 +394,17 @@ def _collect(
         # Plex lists a file a moment before it matches it.
         matched = [file for file in waiting if file in listed and listed[file].tmdb_id is not None]
         items = ctx.plex.clip_items([listed[file].rating_key for file in matched])
-        _note_items(state, {waiting[file].record_id: listed[file].rating_key for file in matched})
         for file in matched:
             clip, found = waiting.pop(file), listed[file]
-            why, shared = "", ""
+            item, why = items.get(found.rating_key), ""
+            if item is None or ctx.plex.holds_real_title(item):
+                why = "Plex already has the title"
+            elif any(other != file for other in ctx.plex.clip_files(item)):
+                why = "Plex already has a trailer in its place"
+            else:
+                _note_item(state, clip, found.rating_key)
             if found.tmdb_id != clip.tmdb_id:
                 why = "Plex matched it to a different title"
-            elif (item := items.get(found.rating_key)) is None or ctx.plex.holds_real_title(item):
-                why = shared = "Plex already has the title"
-            elif any(other != file for other in ctx.plex.clip_files(item)):
-                why = shared = "Plex already has a trailer in its place"
-            if shared:
-                _note_items(state, {clip.record_id: None})  # the item is not ours, and stays when the clip goes
             if why:
                 _give_up(state, setup, media, clip, why, "failed", outcome)
             elif refused < _GIVE_UP_AFTER and _finish(state, ctx, section_key, found, clip, outcome):
@@ -434,12 +434,11 @@ def _collect(
         _give_up(state, setup, media, clip, why, "later", outcome)
 
 
-def _note_items(state: State, items: Mapping[int, int | None]) -> None:
-    """Store which item each clip is, by record id, before any is edited: one nobody has on record reads as a title the
-    server holds."""
+def _note_item(state: State, clip: _Written, rating_key: int) -> None:
+    """Store which item a clip is, before it is edited or its file goes: one nobody has on record reads as a title the
+    server holds. Never an item with a real title in it, which would then read as a clip."""
     with state.sessions() as session:
-        for record_id, rating_key in items.items():
-            session.get(TrailerFile, record_id).rating_key = rating_key
+        session.get(TrailerFile, clip.record_id).rating_key = rating_key
         session.commit()
 
 
@@ -476,6 +475,8 @@ def _give_up(
         record = session.get(TrailerFile, clip.record_id)
         # Its item stays on record until Plex has dropped it, so it is never taken for a title.
         record.state, record.last_used_at = left_as, datetime.now(UTC)
+        details = {"title": clip.title, "tmdb_id": clip.tmdb_id, "section": setup.libraries[media]}
+        add_audit(session, "trailers.remove", "info", **details, dry_run=False)
         session.commit()
 
 

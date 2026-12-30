@@ -307,7 +307,7 @@ describe("RowEditor seeded from a template", () => {
     { id: "movie-night", values: { build: "per_person", media: "movie", size: 10, refresh_days: 7, idle_hold_days: 0 } },
     { id: "more-tv", values: { build: "per_person", media: "show", size: 10, unstarted_only: true, watched_pct: 0 } },
     { id: "from-your-watchlist", values: { build: "per_person", media: "both", size: 20, watchlist_row: true } },
-    { id: "trailers", values: { build: "per_person", media: "both", size: 15, trailer_row: true } },
+    { id: "trailers", values: { build: "per_person", media: "both", size: 10, trailer_row: true } },
   ];
 
   const renderEditor = (templateId: string) =>

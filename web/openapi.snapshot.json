@@ -16686,6 +16686,7 @@
         "type": "object"
       },
       "TrailerOnIn": {
+        "additionalProperties": false,
         "properties": {
           "film_library": {
             "anyOf": [

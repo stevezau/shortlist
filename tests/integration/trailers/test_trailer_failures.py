@@ -13,7 +13,8 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Event, TrailerFile, TrailerPick
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers import folder, prepare, removal
+from shortlist.server.services.trailers import files, folder, prepare, removal
+from shortlist.server.services.trailers import state as trailer_state
 from tests.fakes.fake_plex import FakeMovie
 from tests.integration.trailers.prepare_support import CLIPS, FILM, FILMS, SHOW, TV, add_missing
 
@@ -37,6 +38,10 @@ def _lost(real):
 
 def _busy(*_args, **_kwargs):
     raise requests.ReadTimeout("busy")
+
+
+def _denied(*_args, **_kwargs):
+    raise PermissionError(13, "denied")
 
 
 def _picked(app) -> list[int]:
@@ -219,6 +224,126 @@ def test_a_show_plex_drops_between_two_reads_is_gone_in_the_same_pass(app, monke
 
     assert stale == [show]
     assert {record.state for record in app.records().values()} == {"gone"}
+
+
+def test_the_owners_title_a_stopped_pass_never_edited_keeps_its_own_fields(app, monkeypatch):
+    """The real show lands beside its clip, and the pass stops at a failed read before it has looked at the item."""
+    choose, real = prepare.choose, PlexClient.holds_real_title
+
+    def then_it_arrives(*args, **kwargs):
+        wanted = choose(*args, **kwargs)
+        app.arrives(TV, "Long Gone", SHOW)
+        return wanted
+
+    def holds_real_title(self, item):
+        if not item.files:
+            _busy()
+        return real(self, item)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(prepare, "choose", then_it_arrives)
+        patched.setattr(PlexClient, "holds_real_title", holds_real_title)
+        with pytest.raises(requests.ReadTimeout):
+            app.prepare()
+    show = next(item for item in app.server.sections[TV].items.values() if item.title == "Long Gone")
+
+    prepare.run_remove(app.state, {"arrived": [["show", SHOW]]})
+    app.prepare()
+
+    assert "Long Gone (2024) - S00E00.Trailer.mp4" not in app.clips() and show.leaf_count == 1
+    assert show.rating_key not in app.server.item_edits
+
+
+@pytest.mark.parametrize("stuck", [False, True])
+def test_a_clip_plex_took_for_the_owners_film_leaves_that_film_alone(server_app, monkeypatch, stuck):
+    app = server_app
+    app.arrives(FILMS, "Owned Film", 4242)
+    owned = next(item for item in app.server.sections[FILMS].items.values() if item.tmdb_id == 4242)
+    app.server.sections[FILMS].scan_matches["Far Away (2024) {tmdb-555001} {edition-Trailer}"] = 4242
+    app.turn_on()
+    with monkeypatch.context() as patched:
+        if stuck:
+            patched.setattr(files, "delete", _denied)
+        app.prepare()
+
+    record = app.records()[FILM]
+    assert (record.state, record.rating_key) == ("new" if stuck else "failed", None)
+    assert 4242 in _picked(app)
+
+    app.turn_off()
+    app.prepare()
+
+    assert owned.rating_key not in app.server.item_edits and app.clips() == []
+
+
+@pytest.mark.parametrize("arrived", [False, True])
+def test_a_clip_held_back_right_before_a_stop_counts_as_made(app, monkeypatch, arrived):
+    real = PlexClient.hold_back
+
+    def stopped(self, *args):
+        real(self, *args)
+        raise SystemExit  # the container stops right after the edit
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "hold_back", stopped)
+        with pytest.raises(SystemExit):
+            app.prepare()
+    (key,) = app.server.item_edits
+    if arrived:
+        app.arrives(FILMS, "Far Away", FILM)
+
+    app.prepare()
+
+    assert app.server.item_edits[key]["titleSort.locked"] == ("0" if arrived else "1")
+    assert app.records()[FILM].state == ("gone" if arrived else "ready")
+
+
+def test_a_clip_never_finished_goes_as_soon_as_nobody_wants_it(app, monkeypatch):
+    choose = prepare.choose
+
+    def without_the_film(*args, **kwargs):
+        return {key: found for key, found in choose(*args, **kwargs).items() if key[1] != FILM}
+
+    with monkeypatch.context() as patched:
+        patched.setattr(prepare, "_note_item", _busy)
+        with pytest.raises(requests.ReadTimeout):
+            app.prepare()
+    assert len(app.clips()) == 1
+    monkeypatch.setattr(prepare, "choose", without_the_film)
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone"
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+
+
+def test_one_title_plex_will_not_release_holds_no_other_back(app, monkeypatch):
+    app.prepare()
+    app.arrives(FILMS, "Far Away", FILM)
+    app.turn_off()
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "release_item", _busy)
+        result = app.prepare()
+
+    assert "Far Away: Plex kept its clip's dates" in result["detail"]
+    assert {key: record.state for key, record in app.records().items()} == {FILM: "leaving", SHOW: "gone"}
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone" and app.folders(FILMS) == ["/plexmedia/Movies"]
+
+
+def test_the_clips_of_an_install_whose_settings_were_lost_are_made_again(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(TrailerFile).delete()
+        trailer_state.update_in_transaction(session, on=False, folder=None, libraries={}, names={})
+        session.commit()
+
+    app.turn_on()
+    app.prepare()
+
+    assert {record.state for record in app.records().values()} == {"ready"} and len(app.clips()) == 2
 
 
 def test_turning_on_while_the_folder_is_being_taken_away_keeps_the_row_on(app, monkeypatch):

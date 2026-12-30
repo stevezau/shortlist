@@ -1143,6 +1143,9 @@ def _movie_xml(
         librarySectionID=section.key if section else state.section_id,
     )
     element.set("addedAt", str(movie.added_at))
+    edits = state.item_edits.get(movie.rating_key, {})
+    if edits.get("titleSort.locked") == "1":  # left out when it is the title's own (pms_clip_merged_item.xml.txt)
+        element.set("titleSort", edits["titleSort.value"])
     # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
     if movie.media_type in ("movie", "show"):
         element.set("guid", movie.guid or f"plex://{movie.media_type}/{movie.rating_key:024x}")

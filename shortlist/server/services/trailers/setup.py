@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -174,6 +175,14 @@ def turn_on(
         add_audit(session, "trailers.turn_on", "info", folder=setup.plex, libraries=names, actor=actor)
         jobs.enqueue_in_session(session, "trailers.prepare")
         session.commit()
+    if not before.local:
+        # Plex may still list the clips of an install whose settings are lost, and one Shortlist doesn't know looks like
+        # another tool's.
+        for section in ctx.plex.sections():
+            folder = setup.plex_root(section_kind(section))
+            if folder in section.locations:
+                with contextlib.suppress(Exception):  # the library's next scan does it too
+                    ctx.plex.scan_folder(section.key, folder)
     return steps + _switch_rows(state, off[:1], actor, enabled=True)
 
 

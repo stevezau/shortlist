@@ -85,6 +85,7 @@ class ClipItem:
     episodes: int  # 0 for a film
     plays: int
     last_played: int
+    held_back: bool  # `hold_back` has edited it, and `release_item` has not undone that
 
 
 def parent_folder(path: str) -> str:
@@ -210,7 +211,8 @@ class ClipReads:
         return bool(self.subfolders(folder))
 
     def _set_folders(self, before: LibraryFolders, kept: Sequence[str], new: Sequence[str]) -> None:
-        """Give a library the folders ``kept`` and ``new``. One the owner adds meanwhile is never dropped."""
+        """Give a library the folders ``kept`` and ``new``. One the owner adds meanwhile stays, unless it lands in the
+        moment between the read here and the edit: Plex has no way to add or remove just one."""
 
         def put(folders: Iterable[str]) -> None:
             fields = [("agent", before.agent), *(("location", folder) for folder in folders)]
@@ -312,6 +314,7 @@ class ClipReads:
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
+                held_back=element.get("titleSort", "").startswith(_SORT_LAST),
             )
         return found
 
@@ -378,7 +381,7 @@ class ClipReads:
         }
         if year:
             owner_only |= {"year.value": year, "year.locked": 1}
-        for plex_type, rating_key in item.items:
+        for plex_type, rating_key in reversed(item.items):  # the show last, so `ClipItem.held_back` means all of it
             fields = dates | owner_only if rating_key == item.rating_key else dates
             self._edit_clip(section_key, plex_type, rating_key, fields)
 
@@ -386,6 +389,8 @@ class ClipReads:
         self, section_key: str | int, media_type: MediaType, rating_key: int, *, still_a_trailer: bool = False
     ) -> None:
         """Undo `hold_back` on an item our clip has left, and have Plex fill the fields in again. It is then new.
+
+        The caller proves the item was held back (`ClipItem.held_back`), since this takes the owner's own locks off.
 
         ``still_a_trailer`` keeps the label, for an item that holds another tool's trailer and not the real title.
         """

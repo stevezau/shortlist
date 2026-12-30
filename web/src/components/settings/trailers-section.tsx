@@ -216,9 +216,9 @@ function TurnOn({ active }: { active: boolean }) {
   if (!look.data) {
     return look.isError ? (
       <MutationAlert error={look.error} fallback="Couldn’t look at your Plex server." onRetry={() => void look.refetch()} />
-    ) : (
+    ) : active ? (
       <Skeleton className="h-24 w-full" />
-    );
+    ) : null;
   }
   const found = look.data;
   const choice = picked ?? suggested(found);
@@ -431,7 +431,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
             {status.isError ? (
               <MutationAlert error={status.error} fallback="Couldn’t read Row in Plex." onRetry={() => void status.refetch()} />
             ) : (
-              <Skeleton className="h-40 w-full" />
+              active && <Skeleton className="h-40 w-full" />
             )}
           </div>
         ) : data.on ? (
