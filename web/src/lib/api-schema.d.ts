@@ -8000,10 +8000,6 @@ export interface components {
          * @description Headline counts for the window, with the change vs the previous equal period.
          */
         OverallOut: {
-            /** Avg Days To Watch */
-            avg_days_to_watch: number | null;
-            /** Avg Days To Watch Delta */
-            avg_days_to_watch_delta: number | null;
             /** Bounced */
             bounced: number;
             /** Delivered */
@@ -8013,6 +8009,8 @@ export interface components {
             /** Finished */
             finished: number;
             landing: components["schemas"]["LandingOut"];
+            /** Median Days To Watch */
+            median_days_to_watch: number | null;
             viewing_share: components["schemas"]["ViewingShareOut"];
             /** Watched */
             watched: number;

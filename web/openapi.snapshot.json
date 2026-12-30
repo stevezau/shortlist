@@ -8350,31 +8350,6 @@
         "additionalProperties": true,
         "description": "Headline counts for the window, with the change vs the previous equal period.",
         "properties": {
-          "avg_days_to_watch": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Days To Watch"
-          },
-          "avg_days_to_watch_delta": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Days To Watch Delta"
-          },
           "bounced": {
             "title": "Bounced",
             "type": "integer"
@@ -8393,6 +8368,17 @@
           },
           "landing": {
             "$ref": "#/components/schemas/LandingOut"
+          },
+          "median_days_to_watch": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Days To Watch"
           },
           "viewing_share": {
             "$ref": "#/components/schemas/ViewingShareOut"
@@ -8435,8 +8421,7 @@
           "finished",
           "bounced",
           "dropped",
-          "avg_days_to_watch",
-          "avg_days_to_watch_delta",
+          "median_days_to_watch",
           "landing",
           "viewing_share"
         ],

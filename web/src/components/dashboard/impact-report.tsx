@@ -89,10 +89,11 @@ function WatchSyncButton() {
   );
 }
 
-/** One cell of the Impact strip: what it is, the figure, and one line under it. */
+/** One cell of the Impact strip: what it is, the figure, and the lines under it. The three are rows of the strip's
+ *  own grid, so the figures stay level when one label wraps. */
 function Stat({ label, children, sub }: { label: string; children: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="min-w-0 bg-card px-4 py-3">
+    <div className="row-span-3 grid min-w-0 grid-rows-subgrid gap-0 bg-card px-4 py-3">
       <p className="text-xs font-semibold uppercase tracking-wider text-faint-foreground">{label}</p>
       <div className="mt-1 text-2xl font-semibold leading-tight tabular-nums">{children}</div>
       {sub && <div className="mt-0.5 space-y-0.5 text-[13px] leading-snug text-muted-foreground">{sub}</div>}
@@ -148,23 +149,26 @@ function Verdict({
   // Same person-titles and window as `watched`: gave-up titles are by construction watched and never
   // finished (`resolve_outcomes`), so the three never overlap. Clamped in case a sync lands between reads.
   const stillGoing = Math.max(0, overall.watched - overall.finished - gaveUp);
+  const daysToWatch = overall.median_days_to_watch;
   return (
     // Test ids, not class names: the e2e suite reads these figures by id, so a styling change can
     // never silently break what it measures. `gap-px` on `bg-border` draws the hairlines.
-    <div className="grid grid-cols-2 gap-px bg-border md:grid-cols-4">
+    <div className="grid grid-cols-2 gap-px bg-border lg:grid-cols-4">
       <Stat
         label="Watched from rows"
         sub={
-          // Two counts, NOT "41 of 100": `watched` is windowed on when the watch happened and `delivered`
-          // on when the pick was created, so a fraction would claim a subset that isn't one.
-          <p>
-            {overall.delivered.toLocaleString()} delivered
-            {reportWindow !== "all" && (
-              <>
-                , <Delta value={overall.watched_delta} reportWindow={reportWindow} />
-              </>
+          // A share of what people WATCHED, never of what was delivered: most titles in a row are never opened,
+          // so that number is large, grows with the server and says nothing about the picks.
+          <>
+            {overall.viewing_share.watched > 0 && (
+              <p>{sharePercent(overall.viewing_share)} of all titles watched</p>
             )}
-          </p>
+            {reportWindow !== "all" && (
+              <p>
+                <Delta value={overall.watched_delta} reportWindow={reportWindow} />
+              </p>
+            )}
+          </>
         }
       >
         <span data-testid="verdict-watched">{overall.watched.toLocaleString()}</span>
@@ -190,20 +194,24 @@ function Verdict({
         <span data-testid="verdict-finished">{overall.finished}</span>
       </Stat>
 
-      <Stat label="People watching">
+      <Stat label="People watching from rows">
         <span data-testid="verdict-reach">
           {coverage.users_watched} <Small>of {coverage.users_enabled}</Small>
         </span>
       </Stat>
 
-      <Stat label="Average time to watch">
+      <Stat label="Typical time to watch" sub={daysToWatch !== null ? "after joining their row" : undefined}>
         <span data-testid="verdict-time">
-          {overall.avg_days_to_watch !== null ? (
+          {daysToWatch === null ? (
+            "\u2014"
+          ) : daysToWatch < 1 ? (
             <>
-              {overall.avg_days_to_watch} <Small>{overall.avg_days_to_watch === 1 ? "day" : "days"}</Small>
+              Under 1 <Small>day</Small>
             </>
           ) : (
-            "\u2014"
+            <>
+              {Math.round(daysToWatch)} <Small>{Math.round(daysToWatch) === 1 ? "day" : "days"}</Small>
+            </>
           )}
         </span>
       </Stat>
@@ -211,7 +219,16 @@ function Verdict({
   );
 }
 
-/** Change vs the previous equal period, as a hint line. There is no previous period for "all time". */
+/**
+ * "33%", or "Under 1%" when there is some but it rounds to none. From the counts: `rate` arrives rounded, and
+ * rounding it again turns 33.48% into 34%.
+ */
+function sharePercent({ from_rows, watched }: EffectivenessReport["overall"]["viewing_share"]): string {
+  const percent = Math.round((from_rows / watched) * 100);
+  return percent === 0 && from_rows > 0 ? "Under 1%" : `${percent}%`;
+}
+
+/** Change in watches vs the previous equal period, as a hint line. There is no previous period for "all time". */
 function Delta({ value, reportWindow }: { value: number | null; reportWindow: Exclude<ReportWindow, "all"> }) {
   // Null means the server found no previous period worth comparing against — it reached back past
   // the first pick Shortlist ever delivered, so the comparison would be against an uninstalled app.
@@ -224,7 +241,7 @@ function Delta({ value, reportWindow }: { value: number | null; reportWindow: Ex
   return (
     <span className={up ? "text-success" : undefined}>
       {up ? "+" : "−"}
-      {Math.abs(value).toLocaleString()} on {previous}
+      {Math.abs(value).toLocaleString()} watched on {previous}
     </span>
   );
 }
@@ -940,7 +957,7 @@ function ReportBody({
           <Trend trend={report.trend} unit={report.trend_unit} reportWindow={report.window} />
         </ReportPanel>
 
-        {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} />}
+        {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} reportWindow={report.window} />}
 
         <div className="grid gap-4 lg:grid-cols-2">
           <WhoIsWatching report={report} reportWindow={reportWindow} />
@@ -1056,10 +1073,16 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
  * so it can be recognised. Eight across on a wide screen; on a phone the shelf scrolls sideways
  * rather than stacking eight posters into one very tall column.
  */
-function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) {
+function MostWatched({
+  titles,
+  reportWindow,
+}: {
+  titles: EffectivenessReport["top_titles"];
+  reportWindow: ReportWindow;
+}) {
   const [stripRef, stripStyle] = useScrollStrip<HTMLUListElement>();
   return (
-    <ReportPanel title="Most watched from your rows">
+    <ReportPanel title="Most watched from your rows" hint={`${windowCaption(reportWindow)}, by number of people`}>
       <ul
         ref={stripRef}
         style={stripStyle}

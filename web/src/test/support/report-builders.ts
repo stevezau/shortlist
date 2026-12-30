@@ -86,8 +86,7 @@ export function reportOverall(patch: Partial<EffectivenessReport["overall"]> = {
     finished: 0,
     bounced: 0,
     dropped: 0,
-    avg_days_to_watch: null,
-    avg_days_to_watch_delta: null,
+    median_days_to_watch: null,
     // Matured, with nothing landed: a `rate` of null would mean "too early to say".
     landing: { delivered: 0, watched: 0, finished: 0, finished_rate: null, rate: 0, cohort_from: null, cohort_to: null, matured_days: 30 },
     viewing_share: { watched: 0, from_rows: 0, rate: null },

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
+from statistics import median
 
 from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy.orm import Session, aliased
@@ -359,11 +360,32 @@ def _watchers_count(session: Session, start, end=None, *, enabled_only: bool = F
     return _distinct_across_both(session, PickRow.user_id, picks_filters, SharedRowWatch.user_id, shared_filters)
 
 
-def _avg_days_to_watch(session: Session, start, end=None) -> float | None:
-    """Average days from FIRST delivery to FIRST watch, over titles first watched in the period.
+def _joined_row_at(deliveries: dict[str, datetime], row_deliveries: set[str]) -> datetime:
+    """When a title's latest unbroken stay in a row began.
 
-    Per (user, title), not per delivery row — a title re-recommended nightly is one data point,
-    measured from when it was first added (MIN created_at) to when it was first watched.
+    Args:
+        deliveries: The row's deliveries that held the title, up to the watch: {minute -> exact moment}.
+        row_deliveries: The minute of every delivery of that row since the title's first one.
+
+    Returns:
+        The oldest delivery reached going back from the title's newest one without meeting a delivery that
+        lacked it. Counted in deliveries, not days, so a weekly row and a nightly one follow one rule.
+    """
+    newest = max(deliveries)
+    joined = deliveries[newest]
+    for minute in sorted((m for m in row_deliveries if m < newest), reverse=True):
+        if minute not in deliveries:
+            break
+        joined = deliveries[minute]
+    return joined
+
+
+def _median_days_to_watch(session: Session, start: datetime | None) -> float | None:
+    """The middle value of the days from a title joining someone's row to their first watch of it.
+
+    Over titles first watched since ``start`` (None = all time). A title that left the row and came back
+    counts from when it came back, not from the first time it was ever recommended. A median, because the few
+    titles that sit in a row for months would otherwise set the figure for everyone.
 
     SHARED rows are deliberately EXCLUDED, unlike every other figure that counts a watch, and for the
     same reason `landing` excludes them: this measures an interval whose start is a per-person
@@ -371,24 +393,54 @@ def _avg_days_to_watch(session: Session, start, end=None) -> float | None:
     moment for the whole server, re-stamped nightly — so "when was this title first put in front of
     THIS person" would have to be recovered by scanning each run's picks JSON backwards. That is a
     fragile answer to a question the row cannot really be asked, and inventing one would put a number
-    with no referent into an average that reads as fact.
+    with no referent into a figure that reads as fact.
     """
-    firsts = (
-        session.query(
-            func.min(PickRow.created_at).label("added"),
-            func.min(PickRow.watched_at).label("watched"),
+    # One delivery's picks can be saved milliseconds apart, so a delivery is told by its minute. Not by
+    # `run_id`: clearing the run history empties that.
+    minute = func.strftime("%Y-%m-%d %H:%M", PickRow.created_at)
+
+    # {person's title -> {first watch}} and, for the rows credited with it, the deliveries that held it. Crediting
+    # stamps every delivery up to the watch (`pick_outcomes._apply_outcomes`), so the credited picks are all of them.
+    first_watch: dict[tuple, datetime] = {}
+    held: dict[tuple, dict[tuple, dict[str, datetime]]] = {}
+    for user_id, slug, library, tmdb_id, media_type, at, created, watched in session.query(
+        PickRow.user_id,
+        PickRow.collection_slug,
+        PickRow.library,
+        PickRow.tmdb_id,
+        PickRow.media_type,
+        minute,
+        PickRow.created_at,
+        PickRow.watched_at,
+    ).filter(_PLAYABLE, PickRow.watched_at.isnot(None)):
+        title = (user_id, tmdb_id, media_type)
+        if title not in first_watch or watched < first_watch[title]:
+            first_watch[title] = watched
+            held[title] = {}
+        if watched == first_watch[title]:
+            held[title].setdefault((user_id, slug, library), {})[at] = created
+    held = {title: rows for title, rows in held.items() if start is None or first_watch[title] >= start}
+    if not held:
+        return None
+
+    row_deliveries: dict[tuple, set[str]] = defaultdict(set)
+    for user_id, slug, library, at in (
+        session.query(PickRow.user_id, PickRow.collection_slug, PickRow.library, minute)
+        .filter(
+            PickRow.collection_slug.in_({slug for rows in held.values() for _user, slug, _library in rows}),
+            PickRow.created_at >= min(at for rows in held.values() for kept in rows.values() for at in kept.values()),
         )
-        .filter(_PLAYABLE)
-        .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type)
-        .subquery()
-    )
-    clauses = [firsts.c.watched.isnot(None), *_in_period(firsts.c.watched, start, end)]
-    value = (
-        session.query(func.avg(func.julianday(firsts.c.watched) - func.julianday(firsts.c.added)))
-        .filter(*clauses)
-        .scalar()
-    )
-    return round(value, 1) if value is not None else None
+        .distinct()
+    ):
+        row_deliveries[(user_id, slug, library)].add(at)
+
+    days = [
+        # In two rows at once: from whichever showed it to them first.
+        (first_watch[title] - min(_joined_row_at(kept, row_deliveries[row]) for row, kept in rows.items()))
+        / timedelta(days=1)
+        for title, rows in held.items()
+    ]
+    return round(median(days), 1)
 
 
 def _viewing_share(session: Session, since: datetime | None) -> dict:
@@ -411,9 +463,8 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
     100%. Also kept rather than modelled: viewing in a library none of their rows target still counts
     (a Movies-only row competes with their TV too) — an understatement.
 
-    Cost: the per-person first pick is a GROUP BY over `picks`, about as expensive as
-    `_avg_days_to_watch` (1.45s at 500k picks). `ix_picks_user_created` (user_id, created_at) is the
-    index that serves this query (measured: first pick per user 211ms -> 18ms on 160k rows).
+    Cost: the per-person first pick is a GROUP BY over `picks`. `ix_picks_user_created` (user_id, created_at) is
+    the index that serves it (measured: first pick per user 211ms -> 18ms on 160k rows).
 
     A watch is dated by `source_viewed_at` when it has one. A history transfer scrobbles every title
     "now" and keeps the true date there, and 2,000 titles watched today would bury the real ones. A
@@ -1242,8 +1293,7 @@ def effectiveness(session: Session, window: str) -> dict:
     first_pick_at = session.query(func.min(PickRow.created_at)).scalar()
     first_pick = iso_utc(first_pick_at)
     # A previous period that reaches back before Shortlist was RUNNING is not a comparison: it is one against an
-    # app that was not installed, and it reads as growth. Averages over nothing are already None, but a count of
-    # nothing is a truthful 0, so counts need the test spelled out.
+    # app that was not installed, and it reads as growth: a count of nothing is a truthful 0.
     #
     # Anchored on the earliest RUN as well as the earliest pick, and it must stay that way: the runs
     # delta is computed from this same flag, and a run that picked nothing for nobody still means the
@@ -1268,10 +1318,8 @@ def effectiveness(session: Session, window: str) -> dict:
     watched_now = _watched_count(session, since)
     finished_now = _finished_count(session, since)
     watchers_now = _watchers_count(session, since, enabled_only=True)
-    avg_now = _avg_days_to_watch(session, since)
     watched_prev = _watched_count(session, prev_since, since) if comparable else None
     watchers_prev = _watchers_count(session, prev_since, since, enabled_only=True) if comparable else None
-    avg_prev = _avg_days_to_watch(session, prev_since, since) if comparable else None
 
     delivered_now = (
         session.query(func.count(func.distinct(_PERSON_TITLE)))
@@ -1474,8 +1522,7 @@ def effectiveness(session: Session, window: str) -> dict:
             # anything we did not watch happen — those count as neither, rather than as 0%.
             "bounced": bounced_now,
             "dropped": dropped_now,
-            "avg_days_to_watch": avg_now,
-            "avg_days_to_watch_delta": _delta(avg_now, avg_prev),
+            "median_days_to_watch": _median_days_to_watch(session, since),
             "landing": landing,
             "viewing_share": viewing_share,
         },
