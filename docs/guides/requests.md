@@ -458,7 +458,7 @@ answering anyone for a long time while it tidies its database, and that can star
 Do it when nobody is watching.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1422" loading="lazy"
        alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">
   <figcaption><strong>Settings → Requests → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
