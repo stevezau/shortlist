@@ -19,6 +19,7 @@ from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT,
 from shortlist.engine.curator.openai_compatible import is_openrouter
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.settings.connection_checks import AI_PROVIDER_NAMES
+from shortlist.server.services.settings.connection_trial import TrialSettings
 from shortlist.server.services.setup.plex_reachability import PlexUnreachable, error_text
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
@@ -142,13 +143,21 @@ def failure_sentence(service: str, url: str, error: Exception, provider: str = "
     return text or error_text(error)
 
 
-async def run_connection_test(state: State, service: str, probe: Callable[[str, DetachedSettings], str]) -> dict:
+async def run_connection_test(
+    state: State,
+    service: str,
+    probe: Callable[[str, DetachedSettings], str],
+    *,
+    trial: TrialSettings | None = None,
+) -> dict:
     """Run ``probe`` for one testable service.
 
     Args:
         state: The app state.
         service: One of ``TESTABLE_SERVICES``.
         probe: ``connection_checks.probe_connection``, passed in by the router.
+
+        trial: Unsaved settings to test in place of the saved ones. Nothing of theirs is logged.
 
     Returns:
         ``{"ok": bool, "message": str}``, the message plain English either way.
@@ -157,7 +166,7 @@ async def run_connection_test(state: State, service: str, probe: Callable[[str, 
     def run() -> str:
         # Reads one setting at a time: only the tested service's secret is decrypted, and no database
         # connection is held while the service answers.
-        return probe(service, DetachedSettings(state.sessions, state.secrets))
+        return probe(service, trial or DetachedSettings(state.sessions, state.secrets, state=state))
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, run)
@@ -165,16 +174,21 @@ async def run_connection_test(state: State, service: str, probe: Callable[[str, 
     except HTTPException:
         raise
     except Exception as e:
-        logger.warning("{} connection test failed ({}): {}", service, type(e).__name__, redact(str(e)))
+        said = "not logged for unsaved settings" if trial else redact(str(e))
+        logger.warning("{} connection test failed ({}): {}", service, type(e).__name__, said)
         address_key = TESTED_SERVICE[service][1]
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            url = str(store.get(address_key) or "") if address_key else ""
-            provider = str(store.get("curator.provider") or "")
+            read = trial.get if trial else store.get
+            url = str(read(address_key) or "") if address_key else ""
+            provider = str(read("curator.provider") or "")
             via_openrouter = provider == "openai_compatible" and is_openrouter(
-                str(store.get("curator.openai_base_url") or "")
+                str(read("curator.openai_base_url") or "")
             )
         hosted_name = "OpenRouter" if via_openrouter else ""
         # plexapi/PMS exceptions can embed the tokened request URL, so the sentence is redacted
         # (plex-safety rule 9: tokens never leave the box, even in an error string).
-        return {"ok": False, "message": failure_sentence(service, url, e, provider, hosted_name)}
+        message = failure_sentence(service, url, e, provider, hosted_name)
+        if trial and (key := str(trial.get("curator.api_key"))):
+            message = message.replace(key, "•••••")
+        return {"ok": False, "message": message}

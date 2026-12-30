@@ -36,6 +36,7 @@ from sqlalchemy import text as sa_text
 
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.curator import make_curator, provider_configured
+from shortlist.engine.curator.base import PlanError
 from shortlist.engine.models import is_shared_label
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
@@ -90,13 +91,13 @@ from shortlist.server.services.rows.empty_rows import (
     empty_reasons,
     latest_tries,
 )
-from shortlist.server.services.runs.context_builder import curator_kwargs
+from shortlist.server.services.runs.context_builder import curator_kwargs, saved_curator
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.services.settings import connection_choices
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup import plex_reachability
 from shortlist.server.services.setup.linked_server import linked_server
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, PLAN_PROVIDER, SettingsStore
 from shortlist.server.text import join_names
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
@@ -401,7 +402,7 @@ def health(request: Request) -> dict:
         checks.append(_check("Libraries", lambda: _probe_libraries(plex, plex_error)))
         checks.append(_check("Share tokens", lambda: _probe_tokens(session)))
         checks.append(_check("TMDB", lambda: _probe_tmdb(store)))
-        checks.append(_check("AI curator", lambda: _probe_curator(store)))
+        checks.append(_check("AI curator", lambda: _probe_curator(store, request.app.state)))
         checks.append(_check("Database", lambda: _probe_db(session)))
         checks.append(_check("Clocks", _probe_clocks))
         checks.append(_check("Last run", lambda: _probe_last_run(session)))
@@ -475,11 +476,18 @@ def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
 _KEYLESS_PROVIDERS = frozenset({"openai_compatible"})
 
 
-def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
+def _probe_curator(store: SettingsStore, state) -> tuple[bool, str]:
     """AI is optional, so no provider is healthy. A hosted provider with no saved key cannot be called."""
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     if not provider_configured(provider):
         return True, "built-in picker, no AI"
+    if provider == PLAN_PROVIDER:
+        # Nothing is asked: a program runs one request at a time, and the page waits on this.
+        try:
+            saved_curator(state, get=store.get)
+        except PlanError as error:
+            return False, f"plan: {error}"
+        return True, "plan: signed in"
     if provider not in _KEYLESS_PROVIDERS and not store.get("curator.api_key"):
         return False, f"{provider}: no API key saved"
     try:

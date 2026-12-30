@@ -87,7 +87,7 @@ def _check(state, now: datetime) -> Outcome:
             for row in session.scalars(select(Collection).order_by(Collection.sort_order, Collection.id))
         ]
         may_propose = (rules.NEW_AGENT_ROW, None) not in _declined(session, now)
-        curator = _curator(session, state.secrets)
+        curator = _curator(state, session)
         name_language = ai_name_language(session)
 
     proposed = None
@@ -150,9 +150,9 @@ def _new_row_holds(suggestion: Suggestion, existing: list[str], trending: propos
     return trending.count >= rules.MIN_TRENDING_OWNED and name.casefold() not in {row.casefold() for row in existing}
 
 
-def _curator(session: Session, secrets) -> Curator | None:
+def _curator(state, session: Session) -> Curator | None:
     try:
-        curator = saved_curator(SettingsStore(session, secrets).get)
+        curator = saved_curator(state, get=SettingsStore(session, state.secrets).get)
     except Exception as e:
         log_failure("suggestions: could not set up the AI provider", e, "WARNING", with_message=False)
         return None

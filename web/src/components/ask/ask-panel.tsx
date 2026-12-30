@@ -119,7 +119,7 @@ export function AskPanel({
           {!available && (
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
-                Ask Shortlist needs an AI to answer you. Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, or
+                Ask Shortlist needs an AI to answer you. Sign in with ChatGPT, Claude or GitHub Copilot, or
                 connect OpenRouter, an API key or your own AI server.
               </p>
               <Button id="ask-first" size="sm" asChild>

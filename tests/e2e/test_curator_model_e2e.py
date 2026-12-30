@@ -31,9 +31,8 @@ def test_curator_model_field_is_a_real_dropdown(page: Page, app: ShortlistApp, m
     _stub_models(monkeypatch)
 
     page.goto("/settings")
-    card = page.get_by_test_id("connection-ai-key")
+    card = page.get_by_test_id("connection-llm")
     expect(card).to_be_visible(timeout=LOAD)
-    card.get_by_role("button", name="Edit").click()
 
     # A real dropdown, not a plain text input: only a <select> has options.
     select = card.get_by_label("Model (blank")
@@ -50,19 +49,20 @@ def test_curator_model_field_is_a_real_dropdown(page: Page, app: ShortlistApp, m
 
 def test_switching_provider_relists_models_from_the_entered_key(page: Page, app: ShortlistApp, monkeypatch) -> None:
     # Reported by the maintainer: switching provider left the old provider's model in the dropdown. Switching must
-    # clear the stale model and, once the new provider's key is entered, list THAT provider's models.
+    # drop the stale model and, once the new provider's key is entered, list THAT provider's models.
     app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
     _stub_models(monkeypatch)
 
     page.goto("/settings")
-    card = page.get_by_test_id("connection-ai-key")
-    card.get_by_role("button", name="Edit").click()
-    select = card.get_by_label("Model (blank")
+    card = page.get_by_test_id("connection-llm")
+    card.get_by_role("button", name="Change").click(timeout=LOAD)
+    card.get_by_text("Choose a model").click()
+    select = card.get_by_label("Model", exact=True)
     expect(select.get_by_role("option", name="claude-sonnet-5")).to_have_count(1, timeout=LOAD)
 
-    # Switch to Gemini: the stale claude model clears, and its options are gone.
+    # Switch to Gemini: the Claude models are gone.
     card.get_by_role("button", name="Gemini").click()
-    expect(select).to_have_value("")
+    card.get_by_text("Choose a model").click()
     expect(select.get_by_role("option", name="claude-sonnet-5")).to_have_count(0)
 
     # Enter the Gemini key → the dropdown relists Gemini's models (debounced live fetch).

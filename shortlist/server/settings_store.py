@@ -416,7 +416,6 @@ PRIVATE_KEYS = {
     "chatgpt.connection",
     "chatgpt.client",
     "chatgpt.host_id",
-    "chatgpt.consent",
     "chatgpt.model",
     # Every other company's plan (`services/plans`), for the same reason.
     PLAN_CONNECTION_KEY,
@@ -539,15 +538,30 @@ def _looks_like_fernet_token(value: str) -> bool:
     return len(raw) >= _FERNET_MIN_BYTES and raw[0] == _FERNET_VERSION_BYTE
 
 
+#: The ``curator.provider`` value for the AI plan the owner signed in to (`services/plans`).
+PLAN_PROVIDER = "plan"
+#: What belongs to one AI provider. A plan has its own model and needs no key or address.
+_PROVIDER_ONLY_KEYS = ("curator.model", "curator.agent_model", "curator.api_key", "curator.openai_base_url")
+
+
+def put_plan_in_use(store: SettingsStore) -> None:
+    """Make the signed-in plan the AI, in the caller's transaction."""
+    store.set_in_transaction("curator.provider", PLAN_PROVIDER)
+    for key in _PROVIDER_ONLY_KEYS:
+        store.set_in_transaction(key, "")
+
+
 class DetachedSettings:
     """`SettingsStore.get` for code that goes on to call the network: each read has its own session.
 
     A store built on an open session holds that database connection for as long as the call takes.
     """
 
-    def __init__(self, sessions: Callable[[], Session], secret_box=None):
+    def __init__(self, sessions: Callable[[], Session], secret_box=None, *, state=None):
+        """``state`` is the app's, for a caller that may need the AI plan."""
         self._sessions = sessions
         self._secrets = secret_box
+        self.state = state
 
     def get(self, key: str, default: Any = None) -> Any:
         """`SettingsStore.get`."""

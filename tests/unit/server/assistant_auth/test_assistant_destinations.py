@@ -98,8 +98,8 @@ def test_a_connection_reaches_only_the_services_configured_in_each_transaction(a
 
 def test_openai_is_offered_while_the_owner_is_signed_in_to_chatgpt(app_sessions) -> None:
     with app_sessions() as session:
-        # Signed out, the client id and the ticked box can stay behind. Neither can call anything.
-        session.add(Setting(key="chatgpt.consent", value={"v": {"background": True}}))
+        # The plan is the saved AI, but signed out it can call nothing.
+        session.add(Setting(key="curator.provider", value={"v": "plan"}))
         session.commit()
         assert configured_destinations(session) == frozenset()
 
@@ -113,12 +113,13 @@ def test_a_plan_is_offered_and_approved_at_its_own_company(app_sessions, plan) -
     with app_sessions() as session:
         if plan == "chatgpt":
             session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
+        session.add(Setting(key="curator.provider", value={"v": "plan"}))
         # While ChatGPT is being replaced both are saved, and ChatGPT is still the one in use.
         session.add(Setting(key="plans.program", value={"v": {"id": "claude" if plan == "chatgpt" else plan}}))
         session.commit()
 
         assert configured_destinations(session) == {PLAN_AT[plan]}
-        _, approved = paid_generation_access(SettingsStore(session), web_search=False, provider=False, plan=True)
+        _, approved = paid_generation_access(SettingsStore(session), web_search=False)
         assert approved == {PLAN_AT[plan]}
 
 

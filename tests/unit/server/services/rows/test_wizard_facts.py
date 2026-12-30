@@ -267,15 +267,14 @@ class TestAi:
 
         assert read_wizard_facts(state)["ai"] is expected
 
-    @pytest.mark.parametrize(("background", "expected"), [(True, True), (False, False)])
-    def test_the_chatgpt_plan_needs_scheduled_use_ticked(self, state, background, expected):
-        chatgpt_support.connect(state, background=background)
+    @pytest.mark.parametrize("in_use", [True, False])
+    def test_a_plan_counts_only_when_it_is_the_ai(self, state, in_use):
+        chatgpt_support.connect(state, in_use=in_use)
 
-        assert read_wizard_facts(state)["ai"] is expected
+        assert read_wizard_facts(state)["ai"] is in_use
 
-    def test_an_ended_sign_in_with_scheduled_use_does_not_fall_back_to_the_provider(self, state):
-        chatgpt_support.put(state, "curator.provider", "anthropic")
-        chatgpt_support.connect(state, background=True)
+    def test_an_ended_sign_in_is_not_an_ai(self, state):
+        chatgpt_support.connect(state)
         chatgpt_support.put(state, tokens.CONNECTION_KEY, "{}")
 
         assert read_wizard_facts(state)["ai"] is False

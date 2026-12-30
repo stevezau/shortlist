@@ -154,6 +154,7 @@ def _engine_run_logged(
     """
     with capture_warnings(run_id, log_sink):
         report = engine_run(ctx, profiles, report=report)
+    report.ai_stopped = getattr(getattr(ctx, "curator", None), "stopped", "")
     # The engine sees only a poster artist; the images the AI one paid for are counted by the studio itself.
     if isinstance(ctx.poster_artist, PosterStudio):
         report.ai_posters_made = ctx.poster_artist.images_generated
@@ -185,7 +186,9 @@ class RunService:
         self._sessions = session_factory
         self._bus = bus
         self._secrets = secret_box
-        self._ctx = ContextBuilder(session_factory, secret_box, bus, library_db=library_db)
+        self._ctx = ContextBuilder(
+            session_factory, secret_box, bus, library_db=library_db, app_state=lambda: self.state
+        )
         self._lock = asyncio.Lock()  # one run at a time; nightly + manual runs must not overlap
         # SQLite is single-writer, but the engine finishes users on a thread POOL — so the live
         # per-user persist (below) must serialize its commits across those worker threads.
@@ -403,7 +406,6 @@ class RunService:
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
         refresh_ids: list[int] | None = None,
-        by_api_token: bool = False,
     ) -> Run:
         """Insert a run without committing or launching; a durable caller owns dispatch.
 
@@ -437,8 +439,6 @@ class RunService:
             stats["requested"] = {"user_ids": user_ids, "collection_ids": collection_ids, "dry_run": dry_run}
         else:
             stats["assistant_contract"] = assistant_contract
-        if by_api_token:
-            stats["by_api_token"] = True
         run = Run(trigger=trigger, dry_run=dry_run, status="queued", stats=stats)
         session.add(run)
         session.flush()
@@ -525,7 +525,6 @@ class RunService:
         user_ids: list[int] | None = None,
         collection_ids: list[int] | None = None,
         refresh_ids: list[int] | None = None,
-        by_api_token: bool = False,
     ) -> int:
         """Insert the runs row and launch execution as a background task; returns run id.
 
@@ -535,9 +534,6 @@ class RunService:
 
         A ``watch`` run is the exception (`engine.refresh`): it changes only what `refresh_ids` names, members,
         order and name, and writes no share filter.
-
-        ``by_api_token`` is a script's request, not the owner's in the app, so its first AI lists need the consent
-        a schedule does (`plan_use`).
         """
         if self._closing:
             raise RuntimeError("Run service is shutting down")
@@ -554,7 +550,6 @@ class RunService:
                     user_ids=user_ids,
                     collection_ids=collection_ids,
                     refresh_ids=refresh_ids,
-                    by_api_token=by_api_token,
                 )
                 session.commit()
                 return run.id
@@ -643,7 +638,6 @@ class RunService:
                 return
             log_sink: Callable[[dict], None] | None = None
             trigger = ""
-            by_api_token = False
             assistant_run = False
             assistant_authorized = False
             # What the engine records as it writes, until it is saved: the audit of a run that raises.
@@ -657,7 +651,6 @@ class RunService:
                     if pending.status == "aborted":
                         return
                     trigger = pending.trigger
-                    by_api_token = bool((pending.stats or {}).get("by_api_token"))
                     assistant_run = trigger == "assistant"
                     if assistant_run and (pending.status == "aborted" or pending.stats.get("cancel_requested")):
                         raise RuntimeError("The queued assistant run was cancelled before execution.")
@@ -685,7 +678,6 @@ class RunService:
                                 collection_ids,
                                 user_ids,
                                 dry_run=dry_run,
-                                by_api_token=by_api_token,
                                 log_sink=log_sink,
                                 cancel=cancel,
                             ),
@@ -806,7 +798,6 @@ class RunService:
         user_ids: list[int] | None,
         *,
         dry_run: bool,
-        by_api_token: bool,
         log_sink: Callable[[dict], None],
         cancel: threading.Event | None,
     ) -> dict[tuple[str, str], str]:
@@ -817,13 +808,14 @@ class RunService:
         """
         if self.state is None:
             return {}
+        cancelled = cancel.is_set if cancel is not None else lambda: False
         try:
             notes = make_missing_lists(
-                deps_from(self.state, by_api_token=by_api_token),
+                deps_from(self.state, cancelled=cancelled),
                 collection_ids,
                 user_ids,
                 dry_run=dry_run,
-                cancelled=cancel.is_set if cancel is not None else lambda: False,
+                cancelled=cancelled,
             )
         except Exception as e:
             log_failure(f"run {run_id}: could not make the missing agent lists", e, "WARNING")

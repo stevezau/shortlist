@@ -88,10 +88,10 @@ def test_a_token_with_time_left_is_not_refreshed(state):
     assert not respx.calls
 
 
-@pytest.mark.parametrize(("background", "age_days", "calls"), [(True, 8, 1), (True, 1, 0), (False, 8, 0)])
+@pytest.mark.parametrize(("in_use", "age_days", "calls"), [(True, 8, 1), (True, 1, 0), (False, 8, 0)])
 @respx.mock
-def test_keep_signed_in_refreshes_a_week_old_sign_in_scheduled_rows_rely_on(state, background, age_days, calls):
-    support.connect(state, background=background, saved_at=time.time() - age_days * 86400)
+def test_keep_signed_in_refreshes_a_week_old_sign_in_of_the_plan_in_use(state, in_use, age_days, calls):
+    support.connect(state, in_use=in_use, saved_at=time.time() - age_days * 86400)
     refresh = respx.post(oauth.TOKEN_URL).respond(200, json=FRESH)
 
     tokens.keep_signed_in(state)

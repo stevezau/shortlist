@@ -35,7 +35,7 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator, provider_configured
-from shortlist.engine.curator.base import Curator
+from shortlist.engine.curator.base import Curator, PlanError
 from shortlist.engine.library.embedder import Embedder
 from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable
@@ -96,6 +96,7 @@ from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, usable_override_values
 from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.plans.plan import NOT_SIGNED_IN, UnusablePlan, plan_curator
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
     app_destination,
@@ -115,7 +116,13 @@ from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.watching.cache import acting_rating
-from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
+from shortlist.server.settings_store import (
+    DEFAULTS,
+    PLAN_PROVIDER,
+    UNINSTALLED_AT_KEY,
+    DetachedSettings,
+    SettingsStore,
+)
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -126,6 +133,10 @@ EDITOR_PLEX_TIMEOUT_S = 8
 #: What an AI agent row asks when the owner chose no model at all. A list takes many calls, and Haiku 5.5 made one for
 #: about 1/25 of what the provider's everyday default cost (measured 2026-12-26 on a 14,417-title library).
 _AGENT_MODELS = {"anthropic": "claude-haiku-5-5"}
+
+#: The longest a run asks a plan, which answers one request at a time: 47 people took 15 minutes. Hiding other people's
+#: rows from a new account waits for the run to end.
+_PLAN_FOR_S = 60 * 60.0
 
 
 def curator_kwargs(
@@ -162,14 +173,43 @@ def curator_kwargs(
     return kwargs
 
 
-def saved_curator(get: Callable[[str], object], *, agent: bool = False) -> Curator | None:
-    """The saved AI provider's client, or None when none is set up. ``agent`` is as in `curator_kwargs`.
+def saved_curator(
+    state,
+    *,
+    get: Callable[[str], object] | None = None,
+    agent: bool = False,
+    owner: bool = False,
+    cancelled: Callable[[], bool] = lambda: False,
+    within_s: float | None = None,
+    call_guard: ProviderCallGuard | None = None,
+) -> Curator | None:
+    """The client for the saved AI, a provider or the owner's plan, or None when none is set up.
+
+    Args:
+        state: The app's state. A plan needs its sessions, secrets and config folder.
+        get: Reads a setting, for a caller that already has a store open. ``state``'s own by default.
+        agent: Use the model of AI agent rows (`curator_kwargs`). A plan has its own model.
+        owner: The owner's own question or test, which goes ahead of background work for a plan.
+        cancelled: Stops a plan's call that is still waiting for its turn.
+        within_s: How long all of a plan's calls may take together, for work that others wait for.
+        call_guard: A bounded paid run's. A plan's program can't honour one, so there is then no AI for a plan.
 
     Raises:
-        Exception: whatever the provider's client raises for settings it can't be made from.
+        PlanError: the plan in use can't be asked, such as an ended sign-in.
+        Exception: whatever a provider's client raises for settings it can't be made from.
     """
+    get = get or DetachedSettings(state.sessions, state.secrets).get
     provider = str(get("curator.provider") or "").strip().lower()
-    return make_curator(provider, **curator_kwargs(get, agent=agent)) if provider_configured(provider) else None
+    if not provider_configured(provider):
+        return None
+    if provider != PLAN_PROVIDER:
+        return make_curator(provider, **curator_kwargs(get, agent=agent, call_guard=call_guard))
+    if call_guard is not None:
+        return None
+    curator = plan_curator(state, owner=owner, cancelled=cancelled, within_s=within_s)
+    if curator is None:
+        raise PlanError(NOT_SIGNED_IN)
+    return curator
 
 
 def make_search_client(
@@ -469,8 +509,16 @@ class ContextBuilder:
     """Builds an EngineContext and user profiles from DB settings — the engine's server adapter."""
 
     def __init__(
-        self, session_factory: sessionmaker[Session], secrets, bus: EventBus, *, library_db: Path | None = None
+        self,
+        session_factory: sessionmaker[Session],
+        secrets,
+        bus: EventBus,
+        *,
+        library_db: Path | None = None,
+        app_state: Callable[[], object] = lambda: None,
     ):
+        """``app_state`` answers the app's state once there is one, which the AI plan needs."""
+        self._app_state = app_state
         self._library_table = LibraryTable(library_db) if library_db else None
         # The image sets SHORTLIST_MODEL_DIR; a checkout has `.model` (scripts/fetch_model.py). A missing model
         # is not an error here: `Embedder.why_not` says so.
@@ -582,8 +630,19 @@ class ContextBuilder:
                 token = _history.server_token_for(profile)
                 return PlexClient(_url, token, timeout=connection.timeout) if token else None
 
-            provider = store.get("curator.provider")
-            curator = make_curator(provider, **curator_kwargs(store.get, **provider_kwargs))
+            try:
+                # `ctx` is made below, and the run service hands it the run's cancel before anything is asked.
+                curator = saved_curator(
+                    self._app_state(),
+                    get=store.get,
+                    cancelled=lambda: ctx.cancelled(),
+                    within_s=_PLAN_FOR_S,
+                    call_guard=call_guard,
+                )
+            except PlanError as error:
+                curator = UnusablePlan(error)
+            if curator is None:
+                curator = make_curator("")
             # Build the poster studio only if a row actually renders a poster from text (built-in or
             # AI) — a server that never uses posters never touches Pillow or the image SDK. The studio
             # always provides the text engine; its AI engine is None when the provider can't make images.
@@ -647,7 +706,7 @@ class ContextBuilder:
                 if loop is not None:
                     loop.call_soon_threadsafe(self._bus.publish, "run.user.stage", entry)
 
-            return EngineContext(
+            ctx = EngineContext(
                 config=config,
                 plex=plex,
                 plextv=plextv,
@@ -708,6 +767,7 @@ class ContextBuilder:
                 # them is disabled, paused or simply not in tonight's run.
                 roster=self.all_profiles(session),
             )
+            return ctx
 
     def _build_mdblist(self, store: SettingsStore) -> MdbListClient | None:
         """A cache-backed MDBList client when any feature needs a non-TMDB rating, else None. Shares

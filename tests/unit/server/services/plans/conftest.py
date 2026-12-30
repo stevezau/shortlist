@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from shortlist.server.services.plans import conversation, process
@@ -16,5 +18,6 @@ def fake(tmp_path, monkeypatch) -> Fake:
 
 @pytest.fixture(autouse=True)
 def _nobody_is_busy(monkeypatch) -> None:
-    monkeypatch.setattr(conversation, "_locks", {})
+    monkeypatch.setattr(conversation, "_queues", {})
+    monkeypatch.setattr(conversation, "closing", threading.Event())
     monkeypatch.setattr(conversation, "_running", {})

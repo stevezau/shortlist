@@ -15,6 +15,7 @@ from shortlist.server.db.models import AgentRun, Collection, User, WatchedTitle
 from shortlist.server.services.agents import owner_ai, records
 from shortlist.server.services.agents.lists import NO_PROVIDER, NOT_INDEXED
 from shortlist.server.services.chatgpt import tokens
+from shortlist.server.services.runs import context_builder
 from tests.unit.engine.agent.support import ScriptedCurator, calls, library_table, search
 from tests.unit.server.services.chatgpt_support import connect, put
 
@@ -275,6 +276,9 @@ def test_without_an_ai_or_a_library_there_is_a_sentence(client: TestClient, monk
 
 def test_an_ended_plan_sign_in_is_not_replaced_by_the_api_key(client: TestClient, monkeypatch, table):
     curator = provide(monkeypatch, search(), IDEAS)
+    # The real choice of client, so that the ended sign-in is what refuses it.
+    monkeypatch.setattr(owner_ai, "saved_curator", context_builder.saved_curator)
+    monkeypatch.setattr(context_builder, "make_curator", lambda *_args, **_kwargs: curator)
     connect(client.app.state)
     put(client.app.state, tokens.CONNECTION_KEY, json.dumps({"id_token": "x"}))
 

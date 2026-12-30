@@ -16,7 +16,6 @@ from shortlist.server.services.agents import lists
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_runs_support import wait_for_run
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, library_table, search
-from tests.unit.server.services.chatgpt_support import connect
 
 ROW = {
     "name": "✨ {theme}",
@@ -147,9 +146,7 @@ def test_make_a_list_now_then_read_what_was_looked_up(client: TestClient, agent,
     assert [len(step["names"]) for step in run["steps"]] == [12, 0]
     assert run["steps"][0]["names"][0] == "Film 1 (2001)"
     assert len(run["picks"]) == 6
-    builds.assert_awaited_once_with(
-        trigger="manual", dry_run=False, user_ids=None, collection_ids=[row["id"]], by_api_token=False
-    )
+    builds.assert_awaited_once_with(trigger="manual", dry_run=False, user_ids=None, collection_ids=[row["id"]])
 
 
 def test_a_list_that_could_not_be_made_builds_nothing(client: TestClient, agent, builds):
@@ -160,6 +157,26 @@ def test_a_list_that_could_not_be_made_builds_nothing(client: TestClient, agent,
     client.post(f"/api/collections/{create(client)['id']}/agent-runs")
 
     builds.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("others", "ahead"), [(0, True), (1, False)])
+def test_only_a_single_list_made_now_goes_ahead_of_background_work(
+    client: TestClient, agent, builds, monkeypatch, others, ahead
+):
+    row = create(client, agent_scope="person", build="per_person")
+    with client.app.state.sessions() as session:
+        session.add_all(
+            User(plex_account_id=900 + n, username=f"sam{n}", slug=f"sam{n}", enabled=True) for n in range(others)
+        )
+        session.commit()
+    asked: list[dict] = []
+    stand_in = lists.deps_from
+    monkeypatch.setattr(lists, "deps_from", lambda state, **how: asked.append(how) or stand_in(state, **how))
+
+    started = client.post(f"/api/collections/{row['id']}/agent-runs")
+
+    assert len(started.json()["run_ids"]) == 1 + others
+    assert asked == [{"owner": ahead}]
 
 
 @pytest.mark.parametrize(("dry_run", "made"), [(False, ["owner"]), (True, [])])
@@ -219,8 +236,6 @@ def test_the_status_says_what_is_missing(client: TestClient):
 
     assert status == {
         "ai_ready": False,
-        "plan_ready": False,
-        "plan_scheduled": False,
         "web_search_available": False,
         "trending_available": False,
         "library_indexed": False,
@@ -328,28 +343,6 @@ def test_plex_jobs_go_on_while_a_run_only_asks_the_ai_for_lists(client: TestClie
 
     assert busy == [(True, False)]
     assert service.making_lists is False
-
-
-@pytest.mark.parametrize("by_script", [True, False])
-def test_a_scripts_run_does_not_use_the_chatgpt_plan_for_a_first_list_without_consent(client: TestClient, by_script):
-    """The owner pressing Run now may use their plan. A script with the API token needs what a schedule does."""
-    state = client.app.state
-    connect(state, background=False)
-    row = create(client)
-    token = client.post("/api/system/api-token").json()["token"]
-
-    answer = client.post(
-        "/api/runs",
-        json={"dry_run": False, "collection_ids": [row["id"]]},
-        headers={"Authorization": f"Bearer {token}"} if by_script else {},
-    )
-    wait_for_run(client, answer.json()["run_id"])
-
-    with state.sessions() as session:
-        tried = session.scalars(select(AgentRun)).all()
-    assert len(tried) == (0 if by_script else 1)
-    log = client.get(f"/api/runs/{answer.json()['run_id']}/log").text
-    assert (lists.NEEDS_CONSENT in log) is by_script
 
 
 def test_the_instructions_shown_say_the_language_rows_are_named_in(client: TestClient):

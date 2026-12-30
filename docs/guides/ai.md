@@ -25,8 +25,7 @@ AI is used in these places, each optional:
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
 
-With no AI connected, these are off, except AI web search through Exa and what an
-[AI plan](#use-an-ai-plan) covers.
+With no AI connected, these are off, except AI web search through Exa.
 
 Each row is built in four steps:
 
@@ -40,15 +39,22 @@ Each row is built in four steps:
 
 ### Connect an AI
 
-Setup and **Settings → Connections**, under **AI**, offer the same choices:
+Shortlist uses one AI at a time, for every AI job. Setup and **Settings → Connections**, under **AI**, offer the
+same choices:
 
-- [**AI plan**](#use-an-ai-plan): sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI, no key.
-- [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models.
-- **API key**: Claude, OpenAI or Gemini.
-- **Your own AI server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
+- **API key** (recommended): Claude, OpenAI or Gemini, billed by use.
+- [**OpenRouter**](#openrouter): sign in, one account for Claude, GPT, Gemini and Grok models, billed by use.
+- [**AI plan**](#use-an-ai-plan): sign in with your ChatGPT, Claude or GitHub Copilot plan, no key.
+- **Your own server**: Ollama, LM Studio, vLLM or another OpenAI-compatible server, by its address.
 
-OpenRouter, an API key and your own server replace each other. An AI plan can be connected beside any of
-them.
+Setup also offers **No AI for now**.
+
+A key or server address is tested first, and replaces the AI you had once it answers. If the test fails, you see why
+and the old AI stays in use. **Save anyway** switches to the new one without a passing test, for example when your own
+server is off right now. Switching removes the saved key and model choices. A plan you signed in to stays
+signed in: choose **AI plan**, then **Use this plan**.
+
+In Settings, use **Change**, **Test** and **Remove** on the **AI** card. **Remove** stops AI features.
 
 ### OpenRouter
 
@@ -61,7 +67,7 @@ OpenRouter charges by use.
 3. Paste it into Shortlist. If you typed it in, press **Finish sign-in**.
 
 Shortlist saves the key OpenRouter gives it. It starts on a cheap model, which you can change on the
-**OpenRouter** card in Settings. If the key stops working, press **Edit** on that card, then **Sign in again**. It
+**AI** card in Settings. If the key stops working, press **Change** on that card, then **Sign in again**. It
 keeps the models you chose.
 
 OpenRouter works like your own AI server: web search needs Exa, SearXNG or Keenable, and it can't draw AI
@@ -74,12 +80,14 @@ the ones you own.
 
 With your provider's own search (the default), the model searches by itself. With Exa, SearXNG or
 Keenable, Shortlist searches the web for titles like each person's recent watches and your model picks
-from the results, so any provider works, including a local Ollama, llama.cpp or LM Studio server with
+from the results, so any AI works, including a plan or a local Ollama, llama.cpp or LM Studio server with
 no internet access.
 
 To give the AI guidance such as "prefer award-winning dramas" or "no horror", set a server-wide
 default in **Settings → Defaults → Where picks come from**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](rows/how-a-row-is-filled.md#ai-instructions).
+
+An [AI plan](#use-an-ai-plan), OpenRouter and your own server need Exa, SearXNG or Keenable.
 
 [Connect your AI](#connect-an-ai) under **Settings → Connections**. Choose the search backend in
 **Settings → Connections → AI web search**, where that backend's
@@ -148,28 +156,27 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-Sign in with ChatGPT, Claude, GitHub Copilot, Grok or Google AI to use your plan in Shortlist, with no API key.
-It covers [Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone,
-[ideas for rows](rows.md#ideas-from-your-ai), writing an AI row's list, and [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
-**Same list for everyone**. A list for each person needs OpenRouter, an API key or your own server, and so do
-topping up a kept list, AI web search, AI names similar titles, the email and Movie night. AI posters need an
-OpenAI or Gemini key.
+Sign in with ChatGPT, Claude or GitHub Copilot to use your plan in Shortlist, with no API key. The plan does every
+AI job an API key does with text, including a list for each person. It differs in these ways:
+
+- It makes one list at a time, so a night with many lists takes longer.
+- Everything counts towards your plan's limits.
+- It can't draw AI posters. Those need an OpenAI or Gemini key.
+- It can't use a provider's own web search, so [AI web search](#the-source-that-uses-ai) needs Exa, SearXNG or
+  Keenable.
 
 Shortlist uses one plan at a time. Signing in to another replaces it.
 
-Before you sign in with one of these:
+Before you sign in:
 
 - Anthropic hasn't approved using a Claude plan in other apps. An API key is the safer choice.
-- Google has suspended accounts that used their plan outside Google's own apps. Use a spare Google account, or a
-  Gemini API key.
-
-Grok sign-in is for SuperGrok and X Premium.
+- ChatGPT's company can limit or suspend accounts it thinks are misused.
 
 #### Sign in to your plan
 
-Open **Settings → Connections → AI plan**, or choose **AI plan** under **Connect an AI** during setup. Pick your
-plan and click **Continue with** its name. If you already use a plan, click **Change plan** on its card first. Then
-follow the steps for it.
+Open **Settings → Connections** and choose **AI plan** on the **AI** card, or choose it under **Connect an AI** during
+setup. If an AI is already connected in Settings, click **Change** on the card first. Pick your plan and click **Continue with** its name.
+Then follow the steps for it.
 
 For ChatGPT:
 
@@ -186,16 +193,15 @@ Shortlist shows these steps straight away:
 2. Copy that page's whole address, which starts with `http://127.0.0.1`, and paste it into Shortlist within 10
    minutes. If you typed the address or dropped it in, click **Finish sign-in**.
 
-For Claude and Google AI:
+For Claude:
 
-1. Click **Open Claude** or **Open Google**, sign in and allow access.
+1. Click **Open Claude**, sign in and allow access.
 2. Copy the whole code the page shows and paste it into Shortlist. If you typed it in, click **Finish sign-in**.
 
-For GitHub Copilot and Grok:
+For GitHub Copilot:
 
 1. Copy the code Shortlist shows.
-2. Click **Open GitHub** or **Open Grok**, sign in, enter the code and allow access. There is nothing to bring
-   back to Shortlist.
+2. Click **Open GitHub**, sign in, enter the code and allow access. There is nothing to bring back to Shortlist.
 
 Then choose a model and click **Test**.
 
@@ -203,17 +209,14 @@ Then choose a model and click **Test**.
 
 Shortlist downloads the company's own program at the first sign-in. Only ChatGPT's other way to sign in needs none:
 
-| Plan           | Program         | Download |
-| -------------- | --------------- | -------- |
-| ChatGPT        | Codex           | 160 MB   |
-| Claude         | Claude Code     | 330 MB   |
-| GitHub Copilot | Copilot CLI     | 190 MB   |
-| Grok           | Grok CLI        | 240 MB   |
-| Google AI      | Antigravity CLI | 380 MB   |
+| Plan           | Program     | Download |
+| -------------- | ----------- | -------- |
+| ChatGPT        | Codex       | 160 MB   |
+| Claude         | Claude Code | 330 MB   |
+| GitHub Copilot | Copilot CLI | 190 MB   |
 
-It checks the download against the checksum the company gives and keeps it under `plans/` in the config folder. For
-Grok, that checksum comes from the server the download is on. The program keeps your sign-in, and Shortlist never reads
-it.
+It checks the download against the checksum the company gives and keeps it under `plans/` in the config folder. The
+program keeps your sign-in, and Shortlist never reads it.
 
 On Linux 5.13 or later with Landlock switched on, the program can open its own folder and the system's files, and
 nothing of Shortlist's. On other systems it can open any file Shortlist can.
@@ -224,20 +227,13 @@ You need:
 - 64-bit Intel, AMD or ARM Linux with glibc, so not Alpine (the Docker image works)
 - a config folder that allows programs to run, so not one mounted `noexec`
 
-#### What the plan is used for
+#### Limits and sign-outs
 
-Shortlist uses the plan when you ask for something, and for scheduled rows that are the same for everyone, including
-ones a script starts with the API token. Signing in allows all of it, and it all counts towards your plan's limits.
-To stop it, sign out of the plan.
+If the plan reaches its limit, fails three times in a row or takes over an hour in one run, the rest of that run is
+done without AI. The run page lists it under **Sources that failed** with the reason. If the company signs you out, AI features stop and the bell shows an alert. Click
+**Sign in again** on the **AI** card, or change to another AI. Shortlist never moves to another AI by itself.
 
-If **Settings → Connections** shows **Let them use it**, scheduled rows don't use your plan yet. Click it to allow them.
-
-When the plan and an API key can both do a job, the plan is used. If the plan reaches its limit or the company signs you
-out, Shortlist says so. It never switches to a paid API key by itself.
-
-The plan's company gets titles, plots, your requests and, for ideas and rows that ask for it, counts of what people
-watch, plus people's names and what they watched when you ask
-about them.
+The plan's company gets what any [AI provider would](../faq.md#what-information-is-sent-to-the-ai).
 
 **Sign out** disconnects the plan from Shortlist and deletes the program it downloaded, with its sign-in. If
 Shortlist says the company may still list it, which is always the case for GitHub Copilot, remove it in your account
@@ -354,7 +350,7 @@ row can be on different themes.
 - **Days each theme lasts** is 7 unless you change it (1 to 90).
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
-- Each change costs one call to your AI provider per person. An AI plan can't write one person's theme.
+- Each change asks your AI once per person.
 - **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
   your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
   before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
@@ -376,8 +372,7 @@ In the [`:dev` image](../getting-started.md#release-channels) until the next rel
 
 This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use an
-[AI plan](#use-an-ai-plan) instead.
+libraries already hold. It needs a [connected AI](#connect-an-ai) and a model that can use tools.
 
 To make one:
 
@@ -434,8 +429,8 @@ spent tokens and made nothing, the next one waits the full number of days. **Mak
 works at once, unless the row's AI is paused. A scheduled run doesn't build a row with no list yet. Shortlist must
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
-To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
-the OpenRouter, API key or own server card under **Settings → Connections**.
+To give these rows and Ask Shortlist their own model, set **Model for AI rows** on the **AI** card under
+**Settings → Connections**. An AI plan has one model for everything.
 
 #### What the AI can look at
 

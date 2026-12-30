@@ -206,6 +206,7 @@ export function RunStatTiles({
           }
         />
         {failedSources && <MetaFact warn label="Sources that failed:" value={failedSources} />}
+        {s.ai_stopped && <MetaFact warn label="AI stopped:" value={s.ai_stopped} />}
         {webAll != null && (
           <MetaFact
             icon={Search}

@@ -16,7 +16,7 @@ from shortlist.server.services.plans.programs.base import Place
 from shortlist.server.services.settings.secrets import SecretBox
 
 FAKE = Path(__file__).parents[4] / "fakes" / "fake_plan_program.py"
-PROGRAM_IDS = ("codex", "claude", "copilot", "grok", "google")
+PROGRAM_IDS = ("codex", "claude", "copilot")
 
 SCHEMA = {"type": "object", "properties": {"genre": {"type": "string"}, "n": {"type": "integer"}}}
 TOOLS = (ToolSpec("search_library", "Search the library.", SCHEMA), ToolSpec("build_row", "Finish.", SCHEMA))

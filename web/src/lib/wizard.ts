@@ -38,8 +38,8 @@ interface WizardData {
    * run silently degrades to heuristic mode with a key the user believes is active.
    */
   curator_ready?: boolean;
-  /** Step 3's card, where `curator_provider` can't say it: the sign-ins, and a server of one's own. */
-  ai_choice?: "plan" | "openrouter" | "server";
+  /** Step 3's card. */
+  ai_choice?: "key" | "openrouter" | "plan" | "server" | "none";
   customized?: boolean;
   /** What the owner changed in "Choose your rows". */
   rowAnswers?: WizardAnswers;
@@ -107,8 +107,9 @@ export function canLeaveStep(step: number, data: WizardData): boolean {
     // open the gate, or the run silently degrades to heuristic mode with a key that was never saved.
     case 3:
       // A sign-in saves no provider until it finishes, so one saved earlier must not open the gate.
-      if (data.ai_choice === "plan" || data.ai_choice === "openrouter") return data.curator_ready === true;
-      return data.curator_provider === "none" || data.curator_ready === true;
+      return (
+        (data.ai_choice ? data.ai_choice === "none" : data.curator_provider === "none") || data.curator_ready === true
+      );
     default:
       return true;
   }

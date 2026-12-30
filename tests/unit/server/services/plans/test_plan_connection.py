@@ -18,7 +18,7 @@ from shortlist.server.services.plans import connection, conversation, curator, p
 from shortlist.server.services.plans.connection import Connection
 from shortlist.server.services.plans.conversation import SignedOut, take_turn
 from shortlist.server.services.plans.curator import ProgramCurator
-from shortlist.server.services.plans.plan import Plan, PlanUse
+from shortlist.server.services.plans.plan import Plan
 from shortlist.server.services.plans.process import NotInstalled
 from shortlist.server.services.plans.programs import PROGRAMS
 from shortlist.server.settings_store import PLAN_CONNECTION_KEY, SettingsStore
@@ -37,57 +37,52 @@ def _store_says(state, question):
         return question(SettingsStore(session, state.secrets))
 
 
-def _given(state, kind: str, background: bool) -> None:
+def _given(state, kind: str, in_use: bool) -> None:
     if kind == "chatgpt":
-        chatgpt_support.connect(state, background=background)
-    elif kind in ("claude", "ended"):
-        connection.save(state, Connection("claude", "a@example.com", "opus", background, ended=kind == "ended"))
+        chatgpt_support.connect(state, in_use=in_use)
+        return
+    if kind in ("claude", "ended"):
+        connection.save(state, Connection("claude", "a@example.com", "opus", ended=kind == "ended"))
+    if in_use:
+        chatgpt_support.put(state, "curator.provider", "plan")
 
 
-@pytest.mark.parametrize("background", [False, True])
+@pytest.mark.parametrize("in_use", [False, True])
 @pytest.mark.parametrize("kind", ["none", "chatgpt", "claude", "ended"])
-def test_what_each_kind_of_sign_in_is_and_may_make(state, kind, background):
-    _given(state, kind, background)
-    some = kind != "none"
-    consent = some and background
+def test_what_each_kind_of_sign_in_is(state, kind, in_use):
+    _given(state, kind, in_use)
 
     saved = _store_says(state, plan.saved_plan)
 
     expected = {
         "none": None,
-        "chatgpt": Plan("chatgpt", "ChatGPT", True, "o@example.com", "", background),
-        "claude": Plan("claude", "Claude", True, "a@example.com", "opus", background),
-        "ended": Plan("claude", "Claude", False, "a@example.com", "opus", background),
+        "chatgpt": Plan("chatgpt", "ChatGPT", True, "o@example.com", "", in_use),
+        "claude": Plan("claude", "Claude", True, "a@example.com", "opus", in_use),
+        "ended": Plan("claude", "Claude", False, "a@example.com", "opus", in_use),
     }[kind]
     assert saved == expected
     assert plan.plan_of(state) == expected
-    assert plan.connected(state) is (some and kind != "ended")
-    assert plan.signed_in(state) is some
-    assert plan.scheduled_allowed(state) is consent
-    assert _store_says(state, plan.makes_scheduled_lists) is consent
+    assert plan.ai_ready(state) is (in_use and kind in ("chatgpt", "claude"))
     with state.sessions() as session:
         # The assistant asks with a store that reads no secrets.
-        assert plan.makes_scheduled_lists(SettingsStore(session)) is consent
+        assert plan.chosen_id(SettingsStore(session)) == ("" if expected is None else expected.id)
 
-    for use in PlanUse:
-        allowed = some and (use is not PlanUse.SCHEDULED_LIST or background)
-        if kind == "ended" and allowed:
-            with pytest.raises(SignedOut):
-                plan.plan_curator(state, use)
-            continue
-        client = plan.plan_curator(state, use)
-        kinds = {"chatgpt": ChatGPTCurator, "claude": ProgramCurator}
-        assert isinstance(client, kinds[kind]) if allowed else client is None
-    assert plan.plan_curator(state, "ask") is None
+    if kind == "ended":
+        with pytest.raises(SignedOut):
+            plan.plan_curator(state)
+        return
+    client = plan.plan_curator(state)
+    kinds = {"chatgpt": ChatGPTCurator, "claude": ProgramCurator}
+    assert client is None if kind == "none" else isinstance(client, kinds[kind])
 
 
 def test_an_id_the_app_does_not_know_is_no_plan(state):
     with state.sessions() as session:
-        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, {"id": "made-up", "background": True})
+        SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, {"id": "made-up"})
 
     assert _store_says(state, plan.saved_plan) is None
-    assert _store_says(state, plan.makes_scheduled_lists) is False
-    assert plan.plan_curator(state, PlanUse.ASK) is None
+    assert _store_says(state, plan.chosen_id) == ""
+    assert plan.plan_curator(state) is None
 
 
 def test_a_choice_another_version_saved_is_still_read(state):
@@ -110,8 +105,9 @@ def test_a_plan_signed_out_of_a_moment_ago_says_so(state):
 
 def test_a_programs_client_remembers_that_its_company_ended_the_sign_in(state):
     connection.save(state, Connection("claude"))
+    chatgpt_support.put(state, "curator.provider", "plan")
     # Nothing is installed, which the program's client takes as signed out.
-    client = plan.plan_curator(state, PlanUse.ASK)
+    client = plan.plan_curator(state)
 
     with pytest.raises(SignedOut):
         client.complete("s", "u")
@@ -120,7 +116,7 @@ def test_a_programs_client_remembers_that_its_company_ended_the_sign_in(state):
 
 
 def test_an_old_clients_news_does_not_end_the_plan_signed_in_since(state):
-    connection.save(state, Connection("google"))
+    connection.save(state, Connection("codex"))
 
     connection.mark_ended(state, PROGRAMS["claude"])
 
@@ -139,32 +135,28 @@ def test_an_ended_sign_in_is_logged_once(state):
 
 
 @pytest.mark.parametrize("kind", ["chatgpt", "claude"])
-def test_choosing_a_model_and_the_consent(state, kind):
+def test_choosing_a_model_and_putting_the_plan_in_use(state, kind):
     _given(state, kind, False)
 
     plan.choose(state, plan.plan_of(state), model="made-up-model")
-    assert (plan.plan_of(state).model, plan.plan_of(state).background) == ("made-up-model", False)
+    assert (plan.plan_of(state).model, plan.plan_of(state).in_use) == ("made-up-model", False)
 
-    plan.choose(state, plan.plan_of(state), model=None, allow_background=True)
-    assert (plan.plan_of(state).model, plan.plan_of(state).background) == ("made-up-model", True)
-    if kind == "chatgpt":
-        assert chatgpt_support.get(state, tokens.CONSENT_KEY)["at"]
-    else:
-        assert _store_says(state, connection.read).background_at
+    plan.choose(state, plan.plan_of(state), model=None, use=True)
+    assert (plan.plan_of(state).model, plan.plan_of(state).in_use) == ("made-up-model", True)
 
 
 def test_a_choice_for_a_plan_replaced_meanwhile_is_dropped(state):
     _given(state, "claude", False)
     before = plan.plan_of(state)
-    connection.save(state, Connection("google"))
+    connection.save(state, Connection("codex"))
 
-    plan.choose(state, before, model="opus", allow_background=True)
+    plan.choose(state, before, model="opus")
 
-    assert _store_says(state, connection.read) == Connection("google")
+    assert _store_says(state, connection.read) == Connection("codex")
 
 
 def _program_on_disk(state, monkeypatch, program_id: str, run) -> None:
-    connection.save(state, Connection(program_id, background=True))
+    connection.save(state, Connection(program_id))
     connection.place_of(state, PROGRAMS[program_id]).home.mkdir(parents=True)
     monkeypatch.setattr(connection, "run_once", run)
 
@@ -204,7 +196,7 @@ def test_signing_out_forgets_everything_and_says_whether_the_company_was_told(
 @pytest.mark.parametrize(("status", "told"), [(200, True), (500, False)])
 @respx.mock
 def test_signing_out_of_chatgpt(state, status, told):
-    chatgpt_support.connect(state, background=True)
+    chatgpt_support.connect(state)
     respx.post(oauth.REVOKE_URL).respond(status)
 
     assert plan.sign_out(state) is told
@@ -239,21 +231,22 @@ def test_removing_a_program_stops_what_it_is_working_on_first(state, fake):
     assert not place.root.exists()
 
 
-@pytest.mark.parametrize("meanwhile", ["signed-out", "another-account", "not-allowed", "nothing"])
+@pytest.mark.parametrize("meanwhile", ["signed-out", "another-account", "another-ai", "nothing"])
 def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
     threaded_sessions, tmp_path, fake, monkeypatch, meanwhile
 ):
     state = app_state(threaded_sessions, tmp_path)
-    mine = Connection("claude", "a@example.com", "", True)
+    mine = Connection("claude", "a@example.com")
     connection.save(state, mine)
+    chatgpt_support.put(state, "curator.provider", "plan")
     fake.install(connection.place_of(state, mine.program))
-    client = plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
+    client = plan.plan_curator(state)
     held = take_turn(mine.program)
     waiting = threading.Event()
 
-    def wait_for_a_turn(program):
+    def wait_for_a_turn(program, **how):
         waiting.set()
-        return take_turn(program)
+        return take_turn(program, **how)
 
     monkeypatch.setattr(conversation, "take_turn", wait_for_a_turn)
     said: list[str] = []
@@ -273,8 +266,8 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
             session.commit()
     elif meanwhile == "another-account":
         connection.save(state, replace(mine, account="b@example.com"))
-    elif meanwhile == "not-allowed":
-        connection.save(state, replace(mine, background=False))
+    elif meanwhile == "another-ai":
+        chatgpt_support.put(state, "curator.provider", "anthropic")
     held.release()
     asking.join(timeout=20)
 
@@ -284,24 +277,6 @@ def test_a_request_that_waited_its_turn_looks_at_the_plan_again(
     assert said == ["Your Claude plan changed while this waited. Try again."]
     assert fake.runs() == []
     take_turn(mine.program).release()
-
-
-@pytest.mark.parametrize("background", [True, False])
-@pytest.mark.parametrize("kind", ["chatgpt", "claude"])
-def test_a_plan_a_dev_build_left_waiting_for_an_answer_asks_for_a_new_sign_in(state, kind, background):
-    waiting = {"background": background, "undecided": True}
-    if kind == "chatgpt":
-        chatgpt_support.connect(state)
-        chatgpt_support.put(state, tokens.CONSENT_KEY, waiting)
-    else:
-        with state.sessions() as session:
-            SettingsStore(session, state.secrets).set(PLAN_CONNECTION_KEY, {"id": "claude", **waiting})
-
-    assert plan.plan_of(state).connected is False
-    # An error, and never the API key in its place.
-    with pytest.raises(PlanError, match="Sign in again"):
-        plan.plan_curator(state, PlanUse.SCHEDULED_LIST)
-    assert _store_says(state, plan.makes_scheduled_lists) is True
 
 
 def test_a_request_stopped_by_signing_out_fetches_no_newer_program(state, fake, monkeypatch):
@@ -339,5 +314,5 @@ def test_a_program_that_stays_busy_still_loses_its_folder(state, fake, monkeypat
 
     assert not place.root.exists()
     assert fake.commands() == []
-    assert held.locked()
+    assert conversation._queues[program.id].current is held
     held.release()

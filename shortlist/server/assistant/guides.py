@@ -124,10 +124,9 @@ GUIDES = {
                 "still spend provider tokens. Fresh autonomous authoring needs a configured provider."
             ),
             (
-                "The owner can sign in with an AI plan (ChatGPT, Claude, GitHub Copilot, Grok or Google AI) "
-                "under Settings, Connections. It can suggest ideas for rows and write an AI row's list that is the "
-                "same for everyone, scheduled ones included. A list for each person needs a "
-                "provider API key."
+                "The owner can sign in with an AI plan (ChatGPT, Claude or GitHub Copilot) under Settings, "
+                "Connections. While it is the AI in use it does every text job a provider does, one request at a "
+                "time. It cannot search the web on its own or draw posters."
             ),
             (
                 "After an owner saves a provider, use get_choices with curator_models before setting its model. "

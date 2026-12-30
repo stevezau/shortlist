@@ -102,7 +102,6 @@ class Link:
 #: Runs the program with these arguments and answers its exit code and everything it printed.
 Run = Callable[[list[str]], tuple[int, str]]
 
-_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+\w")
 _CODE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b")
 
 
@@ -172,12 +171,7 @@ class Program:
         raise NotImplementedError
 
     def finish(self, place: Place, reply: Reply) -> None:
-        """Called once the program has ended, for a program that reports what it used in a file."""
-
-
-def address_in(said: str) -> str:
-    found = _ADDRESS.search(said)
-    return found[0] if found else ""
+        """Called once the program has ended, for one that reports in a file or leaves something behind."""
 
 
 def fetch_text(http: httpx.Client, url: str) -> str:
@@ -188,11 +182,3 @@ def fetch_text(http: httpx.Client, url: str) -> str:
 
 def fetch_json(http: httpx.Client, url: str) -> dict:
     return json.loads(fetch_text(http, url))
-
-
-def tool_guide(tools: Sequence[ToolSpec], how: str) -> str:
-    """The tools written out, for a program that otherwise tells its model only their names."""
-    if not tools:
-        return ""
-    listed = "\n\n".join(f"{t.name}: {t.description}\nArguments: {json.dumps(t.schema)}" for t in tools)
-    return f"\n\n{how}\n\n{listed}"

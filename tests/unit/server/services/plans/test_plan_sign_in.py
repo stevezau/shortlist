@@ -72,8 +72,6 @@ ACCOUNTS = {
     "codex": "",
     "claude": "owner@example.com",
     "copilot": "octo-owner",
-    "grok": "owner@example.com",
-    "google": "owner@example.com",
 }
 
 
@@ -95,7 +93,8 @@ def test_a_whole_sign_in_keeps_the_plan(state, fake, program_id):
 
     assert (under_way.phase, under_way.message) == ("done", "")
     saved = _saved(state)
-    assert saved == Connection(program_id, ACCOUNTS[program_id], background=True, background_at=saved.background_at)
+    assert saved == Connection(program_id, ACCOUNTS[program_id])
+    assert plan.plan_of(state).in_use
     assert not any(alive(pid) for pid in _pids(fake))
 
 
@@ -117,8 +116,8 @@ def test_half_a_code_is_refused_before_the_program_sees_it(state, fake, half):
     assert not any("pasted" in entry for entry in fake.seen())
 
 
-@pytest.mark.parametrize("program_id", ["claude", "google"])
-def test_a_wrong_code_fails_the_sign_in(state, fake, program_id):
+def test_a_wrong_code_fails_the_sign_in(state, fake):
+    program_id = "claude"
     fake.steer(login="wrong-code")
 
     under_way = _sign_in_to(state, program_id)
@@ -222,7 +221,7 @@ def test_cancelling_while_downloading_starts_nothing(state, fake, monkeypatch):
 
     assert sign_in.current(state) is None
     assert fake.seen() == []
-    assert not conversation._locks["claude"].locked()
+    assert conversation._queues["claude"].current is None
 
 
 def test_cancelling_while_the_program_starts_stops_it(state, fake, monkeypatch):
@@ -284,7 +283,7 @@ def test_another_sign_in_takes_the_place_of_the_first(state, fake):
     _wait_for(first, "waiting")
     [pid] = [entry["pid"] for entry in fake.seen() if entry.get("command") == ["auth", "login", "--claudeai"]][:1]
 
-    second = sign_in.begin(state, PROGRAMS["google"])
+    second = sign_in.begin(state, PROGRAMS["codex"])
     _wait_for(second, "waiting")
 
     assert first.cancelled
@@ -322,33 +321,33 @@ def test_it_ends_when_a_code_is_not_taken(state, fake, monkeypatch):
 
 @respx.mock
 def test_signing_in_takes_the_place_of_the_other_plan_and_of_chatgpt(state, fake):
-    connection.save(state, Connection("google", "old@example.com"))
-    fake.install(connection.place_of(state, PROGRAMS["google"]))
-    process.make_folders(PROGRAMS["google"], connection.place_of(state, PROGRAMS["google"]))
+    connection.save(state, Connection("codex", "old@example.com"))
+    fake.install(connection.place_of(state, PROGRAMS["codex"]))
+    process.make_folders(PROGRAMS["codex"], connection.place_of(state, PROGRAMS["codex"]))
     chatgpt_support.connect(state)
     revoke = respx.post(oauth.REVOKE_URL).respond(200)
 
     _sign_in_to(state)
 
     assert _saved(state).id == "claude"
-    assert not _folder(state, "google").exists()
+    assert not _folder(state, "codex").exists()
     assert ["logout"] in fake.commands()
     assert revoke.call_count == 1
     assert not chatgpt_support.get(state, tokens.CONNECTION_KEY)
 
 
 @pytest.mark.parametrize("before", ["owner@example.com", "other@example.com"])
-def test_signing_in_again_keeps_the_model_and_lets_scheduled_rows_use_the_plan(state, before):
+def test_signing_in_again_keeps_the_model_and_puts_the_plan_in_use(state, before):
     connection.save(state, Connection("claude", before, "opus", ended=True))
 
     _sign_in_to(state)
 
     saved = _saved(state)
-    assert (saved.account, saved.model, saved.background, saved.ended) == ("owner@example.com", "opus", True, False)
-    assert saved.background_at
+    assert (saved.account, saved.model, saved.ended) == ("owner@example.com", "opus", False)
+    assert plan.plan_of(state).in_use
 
 
-def test_a_sign_in_cancelled_before_it_is_accepted_allows_nothing(state, fake):
+def test_a_sign_in_cancelled_before_it_is_accepted_changes_nothing(state, fake):
     before = Connection("claude", "owner@example.com")
     connection.save(state, before)
     under_way = sign_in.begin(state, CLAUDE)
@@ -409,16 +408,25 @@ def test_a_sign_in_the_company_turns_away_is_not_kept(state, fake):
 
 @pytest.mark.parametrize("program_id", ["codex", "claude"])
 @respx.mock
-def test_scheduled_rows_use_a_program_plan_from_the_sign_in_on(state, fake, program_id):
+def test_a_program_plan_is_the_ai_from_the_sign_in_on(state, fake, program_id):
     respx.post(oauth.REVOKE_URL).respond(200)
-    chatgpt_support.connect(state)
+    chatgpt_support.connect(state, in_use=False)
+    typed = {
+        "curator.provider": "openai",
+        "curator.api_key": "made-up-key",
+        "curator.model": "made-up-model",
+        "curator.agent_model": "made-up-agent-model",
+        "curator.openai_base_url": "http://models.test",
+    }
+    for key, value in typed.items():
+        chatgpt_support.put(state, key, value)
 
     _sign_in_to(state, program_id)
 
-    assert plan.scheduled_allowed(state)
-    assert plan.plan_curator(state, plan.PlanUse.SCHEDULED_LIST) is not None
-    with state.sessions() as session:
-        assert plan.makes_scheduled_lists(SettingsStore(session, state.secrets))
+    assert chatgpt_support.get(state, "curator.provider") == "plan"
+    assert not any(chatgpt_support.get(state, key) for key in typed if key != "curator.provider")
+    assert plan.plan_of(state).in_use
+    assert plan.plan_curator(state) is not None
 
 
 @respx.mock
@@ -509,17 +517,17 @@ def _installed_and_signed_in(state, fake, program_id: str) -> None:
 
 
 def test_leftover_programs_are_signed_out_and_removed_and_the_plan_is_left(state, fake):
-    for program_id in ("claude", "grok", "google"):
+    for program_id in ("claude", "codex", "copilot"):
         _installed_and_signed_in(state, fake, program_id)
-    connection.save(state, Connection("google"))
+    connection.save(state, Connection("copilot"))
 
     sign_in.clear_leftovers(state)
     for thread in _leftovers():
         thread.join(timeout=20)
 
-    assert [_folder(state, p).exists() for p in ("claude", "grok", "google")] == [False, False, True]
+    assert [_folder(state, p).exists() for p in ("claude", "codex", "copilot")] == [False, False, True]
     assert sorted(fake.commands()) == [["auth", "logout"], ["logout"]]
-    assert _saved(state) == Connection("google")
+    assert _saved(state) == Connection("copilot")
 
 
 def test_with_no_leftovers_nothing_is_started(state, fake):

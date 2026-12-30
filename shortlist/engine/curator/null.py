@@ -17,6 +17,7 @@ class NullCurator:
     can_complete = False
     supports_tools = False
     ping_is_status = False
+    stopped = ""
     last_tokens = 0  # no LLM call, so callers can read this uniformly without a getattr fallback
     last_output_tokens = 0
 

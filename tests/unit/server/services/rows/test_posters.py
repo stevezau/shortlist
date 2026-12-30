@@ -245,7 +245,7 @@ class TestImageProviderStatus:
 
     def test_anthropic_says_which_providers_can(self):
         status = image_provider_status(self._Store({"curator.provider": "anthropic", "curator.api_key": "k"}))
-        assert "OpenAI or Google" in status["reason"]
+        assert "OpenAI or Gemini" in status["reason"]
 
 
 class TestImageStorage:

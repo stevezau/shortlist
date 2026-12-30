@@ -103,10 +103,6 @@ def people_for(state, session: Session, user_ids: list[int]) -> list[UserProfile
     return profiles
 
 
-def ai_ready(state) -> bool:
-    return not lists.agent_tools(state).unavailable
-
-
 def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None) -> Preview:
     """What a movie night for these people would hold. Writes nothing to Plex and saves nothing.
 
@@ -114,8 +110,8 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
     """
     with state.sessions() as session:
         profiles = people_for(state, session, user_ids)
-    if mood and not ai_ready(state):
-        raise HTTPException(status_code=422, detail="A mood needs an AI provider. Add one in Settings.")
+    if mood and (why := lists.agent_tools(state).unavailable):
+        raise HTTPException(status_code=422, detail=why)
     night = _night(state, profiles, mood)
     if night.unreadable:
         return Preview(
@@ -173,7 +169,7 @@ def _by_mood(state, mood: str, titles: list[movie_night.NightTitle]) -> Preview:
     by_id = {t.tmdb_id: t for t in titles}
     toolbox = Toolbox(table, media=(MediaType.MOVIE,), only={(MediaType.MOVIE, key) for key in by_id})
     result = run_agent(
-        lists.agent_tools(state).curator,
+        lists.agent_tools(state, owner=True).curator,
         toolbox,
         system=system_prompt(today=local_now().date(), size=SIZE, person=False),
         message=first_message(

@@ -46,7 +46,7 @@ export function useAiNames({ themed, mode }: { themed: boolean; mode: Collection
   const capabilities = useThemeCapabilities(themed && !agent);
   if (agent) return "new_lists";
   // Without an AI the owner writes the list, its name included.
-  const byHand = capabilities.data !== undefined && !capabilities.data.ai && !capabilities.data.plan;
+  const byHand = capabilities.data !== undefined && !capabilities.data.ai;
   if (!themed || byHand) return null;
   return mode === "explore" ? "new_themes" : "one_list";
 }

@@ -637,6 +637,15 @@ def test_no_clip_is_started_once_the_pass_has_run_its_time(app):
     assert len(outcome.added) == 1 and "the rest wait" in outcome.problems[-1]
 
 
+def test_a_plan_is_asked_for_a_limited_time_since_it_holds_up_every_plex_write(app, monkeypatch):
+    given = {}
+    monkeypatch.setattr(choose, "saved_curator", lambda _state, **how: given.update(how))
+
+    app.prepare()
+
+    assert given["within_s"] == 300
+
+
 def test_a_trailer_library_that_is_given_real_films_is_an_ordinary_one_again(app):
     app.set("requests.watchlist_mode", "off")  # nobody is offered anything, so no clip is ever made
     app.prepare()

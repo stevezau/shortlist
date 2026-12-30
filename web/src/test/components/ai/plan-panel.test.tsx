@@ -39,8 +39,6 @@ const CHOICES = [
   choice("codex", "ChatGPT", 130, false),
   choice("claude", "Claude", 210, true),
   choice("copilot", "GitHub Copilot", 120, false),
-  choice("grok", "Grok", 90, false),
-  choice("google", "Google AI", 60, true),
 ];
 const titleOf = (id: string) => CHOICES.find((one) => one.id === id)!.title;
 
@@ -50,7 +48,7 @@ const plan = (id: string, over: Partial<Plan> = {}): Plan => ({
   connected: true,
   account: "",
   model: "",
-  background: true,
+  in_use: true,
   ...over,
 });
 const signIn = (id: string, phase: PlanSignIn["phase"], over: Partial<PlanSignIn> = {}): PlanSignIn => ({
@@ -91,11 +89,11 @@ afterEach(() => {
 });
 
 describe("PlanPanel: choosing a plan", () => {
-  it("offers five plans, starting none and naming no company until one is picked", async () => {
+  it("offers three plans, starting none and naming no company until one is picked", async () => {
     renderWithProviders(<PlanPanel />);
 
     const buttons = within(await picker()).getAllByRole("button");
-    expect(buttons.map((button) => button.textContent)).toEqual(["ChatGPT", "Claude", "GitHub Copilot", "Grok", "Google AI"]);
+    expect(buttons.map((button) => button.textContent)).toEqual(["ChatGPT", "Claude", "GitHub Copilot"]);
     for (const button of buttons) expect(button).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: /^Continue with/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/gets titles/)).not.toBeInTheDocument();
@@ -106,8 +104,6 @@ describe("PlanPanel: choosing a plan", () => {
     ["ChatGPT", "OpenAI", null, "Downloads Codex, OpenAI’s own program, first (130 MB)."],
     ["Claude", "Anthropic", /Anthropic hasn’t approved using a Claude plan/, "Downloads Claude Code first (210 MB)."],
     ["GitHub Copilot", "GitHub", /Copilot plans include Claude, GPT and Gemini/, "Downloads Copilot CLI first (120 MB)."],
-    ["Grok", "xAI", /For SuperGrok and X Premium/, "Downloads Grok CLI first (90 MB)."],
-    ["Google AI", "Google", /Google has suspended accounts/, "Downloads Antigravity CLI first (60 MB)."],
   ])("says what picking %s means before anything starts", async (title, company, note, download) => {
     const user = userEvent.setup();
     renderWithProviders(<PlanPanel />);
@@ -117,33 +113,23 @@ describe("PlanPanel: choosing a plan", () => {
     expect(screen.getByRole("button", { name: `Continue with ${title}` })).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`^${company} gets titles, plots and your requests, how many people watched a title`))).toBeInTheDocument();
     // Signing in is the consent, so what it covers is said first.
-    expect(screen.getByText(/^Shortlist will use your plan .* scheduled rows for everyone/)).toBeInTheDocument();
+    expect(screen.getByText(/^Shortlist will use your plan for all its AI except poster images, including lists for each person/)).toBeInTheDocument();
     if (note) expect(screen.getByText(note)).toBeInTheDocument();
     if (download) expect(screen.getByText(download)).toBeInTheDocument();
     else expect(screen.queryByText(/^Downloads /)).not.toBeInTheDocument();
     expect(api.startPlanSignIn).not.toHaveBeenCalled();
   });
 
-  it("warns about a Google account, and only there", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(<PlanPanel />);
-
-    await pick(user, "Google AI");
-    expect(screen.getByText(/Use a spare Google account/)).toHaveClass("text-warning");
-    await pick(user, "Claude");
-    expect(screen.getByText(/Anthropic hasn’t approved/)).not.toHaveClass("text-warning");
-  });
-
   it("disables a plan with no program for this server, and says why", async () => {
     const user = userEvent.setup();
-    serve({ choices: CHOICES.map((one) => (one.id === "grok" ? { ...one, available: false } : one)) });
+    serve({ choices: CHOICES.map((one) => (one.id === "copilot" ? { ...one, available: false } : one)) });
     renderWithProviders(<PlanPanel />);
 
-    const grok = within(await picker()).getByRole("button", { name: "Grok" });
-    expect(grok).toHaveAttribute("aria-disabled", "true");
-    expect(grok).toHaveAccessibleDescription("Grok has no program for this kind of server.");
-    await user.click(grok);
-    expect(screen.queryByRole("button", { name: "Continue with Grok" })).not.toBeInTheDocument();
+    const copilot = within(await picker()).getByRole("button", { name: "GitHub Copilot" });
+    expect(copilot).toHaveAttribute("aria-disabled", "true");
+    expect(copilot).toHaveAccessibleDescription("GitHub Copilot has no program for this kind of server.");
+    await user.click(copilot);
+    expect(screen.queryByRole("button", { name: "Continue with GitHub Copilot" })).not.toBeInTheDocument();
   });
 
   it("starts the picked plan's sign-in and tells the caller", async () => {
@@ -174,16 +160,15 @@ describe("PlanPanel: a sign-in under way", () => {
   });
 
   it("shows the download without a percent before there is one", async () => {
-    serve({ sign_in: signIn("grok", "downloading") });
+    serve({ sign_in: signIn("copilot", "downloading") });
     renderWithProviders(<PlanPanel />);
 
-    expect(await screen.findByText(/^Downloading Grok CLI$/)).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Downloading Grok CLI" })).not.toHaveAttribute("aria-valuenow");
+    expect(await screen.findByText(/^Downloading Copilot CLI$/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Downloading Copilot CLI" })).not.toHaveAttribute("aria-valuenow");
   });
 
   it.each([
     ["claude", "Claude"],
-    ["google", "Google"],
   ])("asks for the code %s shows to be pasted", async (id, site) => {
     serve({ sign_in: waiting(id) });
     renderWithProviders(<PlanPanel />);
@@ -199,7 +184,6 @@ describe("PlanPanel: a sign-in under way", () => {
   it.each([
     ["codex", "ChatGPT"],
     ["copilot", "GitHub"],
-    ["grok", "Grok"],
   ])("gives the code to enter for %s, with nothing to paste back", async (id, site) => {
     const user = userEvent.setup();
     serve({ sign_in: waiting(id, { code: "WXYZ-1234" }) });
@@ -258,7 +242,6 @@ describe("PlanPanel: a sign-in under way", () => {
 
   it.each([
     ["claude", "a1b2#c3"],
-    ["google", "4/0AbCd"],
   ])("sends a whole %s code as soon as it is pasted", async (id, code) => {
     const user = userEvent.setup();
     serve({ sign_in: waiting(id) });
@@ -604,27 +587,57 @@ describe("PlanPanel: signed in", () => {
     expect(screen.queryByRole("alert") !== null).toBe(!result.ok);
   });
 
-  it("says nothing about scheduled rows when they use the plan", async () => {
+  it("forgets how the test went once another model is picked", async () => {
+    const user = userEvent.setup();
     serve({ plan: plan("claude") });
+    api.testPlan.mockResolvedValue({ ok: true, message: "Claude answered." });
+    api.savePlan.mockResolvedValue(plans({ plan: plan("claude", { model: "model-a" }) }));
     renderWithProviders(<PlanPanel />);
+    await user.click(await screen.findByRole("button", { name: "Test" }));
+    await screen.findByText("Claude answered.");
 
-    await modelBox();
-    expect(screen.queryByText(/scheduled rows/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.selectOptions(await modelBox(), "model-a");
+
+    expect(screen.queryByText("Claude answered.")).not.toBeInTheDocument();
   });
 
-  it("lets scheduled rows use an older sign-in with one click", async () => {
+  it("offers a plan that isn't in use, and takes it on with one press", async () => {
     const user = userEvent.setup();
-    serve({ plan: plan("claude", { background: false }) });
-    renderWithProviders(<PlanPanel />);
-    const allow = await screen.findByRole("button", { name: "Let them use it" });
+    serve({ plan: plan("claude", { in_use: false }) });
     api.savePlan.mockResolvedValue(plans({ plan: plan("claude") }));
+    renderWithProviders(<PlanPanel replaces="OpenAI" />);
+
+    expect(await screen.findByText("You’re signed in to Claude.")).toBeInTheDocument();
+    expect(screen.getByText("This replaces OpenAI.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     api.getPlans.mockReturnValue(new Promise(() => undefined));
 
-    await user.click(allow);
+    await user.click(screen.getByRole("button", { name: "Use this plan" }));
 
-    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ background: true });
-    await waitFor(() => expect(allow).not.toBeInTheDocument());
+    expect(api.savePlan.mock.calls[0]?.[0]).toEqual({ use: true });
+    expect(await screen.findByRole("combobox", { name: "Model" })).toBeInTheDocument();
+  });
+
+  it("says why a plan whose sign-in ended couldn't be taken on", async () => {
+    const user = userEvent.setup();
+    serve({ plan: plan("claude", { in_use: false }) });
+    api.savePlan.mockRejectedValue(new ApiError(409, "Claude signed you out. Sign in again."));
+    renderWithProviders(<PlanPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Use this plan" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude signed you out. Sign in again.");
+  });
+
+  it("says that signing in to a plan replaces the AI in use", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PlanPanel view="sign-in" replaces="OpenAI" />);
+
+    await pick(user, "Claude");
+
+    expect(screen.getByText("This replaces OpenAI.")).toBeInTheDocument();
   });
 
   it.each([
@@ -632,9 +645,7 @@ describe("PlanPanel: signed in", () => {
     ["chatgpt", "https://chatgpt.com/settings/usage"],
     ["claude", "https://claude.ai/settings/usage"],
     ["copilot", "https://github.com/settings/copilot"],
-    ["grok", null],
-    ["google", null],
-  ])("links to %s's usage only where there is a page for it", async (id, href) => {
+  ])("links to %s's usage", async (id, href) => {
     serve({ plan: plan(id) });
     renderWithProviders(<PlanPanel />);
 
@@ -669,10 +680,10 @@ describe("PlanPanel: signed in", () => {
 
     expect(change).toHaveAttribute("aria-expanded", "true");
     const offered = within(await picker()).getAllByRole("button");
-    expect(offered.map((button) => button.textContent)).toEqual(["ChatGPT", "GitHub Copilot", "Grok", "Google AI"]);
+    expect(offered.map((button) => button.textContent)).toEqual(["ChatGPT", "GitHub Copilot"]);
     expect(screen.queryByText("Checking it works")).not.toBeInTheDocument();
-    await pick(user, "Grok");
-    expect(screen.getByText("This replaces Claude.")).toBeInTheDocument();
+    await pick(user, "GitHub Copilot");
+    expect(screen.getByText("This replaces Claude plan.")).toBeInTheDocument();
 
     await user.click(change);
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
@@ -680,16 +691,16 @@ describe("PlanPanel: signed in", () => {
 
   it("goes back to the plan in use when a failed change is cancelled", async () => {
     const user = userEvent.setup();
-    serve({ plan: plan("claude"), sign_in: signIn("grok", "failed", { message: "Grok said no." }) });
+    serve({ plan: plan("claude"), sign_in: signIn("copilot", "failed", { message: "Copilot said no." }) });
     renderWithProviders(<PlanPanel />);
-    expect(await screen.findByText("Grok said no.")).toBeInTheDocument();
+    expect(await screen.findByText("Copilot said no.")).toBeInTheDocument();
     // Cancel is what closes it.
     expect(screen.queryByRole("button", { name: "Change plan" })).not.toBeInTheDocument();
 
     serve({ plan: plan("claude") });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-    await waitFor(() => expect(screen.queryByText("Grok said no.")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Copilot said no.")).not.toBeInTheDocument());
     expect(api.cancelPlanSignIn).toHaveBeenCalledOnce();
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Model" })).toBeInTheDocument();
@@ -703,11 +714,11 @@ describe("PlanPanel: signed in", () => {
     await user.click(await screen.findByRole("button", { name: "Change plan" }));
     await picker();
 
-    const next = { plan: plan("grok"), sign_in: signIn("grok", "done") };
+    const next = { plan: plan("copilot"), sign_in: signIn("copilot", "done") };
     serve(next);
     act(() => void client.setQueryData(queryKeys.plans, plans(next)));
 
-    expect(await screen.findByText("You’re using your Grok plan.")).toBeInTheDocument();
+    expect(await screen.findByText("You’re using your GitHub Copilot plan.")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Which plan do you have?" })).not.toBeInTheDocument();
   });
 
@@ -718,7 +729,7 @@ describe("PlanPanel: signed in", () => {
     serve({ plan: plan("claude", { connected: false }), sign_in: old });
     renderWithProviders(<PlanPanel />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Claude signed you out. Sign in again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude signed you out, so AI features have stopped.");
     expect(screen.getByRole("button", { name: "Sign out of Claude" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Continue with Claude" })).toBeInTheDocument();
     expect(screen.queryByText("Checking it works")).not.toBeInTheDocument();

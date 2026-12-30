@@ -29,7 +29,6 @@ CREDENTIAL_KEYS = (
     "api.token_created_at",
     "sso.connection",
     "chatgpt.connection",
-    "chatgpt.consent",
     "plans.program",
 )
 

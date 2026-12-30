@@ -156,8 +156,7 @@ Filtering by IMDb score leaves out titles that have none.
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
 Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
-they would like", or to try out your AI. It needs an AI provider. An [AI plan](ai.md#use-an-ai-plan) works too when you pick
-for anyone.
+they would like", or to try out your AI. It needs a [connected AI](ai.md#connect-an-ai).
 
 Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
 titles and you want older ones too, say "any year" in your request.

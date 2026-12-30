@@ -29,15 +29,16 @@ Any of these, or none. Shortlist writes the reason next to each pick itself. See
 
 | Service                                              | What you need                                   |
 | ---------------------------------------------------- | ----------------------------------------------- |
-| **AI plan**                                          | A sign-in to ChatGPT, Claude, GitHub Copilot, Grok or Google AI. It [covers only some features](guides/ai.md#use-an-ai-plan) |
+| **Claude, GPT, Gemini**                              | An API key from that company                     |
 | **OpenRouter**                                       | A sign-in, billed by use                         |
-| **Claude, GPT, Gemini**                               | An API key from that company                     |
-| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key                 |
+| **AI plan**                                          | A sign-in to ChatGPT, Claude or GitHub Copilot. It [can't draw posters](guides/ai.md#use-an-ai-plan) |
+| **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**      | A model you run yourself, no key                 |
 
-OpenRouter, an API key and your own server replace each other.
+Shortlist uses one of these at a time.
 
 For web search, use your provider's own search (with a Claude or OpenAI key), Exa, SearXNG or
-Keenable. Gemini answers from what it already knows. OpenRouter and a model you run yourself need one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
+Keenable. Gemini answers from what it already knows. An AI plan, OpenRouter and a model you run yourself need Exa, SearXNG or
+Keenable. [AI and cost](guides/ai.md#the-source-that-uses-ai)
 compares them.
 
 ## Getting missing titles

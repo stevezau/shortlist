@@ -9,8 +9,8 @@ import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { plural, timeAgo } from "@/lib/format";
-import { useCollections } from "@/lib/queries";
-import { aiAccess, runCost, tryNote } from "@/lib/rows/agent";
+import { useCollections, useOnPlan } from "@/lib/queries";
+import { runCost, tryNote } from "@/lib/rows/agent";
 import { ideaRow, ideaSummary, useFindRowIdeas, useRowIdeas } from "@/lib/rows/ideas";
 import type { AgentStatus, RowIdea } from "@/lib/types";
 
@@ -18,6 +18,7 @@ import type { AgentStatus, RowIdea } from "@/lib/types";
 export function RowIdeas({ status }: { status: AgentStatus }) {
   const heading = useId();
   const found = useRowIdeas();
+  const onPlan = useOnPlan();
   const find = useFindRowIdeas();
   const run = found.data?.run ?? null;
   const ideas = found.data?.ideas ?? [];
@@ -35,8 +36,8 @@ export function RowIdeas({ status }: { status: AgentStatus }) {
             It looks at your libraries and what people here watch, and suggests rows you may not have thought of.
           </p>
           <p className="text-sm text-muted-foreground">
-            It gets counts and titles, never anyone’s name. {tryNote(status, false)}
-            {aiAccess(status) === "key" && " One search uses about 100,000 tokens."}
+            It gets counts and titles, never anyone’s name. {tryNote(onPlan)}
+            {!onPlan && " One search uses about 100,000 tokens."}
           </p>
         </div>
         <Button

@@ -90,6 +90,11 @@ describe("sources that failed", () => {
     renderTiles({ failed_sources: {} });
     expect(screen.queryByText(/Sources that failed/)).not.toBeInTheDocument();
   });
+
+  it("says why the AI stopped partway", () => {
+    renderTiles({ ai_stopped: "You've reached a limit of your Claude plan." });
+    expect(screen.getByText(/reached a limit of your Claude plan/)).toBeInTheDocument();
+  });
 });
 
 describe("the REQUESTED tile", () => {

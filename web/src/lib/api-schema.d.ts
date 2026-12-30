@@ -2430,6 +2430,9 @@ export interface paths {
         /**
          * Test Connection
          * @description One tiny call per service; returns plain-English ok/error (design: everything re-testable).
+         *
+         *     ``llm`` also takes unsaved ``values`` (the provider, its models, key and address). Those are tried as given,
+         *     never filled in from what is saved, and nothing is stored.
          */
         post: operations["test_connection_api_settings_test__service__post"];
         delete?: never;
@@ -3613,7 +3616,7 @@ export interface paths {
         };
         /**
          * Capabilities
-         * @description Whether an AI provider is set, so the editor can hide the half that needs one.
+         * @description Whether there is an AI to ask, so the editor can hide the half that needs one.
          */
         get: operations["capabilities_api_themes_capabilities_get"];
         put?: never;
@@ -4641,7 +4644,7 @@ export interface components {
         AgentStatusOut: {
             /**
              * Ai Ready
-             * @description An AI provider is set up.
+             * @description There is an AI to ask: a provider, or a connected plan in use.
              */
             ai_ready: boolean;
             /**
@@ -4649,16 +4652,6 @@ export interface components {
              * @description The libraries are indexed, so there is something to search.
              */
             library_indexed: boolean;
-            /**
-             * Plan Ready
-             * @description An AI plan is signed in. It makes lists for everyone only.
-             */
-            plan_ready: boolean;
-            /**
-             * Plan Scheduled
-             * @description The owner lets rows for everyone use the plan on a schedule.
-             */
-            plan_scheduled: boolean;
             /**
              * Popular Available
              * @description Two or more people here have watched the same title.
@@ -5200,8 +5193,6 @@ export interface components {
         CapabilitiesOut: {
             /** Ai */
             ai: boolean;
-            /** Plan */
-            plan: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -6311,6 +6302,16 @@ export interface components {
             ok: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ConnectionTestRequest
+         * @description Unsaved AI settings to try, for ``test/llm`` only.
+         */
+        ConnectionTestRequest: {
+            /** Values */
+            values?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ConsentClientOut */
         ConsentClientOut: {
@@ -8282,7 +8283,7 @@ export interface components {
             download_mb: number;
             /**
              * Id
-             * @description "codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or "claude", "copilot", "grok" or "google".
+             * @description "codex" is ChatGPT, "chatgpt" is ChatGPT without its program, or "claude" or "copilot".
              */
             id: string;
             /**
@@ -8329,13 +8330,13 @@ export interface components {
         };
         /** PlanIn */
         PlanIn: {
-            /**
-             * Background
-             * @description Let scheduled rows for everyone use the plan. Signing in does this too.
-             */
-            background?: true | null;
             /** Model */
             model?: string | null;
+            /**
+             * Use
+             * @description Make this signed-in plan the AI Shortlist uses, in place of any other. Signing in does this too.
+             */
+            use?: true | null;
         };
         /** PlanModelOut */
         PlanModelOut: {
@@ -8354,17 +8355,17 @@ export interface components {
              */
             account: string;
             /**
-             * Background
-             * @description Scheduled rows for everyone may use the plan. False only on a sign-in from an older version.
-             */
-            background: boolean;
-            /**
              * Connected
              * @description False once the company ended the sign-in.
              */
             connected: boolean;
             /** Id */
             id: string;
+            /**
+             * In Use
+             * @description It is the AI Shortlist uses: `curator.provider` is plan.
+             */
+            in_use: boolean;
             /**
              * Model
              * @description "" means the usual one.
@@ -15950,7 +15951,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConnectionTestRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
