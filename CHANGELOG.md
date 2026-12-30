@@ -19,7 +19,7 @@ All notable changes to this project are documented here. This project follows
   5. Only then start the old version.
 - A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you.
 - If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies.
-- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned, and the report's `avg_days_to_watch` is now `median_days_to_watch`. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned, and the report's `avg_days_to_watch` is now `median_days_to_watch`, and `avg_days_to_watch_delta` is gone. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 

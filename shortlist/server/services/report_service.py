@@ -380,6 +380,23 @@ def _joined_row_at(deliveries: dict[str, datetime], row_deliveries: set[str]) ->
     return joined
 
 
+def _in_the_library_shown_last(rows: dict[tuple, dict[str, datetime]]) -> dict[tuple, dict[str, datetime]]:
+    """One library for each row: the one whose delivery held the title nearest the watch.
+
+    Crediting stamps a title in every library its row ever delivered it to. One that dropped it long ago, or was
+    renamed or taken off the row since, is not where it was watched from.
+
+    Args:
+        rows: {(user id, row slug, library) -> {minute -> exact moment}} for one person's title.
+    """
+    last: dict[str, tuple] = {}
+    for row, kept in rows.items():
+        slug = row[1]
+        if slug not in last or max(kept) > max(rows[last[slug]]):
+            last[slug] = row
+    return {row: rows[row] for row in last.values()}
+
+
 def _median_days_to_watch(session: Session, start: datetime | None) -> float | None:
     """The middle value of the days from a title joining someone's row to their first watch of it.
 
@@ -419,7 +436,11 @@ def _median_days_to_watch(session: Session, start: datetime | None) -> float | N
             held[title] = {}
         if watched == first_watch[title]:
             held[title].setdefault((user_id, slug, library), {})[at] = created
-    held = {title: rows for title, rows in held.items() if start is None or first_watch[title] >= start}
+    held = {
+        title: _in_the_library_shown_last(rows)
+        for title, rows in held.items()
+        if start is None or first_watch[title] >= start
+    }
     if not held:
         return None
 
@@ -440,7 +461,8 @@ def _median_days_to_watch(session: Session, start: datetime | None) -> float | N
         / timedelta(days=1)
         for title, rows in held.items()
     ]
-    return round(median(days), 1)
+    # Two places, not one: the dashboard rounds to whole days, and 2.47 rounded twice reads as 3.
+    return round(median(days), 2)
 
 
 def _viewing_share(session: Session, since: datetime | None) -> dict:

@@ -114,6 +114,24 @@ def test_a_title_in_two_rows_counts_from_whichever_had_it_first(sessions):
     assert days_to_watch(sessions) == 5
 
 
+def test_an_old_stay_in_another_library_of_the_row_is_not_where_it_joined(sessions):
+    """Crediting stamps every library of the row, one that dropped the title long ago included."""
+    deliver(sessions, [60, 59], 1, watched_ago=2, library="4K Movies")
+    deliver(sessions, [58, 5, 4, 3], library="4K Movies")
+    deliver(sessions, [5, 4, 3], 1, watched_ago=2)
+
+    assert days_to_watch(sessions) == 3
+
+
+def test_a_library_the_row_no_longer_covers_is_not_where_it_joined(sessions):
+    """Renamed or taken off the row, its last delivery held the title and nothing after says it left."""
+    deliver(sessions, [60, 59], 1, watched_ago=2, library="Old name")
+    deliver(sessions, [58, 6])
+    deliver(sessions, [5, 4, 3], 1, watched_ago=2)
+
+    assert days_to_watch(sessions) == 3
+
+
 def test_it_is_the_middle_title_so_one_that_sat_for_months_does_not_set_it(sessions):
     deliver(sessions, [3], 1, watched_ago=2)
     deliver(sessions, [4], 2, watched_ago=2, slug="gems")

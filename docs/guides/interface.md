@@ -217,14 +217,14 @@ A watch is credited only when the title was in one of that person's rows at the 
 before they watched it doesn't count. Once credited, a pick stays credited, and finishing a series later
 upgrades it from started to finished.
 
-- **Watched from rows** is picks started in the window. Under it is how much of everything people watched, in
-  Plex as a whole, had been in one of their rows, then the change on the period before.
+- **Watched from rows** is picks started in the window. Under it is the share of everything enabled people
+  watched in Plex that had been in one of their rows, then the change in picks started on the period before.
 - **Finished** is picks seen out: a film played, or a series with every episode watched. A series counts as
   watched from its first finished episode, so read the two together.
 - Under Finished, "gave up part-way" counts films started and left for 24 hours, and "still going" counts
   picks in progress. A series is never counted as given up. Only plays Shortlist saw live count, so this
   starts empty.
-- **People watching from rows** is how many enabled people watched at least one pick.
+- **People watching from rows** is how many enabled people watched at least one title from a row.
 - **Typical time to watch** is the days from a title joining someone's row to them first watching it. Half of the
   titles took longer and half took less. A title that left the row and came back counts from its return. Rows that
   are the same for everyone aren't included.
