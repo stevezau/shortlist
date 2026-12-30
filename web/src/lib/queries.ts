@@ -81,6 +81,9 @@ export const queryKeys = {
   libraryStatus: ["library", "status"] as const,
   libraryFound: (of: string, media: string | null, filters: LibraryFilters) =>
     ["library", "found", of, media, filters] as const,
+  /** `search` is the words and filters, so a new order or a part taken off can be told from a new search. */
+  libraryRead: (search: string, sort: string | undefined, gone: string[]) =>
+    ["library", "read", search, sort, gone] as const,
   libraryFilterOptions: ["library", "filters"] as const,
   libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,

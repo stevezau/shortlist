@@ -71,7 +71,10 @@ _LIMITS = frozenset(
 #: Other names for a genre, and the names a server may list it under. The search box reads filters out of the same words
 #: with `ALIASES` in web/src/lib/library-query.ts; a test keeps the two the same.
 GENRE_ALIASES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (("sci-fi", "scifi", "sci fi", "science fiction"), ("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi")),
+    (
+        ("sci-fi", "scifi", "sci fi", "sifi", "si-fi", "science fiction"),
+        ("Science Fiction", "Sci-Fi & Fantasy", "Sci-Fi"),
+    ),
     (("docs", "documentaries"), ("Documentary",)),
     (("kids", "children", "children's", "family"), ("Family", "Children", "Kids")),
     (("animated", "cartoons"), ("Animation",)),
@@ -122,16 +125,30 @@ def _plain(text: str) -> str:
     return _ARTICLE.sub("", title_words(text))
 
 
+def _called(table: LibraryTable, name: str) -> tuple[list[TitleRow], list[TitleRow]]:
+    """The titles called exactly ``name``, and every title with its words in the name."""
+    wanted = _plain(name)
+    rows = table.by_name(wanted, limit=_SERIES_MAX) if wanted else []
+    return [row for row in rows if wanted in (_plain(row.title), _plain(_YEAR.sub("", row.title)))], rows
+
+
+def titles_called(table: LibraryTable, name: str) -> list[TitleRow]:
+    """The titles called exactly ``name``, only those of its year when it ends in one."""
+    year = _YEAR.search(name)
+    if year and (dated := [row for row in _called(table, name[: year.start()])[0] if row.year == int(year[1])]):
+        return dated
+    exact = _called(table, name)[0]
+    # "Arrival" is not "The Arrival" when the library has both.
+    return [row for row in exact if title_words(_YEAR.sub("", row.title)) == title_words(name)] or exact
+
+
 def _titles(table: LibraryTable, name: str, *, series: bool) -> list[TitleRow]:
     """The titles called ``name``, and with ``series`` or when there are none, those that start with it."""
     year = _YEAR.search(name)
     if year and (dated := [r for r in _titles(table, name[: year.start()], series=False) if r.year == int(year[1])]):
         return dated
     wanted = _plain(name)
-    if not wanted:
-        return []
-    rows = table.by_name(wanted, limit=_SERIES_MAX)
-    exact = [row for row in rows if _plain(_YEAR.sub("", row.title)) == wanted or _plain(row.title) == wanted]
+    exact, rows = _called(table, name)
     if exact and not series:
         return exact
     # "Star Wars" is no title's whole name. One word must be all there is before a colon, or "home" is Home Alone.
@@ -217,7 +234,7 @@ class _Reader:
             about = 0
         while True:
             left = self.text[at:]
-            length = self._like(left) if mark["like"] else self._without(left, about, said=mark_word)
+            length = self._like(left) if mark["like"] else self.without(left, about, said=mark_word)
             if length is None:
                 break
             end = at + length
@@ -246,8 +263,10 @@ class _Reader:
         self._add("like", rows, name)
         return len(name)
 
-    def _without(self, text: str, about: int, *, said: str) -> int | None:
-        """``about`` is the most words that may name a thing in a story and not a title, genre or person.
+    def without(self, text: str, about: int, *, said: str) -> int | None:
+        """Leave out what the start of ``text`` names. Returns where the name ends, or None if it names nothing here.
+
+        ``about`` is the most words that may name a thing in a story and not a title, genre or person.
         ``said`` is the word before it: "no zombies" means zombies, also when a title is called that."""
         names = _names(text)
         for name in names:
@@ -314,3 +333,11 @@ def read(table: LibraryTable, words: str) -> Asked:
     if _MARK.search(words) is None or table.by_name(words, limit=1):
         return Asked(words)
     return _Reader(table, words).read()
+
+
+def leaving_out(table: LibraryTable, names: Sequence[str]) -> tuple[Asked, tuple[str, ...]]:
+    """What "without" each of ``names`` leaves out: a title, a genre, a person or a thing in the story. Beside it, the
+    names that mean something this library has."""
+    reader = _Reader(table, "")
+    known = [name for name in names if reader.without(name, _ABOUT_WORDS, said="without") is not None]
+    return reader.asked, tuple(known)

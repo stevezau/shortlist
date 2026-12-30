@@ -12,6 +12,7 @@ from shortlist.engine.picking.web_guidance import Guidance
 
 class NullCurator:
     name = "none"
+    model = ""
     supports_native_web_search = False  # not an LLM at all — it has no search tool to offer
     # There is no model to ask, so callers must not spend a search and then throw the answer away.
     can_complete = False

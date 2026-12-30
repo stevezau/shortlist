@@ -7771,6 +7771,190 @@
         "title": "LibraryOut",
         "type": "object"
       },
+      "LibraryReadIn": {
+        "additionalProperties": false,
+        "properties": {
+          "age_rating": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Rating"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "genre": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Genre"
+          },
+          "leave_out": {
+            "description": "The `key` of each part taken off.",
+            "items": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Leave Out",
+            "type": "array"
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Minutes"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "min_rating": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Rating"
+          },
+          "sort": {
+            "default": "best",
+            "enum": [
+              "best",
+              "imdb",
+              "newest",
+              "added",
+              "shortest"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "words": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Words",
+            "type": "string"
+          },
+          "year_from": {
+            "anyOf": [
+              {
+                "maximum": 2200.0,
+                "minimum": 1850.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year From"
+          },
+          "year_to": {
+            "anyOf": [
+              {
+                "maximum": 2200.0,
+                "minimum": 1850.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year To"
+          }
+        },
+        "required": [
+          "words"
+        ],
+        "title": "LibraryReadIn",
+        "type": "object"
+      },
+      "LibraryReadOut": {
+        "additionalProperties": true,
+        "properties": {
+          "found": {
+            "description": "Titles held that fit, best match first.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "read": {
+            "description": "What the AI read in the words, less anything already chosen.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryReadPartOut"
+            },
+            "title": "Read",
+            "type": "array"
+          }
+        },
+        "required": [
+          "found",
+          "read"
+        ],
+        "title": "LibraryReadOut",
+        "type": "object"
+      },
+      "LibraryReadPartOut": {
+        "additionalProperties": true,
+        "properties": {
+          "key": {
+            "description": "What to send in `leave_out` to take this part off.",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "description": "The part as the page shows it, such as Thriller or Without gore.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "LibraryReadPartOut",
+        "type": "object"
+      },
       "LibrarySectionOut": {
         "additionalProperties": true,
         "description": "One movie/show library the probe found.",
@@ -22017,6 +22201,48 @@
           }
         },
         "summary": "Search Library",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/library/search/read": {
+      "post": {
+        "description": "Search the libraries by what the owner's AI reads in the words. One AI call, kept for the same search again.",
+        "operationId": "read_search_api_library_search_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryReadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryReadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Search",
         "tags": [
           "library"
         ]

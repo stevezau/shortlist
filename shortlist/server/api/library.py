@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 
 from shortlist.engine.models import MAX_RUNTIME_MINUTES, MediaType
-from shortlist.server.auth import require_owner
-from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.library import find, index
+from shortlist.server.auth import require_browser_owner, require_owner
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.agents.owner_ai import NoOwnerAI
+from shortlist.server.services.library import ai_read, find, index
+from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/library", tags=["library"], dependencies=[Depends(require_owner)])
 
@@ -82,6 +84,16 @@ class LibraryFoundOut(PassthroughModel):
     )
 
 
+class LibraryReadPartOut(PassthroughModel):
+    key: str = Field(description="What to send in `leave_out` to take this part off.")
+    name: str = Field(description="The part as the page shows it, such as Thriller or Without gore.")
+
+
+class LibraryReadOut(PassthroughModel):
+    found: list[LibraryMatchOut] = Field(description="Titles held that fit, best match first.")
+    read: list[LibraryReadPartOut] = Field(description="What the AI read in the words, less anything already chosen.")
+
+
 class LibraryFiltersOut(PassthroughModel):
     genres: list[str]
     age_ratings: list[str]
@@ -144,6 +156,50 @@ def search_library(
     if not words and not filters.active:
         raise HTTPException(status_code=422, detail="Type something to search for, or pick a filter.")
     return find.search(request.app.state, words, media, filters, sort)
+
+
+class LibraryReadIn(StrictRequestModel):
+    words: str = Field(min_length=1, max_length=find.WORDS_MAX)
+    media: MediaType | None = None
+    min_rating: float | None = Field(default=None, ge=0, le=10)
+    genre: str | None = Field(default=None, max_length=100)
+    age_rating: str | None = Field(default=None, max_length=100)
+    country: str | None = Field(default=None, max_length=100)
+    year_from: int | None = Field(default=None, ge=1850, le=2200)
+    year_to: int | None = Field(default=None, ge=1850, le=2200)
+    max_minutes: int | None = Field(default=None, ge=1, le=MAX_RUNTIME_MINUTES)
+    sort: find.Sort = "best"
+    leave_out: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list, max_length=50, description="The `key` of each part taken off."
+    )
+
+
+# It can spend the owner's money or plan, so an API token is refused.
+@router.post("/search/read", response_model=LibraryReadOut, dependencies=[Depends(require_browser_owner)])
+def read_search(body: LibraryReadIn, request: Request) -> dict:
+    """Search the libraries by what the owner's AI reads in the words. One AI call, kept for the same search again."""
+    state = request.app.state
+    with state.sessions() as session:
+        if not SettingsStore(session, state.secrets).get("library.ai_search"):
+            raise HTTPException(
+                status_code=409, detail="Use AI to understand searches is off. Turn it on under the search box."
+            )
+    words = " ".join(body.words.split())
+    if not words:
+        raise HTTPException(status_code=422, detail="Type something to search for.")
+    filters = _filters(
+        min_rating=body.min_rating or 0,
+        genre=body.genre,
+        age_rating=body.age_rating,
+        country=body.country,
+        year_from=body.year_from,
+        year_to=body.year_to,
+        max_minutes=body.max_minutes,
+    )
+    try:
+        return ai_read.search(state, words, body.media, filters, body.sort, body.leave_out)
+    except NoOwnerAI as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
 
 
 @router.get("/alike/{of}/{tmdb_id}", response_model=LibraryFoundOut)

@@ -23,6 +23,7 @@ AI is used in these places, each optional:
 - [**Find ideas**](rows.md#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
+- [**Use AI to understand searches**](title-sources.md#let-your-ai-read-searches) on the Library page reads what you type.
 - [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
 
 With no AI connected, these are off, except AI web search through Exa.
