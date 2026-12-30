@@ -106,7 +106,7 @@ def confirm_owned(state: State, ctx: EngineContext, owned: Keys[Key]) -> set[Key
     apart = set()
     for media in MediaType:
         ids = [tmdb_id for kind, tmdb_id in records if kind == media.value]
-        for row in ctx.library_table.by_tmdb(media, ids) if ids else []:
+        for row in ctx.library_table.by_tmdb(media, ids) if ids and ctx.library_table else []:
             if row.rating_key != records[media.value, row.tmdb_id].rating_key:
                 apart.add((media.value, row.tmdb_id))
     only_clips = set()
@@ -303,7 +303,7 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         return
     for record in leaving:
         if record.rating_key in still and record.section_key in libraries:
-            outcome.could_not(record.title, "Plex still lists its clip", clip=record.id)
+            outcome.could_not(record.title, "Plex still lists its clip, so the next run checks again", clip=record.id)
             continue
         if record.rating_key in held_back:
             details = {"title": record.title, "tmdb_id": record.tmdb_id, "section": record.section_key}
@@ -317,7 +317,11 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             try:
                 on_record(state, "trailers.release", release, **details)
             except Exception as e:  # it stays "leaving", so the next pass asks again
-                outcome.could_not(record.title, f"Plex kept its clip's dates ({describe_error(e)})", clip=record.id)
+                outcome.could_not(
+                    record.title,
+                    f"Plex didn't give its own dates back, so the next run tries again ({describe_error(e)})",
+                    clip=record.id,
+                )
                 continue
         with state.sessions() as session:
             row = session.get(TrailerFile, record.id)

@@ -88,6 +88,18 @@ def test_turning_on_is_refused_with_the_reason_and_nothing_changes(server_app, m
     assert app.server.writes == []
 
 
+def test_a_folder_that_cannot_be_made_is_said_and_nothing_is_turned_on(server_app, monkeypatch):
+    def full(_root):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(setup.files, "set_up", full)
+
+    with pytest.raises(setup.NotReady, match="couldn't set up the clips folder"):
+        server_app.turn_on()
+
+    assert not server_app.saved().get("on") and server_app.server.writes == []
+
+
 def test_with_no_library_chosen_nothing_is_turned_on(server_app):
     with pytest.raises(setup.NotReady, match="Choose a library"):
         server_app.turn_on({})

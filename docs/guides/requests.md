@@ -416,8 +416,8 @@ ask for it. Adding the title to their Plex Watchlist asks for it.
 
 ### Turn it on
 
-Go to **Settings → Requests → Row in Plex** and press **Turn on**. That's all, unless Shortlist
-[finds no shared folder](#if-shortlist-finds-no-shared-folder).
+Go to **Settings → Requests → Row in Plex** and press **Turn on**. If Shortlist finds no folder it
+shares with Plex, it [shows you what to add](#if-shortlist-finds-no-shared-folder) first.
 
 Shortlist puts the clips in your largest film library and your largest TV library. Press **Change** to pick others,
 or **None** to leave films or TV out. Turning it on also:
@@ -430,10 +430,10 @@ or **None** to leave films or TV out. Turning it on also:
 Clips are made for titles your rows found missing. If none has run yet, they are made after your rows run, and then
 the new row is built.
 
-**Turn on** stays unavailable until these are sorted out:
+**Turn on** stays unavailable while one of these is in the way:
 
-- Safe mode is off. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
-- Plex empties its trash. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
+- Safe mode is on. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
+- Plex keeps deleted titles. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
   scan**.
 
 ### If Shortlist finds no shared folder

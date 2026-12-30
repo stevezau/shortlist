@@ -152,6 +152,13 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     owned = _owned(state, ctx)
     # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
     played.sweep(state, ctx, owned)
+    with state.sessions() as session:
+        first = trailer_state.read(session).get("first")
+    for section in ctx.plex.sections() if first else ():
+        # Plex may still list the clips of an install whose settings are lost, and one Shortlist doesn't know looks like
+        # another tool's.
+        if (folder := setup.plex_root(section_kind(section))) in section.locations:
+            outcome.unscanned.add((str(section.key), folder))
     # Before a new library gets the folder: the clips still in it would become titles there that nobody has on record.
     leave_old_places(state, ctx, setup, outcome)
     leave_libraries(state, ctx, setup, outcome, keep=dict(setup.libraries))

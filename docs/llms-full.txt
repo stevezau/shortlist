@@ -1538,7 +1538,8 @@ Under the search box, **Filters** opens filters for IMDb score, genre, age ratin
 also sort the results.
 With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
 "horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
-2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. Your next search clears the ones you typed and keeps the
+2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
+slightly wrong, such as "horor films", still counts. Your next search clears the ones you typed and keeps the
 ones you picked from a menu.
 
 For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
@@ -2600,8 +2601,8 @@ ask for it. Adding the title to their Plex Watchlist asks for it.
 
 ### Turn it on
 
-Go to **Settings → Requests → Row in Plex** and press **Turn on**. That's all, unless Shortlist
-[finds no shared folder](#if-shortlist-finds-no-shared-folder).
+Go to **Settings → Requests → Row in Plex** and press **Turn on**. If Shortlist finds no folder it
+shares with Plex, it [shows you what to add](#if-shortlist-finds-no-shared-folder) first.
 
 Shortlist puts the clips in your largest film library and your largest TV library. Press **Change** to pick others,
 or **None** to leave films or TV out. Turning it on also:
@@ -2614,10 +2615,10 @@ or **None** to leave films or TV out. Turning it on also:
 Clips are made for titles your rows found missing. If none has run yet, they are made after your rows run, and then
 the new row is built.
 
-**Turn on** stays unavailable until these are sorted out:
+**Turn on** stays unavailable while one of these is in the way:
 
-- Safe mode is off. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
-- Plex empties its trash. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
+- Safe mode is on. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
+- Plex keeps deleted titles. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
   scan**.
 
 ### If Shortlist finds no shared folder
@@ -4813,9 +4814,9 @@ Owner browser session only: an API token is refused, because a search can use th
   - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.
   - 422 with neither words nor a filter, or when `year_from` is after `year_to`.
   - Each title is `{tmdb_id, media, title, year, genres, summary, rating_key, imdb, rt_critic, rt_audience, content_rating, minutes}`. The three scores are 0 to 10 or null, and `minutes` is null when Plex gives no length.
-- `POST /api/library/search/read {words, media?, min_rating?, genre?, age_rating?, country?, year_from?, year_to?, max_minutes?, sort?, leave_out?}` -> `{found, read: [{key, name}]}`. Owner browser session only: an API token is refused, because it uses the owner's AI. The AI reads `words`, and `found` holds up to 24 titles in the library that fit, best first. One AI call, kept in memory for the same search again.
+- `POST /api/library/search/read {words, media?, min_rating?, genre?, age_rating?, country?, year_from?, year_to?, max_minutes?, sort?, leave_out?}` -> `{found, read: [{key, name}]}`. Owner browser session only: an API token is refused, because it uses the owner's AI. The AI reads `words`, and `found` holds up to 24 titles in the library that fit, in `sort` order (`best` by default). One AI call, kept in memory for the same search again.
   - `read` is what the AI understood beyond the filters sent, such as `{key: "genre", name: "Thriller"}`. Send a `key` in `leave_out` to search without that part, with no new AI call.
-  - 409 while `library.ai_search` is off, or when no AI is connected, it can't answer or it is still reading 3 other searches. `detail` says which.
+  - 409 while `library.ai_search` is off, or when no AI is connected, it can't answer or it is still reading 3 other searches. `detail` says which. 422 when `words` is blank.
 - `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` takes the same parameters except `words` and returns the same shape, with `how: "alike"`. 409 when the title can't be compared.
 - `GET /api/library/filters?media=` -> `{genres, age_ratings, countries, year_min, year_max, rated}`, what the titles can be filtered by. `rated` is how many have an IMDb score. Owner only, no Plex call.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
@@ -4993,7 +4994,7 @@ POST /api/trailers/off
 GET  /api/trailers/clip.png?heading=&line=
 ```
 
-- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
 - `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
 - `POST /api/trailers/on` with `{film_library, show_library, folder}` turns the row on, or changes its libraries. A null library leaves that kind out. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
 - `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
@@ -5846,7 +5847,7 @@ it for goes to that plan's company.
   for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- [Library search with AI](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches): the words you type, the filters you set, and the names of
+- [Use AI to understand searches](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches): the words you type, the filters you set, and the names of
   your genres and countries.
 - [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick): your request, titles from your libraries and, when you pick for anyone, how
   many people have watched a title, when two or more have. When you pick for one person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
