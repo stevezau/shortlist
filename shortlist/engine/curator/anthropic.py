@@ -99,6 +99,10 @@ class AnthropicCurator(ThreadLocalTokenCounts):
         self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     def ping(self) -> str:
         response = self._client.messages.create(
             model=self._model,

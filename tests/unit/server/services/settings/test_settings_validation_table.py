@@ -222,6 +222,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
             "rows.manage_shelf_order",
             "rows.suggest_enabled",
             "library.similarity",
+            "library.ai_search",
             "setup.completed",
         ),
         _BOOL,

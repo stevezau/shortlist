@@ -10,6 +10,8 @@ import type {
   LibraryFilterOptions,
   LibraryFilters,
   LibraryFound,
+  LibraryRead,
+  LibraryReadRequest,
   LibraryStatus,
   MailServerLookup,
   MicrosoftCheck,
@@ -556,6 +558,8 @@ export const api = {
     media: "movie" | "show" | null,
     filters: LibraryFilters,
   ): Promise<LibraryFound> => request(`/api/library/search${libraryQuery({ words, media, ...filters })}`),
+  readLibrarySearch: (search: LibraryReadRequest): Promise<LibraryRead> =>
+    request("/api/library/search/read", { method: "POST", body: JSON.stringify(search) }),
   getAlikeTitles: (
     of: "movie" | "show",
     tmdbId: number,

@@ -202,6 +202,10 @@ class Curator(Protocol):
     # True when ``ping`` returns a sentence about the server, to be shown as it is, and not a model's reply.
     ping_is_status: bool
 
+    # The model it asks. "" when none was chosen and the provider has not picked one yet.
+    @property
+    def model(self) -> str: ...
+
     # Why this client asks no more (`PlanStopped`), "" while it does. Only an AI plan stops.
     @property
     def stopped(self) -> str: ...

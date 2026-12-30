@@ -419,6 +419,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
+        "library.ai_search",
+        "Use AI to understand searches",
+        "Sends what the owner types in the Library search to their AI, which works out what to look for.",
+        SettingGroup.RECOMMENDATIONS,
+        effects=(
+            LOCAL,
+            _effect(
+                Effect.PROVIDER_SPEND,
+                EffectTiming.RECURRING,
+                "One small AI call for each Library search, except a title or filters alone.",
+            ),
+        ),
+    ),
+    _setting(
         "llm_web.search_provider",
         "Web-search provider",
         "The single search backend used by the AI web-search source.",

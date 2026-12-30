@@ -128,7 +128,8 @@ last checked them. **Check now** reads your libraries again.
 
 - Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
-  shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
+  shows or both. It looks through titles, plots, genres, directors and main cast. Nothing leaves your server unless you
+  [let your AI read searches](#let-your-ai-read-searches).
 - Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
   you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
@@ -141,15 +142,31 @@ last checked them. **Check now** reads your libraries again.
 
 Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
 also sort the results.
-With a filter set you can search without typing anything. Typing something like "sci-fi rated above 7", "films from
-the last 2 years" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. Your next search
-clears the ones you typed and keeps the ones you picked from a menu.
+With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
+"horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
+2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. Your next search clears the ones you typed and keeps the
+ones you picked from a menu.
 
 For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
 
 Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
+
+### Let your AI read searches
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
+With a [connected AI](ai.md#connect-an-ai), turn on **Use AI to understand searches** under the search box to search by
+mood, by what a story is like, or by several things at once. "Feel good film for a rainy Sunday, nothing too long" and
+"slow burn detective shows set somewhere cold" both work, spelling mistakes included.
+
+The usual results show first. Your AI's list replaces them a few seconds later, with tags above it for each filter it
+understood, such as **110 minutes or shorter**. Click a tag to take that part off. These skip the AI: a title's name or
+its first words, and a search that is only filters, "like" or "without".
+
+It is off until you turn it on. Your AI is sent the words you type, the filters you set, and the names of your genres and
+countries. It isn't sent your titles or anything about people. Each new search is one small request to your AI.
 
 ### Let AI pick
 

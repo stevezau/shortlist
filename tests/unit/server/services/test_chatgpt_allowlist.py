@@ -69,6 +69,7 @@ def test_only_the_owners_own_requests_ask_the_owners_ai():
         "server/api/row_ideas.py",
         "server/assistant/ask_routes.py",
         "server/services/agents/owner_ai.py",
+        "server/services/library/ai_read.py",
     }
 
 

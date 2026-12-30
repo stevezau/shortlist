@@ -68,6 +68,10 @@ class ProgramCurator(ThreadLocalTokenCounts):
         self._cancelled = cancelled
         self._failed_in_a_row = 0
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     def converse(
         self, system: str, conversation: History, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
     ) -> AgentTurn:

@@ -173,6 +173,10 @@ class OpenAICurator(ThreadLocalTokenCounts):
         # for the life of this curator so the failed attempt is paid once, not once per user per night.
         self._schema_supported = True
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     def _reasoning_generation(self) -> bool:
         """A gpt of version 5 or later on OpenAI itself, not a compatible server serving a model of that name."""
         return self.name == "openai" and _REASONING_GENERATION.match(self._model) is not None
