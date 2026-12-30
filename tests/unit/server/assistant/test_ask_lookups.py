@@ -530,6 +530,7 @@ class TestSearchLibrary:
 
 def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state):
     _deliver(state, 1, _pick(1, 1, 1, "Heat", watched_at=NOW), _pick(1, 1, 3, "Dune"))
+    _add(state, _watched(1, 1, "Heat", days_ago=0), _watched(1, 2, "Clueless"))
 
     report = ask_lookups.watch_report(state, "30")
 
@@ -538,8 +539,9 @@ def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state
         ("Sarah", "Heat", "Hidden Gems")
     ]
     assert "shortlist_person_watches" in report["newest_watches_note"]
-    # The figures the dashboard shows, so an answer about "33%" or "2 days" can match the page.
-    assert {"viewing_share", "median_days_to_watch"} <= {k for k, v in report["overall"].items() if v is not None}
+    # The figures the dashboard shows, so an answer about "50%" or "9 days" can match the page.
+    assert report["overall"]["viewing_share"] == {"watched": 2, "from_rows": 1, "rate": 0.5}
+    assert report["overall"]["median_days_to_watch"] == 9
 
 
 def test_the_ai_is_told_what_a_search_was_read_as_and_how_many_fit(state):
