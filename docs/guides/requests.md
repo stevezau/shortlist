@@ -562,9 +562,9 @@ Shortlist can email each person a few films and shows they'd like. You choose ho
 one out:
 
 - **Titles ready to watch** come from that person's own rows, and a library they have watched more of lately gets
-  more of them. Shortlist counts their last 20 watched titles, and a show counts once. With fewer than 5, it reads the
-  rows in their order on the **Rows** page. **Watch on Plex** opens the title on your server, or the Plex app on a
-  phone.
+  more of them. Shortlist counts their last 20 watched titles, and a show counts once. With fewer than 5, it takes the
+  top title of each row, in the order on the **Rows** page. **Watch on Plex** opens the title on your server, or the
+  Plex app on a phone.
 - **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
   their Watchlist, or opens it in Overseerr.
 

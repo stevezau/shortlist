@@ -499,6 +499,16 @@ def test_a_much_watched_library_further_down_gets_its_share(mailing):
     assert named(body(mailing, ALEX)) == [5, 7, 1]
 
 
+def test_a_library_watched_far_more_still_leaves_a_place_for_the_other(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 14)
+    watch(mailing, ALEX, "2", 6)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 4, 2]
+
+
 @pytest.mark.parametrize(("watches", "sent"), [(4, [1, 4, 2]), (5, [4, 5, 6])])
 def test_fewer_than_five_watched_titles_leave_the_order_alone(mailing, watches, sent):
     deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
