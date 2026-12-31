@@ -28,7 +28,7 @@ export const LANGUAGE_MODE_LABELS: Record<LanguageMode, string> = {
 export const LANGUAGE_MODE_HINTS: Record<LanguageMode, string> = {
   any: "No language is held back.",
   prefer:
-    "Other-language titles need a higher rating to go without asking you.",
+    "Titles Shortlist finds in other languages need a higher rating to go without asking you.",
   only: "Titles in other languages are left out.",
 };
 

@@ -60,6 +60,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getTmdbTags: () => Promise.resolve([]),
     getTmdbCompanies: () => Promise.resolve([]),
     getTrailerStatus: () => Promise.resolve({ on: false }),
+    listCollections: () => Promise.resolve([]),
   },
 }));
 
@@ -830,11 +831,11 @@ describe("RequestsSettings", () => {
       renderPanel(VIA_SEERR);
       const picker = await screen.findByLabelText("Request as");
       await screen.findByRole("option", { name: /Shortlist: requests wait/ });
-      expect(screen.queryByText(/approve a title twice/)).toBeNull();
+      expect(screen.queryByText(/asks for your OK as well/)).toBeNull();
 
       await userEvent.selectOptions(picker, "4");
 
-      expect(await screen.findByText(/approve a title twice.*pick another account under Download options/)).toBeVisible();
+      expect(await screen.findByText(/asks for your OK as well.*pick another account under Download options/)).toBeVisible();
     });
 
     it("says nothing about Overseerr when requests go to Radarr and Sonarr", async () => {
@@ -955,6 +956,24 @@ describe("turning requests on", () => {
     expect(screen.getByText("Nothing downloads until you press Send on the Requests page.")).toBeVisible();
     await pastTheAutosave();
     expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("holds what people may ask for too until that is answered", async () => {
+    renderPanel({ "requests.watchlist_mode": "wait" });
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
+    await user.click(screen.getByRole("checkbox", { name: "Titles someone asks for" }));
+    expect(screen.getByRole("radio", { name: "Only if Shortlist suggested it" })).toBeChecked();
+    await pastTheAutosave();
+    expect(putSettings).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Switch on requests" }));
+    await pastTheAutosave();
+    expect(Object.assign({}, ...putSettings.mock.calls.map((call) => call[0]))).toMatchObject({
+      "requests.enabled": true,
+      "requests.auto_send": false,
+      "requests.watchlist_mode": "send_suggested",
+    });
   });
 
   it("can be backed out of with nothing saved", async () => {

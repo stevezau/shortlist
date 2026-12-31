@@ -862,7 +862,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             WATCHLIST_MODES,
             {
                 "off": "Off",
-                "wait": "Wait for the owner",
+                "wait": "Wait for your OK",
                 "send_suggested": "Send it if Shortlist suggested it",
                 "send_all": "Send anything they add",
             },

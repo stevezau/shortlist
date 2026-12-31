@@ -1,4 +1,6 @@
 import { people } from "@/lib/format";
+import type { LanguageMode } from "@/lib/requests/request-language";
+import type { WatchlistMode } from "@/lib/requests/watchlist-modes";
 
 /** What an account's requests do on arrival in Overseerr. `null` = not known yet, so nothing is said about it. */
 export type SeerrApproval = "all" | "none" | "partial" | null;
@@ -9,11 +11,13 @@ export interface StrongestRules {
   minDemand: number;
   minRating: number;
   maxPerRun: number;
+  languageMode: LanguageMode;
 }
 
 /** Which of the titles nobody asked for go out on their own: "Only the strongest: …". */
 export function strongestLine(rules: StrongestRules, ratingLabel: string): string {
-  const cap = `Up to ${rules.maxPerRun} a run.`;
+  const others = rules.languageMode === "prefer" ? "Other languages need a higher rating. " : "";
+  const cap = `${others}Up to ${rules.maxPerRun} a run.`;
   // A number no higher than the rule never holds a title back, so both being that low lets everything through.
   if (rules.autoMinDemand <= rules.minDemand && rules.autoMinRating <= rules.minRating) {
     return `Every title that passes your rules. ${cap}`;
@@ -39,8 +43,18 @@ export function overseerrLine(approval: SeerrApproval): string {
     case "partial":
       return "Overseerr approves some requests on its own. The rest wait there for your OK too.";
     case "none":
-      return "Overseerr asks for your OK too, so you approve a title twice. To approve once, pick another account under Download options.";
+      return "Overseerr asks for your OK as well. To approve only here, pick another account under Download options.";
     default:
       return "";
   }
+}
+
+/** What goes out without the owner now, for the note above the Requests page. */
+export function sentWithoutAsking(autoSend: boolean, mode: WatchlistMode): string {
+  const sent = [
+    autoSend && "the strongest titles Shortlist finds",
+    mode === "send_suggested" && "suggested titles people ask for",
+    mode === "send_all" && "anything people ask for",
+  ].filter(Boolean);
+  return sent.length > 0 ? `Sent without asking you: ${sent.join(" and ")}.` : "Nothing is sent until you press Send.";
 }

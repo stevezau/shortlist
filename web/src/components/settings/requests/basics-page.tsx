@@ -65,6 +65,7 @@ export function BasicsPage({ requests, watchlist }: { requests: RequestsFormStat
   // Turning requests on asks first what may go out alone, and saves nothing until the owner answers.
   const [asking, setAsking] = useState(false);
   const [autoSend, setAutoSend] = useState(false);
+  const [asks, setAsks] = useState<Partial<WatchlistFormState["form"]>>({});
   const deciding = asking && !form.enabled;
 
   return (
@@ -84,6 +85,7 @@ export function BasicsPage({ requests, watchlist }: { requests: RequestsFormStat
               onCheckedChange={(on) => {
                 setAsking(on && !form.enabled);
                 setAutoSend(false);
+                setAsks({});
                 if (!on && form.enabled) set({ enabled: false });
               }}
               aria-label="Find missing titles"
@@ -91,7 +93,12 @@ export function BasicsPage({ requests, watchlist }: { requests: RequestsFormStat
           </div>
           {deciding && (
             <div className="space-y-4 border-t pt-4">
-              <WithoutAsking requests={requests} watchlist={watchlist} autoSend={autoSend} onAutoSend={setAutoSend} />
+              <WithoutAsking
+                requests={requests}
+                watchlist={{ form: { ...watchlist.form, ...asks }, set: (next) => setAsks({ ...asks, ...next }) }}
+                autoSend={autoSend}
+                onAutoSend={setAutoSend}
+              />
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => setAsking(false)}>
                   Cancel
@@ -99,6 +106,7 @@ export function BasicsPage({ requests, watchlist }: { requests: RequestsFormStat
                 <Button
                   onClick={() => {
                     setAsking(false);
+                    if (Object.keys(asks).length > 0) watchlist.set(asks);
                     set({ enabled: true, autoSend });
                   }}
                 >

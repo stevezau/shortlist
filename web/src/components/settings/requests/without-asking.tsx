@@ -3,11 +3,15 @@ import { type ReactNode, useId } from "react";
 import { NumberInput } from "@/components/fields/number-input";
 import type { RequestsFormState } from "@/components/settings/requests/use-requests-form";
 import type { WatchlistFormState } from "@/components/settings/requests/use-watchlist-form";
+import { useCollections } from "@/lib/queries";
 import { sendsAsks } from "@/lib/requests/watchlist-modes";
 import { overseerrLine, restLine, strongestLine } from "@/lib/requests/without-asking";
 
 /** The server's ceiling (`MAX_WATCHLIST_WEEKLY`). */
 const MAX_WEEKLY = 50;
+
+/** The Watchlist settings, saved as they change or held until the owner answers. */
+type WatchlistChoice = Pick<WatchlistFormState, "form" | "set">;
 
 const ASKED = [
   {
@@ -58,7 +62,7 @@ function Kind({
 }
 
 /** Titles people ask for, and which of those may go. */
-function Asked({ watchlist }: { watchlist: WatchlistFormState }) {
+function Asked({ watchlist }: { watchlist: WatchlistChoice }) {
   const { form, set } = watchlist;
   const weeklyId = useId();
   const sends = sendsAsks(form.mode);
@@ -123,7 +127,7 @@ export function WithoutAsking({
   children,
 }: {
   requests: RequestsFormState;
-  watchlist: WatchlistFormState;
+  watchlist: WatchlistChoice;
   autoSend: boolean;
   onAutoSend: (autoSend: boolean) => void;
   /** Goes under "Titles Shortlist finds on its own". */
@@ -132,6 +136,8 @@ export function WithoutAsking({
   const { form, ratingLabel, viaSeerr, seerrApproves } = requests;
   const { mode } = watchlist.form;
   const overseerr = viaSeerr ? overseerrLine(seerrApproves) : "";
+  const rows = useCollections().data ?? [];
+  const sendingRows = autoSend ? 0 : rows.filter((row) => row.enabled && row.req_auto_send === true).length;
   return (
     <div className="space-y-3">
       <fieldset className="space-y-2">
@@ -146,7 +152,13 @@ export function WithoutAsking({
           {children}
         </Kind>
       </fieldset>
-      <p className="text-sm">{restLine(autoSend || sendsAsks(mode))}</p>
+      {sendingRows > 0 && (
+        <p className="text-sm">
+          {sendingRows === 1 ? "1 row has its own setting and sends" : `${sendingRows} rows have their own setting and send`}{" "}
+          titles without asking you.
+        </p>
+      )}
+      <p className="text-sm">{restLine(autoSend || sendsAsks(mode) || sendingRows > 0)}</p>
       {overseerr && <p className="text-sm text-muted-foreground">{overseerr}</p>}
     </div>
   );

@@ -12,7 +12,7 @@ from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
 from shortlist.engine.picking.limits import LookupGuard
-from shortlist.engine.requests.holds import hold_reason
+from shortlist.engine.requests.holds import UNREADABLE, hold_reason
 from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
 from shortlist.engine.requests.offers import Offer, choose, offerable
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
@@ -134,7 +134,8 @@ class AppCheck:
         if not holds.picked:
             return False
         if key not in self._held:
-            self._held[key] = bool(hold_reason(self._tmdb, title, holds, self._lookups))
+            # One TMDB couldn't answer for is offered: whoever asks for it, it is checked again before it is sent.
+            self._held[key] = hold_reason(self._tmdb, title, holds, self._lookups) not in ("", UNREADABLE)
         return self._held[key]
 
 

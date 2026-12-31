@@ -140,7 +140,7 @@ def test_overseerr_is_read_again_for_the_next_person_until_five_reads_have_faile
     assert library.call_count == 6
 
 
-def test_once_tmdb_stops_answering_the_rest_are_held_without_asking(monkeypatch):
+def test_titles_tmdb_cannot_answer_for_are_offered_and_it_is_soon_left_alone(monkeypatch):
     monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: titles)
     asked = []
 
@@ -151,7 +151,7 @@ def test_once_tmdb_stops_answering_the_rest_are_held_without_asking(monkeypatch)
 
     allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), Down())
 
-    assert allow(films(*range(1, 20))) == []
+    assert allow(films(*range(1, 20))) == films(*range(1, 20))
     assert asked == [1, 2, 3, 4, 5]
 
 

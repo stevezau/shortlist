@@ -11,10 +11,14 @@ import type * as Api from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
 const putSettings = vi.fn();
+const listCollections = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
-  return { ...actual, api: { putSettings: (values: unknown) => putSettings(values) } };
+  return {
+    ...actual,
+    api: { putSettings: (values: unknown) => putSettings(values), listCollections: () => listCollections() },
+  };
 });
 
 function Question({ settings }: { settings: Settings }) {
@@ -44,7 +48,10 @@ const asked = () => screen.queryByRole("checkbox", { name: "Titles someone asks 
 const NOTHING = "Nothing downloads until you press Send on the Requests page.";
 const REST = "Everything else waits for you on the Requests page.";
 
-beforeEach(() => putSettings.mockReset().mockResolvedValue({}));
+beforeEach(() => {
+  putSettings.mockReset().mockResolvedValue({});
+  listCollections.mockReset().mockResolvedValue([]);
+});
 
 describe("What downloads without asking you?", () => {
   it.each([
@@ -87,5 +94,24 @@ describe("What downloads without asking you?", () => {
     await userEvent.click(asked()!);
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "requests.watchlist_mode": "wait" }));
     expect(asked()).not.toBeChecked();
+  });
+
+  it.each([
+    [false, "1 row has its own setting and sends titles without asking you.", REST],
+    [true, null, REST],
+  ])("counts the rows that send on their own while auto-send is %s", async (autoSend, line, rest) => {
+    listCollections.mockResolvedValue([
+      { enabled: true, req_auto_send: true },
+      { enabled: false, req_auto_send: true },
+      { enabled: true, req_auto_send: false },
+      { enabled: true, req_auto_send: null },
+    ]);
+    show("off", autoSend);
+    if (line) expect(await screen.findByText(line)).toBeVisible();
+    else {
+      await waitFor(() => expect(listCollections).toHaveBeenCalled());
+      expect(screen.queryByText(/own setting/)).toBeNull();
+    }
+    expect(screen.getByText(rest)).toBeVisible();
   });
 });

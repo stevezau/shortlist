@@ -192,8 +192,8 @@ pick **Genres** or **TMDB tags** in the **Movies** and **Shows** panels. A tag i
 than a genre: the _concert_ tag, for one, is also on _A Star Is Born_ and _Almost Famous_.
 
 A title with any picked genre or tag waits on the Requests page, marked **Held by your request
-filter**, also when somebody asked for it. **Send** still sends it. Shortlist doesn't show people these titles in the
-row or the picks email.
+filter**, also when somebody asked for it. **Send** still sends it. Shortlist doesn't offer people these titles in the
+row or the picks email. One already in somebody's row stays there until its 14 days are up.
 
 To let some matches through, open **Send anyway if…** at the bottom of the panel:
 

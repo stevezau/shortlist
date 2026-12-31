@@ -2966,7 +2966,7 @@ describe("RequestsPage — filters that drop themselves", () => {
 });
 
 describe("RequestsPage with Watchlist titles", () => {
-  it("says auto-send leaves Watchlist titles waiting", async () => {
+  it("says what is sent without asking the owner", async () => {
     listRequests.mockResolvedValue([]);
     getSettings.mockResolvedValue({
       "requests.enabled": true,
@@ -2975,9 +2975,7 @@ describe("RequestsPage with Watchlist titles", () => {
     });
     renderPage();
 
-    expect(
-      await screen.findByText(/Auto-send is on for titles your rows find\. Watchlist titles wait for you\./),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Sent without asking you: the strongest titles Shortlist finds\./)).toBeTruthy();
   });
 
   it("says why a title over the weekly limit is waiting", async () => {

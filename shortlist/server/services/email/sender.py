@@ -1018,7 +1018,6 @@ def _send_to(
     requests_cfg, tmdb = (
         state.run_service.build_requests_context() if cfg.ask_count else (None, state.run_service.build_tmdb_only())
     )
-    # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
     allow = AppCheck(requests_cfg, tmdb) if requests_cfg else None
     plextv = PlexTvClient(token, "")
     curator = None if dry_run or not cfg.ask_count else _curator(state)

@@ -21,9 +21,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { settingBool, settingString } from "@/lib/format";
+import { settingBool } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/requests/request-batches";
 import { type ArrView, requestReadiness } from "@/lib/requests/requests";
+import { asWatchlistMode } from "@/lib/requests/watchlist-modes";
+import { sentWithoutAsking } from "@/lib/requests/without-asking";
 import type { BatchedSend, BatchSendProgress } from "@/lib/hooks/use-batched-send";
 import type {
   useClearRequests,
@@ -37,7 +39,7 @@ import {
   useReleaseAcquisitionClaim,
   useSettings,
 } from "@/lib/queries";
-import type { RequestCandidate, Settings } from "@/lib/types";
+import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 
@@ -51,21 +53,6 @@ type AgainMutation = ReturnType<typeof useRequestAgain>;
 /** What a failed action here says when the server sent no reason of its own. */
 const ACTION_FAILED = "That didn't go through. Check the server log and try again.";
 
-function autoSendWords(settings: Settings): string {
-  // Auto-send covers what rows find; a Watchlist title follows its own setting.
-  const watchlists = settingString(settings, "requests.watchlist_mode", "off");
-  if (settingBool(settings, "requests.auto_send")) {
-    return watchlists === "wait"
-      ? "Auto-send is on for titles your rows find. Watchlist titles wait for you"
-      : "Auto-send is on";
-  }
-  if (watchlists === "send_all") return "What people add to their Watchlist is sent. You approve the rest";
-  if (watchlists === "send_suggested") {
-    return "Suggested titles people add to their Watchlist are sent. You approve the rest";
-  }
-  return "Auto-send is off, so you approve each one";
-}
-
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
   const settings = useSettings().data;
@@ -73,7 +60,10 @@ export function SendingSummary() {
   return (
     <p className="mb-5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
-        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. ${autoSendWords(settings)}.`
+        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. ${sentWithoutAsking(
+            settingBool(settings, "requests.auto_send"),
+            asWatchlistMode(settings["requests.watchlist_mode"]),
+          )}`
         : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>
         Settings &rarr;

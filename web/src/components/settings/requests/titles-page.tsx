@@ -138,7 +138,7 @@ function EveryTitle({ requests }: { requests: RequestsFormState }) {
         <div className="space-y-1">
           <h3 className="font-medium">Limits for every title</h3>
           <p className="text-sm text-muted-foreground">
-            Shortlist never shows people a title outside these, or sends one without asking you.
+            Shortlist doesn’t offer people a title outside these, or send one without asking you.
           </p>
         </div>
         <RequestLanguage requests={requests} />
