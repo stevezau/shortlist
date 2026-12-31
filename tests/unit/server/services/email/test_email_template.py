@@ -295,8 +295,10 @@ def test_the_starter_opens_a_title_to_watch_on_the_server_from_a_computer_and_in
 
     def buttons(page: str) -> list[tuple[str, str, bool]]:
         """Each button's class, where it goes, and whether it shows without the page's <style>."""
-        found = re.findall(r'<a (?:class="(\w+)" )?href="([^"]*)" style="display:([\w-]+)', page)
-        return [(name, url, shown != "none") for name, url, shown in found]
+        found = re.findall(
+            r'<a (?:class="(\w+)" )?href="([^"]*)" style="display:(inline-block|none;mso-hide:all);', page
+        )
+        return [(name, url, shown == "inline-block") for name, url, shown in found]
 
     own = render(starter(design), values(design=design))
 

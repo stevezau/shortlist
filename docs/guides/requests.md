@@ -711,8 +711,9 @@ A value goes in double braces, and `{% for %}` repeats a part for each title:
   `{% for t in ready[1:] %}` the rest.
 - `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
 - `{{ banner }}` is your image's address, for an `<img>`.
-- `{{ t.link }}` opens a title to watch on your server. On a phone that page asks for a sign-in, so give phones
-  `{{ t.phone_link }}`, which opens the Plex app. The template you get from **Start from Standard** has both.
+- For a title to watch, `{{ t.link }}` opens it on your server. On a phone that page asks for a sign-in, so give phones
+  `{{ t.phone_link }}`, which opens the Plex app. **Start from Standard** shows how. For a title to request, both are
+  the same address.
 - Put quotes around every value inside a tag, as above.
 - Write styles in each tag's own `style`. Mail apps drop scripts, and many drop web fonts.
 - Without `{{ stop_link }}`, the [stop link](#let-people-stop-the-emails-themselves) is added at the end.
