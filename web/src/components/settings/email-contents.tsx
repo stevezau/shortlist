@@ -21,7 +21,7 @@ export function EmailContents({ form, set }: { form: Form; set: SetField }) {
             onChange={(value) => set("readyCount", value)}
           />
           <p className="text-sm text-muted-foreground">
-            From the top of each person’s own rows, leaving out what they’ve watched or blocked.
+            From each person’s own rows, favouring the libraries they’ve watched lately, and leaving out what they’ve watched or blocked.
           </p>
         </div>
         <div className="space-y-2">

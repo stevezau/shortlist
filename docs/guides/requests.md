@@ -561,8 +561,10 @@ In the [`:dev` image](../getting-started.md#release-channels) until the next rel
 Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
 one out:
 
-- **Titles ready to watch** come from the top of that person's own rows. **Watch on Plex** opens the title on your
-  server, or the Plex app on a phone.
+- **Titles ready to watch** come from that person's own rows, and a library they have watched more of lately gets
+  more of them. Shortlist counts their last 20 watched titles, and a show counts once. With fewer than 5, it reads the
+  rows in their order on the **Rows** page. **Watch on Plex** opens the title on your server, or the Plex app on a
+  phone.
 - **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
   their Watchlist, or opens it in Overseerr.
 
