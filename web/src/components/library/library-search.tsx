@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
-import { ForPerson, LookFurther, MAY_COST } from "@/components/library/ai-picks";
+import { ForPerson, LookFurther } from "@/components/library/ai-picks";
 import { AiQuestion } from "@/components/library/ai-question";
 import { Examples, ExamplesForPerson } from "@/components/library/library-examples";
 import { FilterBar, SortBy } from "@/components/library/library-filters";
@@ -25,7 +25,7 @@ import { describeSearch, readQuery } from "@/lib/library-query";
 import { LIBRARY_BOX_ID, parseLike, withYear } from "@/lib/library-titles";
 import { personName } from "@/lib/people/user-names";
 import { queryKeys, useLibraryFilters, useOnPlan, useUsers } from "@/lib/queries";
-import { AGENT_PROMPT_MAX, lookUps, useAgentStatus } from "@/lib/rows/agent";
+import { AGENT_PROMPT_MAX, lookUps, MAY_COST, useAgentStatus } from "@/lib/rows/agent";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 

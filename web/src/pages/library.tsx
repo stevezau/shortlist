@@ -27,7 +27,7 @@ function fromLetAiPick(params: URLSearchParams): string {
   const request = params.get("ask");
   if (request) {
     // It says the filters already.
-    for (const key of ["say", ...FILTER_KEYS]) out.delete(key);
+    for (const key of ["say", ...FILTER_KEYS]) if (key !== "sort") out.delete(key);
     out.set("q", request);
   }
   return out.toString();

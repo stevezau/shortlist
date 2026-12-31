@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { AgentRun, AgentStatus, User } from "@/lib/types";
 import { LibraryPage } from "@/pages/library";
 
@@ -76,8 +77,15 @@ function run(patch: Partial<AgentRun> = {}): AgentRun {
   } as AgentRun;
 }
 
+let client: QueryClient;
+/** The settings are in, and the page shows what follows from them. */
+const settingsRead = async () => {
+  await waitFor(() => expect(client.getQueryData(queryKeys.settings)).toBeDefined());
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+};
+
 function renderAt(at: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(
     [
       { path: "/library", element: <LibraryPage /> },
@@ -287,7 +295,8 @@ describe("Library search for one person", () => {
     api.getSettings.mockResolvedValue(settings);
     renderAt("/library?for=3");
     await screen.findByText(/Your AI goes by what sarah has watched/);
-    await waitFor(() => expect(screen.queryByText(/may cost money/) !== null).toBe(said));
+    await settingsRead();
+    expect(screen.queryByText(/may cost money/) !== null).toBe(said);
   });
 });
 
@@ -522,7 +531,7 @@ describe("Old Let AI pick addresses", () => {
     ["/library?tab=ai&ask=Clever+thrillers&for=3&run=5", "?for=3&run=5&q=Clever+thrillers"],
     ["/library?tab=ai&q=heists&media=movie", "?q=heists&media=movie"],
     // The request says the filters already.
-    ["/library?tab=ai&q=heists&genre=Crime&ask=heists,+Crime&media=movie", "?q=heists%2C+Crime&media=movie"],
+    ["/library?tab=ai&q=heists&genre=Crime&sort=newest&ask=heists,+Crime&media=movie", "?q=heists%2C+Crime&sort=newest&media=movie"],
     ["/library?tab=ai", ""],
   ])("%s opens as the same search", async (old, now) => {
     const router = renderAt(old);

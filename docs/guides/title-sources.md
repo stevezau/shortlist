@@ -198,8 +198,8 @@ An answer is kept for up to 30 days. Nothing is written to Plex. Each request co
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
-on the same words, for nobody in particular, and an AI row made from it is for everyone. The first results stay below
+**Look further** is under the results of a search for **Anyone**, unless you typed a title's name or only set filters.
+Click it and your AI does the same longer search on the same words, for nobody in particular. An AI row made from it is for everyone. The first results stay below
 while it works, and **Back to the first results** returns to them afterwards.
 
 <figure class="shot">

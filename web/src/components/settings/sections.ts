@@ -91,8 +91,8 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "api-access": { tab: "system" },
   "api-access-heading": { tab: "system", anchor: "api-access" },
   "assistant-access": { tab: "connections" },
-  "library-ai-search": { tab: "connections" },
   "assistant-access-heading": { tab: "connections", anchor: "assistant-access" },
+  "library-ai-search": { tab: "connections" },
   danger: { tab: "system" },
   "danger-heading": { tab: "system", anchor: "danger" },
 };

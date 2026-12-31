@@ -149,8 +149,8 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, a Library search for one person, AI rows with a new list on a
-schedule and ideas for rows send anything about when something was watched.
+only as the part before the @. Only Ask Shortlist, **Look further**, a Library search for one person, AI rows with a
+new list on a schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

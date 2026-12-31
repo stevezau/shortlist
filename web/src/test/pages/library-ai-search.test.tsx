@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { LibraryFound, LibraryMatch, LibraryRead } from "@/lib/types";
 import { LibraryPage } from "@/pages/library";
 
@@ -70,7 +71,7 @@ function renderAt(at: string) {
   );
   /** Whether the AI may read searches is known, and the page shows what follows from it. */
   const settingsRead = async () => {
-    await waitFor(() => expect(client.getQueryData(["settings"])).toBeDefined());
+    await waitFor(() => expect(client.getQueryData(queryKeys.settings)).toBeDefined());
     await act(() => new Promise((done) => setTimeout(done, 0)));
   };
   return { settingsRead };

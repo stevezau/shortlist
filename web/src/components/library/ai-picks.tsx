@@ -4,10 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { personName } from "@/lib/people/user-names";
+import { MAY_COST } from "@/lib/rows/agent";
 import type { User } from "@/lib/types";
-
-/** Said wherever a press starts the longer AI search with an AI that is paid for by use. */
-export const MAY_COST = "It uses your AI provider, which may cost money.";
 
 /** Who a search is for. For a person, the AI picks from what they watched. */
 export function ForPerson({

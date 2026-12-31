@@ -247,11 +247,12 @@ export function agentTryBody(input: CollectionInput, collectionId: number | null
   };
 }
 
+/** Said wherever a press starts a run with an AI that is paid for by use. */
+export const MAY_COST = "It uses your AI provider, which may cost money.";
+
 /** What a try writes and what it costs. */
 export function tryNote(onPlan: boolean): string {
-  return onPlan
-    ? "Nothing is written to Plex. It uses your AI plan."
-    : "Nothing is written to Plex. It uses your AI provider, which may cost money.";
+  return `Nothing is written to Plex. ${onPlan ? "It uses your AI plan." : MAY_COST}`;
 }
 
 /** One list, asked about again while it is being made. */

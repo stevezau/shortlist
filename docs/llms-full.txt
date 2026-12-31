@@ -1592,8 +1592,8 @@ An answer is kept for up to 30 days. Nothing is written to Plex. Each request co
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
-on the same words, for nobody in particular, and an AI row made from it is for everyone. The first results stay below
+**Look further** is under the results of a search for **Anyone**, unless you typed a title's name or only set filters.
+Click it and your AI does the same longer search on the same words, for nobody in particular. An AI row made from it is for everyone. The first results stay below
 while it works, and **Back to the first results** returns to them afterwards.
 
 The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
@@ -5913,8 +5913,8 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, a Library search for one person, AI rows with a new list on a
-schedule and ideas for rows send anything about when something was watched.
+only as the part before the @. Only Ask Shortlist, **Look further**, a Library search for one person, AI rows with a
+new list on a schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 
