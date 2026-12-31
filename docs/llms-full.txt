@@ -1531,15 +1531,14 @@ last checked them. **Check now** reads your libraries again.
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
   Your words stay in the box.
 - **More like this** lists the titles closest to one you found.
-- **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
-  filters go in as words too, such as "released 2001 or later".
+- **Look further with AI** has a connected AI [search for longer](#look-further) and say why it chose each title.
 - **For** picks titles for [one person](#pick-for-someone), with a connected AI.
 
 Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
 also sort the results.
 With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
-"horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
-2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
+"space movies 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" and "recent"
+mean the last 2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
 slightly wrong, such as "horor films", still counts. Each filter shows as a tag. Your next search clears the
 ones you typed and keeps the ones you picked from a menu.
 
@@ -1579,7 +1578,7 @@ enough to go on. It takes a minute or two, and each look-up shows as it happens:
 **For** and the filters stay as they are until it is done.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
-click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
+click a count such as **31 titles** to see up to 40 of them. **Make this a weekly row** opens a new
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) for that person with your request, which asks again every 7 days.
 
 This longer search follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards
@@ -1592,12 +1591,12 @@ An answer is kept for up to 30 days. Nothing is written to Plex. Each request co
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-**Look further** is under the results of a search for **Anyone**, unless you typed a title's name or only set filters.
-Click it and your AI does the same longer search on the same words, for nobody in particular. An AI row made from it is for everyone. The first results stay below
+**Look further with AI** is above the results of a search for **Anyone**, unless you typed a title's name or only set filters.
+Click it and your AI does the same longer search on the same words, for nobody in particular. A row made from it is for everyone. The first results stay below
 while it works, and **Back to the first results** returns to them afterwards.
 
-The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
-What Look further found on the Library page.
+The Library page after Look further with AI. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
+What Look further with AI found on the Library page.
 
 ## Blocking a watch
 
@@ -1730,7 +1729,7 @@ AI is used in these places, each optional:
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai) has the AI read what you type, once you let it.
 - On the Library page, the AI picks titles you own [for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone), or for anyone with
-  [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further).
+  [**Look further with AI**](https://shortlistapp.dev/guides/title-sources/#look-further).
 
 With no AI connected, these are off, except AI web search through Exa.
 
@@ -5916,7 +5915,7 @@ it for goes to that plan's company.
   a title they watched.
 - [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further) on the Library page: your search, titles from your libraries,
+- [**Look further with AI**](https://shortlistapp.dev/guides/title-sources/#look-further) on the Library page: your search, titles from your libraries,
   titles two or more people watched in the last 30 days, and how many people have watched a title, when two or more have.
 - [A Library search for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone): your search, titles from your libraries,
   titles two or more people watched in the last 30 days, and what that person watched, the genres they watch most and
@@ -5941,7 +5940,7 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, **Look further**, a Library search for one person, AI rows with a
+only as the part before the @. Only Ask Shortlist, **Look further with AI**, a Library search for one person, AI rows with a
 new list on a schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
