@@ -1,6 +1,6 @@
 import { StatusCell, StatusRow } from "@/components/status-strip";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { formatDuration, people } from "@/lib/format";
+import { formatDuration, formatTimer, people } from "@/lib/format";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { useRuns } from "@/lib/queries";
 import { currentPhase, lastRunLikeThis, peopleProgress } from "@/lib/runs/run-format";
@@ -53,7 +53,7 @@ function LiveStrip({ run, entries }: { run: RunDetail; entries: RunLogEntry[] })
           <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
           {elapsed !== null && (
             <p className="text-sm text-muted-foreground tabular-nums">
-              <span className="font-medium text-foreground">{formatDuration(elapsed)}</span> so far.
+              <span className="font-medium text-foreground">{formatTimer(elapsed) || "0s"}</span> so far.
               {lastTook !== null && ` The last successful run of the same people and rows took ${formatDuration(lastTook)}.`}
             </p>
           )}
