@@ -312,7 +312,8 @@ def test_a_title_someone_added_to_their_watchlist_leaves_their_row_and_nobody_el
     assert before - _picks(app) == {(person, FILM)}
 
 
-def test_each_person_gets_only_their_own_trailer_row_and_the_offer_is_recorded_after_delivery(app):
+@pytest.mark.parametrize("order", [{}, {"sorted_by": "plex", "pick_order": "shuffle"}], ids=["shortlist", "plex"])
+def test_each_person_gets_only_their_own_trailer_row_and_the_offer_is_recorded_after_delivery(app, order):
     plextv = clients(app.server, app.pms_url)[1]
     people = roster(plextv)
     with app.state.sessions() as session:
@@ -329,7 +330,7 @@ def test_each_person_gets_only_their_own_trailer_row_and_the_offer_is_recorded_a
     with app.state.sessions() as session:
         [row] = trailer_rows(session)
         ctx.trailer_ledger = trailer_ledger.load(session)
-    ctx.config.rows = [RowSpec(slug=row.slug, name_template="Trailers", size=15, trailer_row=True)]
+    ctx.config.rows = [RowSpec(slug=row.slug, name_template="Trailers", size=15, trailer_row=True, **order)]
     ctx.config.rows_defined = True
     ctx.config.min_history = 0
     users = roster(ctx.plextv)
@@ -340,6 +341,7 @@ def test_each_person_gets_only_their_own_trailer_row_and_the_offer_is_recorded_a
 
     assert report.ok, [u.error for u in report.users]
     rows = list(app.server.collections.values())
+    assert {c.smart_ids is not None for c in rows} == {bool(order)}
     assert len([c for c in rows if c.section_id == TV]) == 1
     assert len([c for c in rows if c.section_id == FILMS]) == len(users)
     theirs = next(c for c in rows if c.section_id == TV)

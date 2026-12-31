@@ -93,6 +93,7 @@ import {
   normalizeKindResult,
   renameAt,
   renameAtNote,
+  hasOwnOrder,
   namesASeed,
   needsPlexOrder,
   PICK_ORDER_OPTIONS,
@@ -436,6 +437,7 @@ export function RowEditor({
   // Plex is asked to sort a row whose order only Shortlist can apply: saving waits for one of the three.
   const plexOrderMissing = shown.has("pick_order") && needsPlexOrder(input);
   const trailerRow = draft.trailer_row;
+  const ownOrder = hasOwnOrder(draft);
   const hidden = aiRow || agentRow || trailerRow ? [] : hiddenButRead(draft, kindCtx);
   // Whether the engine forces this row to a nightly cadence — which it does for a row that FOLLOWS
   // a watch, by name or by cycling.
@@ -813,9 +815,9 @@ export function RowEditor({
           <p className="text-sm text-muted-foreground">
             {input.sorted_by === "plex"
               ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
-              : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
+              : `${ownOrder ? "Shortlist’s own order." : "Any order below."} Plex opens these rows more slowly, most of all in large libraries.`}
           </p>
-          {input.sorted_by === "plex" && !input.rewatch && (
+          {input.sorted_by === "plex" && !input.rewatch && !trailerRow && (
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="row-hide-watched">Hide titles each person has watched</Label>
               <Switch
@@ -834,7 +836,7 @@ export function RowEditor({
             // No order is selected while Plex sorts a row set to one it cannot apply.
             value={plexOrderMissing ? null : input.pick_order}
             onChange={(pick_order) => set({ pick_order })}
-            options={PICK_ORDER_OPTIONS.map((option) => ({
+            options={PICK_ORDER_OPTIONS.filter((option) => !ownOrder || plexCanSort(option.value)).map((option) => ({
               ...option,
               label: pickOrderLabel({ theme_mode: input.theme_mode, pick_order: option.value }),
               disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
@@ -854,7 +856,7 @@ export function RowEditor({
               )}
             </p>
           )}
-          {input.sorted_by === "plex" && (
+          {input.sorted_by === "plex" && !ownOrder && (
             <p className="text-sm text-muted-foreground">
               The faded orders need Shortlist to sort the row.
             </p>

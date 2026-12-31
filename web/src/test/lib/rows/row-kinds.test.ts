@@ -345,10 +345,11 @@ function expected(
 ): RowSettingKey[] {
   return [
     ...ALWAYS.filter((key) => !(opts.isDefault && key === "size"))
-      // Newest arrival first, always: a requests or watchlist row offers no order.
+      // A requests row is newest arrival first, always. A watchlist row has an order only once Plex sorts it.
       .filter(
         (key) =>
-          !((fixture === "requests" || fixture === "watchlist") && (key === "pick_order" || key === "sorted_by")),
+          !((fixture === "requests" || fixture === "watchlist") && key === "pick_order") &&
+          !(fixture === "requests" && key === "sorted_by"),
       ),
     ...EXTRA[fixture].filter((key) => !(media === "movie" && key === "unstarted_only")),
     ...(opts.seasonal ? (["seasons"] as const) : []),
@@ -396,6 +397,17 @@ describe("visibleSettings", () => {
     expect(shown.has("pick_order")).toBe(false);
     expect(shown.has("sorted_by")).toBe(false);
     expect(shown.has("rated_by")).toBe(false);
+  });
+
+  it.each([
+    ["watchlist", FIXTURES.watchlist],
+    ["Titles to ask for", row({ trailer_row: true })],
+  ])("offers a %s row an order only once Plex sorts it", (_name, input) => {
+    const own = visibleSettings(input, CTX);
+    const plex = visibleSettings({ ...input, sorted_by: "plex" }, CTX);
+
+    expect([own.has("sorted_by"), own.has("pick_order")]).toEqual([true, false]);
+    expect([plex.has("sorted_by"), plex.has("pick_order")]).toEqual([true, true]);
   });
 
   it("offers no Rated by when Plex sorts, because Plex uses its own rating", () => {

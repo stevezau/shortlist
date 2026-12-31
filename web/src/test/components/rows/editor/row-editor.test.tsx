@@ -1479,6 +1479,25 @@ describe("RowEditor — who sorts the row", () => {
     }
   });
 
+  it.each([["watchlist_row"], ["trailer_row"]] as const)(
+    "offers only the orders Plex has on a %s row, once Plex sorts it",
+    async (kind) => {
+      renderEditor(row({ [kind]: true }));
+      expect(screen.getByText(/^Shortlist’s own order\./)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Shuffled" })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+      for (const name of ["Highest rated", "Newest released", "Shuffled"]) {
+        expect(screen.getByRole("button", { name })).toBeEnabled();
+      }
+      expect(screen.queryByRole("button", { name: "Best match" })).not.toBeInTheDocument();
+      expect(screen.queryByText(FADED)).not.toBeInTheDocument();
+      const hides = screen.queryByRole("switch", { name: "Hide titles each person has watched" });
+      expect(hides !== null).toBe(kind === "watchlist_row");
+    },
+  );
+
   it("leaves every order available when Shortlist sorts", () => {
     renderEditor(row());
     for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {

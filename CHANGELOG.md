@@ -94,6 +94,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- **Who sorts this row** can now be Plex on **From your watchlist** and **Titles to ask for** rows, so they open faster in large libraries. Shortlist stays the default.
 - Every card under Settings → **Connections** says what the service is for, connected or not.
 - On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.
 - **Have an issue?** opens on the common problems and switches its checks on when you use one. With an AI connected, you can describe the problem there and **Ask Shortlist** looks for the cause.

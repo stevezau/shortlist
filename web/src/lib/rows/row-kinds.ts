@@ -743,9 +743,14 @@ export function agentRowSettings(scope: CollectionInput["agent_scope"]): Readonl
 }
 
 /** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */
-export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
-  const unused = new Set<RowSettingKey>(["kind", "libraries", "sorted_by", "pick_order"]);
+export function trailerRowSettings(sortedBy: CollectionInput["sorted_by"]): ReadonlySet<RowSettingKey> {
+  const unused = new Set<RowSettingKey>(["kind", "libraries", ...(sortedBy === "plex" ? [] : (["pick_order"] as const))]);
   return new Set(ALWAYS_VISIBLE.filter((key) => !unused.has(key)));
+}
+
+/** A row Shortlist keeps in one order of its own, so an order can be chosen only once Plex sorts it. */
+export function hasOwnOrder(input: Pick<CollectionInput, "watchlist_row" | "trailer_row">): boolean {
+  return input.watchlist_row || input.trailer_row;
 }
 
 /** Whether the row is built from the newest thing each person finished ("Because you just finished"). */
@@ -777,7 +782,7 @@ export function visibleSettings(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
-  if (input.trailer_row) return trailerRowSettings();
+  if (input.trailer_row) return trailerRowSettings(input.sorted_by);
   if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
   if (isFinishedRow(input)) return finishedRowSettings();
   if (isAiRow(input)) return aiRowSettings();
@@ -788,10 +793,11 @@ export function visibleSettings(
   if (ctx.isDefault) shown.delete("size");
   if (kind === "seasonal") shown.add("seasons");
   // A requests row is newest arrival first, always: the engine never reads its pick order.
-  if (fill === "requests" || fill === "watchlist") {
+  if (fill === "requests") {
     shown.delete("pick_order");
     shown.delete("sorted_by");
   }
+  if (hasOwnOrder(input) && input.sorted_by !== "plex") shown.delete("pick_order");
   // Plex sorts by its own rating, so there is no score of ours to choose.
   if (input.pick_order === "rating" && shown.has("pick_order") && input.sorted_by !== "plex") shown.add("rated_by");
   // The engine rotates the fill-up's seed list like any other (`history.py`), so Watch it again
