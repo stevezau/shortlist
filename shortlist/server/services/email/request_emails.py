@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from loguru import logger
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
@@ -42,6 +43,8 @@ from shortlist.server.services.email.sender import (
     server_name,
 )
 from shortlist.server.services.requests import arrivals
+from shortlist.server.services.requests.title_state import Key, handled_titles
+from shortlist.server.services.requests.watchlists import titles_apps_have
 from shortlist.server.services.runs.context_builder import local_now
 from shortlist.server.settings_store import SettingsStore
 
@@ -62,6 +65,16 @@ _SAMPLES = {
         scores=Scores(7.4, 8.4),
     ),
 }
+
+
+def requests_told(session: Session) -> tuple[set[Key], set[Key]]:
+    """The titles an "asked" email can be about: those sent to the apps, and those waiting for the owner."""
+    status: dict[str, set[Key]] = {}
+    for row in session.query(RequestCandidate).filter_by(excluded=False):
+        status.setdefault(row.status, set()).add((row.media_type, row.tmdb_id))
+    waiting = status.get("pending", set())
+    taken = handled_titles(session) | titles_apps_have(session)
+    return taken - waiting - status.get("rejected", set()), waiting
 
 
 def _own(cfg: EmailConfig, kind: str) -> RequestEmail:
@@ -94,7 +107,7 @@ def letter_for(cfg: EmailConfig, kind: str, name: str, server: str, shown: list[
     words = _standard_words(cfg, kind, name, server, shown, total=total)
     words = in_their_words(words, own, name, shown, total=total, today=local_now().date())
     asked, ready = (shown, []) if kind == ASKED else ([], shown)
-    return Letter(name, words, asked, ready, own.own_template)
+    return Letter(kind, name, words, asked, ready, own.own_template)
 
 
 def _their_title(state: State, user_id: int, kind: str, facts: TmdbFacts, scores: ListedScores) -> MailTitle | None:
@@ -106,8 +119,13 @@ def _their_title(state: State, user_id: int, kind: str, facts: TmdbFacts, scores
             rows = came.order_by(WatchlistTitle.arrived_at.desc()).limit(5).all()
             machine_id = linked_machine_id(session)
         else:
-            waiting = listed.filter(WatchlistTitle.gone_at.is_(None), WatchlistTitle.arrival == arrivals.AWAITED)
-            rows = waiting.order_by(WatchlistTitle.first_seen_at.desc()).limit(1).all()
+            awaited = listed.filter(WatchlistTitle.gone_at.is_(None), WatchlistTitle.arrival == arrivals.AWAITED)
+            asked_for, waiting = requests_told(session)
+            rows = [
+                row
+                for row in awaited.order_by(WatchlistTitle.first_seen_at.desc())
+                if (row.media, row.tmdb_id) in asked_for | waiting
+            ][:1]
             requests = session.query(RequestCandidate).filter(RequestCandidate.tmdb_id.in_([r.tmdb_id for r in rows]))
             request = next((r for r in requests if r.media_type == rows[0].media), None)
     if kind == ARRIVED:
@@ -122,7 +140,7 @@ def _their_title(state: State, user_id: int, kind: str, facts: TmdbFacts, scores
         row.title,
         row.year,
         row.media,
-        WAITING if request and request.status == "pending" else SENT,
+        WAITING if (row.media, row.tmdb_id) in waiting else SENT,
         facts.poster_path(row.tmdb_id, media) or (request.poster_path if request else ""),
         imdb_id=facts.imdb_id(row.tmdb_id, media) or (request.imdb_id if request else ""),
         scores=scores.of(row.tmdb_id, media),

@@ -20,7 +20,7 @@ from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import MediaType
-from shortlist.server.db.models import RequestCandidate, User, WatchlistTitle
+from shortlist.server.db.models import User, WatchlistTitle
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
@@ -45,8 +45,7 @@ from shortlist.server.services.email.sender import (
 )
 from shortlist.server.services.people.library_access import library_keys, visible_items
 from shortlist.server.services.requests import arrivals
-from shortlist.server.services.requests.title_state import Key, handled_titles
-from shortlist.server.services.requests.watchlists import titles_apps_have
+from shortlist.server.services.requests.title_state import Key
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
 
@@ -203,7 +202,7 @@ def _send_to(state: State, cfg: EmailConfig, reachable: list[tuple[Person, list[
                 logger.warning("email: person {}'s news could not be prepared ({})", person.id, describe_error(e))
                 continue
             for news, message, problem in letters:
-                if not _still_wanted(state, person, news.kind):
+                if not _still_wanted(state, person, news.letter.email):
                     continue
                 mail = post.connected()
                 _record(state, news.titles)
@@ -215,7 +214,8 @@ def _send_to(state: State, cfg: EmailConfig, reachable: list[tuple[Person, list[
                     _record(state, news.titles, undo=True)
                     raise
                 else:
-                    setattr(counts, news.kind, getattr(counts, news.kind) + 1)
+                    kind = news.letter.email
+                    setattr(counts, kind, getattr(counts, kind) + 1)
                     if problem:
                         counts.standard_instead += 1
                         counts.template_problem = str(problem)
@@ -231,7 +231,6 @@ def _send_to(state: State, cfg: EmailConfig, reachable: list[tuple[Person, list[
 class _News:
     """One email, and the titles it tells them about."""
 
-    kind: str
     titles: list[_Title]
     letter: Letter
 
@@ -250,12 +249,7 @@ class _Post:
         self._mail: transport.Connection | None = None
         with state.sessions() as session:
             self._machine_id = linked_machine_id(session)
-            status: dict[str, set[Key]] = {}
-            for row in session.query(RequestCandidate).filter_by(excluded=False):
-                status.setdefault(row.status, set()).add((row.media_type, row.tmdb_id))
-            self._waiting = status.get("pending", set())
-            taken = handled_titles(session) | titles_apps_have(session)
-            self._sent = taken - self._waiting - status.get("rejected", set())
+            self._sent, self._waiting = request_emails.requests_told(session)
 
     def letters(self, person: Person, titles: list[_Title]) -> list[_News]:
         """What to send this person. A title nothing is known about yet is left for the next pass."""
@@ -272,7 +266,7 @@ class _Post:
 
     def _news(self, kind: str, person: Person, titles: list[_Title], shown: list[MailTitle]) -> _News:
         letter = request_emails.letter_for(self._cfg, kind, person.name, self._server, shown, total=len(titles))
-        return _News(kind, titles, letter)
+        return _News(titles, letter)
 
     def _asked(self, title: _Title) -> MailTitle:
         media, tmdb_id = title.key
@@ -335,7 +329,7 @@ class _Post:
         logger.warning(
             "email: person {} gets the standard “{}” email, as its template could not be filled in: {}",
             person.id,
-            news.kind,
+            news.letter.email,
             problems[0],
         )
         return message, problems[0]

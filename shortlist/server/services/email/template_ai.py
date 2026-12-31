@@ -184,7 +184,7 @@ def _ask(curator: Curator, email: str, user: str, template: str) -> _Answer:
     return _read(raw or "")
 
 
-def _problem_with(answer: _Answer, current: str) -> str:
+def _problem_with(answer: _Answer, current: str, email: str) -> str:
     """What is wrong with the answer's template, or "".
 
     Raises:
@@ -195,7 +195,7 @@ def _problem_with(answer: _Answer, current: str) -> str:
     if answer.template.replace("\r\n", "\n").strip() == current.replace("\r\n", "\n").strip():
         raise TemplateAIError(_UNCHANGED)
     try:
-        email_template.check(answer.template)
+        email_template.check(answer.template, email)
     except email_template.TemplateProblem as problem:
         return str(problem)
     return ""
@@ -220,14 +220,14 @@ def change(curator: Curator, template: str, wanted: str, *, email: str = "picks"
         raise TemplateAIError(_NO_AI)
     request = f"<request>\n{wanted.strip()}\n</request>\n\n<current_template>\n{template}\n</current_template>"
     answer = _ask(curator, email, request, template)
-    problem = _problem_with(answer, template)
+    problem = _problem_with(answer, template, email)
     if problem:
         logger.info("email template: asking the AI again, its answer did not work: {}", problem)
         again = f"{request}\n\nYour last answer did not work. {problem}\nAnswer again with the whole template."
         if answer.template:
             again += f"\n\n<your_last_template>\n{answer.template}</your_last_template>"
         answer = _ask(curator, email, again, max(template, answer.template, key=len))
-        problem = _problem_with(answer, template)
+        problem = _problem_with(answer, template, email)
     if problem:
         logger.warning("email template: the AI's template did not work twice: {}", problem)
         if answer.problem:

@@ -951,6 +951,8 @@ def _words(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], re
 class Letter:
     """What one person's email holds, before it is drawn."""
 
+    #: Which email it is: "picks", "asked" or "arrived".
+    email: str
     #: The person.
     name: str
     words: Words
@@ -993,18 +995,18 @@ def _own_html(
         poster_src=poster_src,
         imdb_href=imdb_href,
     )
-    return template.render(source, values, on_stop_line_added=on_stop_line_added)
+    return template.render(source, values, email=letter.email, on_stop_line_added=on_stop_line_added)
 
 
-def _check_saveable(source: str) -> None:
-    """What a save of ``source`` as the owner's template would refuse.
+def _check_saveable(source: str, email: str) -> None:
+    """What a save of ``source`` as the owner's template for this email would refuse.
 
     Raises:
         template.TemplateProblem: There is no template, or it is not allowed.
     """
     if not source.strip():
         raise template.TemplateProblem(template.WRITE_FIRST)
-    template.check(source)
+    template.check(source, email)
 
 
 def message_for(
@@ -1064,7 +1066,7 @@ def message_for(
 
 def _letter(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], ready: list[MailTitle]) -> Letter:
     """The picks email for one person."""
-    return Letter(name, _words(cfg, server, name, titles, ready), titles, ready, cfg.own_template)
+    return Letter("picks", name, _words(cfg, server, name, titles, ready), titles, ready, cfg.own_template)
 
 
 def _ready_next(
@@ -1330,7 +1332,7 @@ def send_to_owner(
     if letter.template is not None:
         try:
             # So a test never passes a template that cannot be kept.
-            _check_saveable(letter.template)
+            _check_saveable(letter.template, letter.email)
         except template.TemplateProblem as problem:
             return False, str(problem)
     problems: list[template.TemplateProblem] = []
@@ -1511,7 +1513,7 @@ def page_for(state: State, cfg: EmailConfig, server: str, letter: Letter) -> Pag
         return Page(html=standard_page())
     try:
         # What a save would refuse shows here too, before the owner presses it.
-        _check_saveable(letter.template)
+        _check_saveable(letter.template, letter.email)
     except template.TemplateProblem as problem:
         return Page(html="", template_problem=problem, refused=True)
     added: list[bool] = []

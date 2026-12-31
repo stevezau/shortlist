@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 from shortlist.server.db.models import RequestCandidate, User, WatchlistTitle
 from shortlist.server.services.email import image, news, request_emails, sender
 from shortlist.server.services.email.message import Design
-from shortlist.server.services.email.template import always_empty, check, values_in
+from shortlist.server.services.email.template import TemplateProblem, always_empty, check, render, values_in
 from shortlist.server.services.email.template_starter import starter
 from shortlist.server.services.requests import arrivals
 from tests.unit.server.services.email.design_support import picture
@@ -184,7 +184,7 @@ def test_the_starter_can_be_saved_and_holds_what_the_standard_email_does(mailing
     image.save(mailing.state.config_dir, picture((600, 200)))
     source = starter(Design(image_position=position), email=kind, descriptions=True)
 
-    check(source)
+    check(source, kind)
 
     assert not [name for name in always_empty(kind) if f"{{{{ {name} }}}}" in source]
     standard = shown(mailing, kind, image_position=position)
@@ -192,6 +192,32 @@ def test_the_starter_can_be_saved_and_holds_what_the_standard_email_does(mailing
     for words in ("A sample film", "IMDb", "7.4", "84%", "/api/email/image?v=", own.words.heading):
         assert words in own.html and words in standard.html, words
     assert own.html.count("Watch on Plex</a>") == (2 if kind == "arrived" else 0)
+
+
+@pytest.mark.parametrize(
+    ("kind", "source", "wrong"),
+    [
+        ("asked", "{% for t in ask %}{% if not t.button %}{{ t.title + 1 }}{% endif %}{% endfor %}", "Line 1"),
+        (
+            "asked",
+            '{% for t in ask %}{% if not t.link %}<a title={{ t.title }} href="#">x</a>{% endif %}{% endfor %}',
+            "quotes",
+        ),
+        ("arrived", "{% for t in ready %}{% if not t.why %}{{ t.title + 1 }}{% endif %}{% endfor %}", "Line 1"),
+    ],
+)
+def test_a_part_only_that_email_reaches_is_checked_too(kind, source, wrong):
+    check(source)
+    with pytest.raises(TemplateProblem, match=wrong):
+        check(source, kind)
+
+
+def test_a_picks_email_keeps_a_link_that_goes_nowhere():
+    values = {"stop_link": "", "stop_text": "bye"}
+
+    pages = {email: render('<a href=""> </a>bye', values, email=email) for email in ("picks", "asked", "arrived")}
+
+    assert pages == {"picks": '<a href=""> </a>bye', "asked": "bye", "arrived": "bye"}
 
 
 def test_the_editor_is_offered_only_what_each_email_has():
@@ -217,6 +243,16 @@ def test_a_preview_shows_a_title_they_asked_for_and_one_that_arrived_for_them(ma
     assert "It may need approval first." in asked.html and "/asked.jpg" in asked.html
     assert "Held 8" in arrived.html and "/api/picks/1008/poster" in arrived.html
     assert "Held 9" not in asked.html + arrived.html
+
+
+@pytest.mark.parametrize("status", ["rejected", ""])
+def test_a_preview_shows_no_request_they_would_not_be_told_of(mailing, status):
+    lists(mailing, ALEX, 7, ago=timedelta(hours=1))
+    lists(mailing, ALEX, 8, status=status)
+
+    page = shown(mailing, "asked")
+
+    assert "Held 7" in page.html and "Held 8" not in page.html
 
 
 def test_a_preview_shows_a_sample_to_someone_with_no_request(mailing):

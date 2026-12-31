@@ -706,29 +706,38 @@ def _with_stop_line(page: str, link: str, words: str) -> str:
     return page
 
 
-#: A link with no address and no words, such as the button of a title that has none. Each part is matched once and
-#: never gone back over, so a page made to be slow is not.
+#: A link with no address and no words: the button of a picks template, copied into an email whose titles have none.
+#: Each part is matched once and never gone back over, so a page made to be slow is not.
 _DEAD_LINK = re.compile(r"""<a\b(?=[^<>]*?\shref=(?:""|''))[^<>]*+>\s*+</a\s*+>""", re.IGNORECASE)
 
 
-def render(source: str, values: Mapping[str, object], *, on_stop_line_added: Callable[[], None] | None = None) -> str:
+def render(
+    source: str,
+    values: Mapping[str, object],
+    *,
+    email: str = "picks",
+    on_stop_line_added: Callable[[], None] | None = None,
+) -> str:
     """The HTML of one email from the owner's template.
 
     Args:
         source: The template.
         values: What `values_for` made for this person.
+        email: Which email it is: "picks", "asked" or "arrived".
         on_stop_line_added: Told that the template left the stop link out, so its line was added.
 
     Returns:
         The filled in template, with the inbox line at the top of its body, and a line that stops the emails added
-        when the template has none. A link with no address and no words is left out.
+        when the template has none. An email about a request leaves out a link with no address and no words.
 
     Raises:
         TemplateProblem: The template is not allowed, or cannot be filled in for this person.
     """
     values = dict(values)
     inbox_line = str(values.pop(_INBOX_LINE, ""))
-    filled = _DEAD_LINK.sub("", _fill_in(_compiled(source), values))
+    filled = _fill_in(_compiled(source), values)
+    if email in _EMPTY:
+        filled = _DEAD_LINK.sub("", filled)
     page = _with_stop_line(filled, str(values["stop_link"]), str(values["stop_text"]))
     added = page != filled
     if inbox_line:
@@ -902,15 +911,35 @@ def _spaced(values: Mapping[str, object]) -> dict[str, object]:
     return {name: value if name in (_INBOX_LINE, *_ONE_WORD) else spaced(value) for name, value in values.items()}
 
 
-def check(source: str) -> None:
-    """Whether a template can be used: what it says is allowed, and it fills in for three made-up emails.
+def _emptied(values: Mapping[str, object], email: str) -> dict[str, object]:
+    """The made-up values as this email has them: those it never has are empty."""
+    empty = _EMPTY[email]
+
+    def kept(name: str, value: object) -> object:
+        if not isinstance(value, list):
+            return "" if name in empty else value
+        titles = [] if name in empty else value
+        return [{part: "" if f"t.{part}" in empty else said for part, said in title.items()} for title in titles]
+
+    return {name: kept(name, value) for name, value in values.items()}
+
+
+def check(source: str, email: str = "picks") -> None:
+    """Whether a template can be used: what it says is allowed, and it fills in for made-up emails.
+
+    Args:
+        source: The template.
+        email: Which email it is for: "picks", "asked" or "arrived".
 
     Raises:
         TemplateProblem: What is wrong with it, and on which line.
     """
-    for parts in ("both", "ready", "ask"):
-        sample = _sample(parts)
-        render(source, sample)
+    samples = [_sample(parts) for parts in ("both", "ready", "ask")]
+    if email in _EMPTY:
+        # A branch such as `{% if not t.button %}` is taken only by an email whose titles have no button.
+        samples += [_emptied(sample, email) for sample in samples]
+    for sample in samples:
+        render(source, sample, email=email)
         # Filled in a second time, as the marked values would not take a branch such as `{% if user == "Sam" %}`.
-        if _UNQUOTED in _Read(f"{render(source, _spaced(sample))}<br>").attributes:
+        if _UNQUOTED in _Read(f"{render(source, _spaced(sample), email=email)}<br>").attributes:
             raise TemplateProblem(_UNQUOTED_SAID)

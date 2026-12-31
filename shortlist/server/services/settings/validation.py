@@ -561,16 +561,21 @@ _TEXT_KEYS = (
 )
 
 
-def _email_template(value: object) -> str | None:
-    if not isinstance(value, str):
-        return "Enter the template as text."
-    if not value.strip():
+def _email_template(email: str) -> Callable[[object], str | None]:
+    """``email`` is the one it is for, as `EMAIL_TEMPLATES` names them."""
+
+    def wrong(value: object) -> str | None:
+        if not isinstance(value, str):
+            return "Enter the template as text."
+        if not value.strip():
+            return None
+        try:
+            check_template(value, email)
+        except TemplateProblem as problem:
+            return str(problem)
         return None
-    try:
-        check_template(value)
-    except TemplateProblem as problem:
-        return str(problem)
-    return None
+
+    return wrong
 
 
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
@@ -643,7 +648,7 @@ VALIDATORS = {
     "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
     "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
     "email.template_mode": _one_of("standard", "own"),
-    "email.template": _email_template,
+    "email.template": _email_template("picks"),
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
@@ -673,7 +678,7 @@ VALIDATORS = {
             ("text", _text_up_to(MAX_NOTE_CHARS)),
             ("closing", _text_up_to(MAX_MESSAGE_CHARS)),
             ("template_mode", _one_of("standard", "own")),
-            ("template", _email_template),
+            ("template", _email_template(kind)),
         )
     },
     "email.arrived_button": _one_line(MAX_SECTION_CHARS),

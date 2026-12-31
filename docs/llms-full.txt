@@ -2620,7 +2620,8 @@ The two switches are also under **Settings → Requests → Row in Plex**.
 #### Change what these two say and how they look
 
 Choose **We got your request** or **Ready to watch** on the Email page. The preview shows the newest title that person
-asked for, or a sample title, and **Send this to me** sends it to your own address.
+asked for, or a sample title. For **Ready to watch** that can be one they can't open, which is never sent to them.
+**Send this to me** sends what you see to your own address.
 
 On **Words**, an empty box says the standard words, which show in grey. **What happens next** and **What it says**
 replace the standard lines under the headline. The [names and formatting](#write-your-own-words) are those of the picks
