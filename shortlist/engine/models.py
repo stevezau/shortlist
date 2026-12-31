@@ -351,7 +351,7 @@ class Candidate:
     # response and used only by the request gate. Empty means UNKNOWN, not English: `merge()` builds
     # candidates from a non-TMDB source's own fields and never sees a TMDB payload, so Trakt titles
     # arrive without one. The gate treats unknown as preferred — see `is_preferred_language`
-    # in engine/requests/missing.py (and `_language_allowed`, its base-gate wrapper).
+    # in engine/requests/missing.py (and `language_allowed`, its base-gate wrapper).
     language: str = ""
     # False until a TMDB item has described it: a title only Trakt named carries Trakt's genre words and no rating.
     described: bool = True
