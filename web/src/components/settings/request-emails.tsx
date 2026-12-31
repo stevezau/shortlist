@@ -23,7 +23,7 @@ function ConnectFirst() {
 const whoGetsThem = (settings: Settings) =>
   settings["email.audience"] === "chosen"
     ? "They go to the people you chose under Email."
-    : "They go to everyone with an email address on their Plex account, except people you switched off.";
+    : "They go to everyone with an email address on their Plex account, except people you switched off and accounts with an age limit.";
 
 /** Before the row is turned on: whether that also switches on both emails. */
 export function RequestEmailsChoice({

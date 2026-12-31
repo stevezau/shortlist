@@ -401,8 +401,11 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Go to **Settings → Requests → Row in Plex**. With the row off, leave the email switch on and press **Turn on**. With
-   it on, switch on **Email people when we get their request**, **Email them when it's ready to watch**, or both.
+2. Go to **Settings → Requests → Row in Plex**.
+   - If the row is off, leave **Email people when we get their request, and when it's ready to watch** on and press
+     **Turn on**.
+   - If the row is on, switch on **Email people when we get their request**, **Email them when it's ready to watch**,
+     or both.
 
 - They don't need the picks email to be on. They have its colours, image, genres and IMDb links, and never use your own
   template.
@@ -411,7 +414,8 @@ one with a **Watch on Plex** button when the title is in your libraries.
   limit get neither.
 - An email waits until nothing was added for 30 seconds, so titles added together share one.
 - The first email goes once the title is on the Requests page or sent. It says when a title may still need approval.
-- The second goes at once. Titles that arrive in the next 30 minutes share the one after it.
+- The second goes as soon as the title is there, but each person gets at most one every 30 minutes. Titles that arrive
+  in between share the next one.
 - Nobody is told about a title you hide from them in Plex, or one in a library they can't open.
 - Turning the row off leaves the emails on. Their switches stay on the card.
 

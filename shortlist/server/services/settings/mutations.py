@@ -100,8 +100,9 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
         detail = "Choose at least one title for the email, under Settings, Requests, Email."
     elif cfg.count and cfg.ask_problem:
         detail = cfg.ask_problem
+    elif cfg.connected_as is None:
+        detail = _NO_EMAIL_ACCOUNT
     else:
-        _require_email_account(proposed, store)
         return
     raise HTTPException(status_code=422, detail=detail)
 

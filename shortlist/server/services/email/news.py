@@ -39,6 +39,7 @@ from shortlist.server.services.email.sender import (
     saved_config,
     sender_name,
     server_name,
+    wants_email,
 )
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.people.library_access import library_keys, visible_items
@@ -79,9 +80,9 @@ class _Counts:
 
 def gets_news(cfg: EmailConfig, person: Person) -> bool:
     """Whether this person is told about their own requests."""
-    if person.restricted or person.chosen is False:
-        return False
-    return cfg.audience != "chosen" or person.chosen is True
+    # "Nobody yet" is about the picks email, so it holds nobody back here.
+    audience = "everyone" if cfg.audience == "nobody" else cfg.audience
+    return not person.restricted and wants_email(audience, person.chosen)
 
 
 def run_news(state: State) -> dict:
@@ -98,7 +99,7 @@ def run_news(state: State) -> dict:
         paused = bool(store.get("paused_all"))
         roster = {person.id: person for person in people(session) if gets_news(cfg, person)}
         owed, later = _owed(session, cfg, roster)
-        # What is left after that: titles somebody is still to be told about.
+        # When the last title nobody was emailed about yet was added, without those `_owed` just settled.
         newest = max((row.first_seen_at for row in arrivals.newly_asked(session)), default=None)
         session.commit()
     if force_dry_run():

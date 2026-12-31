@@ -333,7 +333,7 @@ describe("Row in Plex and its emails", () => {
     show();
     const both = await screen.findByRole("switch", { name: `${REQUEST}, and when it’s ready to watch` });
     expect(both).toBeChecked();
-    expect(both).toHaveAccessibleDescription("They go to everyone with an email address on their Plex account, except people you switched off.");
+    expect(both).toHaveAccessibleDescription("They go to everyone with an email address on their Plex account, except people you switched off and accounts with an age limit.");
     for (let i = 0; i < presses; i++) await userEvent.click(both);
     await userEvent.click(button("Turn on"));
     expect(turnTrailersOn).toHaveBeenCalledWith(expect.objectContaining({ emails }));
