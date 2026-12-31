@@ -655,7 +655,8 @@ To stop people reading your notes, such as "Luke (Eric's mate)", set both choice
 person a proper name and keep your note, type it under **Name they see**.
 
 When the name on someone’s rows changes, Shortlist renames the rows on Plex that have `{user}` in their name. It
-doesn’t change privacy. A description or poster that names them changes on the next run.
+doesn’t change privacy. A description or poster that names them changes on the next
+run, and so does a row name that also has `{top_seed}` or `{theme}`.
 
 ## Privacy and your watching account
 

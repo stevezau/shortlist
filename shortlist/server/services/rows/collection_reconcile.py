@@ -218,7 +218,7 @@ def _ledger_keys(session, slug: str) -> dict[str, set[int]]:
         # or a row that survived its own removal leaves no trace of why.
         logger.warning(
             "row '{}': {} ledger key(s) are also claimed by another row, so they will not select anything "
-            "for removal — those collections are matched by title only",
+            "— those collections are matched by title only",
             slug,
             len(dropped),
         )
@@ -938,7 +938,8 @@ def _rename_per_person_rows(
                 matches.append((collection, renamed[old_display]))
             # A person's new name and a row's new template can be queued as two jobs. Each then looks for one
             # old half and one new half, so neither title is on Plex: the ledger's key is what still says which
-            # collection is this row's. Empty for a name only a run can give, which delivery retitles by key.
+            # collection is this row's. Empty for a name with a seed, season or theme in it, which delivery
+            # retitles by key.
             current = render_row_name(effective_template, profile, [], library_name=lib_name)
             if not matches and current and not any(c.title == current + marker for c in owned):
                 matches = [

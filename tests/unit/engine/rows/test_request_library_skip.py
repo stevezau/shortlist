@@ -6,7 +6,15 @@ import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
-from shortlist.engine.models import Candidate, MediaType, RequestConfig, RequestOverrides, RowSpec
+from shortlist.engine.models import (
+    Candidate,
+    MediaType,
+    RequestConfig,
+    RequestOverrides,
+    RowSpec,
+    UserProfile,
+    UserType,
+)
 from shortlist.engine.rows.demand import record_demand, requestable_in_enabled_libraries
 
 MOVIES = SimpleNamespace(type="movie", key="1", title="Movies")
@@ -63,9 +71,7 @@ class _FakePolicy:
 
     def __init__(self, rows: list[tuple[RowSpec, list[tuple[list, list[Candidate] | None]]]], sections: list):
         self.ctx = SimpleNamespace(delivery_sections=sections, write_lock=threading.Lock())
-        self.user = SimpleNamespace(
-            slug="sarah", username="sarah", request_tag="", display_name="Sarah", plex_account_id=4242
-        )
+        self.user = UserProfile(username="sarah", plex_account_id=4242, user_type=UserType.SHARED, nickname="Sarah")
         self.cfg = SimpleNamespace(requests=None)
         self.library_index = {}
         self._rows = dict((spec.slug, groups) for spec, groups in rows)

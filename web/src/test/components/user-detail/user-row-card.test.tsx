@@ -90,6 +90,7 @@ describe("UserRowCard", () => {
     renderWithProviders(<UserRowsSection user={{ ...USER, display_name: "Sarah H", called: { ...USER.called, rows } }} />);
 
     expect(await screen.findByRole("switch", { name: "Show Sal's picks for this person" })).toBeInTheDocument();
+    expect(screen.getByText("Sal's picks")).toBeVisible();
   });
 
   it("says which kind of title a row has none of", async () => {

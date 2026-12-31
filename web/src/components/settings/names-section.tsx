@@ -41,7 +41,7 @@ export function NamesSection({ settings }: { settings: Settings }) {
           value={form.rows}
           modified={mark("row.user_name", form.rows, { label: choiceLabel, reset: setRows })}
           onChange={setRows}
-          note="Changing this renames rows on Plex that have {user} in their name. Their posters and descriptions change on the next run."
+          note="Changing this renames rows on Plex that have {user} in their name. Posters, descriptions and names with {top_seed} or {theme} change on the next run."
         />
         <Choice
           name="In emails"

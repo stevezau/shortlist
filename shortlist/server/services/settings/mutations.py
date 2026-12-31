@@ -270,7 +270,6 @@ def plan_settings_in_session(
             new_template=rename.new,
             old_template=rename.old,
             scope="settings.language",
-            old_display_names=was_called,
         )
         for rename in row_renames
         if rename.slug != DEFAULT_SLUG

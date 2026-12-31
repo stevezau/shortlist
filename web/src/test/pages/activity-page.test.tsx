@@ -335,6 +335,17 @@ describe("ChangesOnPlex", () => {
     expect(await screen.findByText("Job: Show and hide rows for today")).toBeInTheDocument();
   });
 
+  it("fills {user} in a row's title with the name their rows show, not the owner's name for them", async () => {
+    const called = { rows: { name: "Sal" } };
+    getUsers.mockResolvedValue([{ id: 9, slug: "sarah", username: "sarah", display_name: "Sarah H", called }]);
+    const diff = { ...(KID_ROW.message.diff as object), collection_title: "{user}'s picks" };
+    getEventLog.mockResolvedValue([{ ...KID_ROW, message: { ...KID_ROW.message, user: "sarah", diff } }]);
+    renderChanges();
+
+    expect(await screen.findByText("Sal's picks")).toBeInTheDocument();
+    expect(screen.getByText("Sarah H")).toBeInTheDocument();
+  });
+
   it("asks the server for the Plex writes only, one page at a time", async () => {
     getEventLog.mockResolvedValue([SHARE_MERGE]);
     renderChanges();

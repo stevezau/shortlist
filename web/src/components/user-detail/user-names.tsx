@@ -63,8 +63,8 @@ export function UserNames({ user }: { user: User }) {
         </Link>
       </p>
       <p className="text-sm text-muted-foreground">
-        When the name on their rows changes, rows that show it are renamed on Plex. Posters and descriptions change on
-        the next run.
+        When the name on their rows changes, Plex shows it straight away in most row names, and in posters and
+        descriptions after the next run.
       </p>
     </div>
   );
