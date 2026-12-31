@@ -11,6 +11,7 @@ from shortlist.engine.models import RequestConfig
 from shortlist.server.db.models import Collection, Job, MissingPick, RequestCandidate, TrailerChoice, TrailerPick, User
 from shortlist.server.services.jobs import JobPostponed
 from shortlist.server.services.requests import offering
+from shortlist.server.services.runs import context_builder
 from shortlist.server.services.trailers import ask_ai
 from shortlist.server.services.trailers import state as trailer_state
 from tests.integration.trailers.prepare_support import trailer_rows
@@ -28,6 +29,7 @@ class FakeAI:
     def __init__(self) -> None:
         self.asked: list[dict] = []
         self.fails = False
+        self.within_s = 0.0
 
     def complete(self, _system, user, *, max_tokens=None):
         self.asked.append(json.loads(user))
@@ -40,7 +42,12 @@ class FakeAI:
 @pytest.fixture
 def ai(monkeypatch) -> FakeAI:
     fake = FakeAI()
-    monkeypatch.setattr(ask_ai, "saved_curator", lambda *_args, **_how: fake)
+
+    def saved(*_args, within_s, **_how):
+        fake.within_s = within_s
+        return fake
+
+    monkeypatch.setattr(ask_ai, "saved_curator", saved)
     return fake
 
 
@@ -101,16 +108,35 @@ def test_everyones_titles_are_the_ais_however_long_it_takes_over_each_person(app
     app.prepare()
 
     assert result["detail"] == f"The AI chose titles for {len(people)} people"
+    assert ai.within_s == 45 * 60, "a plan's own calls stop when the pass does"
     assert [held_by(app, user_id) for user_id in people] == [[16, 15]] * len(people)
     with app.state.sessions() as session:
         assert {pick.reason for pick in session.query(TrailerPick)} == {"A quiet one."}
 
 
-def test_making_the_clips_asks_no_ai(app, people, ai):
+def test_making_the_clips_asks_no_ai(app, people, monkeypatch):
+    made = []
+    monkeypatch.setattr(context_builder, "make_curator", lambda provider, **_how: made.append(provider) or FakeAI())
+    app.set("curator.provider", "anthropic")
+
     app.prepare()
 
-    assert ai.asked == []
+    assert made == []
     assert held_by(app, people[0]) == [11, 12]
+    ask_ai.run_choose(app.state)
+    assert made == ["anthropic"], "the AI was there to ask"
+
+
+def test_the_clips_are_still_queued_when_the_choosing_fails(app, people, monkeypatch, ai):
+    def unreadable(*_args):
+        raise RuntimeError("The libraries could not be read")
+
+    monkeypatch.setattr(ask_ai, "titles_owned", unreadable)
+
+    with pytest.raises(RuntimeError):
+        ask_ai.run_choose(app.state, scheduled=True)
+
+    assert queued(app) == [("trailers.prepare", {"scheduled": True})]
 
 
 def test_a_row_filled_without_the_ai_is_chosen_again_once_and_keeps_what_the_ai_likes_too(app, people, ai):
@@ -201,7 +227,7 @@ def test_when_the_ai_does_not_answer_the_row_is_filled_by_score_and_put_right_ne
     result = ask_ai.run_choose(app.state)
     app.prepare()
     assert result == {
-        "detail": f"Best matches instead for {len(people)} people, as the AI didn't answer in time",
+        "detail": f"Best matches for {len(people)} people the AI didn't get to",
         "quiet": False,
     }
     assert held_by(app, people[0]) == [11, 12]
@@ -397,7 +423,7 @@ def test_someone_the_ai_reached_in_one_row_only_counts_once_as_left_out(app, peo
     result = ask_ai.run_choose(app.state)
 
     assert len(ai.asked) == 1
-    assert result["detail"] == "Best matches instead for 1 person, as the AI didn't answer in time"
+    assert result["detail"] == "Best matches for 1 person the AI didn't get to"
 
 
 def test_each_row_has_picks_of_its_own(app, people, ai):

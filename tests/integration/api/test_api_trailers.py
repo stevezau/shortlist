@@ -131,11 +131,14 @@ def test_turning_on_passes_the_chosen_libraries_and_folder(connected, monkeypatc
     assert asked["emails"] is True
 
 
-def test_turning_on_starts_choosing_titles_at_once(connected, monkeypatch):
+def test_only_turning_on_starts_choosing_titles_at_once(connected, monkeypatch):
     started = []
     monkeypatch.setattr(setup, "turn_on", lambda *_args, **_given: [])
+    monkeypatch.setattr(setup, "turn_off", lambda *_args, **_given: [])
     monkeypatch.setattr(jobs, "drain_kind_in_background", lambda _state, kind: started.append(kind))
 
+    assert connected.post("/api/trailers/off").status_code == 200
+    assert started == []
     connected.post("/api/trailers/on", json={"film_library": "1"})
 
     assert started == ["trailers.choose"]

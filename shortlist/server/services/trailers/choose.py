@@ -61,6 +61,10 @@ class Place:
     def stays(self) -> list[Key]:
         return [key for key in self.kept if key not in self.going]
 
+    def free(self, size: int) -> int:
+        """How many of a row's ``size`` places can take another title."""
+        return size if self.again else max(0, size - len(self.stays))
+
 
 @dataclass(frozen=True)
 class Standing:
@@ -228,7 +232,7 @@ def choose(
                 if not usable:
                     continue
                 may_go = [key for key in stays if key not in now.waiting and MediaType(key[0]) in usable]
-                has_place = again or len(stays) < size
+                has_place = place.free(size) > 0
                 if not (has_place or may_go):
                     continue
                 person = session.get(User, user.id)
@@ -248,7 +252,9 @@ def choose(
                     chosen=picked_by_ai(place.choice, now.leans[row.id]),
                 )
                 if again and place.choice and not dry_run:
-                    place.choice.whole_row = False
+                    # Only the picks read above: the AI may have saved new ones for them since.
+                    used = {"id": place.choice.id, "chosen_at": place.choice.chosen_at}
+                    session.query(TrailerChoice).filter_by(**used).update({"whole_row": False})
                 # Waiting titles come first, so with another title last none of them was cut off unasked.
                 if len(could_wait) <= MAX_CONSIDERED and not (offers and _key(offers[-1]) in now.waiting):
                     refused |= new_waiting - {_key(o) for o in offers}
