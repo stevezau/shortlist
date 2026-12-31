@@ -22,11 +22,12 @@ import { FILTER_KEYS, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS } from "@/lib/library-media";
 import { useLibraryPick, useRowFromAnswer } from "@/lib/library-pick";
 import { readQuery } from "@/lib/library-query";
-import { LIBRARY_BOX_ID, parseLike, withYear } from "@/lib/library-titles";
+import { LIBRARY_BOX_ID, parseLike } from "@/lib/library-titles";
 import { personName } from "@/lib/people/user-names";
 import { queryKeys, useLibraryFilters, useOnPlan, useUsers } from "@/lib/queries";
 import { AGENT_PROMPT_MAX, lookUps, MAY_COST, useAgentStatus } from "@/lib/rows/agent";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
+import { withYear } from "@/lib/title-year";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
 /** The API's limit on a search. A request to pick for a person can be longer. */

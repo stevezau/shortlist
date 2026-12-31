@@ -23,6 +23,7 @@ import { TMDB_MOVIE_GENRES } from "@/lib/seasons/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { HoldPreviewInput, SeasonTag } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
+import { yearBeside } from "@/lib/title-year";
 import { cn } from "@/lib/utils";
 
 /** What differs between the two panels: TMDB's genre list, the words, and the suggested tags. */
@@ -517,7 +518,7 @@ function HoldPreviewPanel({
                         <AlertTriangle aria-label="Story film" className="mr-1 inline h-3.5 w-3.5 text-warning" />
                       )}
                       {h.title}
-                      {h.year ? <span className="text-muted-foreground"> ({h.year})</span> : null}
+                      {yearBeside(h) ? <span className="text-muted-foreground"> ({h.year})</span> : null}
                     </span>
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       {h.reason}

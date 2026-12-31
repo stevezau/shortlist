@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { TitlePoster } from "@/components/title-poster";
 import { plural } from "@/lib/format";
 import { runCost, stepWords } from "@/lib/rows/agent";
+import { withYear } from "@/lib/title-year";
 import type { AgentRun, AgentStep } from "@/lib/types";
 
 /** A list's titles with why each is there. */
@@ -13,8 +14,7 @@ function AgentPicks({ picks }: { picks: AgentRun["picks"] }) {
         <li key={`${pick.media}/${pick.tmdb_id}`} className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <TitlePoster ratingKey={pick.rating_key} className="aspect-[2/3] h-auto w-full sm:h-auto sm:w-full" />
           <p className="text-sm font-medium leading-snug">
-            {pick.title}
-            {pick.year ? ` (${pick.year})` : ""}
+            {withYear(pick)}
           </p>
           <p className="text-xs text-muted-foreground">{pick.reason}</p>
         </li>
@@ -32,8 +32,7 @@ function MissingTitles({ missing }: { missing: AgentRun["missing"] }) {
         {missing.map((title) => (
           <li key={`${title.media}/${title.tmdb_id}`}>
             <span className="block">
-              {title.title}
-              {title.year ? ` (${title.year})` : ""}
+              {withYear(title)}
             </span>
             <span className="block text-muted-foreground">{title.reason}</span>
           </li>

@@ -7,8 +7,8 @@ import { EmptyState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import type { AiSearch } from "@/lib/library-ai";
-import { withYear } from "@/lib/library-titles";
 import { useLibraryStatus } from "@/lib/queries";
+import { withYear } from "@/lib/title-year";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
 const keyOf = (title: LibraryMatch) => `${title.media}-${title.tmdb_id}`;

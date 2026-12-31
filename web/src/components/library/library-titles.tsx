@@ -3,7 +3,7 @@ import { useId, type ReactNode } from "react";
 import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { withYear } from "@/lib/library-titles";
+import { withYear } from "@/lib/title-year";
 import type { LibraryMatch } from "@/lib/types";
 
 /** "95 min, Rated PG-13, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience", with only what is known. */

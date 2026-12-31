@@ -8,6 +8,7 @@ import { RequestsSkeleton } from "@/components/requests/request-parts";
 import { WatchlistsUnread } from "@/components/requests/watchlists-unread";
 import { formatDate } from "@/lib/format";
 import { useRequestsAsked } from "@/lib/queries";
+import { yearBeside } from "@/lib/title-year";
 import type { RequestsAsked } from "@/lib/types";
 
 type Period = "30" | "90" | "all";
@@ -102,7 +103,7 @@ function Latest({ titles }: { titles: Title[] }) {
             <div className="min-w-0">
               <p className="break-words font-semibold">
                 {title.title}
-                {title.year ? <span className="font-normal text-muted-foreground"> ({title.year})</span> : null}
+                {yearBeside(title) ? <span className="font-normal text-muted-foreground"> ({title.year})</span> : null}
               </p>
               <p className="break-words text-muted-foreground">{title.name}</p>
             </div>

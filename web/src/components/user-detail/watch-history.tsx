@@ -15,6 +15,7 @@ import { useBlockSeed, useUserWatched } from "@/lib/queries";
 import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { User, WatchedPage } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
+import { yearBeside } from "@/lib/title-year";
 import { watchDepth } from "@/lib/watch-depth";
 import { libraryOptions } from "@/lib/watched-libraries";
 
@@ -193,7 +194,7 @@ export function WatchHistory({
                     <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                       <span className="min-w-0 text-sm">
                         <span className="font-medium">{item.title}</span>
-                        {item.year ? (
+                        {yearBeside(item) ? (
                           <span className="text-muted-foreground">
                             {" "}
                             ({item.year})

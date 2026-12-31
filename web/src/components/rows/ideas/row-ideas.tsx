@@ -12,6 +12,7 @@ import { plural, timeAgo } from "@/lib/format";
 import { useCollections, useOnPlan } from "@/lib/queries";
 import { runCost, tryNote } from "@/lib/rows/agent";
 import { ideaRow, ideaSummary, useFindRowIdeas, useRowIdeas } from "@/lib/rows/ideas";
+import { withYear } from "@/lib/title-year";
 import type { AgentStatus, RowIdea } from "@/lib/types";
 
 /** Rows the owner's AI suggests from what Shortlist counted about this server. For an owner with an AI connected. */
@@ -116,10 +117,7 @@ function Idea({ idea, status }: { idea: RowIdea; status: AgentStatus }) {
         {idea.titles.map((title) => (
           <li key={`${title.media}/${title.tmdb_id}`} className="min-w-0">
             <TitlePoster ratingKey={title.rating_key} className="aspect-[2/3] h-auto w-full sm:h-auto sm:w-full" />
-            <span className="sr-only">
-              {title.title}
-              {title.year ? ` (${title.year})` : ""}
-            </span>
+            <span className="sr-only">{withYear(title)}</span>
           </li>
         ))}
       </ul>

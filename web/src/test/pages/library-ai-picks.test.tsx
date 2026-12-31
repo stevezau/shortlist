@@ -375,6 +375,15 @@ describe("Look further", () => {
     expect(api.tryAgentRow).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the year once for a title Plex names with its year", async () => {
+    const made = run();
+    api.getAgentRun.mockResolvedValue({ ...made, picks: [{ ...made.picks[0]!, title: "Lost in Space (2018)", year: 2018 }] });
+    renderAt("/library?q=clever+thrillers&run=5");
+
+    const list = await screen.findByRole("list", { name: "Titles" });
+    expect(within(list).getByText("Lost in Space (2018)")).toBeInTheDocument();
+  });
+
   it("gives the first results back from the page", async () => {
     const router = renderAt("/library?q=clever+thrillers&run=5");
     await userEvent.click(await screen.findByRole("link", { name: "Back to the first results" }));
