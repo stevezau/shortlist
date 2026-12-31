@@ -93,7 +93,7 @@ export const queryKeys = {
   emailPreviews: ["email", "preview"] as const,
   emailTemplate: (look: EmailLook, email?: RequestEmailKind) => ["email", "template", look, email] as const,
   requestEmailPreview: (userId: number | null, draft: EmailRequestDraft) =>
-    ["email", "preview", draft.email, userId, draft] as const,
+    ["email", "preview", userId, draft.email, draft] as const,
   emailPreview: (userId: number | null, draft: EmailDraft) => ["email", "preview", userId, draft] as const,
   collections: ["collections"] as const,
   wizardFacts: ["wizard-facts"] as const,
@@ -743,7 +743,7 @@ export function useRequestEmailPreview(userId: number | null, draft: EmailReques
     queryKey: queryKeys.requestEmailPreview(userId, draft),
     queryFn: () => api.getRequestEmailPreview(userId!, draft),
     enabled: enabled && userId !== null,
-    placeholderData: (previous, query) => (query?.queryKey[3] === userId ? previous : undefined),
+    placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),
   });
 }
 

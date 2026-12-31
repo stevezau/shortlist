@@ -14,6 +14,9 @@ export const EMAIL_NAMES: Record<EmailKind, string> = {
   arrived: "Ready to watch",
 };
 
+/** The setting that holds an email's own template. Its mode has the same name and `_mode`. */
+export const templateKey = (email: EmailKind) => (email === "picks" ? "email.template" : `email.${email}_template`);
+
 /** One of the two emails about a title somebody added to their Watchlist. */
 export interface RequestForm {
   on: boolean;
