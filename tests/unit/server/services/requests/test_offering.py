@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.models import ArrTarget, HoldFilter, MediaType, PoolTitle, RequestConfig
+from shortlist.engine.models import ArrTarget, HoldFilter, MediaType, PoolTitle, RequestConfig, SeerrTarget
 from shortlist.server.db.models import MissingPick, RequestCandidate, User
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
@@ -17,6 +17,7 @@ from shortlist.server.settings_store import SettingsStore
 OLD, NEW = 1, 2
 RADARR = ArrTarget("http://radarr.test", "key", 1, "/movies")
 SONARR = ArrTarget("http://sonarr.test", "key", 1, "/tv")
+SEERR = SeerrTarget("http://seerr.test", "key")
 
 
 @pytest.fixture
@@ -127,12 +128,39 @@ def test_a_download_app_that_could_not_be_read_for_one_person_is_read_again_for_
     assert allow(films(OLD)) == []
 
 
+@respx.mock
+def test_overseerr_is_read_again_for_the_next_person_until_five_reads_have_failed():
+    library = respx.get(f"{SEERR.url}/api/v1/media").respond(401)
+    respx.get(url__regex=r".*/api/v1/bl(oc|ac)klist").respond(404)
+    allow = AppCheck(RequestConfig(target="overseerr", overseerr=SEERR), None, "wait")
+
+    for _person in range(8):
+        assert [t.tmdb_id for t in allow(films(OLD))] == [OLD]
+
+    assert library.call_count == 6
+
+
+def test_once_tmdb_stops_answering_the_rest_are_held_without_asking(monkeypatch):
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: titles)
+    asked = []
+
+    class Down:
+        def details(self, tmdb_id, _media_type):
+            asked.append(tmdb_id)
+            raise RuntimeError("TMDB API error HTTP 503")
+
+    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), Down(), "send_all")
+
+    assert allow(films(*range(1, 20))) == []
+    assert asked == [1, 2, 3, 4, 5]
+
+
 @pytest.mark.parametrize(("mode", "kept"), [("send_suggested", [NEW]), ("send_all", [NEW]), ("wait", [OLD, NEW])])
 def test_a_held_title_is_left_out_only_when_adding_it_would_send_it(monkeypatch, mode, kept):
     monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: titles)
     looked_up = []
 
-    def held(_tmdb, title, _holds):
+    def held(_tmdb, title, _holds, _lookups):
         looked_up.append(title.tmdb_id)
         return "tag" if title.tmdb_id == OLD else ""
 

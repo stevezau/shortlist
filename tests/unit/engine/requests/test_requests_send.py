@@ -151,6 +151,30 @@ class TestArrPresenceCheckFailures:
         assert [m.tmdb_id for m in kept] == [1] and dropped == 0
 
 
+def test_a_show_excluded_in_sonarr_stays_out_of_a_run_that_lost_tmdb_for_a_moment(monkeypatch):
+    """Nothing after this checks the exclusion list, so every show TMDB answers for again has to be matched."""
+
+    class Blip(FakeTmdb):
+        failures = 5
+
+        def tvdb_id(self, tmdb_id, media_type):
+            if self.failures:
+                self.failures -= 1
+                raise RuntimeError("TMDB API error HTTP 503")
+            return tmdb_id + 1000
+
+    sonarr = FakeArr(excluded={1000 + i for i in range(1, 9)})
+    monkeypatch.setattr(requests_mod, "SonarrClient", lambda *a, **k: sonarr)
+    shows = {
+        (i, MediaType.SHOW): MissingTitle(i, f"show {i}", MediaType.SHOW, 2020, rating=8.0, vote_count=900, demand=1)
+        for i in range(1, 9)
+    }
+
+    report = _request_missing(_cfg(sonarr=SONARR, max_per_run=8), Blip(), shows, dry_run=False)
+
+    assert {m.tmdb_id for m in report.queued if m.excluded} == {6, 7, 8}
+
+
 def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(request_env, monkeypatch):
     """The stored claim is read back by key, so both ends are run for real: a renamed key would stop
     the hold from applying."""

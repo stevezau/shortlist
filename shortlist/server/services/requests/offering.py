@@ -8,8 +8,10 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
+from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.holds import hold_reason
 from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
 from shortlist.engine.requests.offers import Offer, choose, offerable
@@ -95,7 +97,7 @@ class AppCheck:
     """Leaves out what the download apps already have or exclude and, when adding would send it, what is held.
 
     One check for a whole pass: an app answers with its full library each time, which takes seconds, so it is read
-    once.
+    once. A read that failed is tried again for the next person, up to five times in a row.
 
     Args:
         cfg: The request settings.
@@ -105,7 +107,9 @@ class AppCheck:
 
     def __init__(self, cfg: RequestConfig, tmdb, mode: str) -> None:
         self._cfg, self._tmdb, self._sends = cfg, tmdb, mode in _SENDING
-        self._apps = DownloadApps(cfg)
+        self._lookups = LookupGuard()
+        self._apps = DownloadApps(cfg, lookups=self._lookups)
+        self._overseerr_reads = Breaker()
         self._held: dict[tuple[int, MediaType], bool] = {}
 
     def __call__(self, titles: list[PoolTitle]) -> list[PoolTitle]:
@@ -121,6 +125,9 @@ class AppCheck:
             for t in titles
         ]
         found = drop_what_apps_have(self._cfg, self._tmdb, wanted, self._apps)
+        if self._apps.seerr and self._apps.seerr.read_failed and not self._overseerr_reads.open:
+            self._overseerr_reads.failed()
+            self._apps = DownloadApps(self._cfg, lookups=self._lookups)  # its client keeps a failed read
         free = {(m.tmdb_id, m.media_type) for m in found if not m.excluded and not self._is_held(m)}
         return [t for t in titles if (t.tmdb_id, t.media_type) in free]
 
@@ -129,7 +136,7 @@ class AppCheck:
         if not (self._sends and holds.picked):
             return False
         if key not in self._held:
-            self._held[key] = bool(hold_reason(self._tmdb, title, holds))
+            self._held[key] = bool(hold_reason(self._tmdb, title, holds, self._lookups))
         return self._held[key]
 
 

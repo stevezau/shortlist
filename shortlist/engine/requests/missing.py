@@ -581,16 +581,20 @@ class DownloadApps:
     What an app holds is a fact about the server, not about a row: per-row targets differ only in profile and root
     folder, so the server's own config names the app. Each client reads an app's lists once, so one of these serves a
     whole run, or a pass over many people's titles.
+
+    ``lookups`` stops asking TMDB for shows' TVDB ids while it is down. A show with no id passes for one the app
+    neither has nor excludes, so it is only for a pass that offers titles, never for one that sends them.
     """
 
-    def __init__(self, cfg: RequestConfig, *, min_write_interval: float = 1.0) -> None:
+    def __init__(
+        self, cfg: RequestConfig, *, min_write_interval: float = 1.0, lookups: LookupGuard | None = None
+    ) -> None:
         pace = min_write_interval
         self.seerr = SeerrClient(cfg.overseerr, min_write_interval=pace) if cfg.overseerr else None
         arrs = self.seerr is None
         self.radarr = RadarrClient(cfg.radarr, min_write_interval=pace) if arrs and cfg.radarr else None
         self.sonarr = SonarrClient(cfg.sonarr, min_write_interval=pace) if arrs and cfg.sonarr else None
-        #: For the shows' TVDB ids, so an outage at TMDB is not waited out for every show.
-        self.lookups = LookupGuard()
+        self.lookups = lookups
 
 
 def _reconcile(
@@ -1078,7 +1082,6 @@ def _apply_arr_state(
     """
     if not pool:
         return pool, 0, set()
-    lookups = lookups or LookupGuard()
     # Only fetch the sets for media types actually present — a movie-only pool shouldn't pay for
     # Sonarr's two calls, and vice versa.
     want_movies = any(m.media_type is MediaType.MOVIE for m in pool)
@@ -1202,11 +1205,11 @@ def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[Tit
     return unmapped
 
 
-def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle, lookups: LookupGuard) -> int | None:
+def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle, lookups: LookupGuard | None) -> int | None:
     """A show's TVDB id, cached on the title so presence-check and send don't each look it up. None when it could not
     be read, which only means the show can't be matched against what Sonarr has."""
     if m.tvdb_id is None:
-        found = lookups.call(m.title, lambda: tmdb.tvdb_id(m.tmdb_id, m.media_type))
+        found = (lookups or LookupGuard()).call(m.title, lambda: tmdb.tvdb_id(m.tmdb_id, m.media_type))
         m.tvdb_id = found[0] if found else None
     return m.tvdb_id
 
