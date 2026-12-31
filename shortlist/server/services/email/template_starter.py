@@ -23,8 +23,7 @@ font-size:12px;font-weight:bold">{{ t.kind }}</span>{% endif %}
               {% if t.about %}<p style="margin:7px 0 0;color:$text">{{ t.about }}</p>{% endif %}
               {% if t.why %}<p style="margin:7px 0 0;font-size:$small">{{ t.why }}</p>{% endif %}
               <p style="margin:12px 0 0">
-                <a href="{{ t.link }}" style="display:inline-block;background:$button;color:$button_text;\
-border-radius:8px;padding:9px 15px;margin:0 12px 6px 0;font-weight:bold;text-decoration:none">{{ t.button }}</a>
+$go
                 <span style="display:inline-block;white-space:nowrap">
                   {% if t.imdb %}<a href="{{ t.imdb }}" style="color:$text;font-weight:bold;text-decoration:none;\
 margin:0 10px 0 0"><span style="background:$imdb;color:$imdb_text;font-size:12px;border-radius:4px;padding:3px 6px">\
@@ -38,6 +37,17 @@ font-weight:bold;text-decoration:none">&#127813; {{ t.tomatoes_score }}</a>{% en
         </table>
         {% endfor %}
 """)
+
+_LOOK = """background:$button;color:$button_text;border-radius:8px;padding:9px 15px;margin:0 12px 6px 0;\
+font-weight:bold;text-decoration:none"""
+_BUTTON = Template(f"""                <a href="{{{{ t.link }}}}" style="display:inline-block;{_LOOK}">{{{{\
+ t.button }}}}</a>""")
+#: A title to watch opens on the server from a computer and in the Plex app from a phone. The page's `<style>` shows
+#: one of the two, and a mail app that reads no `<style>` shows the first. `mso-hide` is for Outlook.
+_BUTTONS = Template(f"""                <a class="computer" href="{{{{ t.link }}}}" style="display:inline-block;\
+{_LOOK}">{{{{ t.button }}}}</a>
+                <a class="phone" href="{{{{ t.phone_link }}}}" style="display:none;mso-hide:all;\
+{_LOOK}">{{{{ t.button }}}}</a>""")
 
 #: Either part of an email that says what each title is about: a panel with its heading on a strip.
 _STRIP_PANEL = Template("""    {% if $part %}
@@ -73,6 +83,12 @@ _PAGE = Template("""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  @media (max-width: 480px) {
+    .computer { display: none !important; }
+    .phone { display: inline-block !important; }
+  }
+</style>
 </head>
 <body style="margin:0;padding:16px;background:$page;color:$text;font:15px/1.5 Arial,Helvetica,sans-serif">
 <div style="max-width:560px;margin:0 auto;background:$card;color:$text;font:15px/1.5 Arial,Helvetica,sans-serif;\
@@ -121,8 +137,7 @@ def starter(design: Design, *, descriptions: bool = False) -> str:
             # On a strip panel the heading is over the first title, so it needs no line.
             over=f"{{% if not loop.first %}}{line}{{% endif %}}" if descriptions else line,
             chip=c.panel_chip if on_panel else c.chip,
-            button=button,
-            button_text=button_text,
+            go=(_BUTTONS if name == "ready" else _BUTTON).substitute(button=button, button_text=button_text),
         )
         if descriptions:
             return _STRIP_PANEL.substitute(colours, part=name, titles=titles, panel=c.panel, head=c.panel_head)

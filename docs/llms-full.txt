@@ -2907,8 +2907,29 @@ A value goes in double braces, and `{% for %}` repeats a part for each title:
 - `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
 - `{{ banner }}` is your image's address, for an `<img>`.
 - Put quotes around every value inside a tag, as above.
-- Write styles in each tag's own `style`. Mail apps drop scripts, and many drop web fonts.
+- Write styles in each tag's own `style`, except the ones for phones below. Mail apps drop scripts, and many drop web
+  fonts.
 - Without `{{ stop_link }}`, the [stop link](#let-people-stop-the-emails-themselves) is added at the end.
+
+For a title to watch, `{{ t.link }}` opens it on your server. On a phone that page asks for a sign-in, so add a second
+button that goes to `{{ t.phone_link }}` and opens the Plex app. **Start from Standard** has both. In a template of your
+own, put this in the `<head>`:
+
+```html
+<style>
+  @media (max-width: 480px) {
+    .computer { display: none !important; }
+    .phone { display: inline-block !important; }
+  }
+</style>
+```
+
+Then use two buttons, with your other styles on both:
+
+```html
+<a class="computer" href="{{ t.link }}" style="display:inline-block">{{ t.button }}</a>
+<a class="phone" href="{{ t.phone_link }}" style="display:none;mso-hide:all">{{ t.button }}</a>
+```
 
 {% endraw %}
 

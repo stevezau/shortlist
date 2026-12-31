@@ -289,6 +289,38 @@ def test_the_starter_passes_in_every_look(style, position, descriptions):
     assert page.count(STOP_HTML) == 1
 
 
+def test_the_starter_opens_a_title_to_watch_on_the_server_from_a_computer_and_in_the_app_from_a_phone():
+    design = Design()
+    words = words_for("Sam", "Den", "wait", (ASK,), ready=(READY,), stop_link=True)
+
+    def buttons(page: str) -> list[tuple[str, str, bool]]:
+        """Each button's class, where it goes, and whether it shows without the page's <style>."""
+        found = re.findall(
+            r'<a (?:class="(\w+)" )?href="([^"]*)" style="display:(inline-block|none;mso-hide:all);', page
+        )
+        return [(name, url, shown == "inline-block") for name, url, shown in found]
+
+    own = render(starter(design), values(design=design))
+
+    assert buttons(own) == [
+        ("computer", READY.url, True),
+        ("phone", READY.phone_url, False),
+        ("", ASK.url, True),
+    ]
+    assert buttons(own) == buttons(html_for(words, (ASK,), (READY,), stop_url=STOP, design=design))
+    on_a_phone = re.search(r"@media \(max-width: 480px\) {(.*?)\n  }", own, re.DOTALL)[1]
+    assert [rule.strip() for rule in on_a_phone.splitlines() if rule] == [
+        ".computer { display: none !important; }",
+        ".phone { display: inline-block !important; }",
+    ]
+
+
+def test_a_title_plex_has_no_page_for_opens_on_the_server_from_a_phone_too():
+    title = values(ready=(replace(READY, phone_url=""),))["ready"][0]
+
+    assert title["phone_link"] == title["link"] == READY.url
+
+
 def test_the_starter_shows_the_scores_there_are():
     title = MailTitle("Low Tide", 2020, "movie", "Why.", url="https://x/low", imdb_id="tt1", scores=Scores(7.4, 8.4))
     source = starter(Design())
@@ -453,12 +485,14 @@ def test_the_values_are_the_listed_ones_and_an_option_that_is_off_is_empty():
         "imdb_score": "7.4",
         "tomatoes": "https://www.rottentomatoes.com/search?search=Low%20Tide",
         "tomatoes_score": "84%",
-        "link": "https://watch.plex.tv/movie/low-tide",
+        "link": "https://app.plex.tv/low",
+        "phone_link": "https://watch.plex.tv/movie/low-tide",
         "button": "Watch on Plex",
     }
     empty = ("why", "genres", "imdb", "imdb_score", "tomatoes", "tomatoes_score", "about", "kind")
     assert [off["ready"][0][name] for name in empty] == [""] * 8
     assert (on["ask"][0]["year"], on["ask"][0]["button"], on["ask"][0]["link"]) == ("", "Open in Plex", ASK.url)
+    assert on["ask"][0]["phone_link"] == ASK.url
     assert (on["date"], on["month"], on["banner"]) == ("31 December 2026", "December", "")
 
 

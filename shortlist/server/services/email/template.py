@@ -114,7 +114,8 @@ TITLE_VALUES: tuple[Value, ...] = (
     Value("imdb_score", "Its IMDb score, like 7.4.", True),
     Value("tomatoes", "The address of a Rotten Tomatoes search for it.", True),
     Value("tomatoes_score", "The critics' score on Rotten Tomatoes, like 84%.", True),
-    Value("link", "Where the button goes."),
+    Value("link", "Where the button goes: a title to watch on your server, or the page to request one."),
+    Value("phone_link", "Where the button goes on a phone. A title to watch opens in the Plex app there."),
     Value("button", "The words of the button."),
 )
 #: The values that are HTML already, and the box of `message.Words` each is drawn from.
@@ -734,7 +735,8 @@ def values_for(
             "imdb_score": title.imdb_score if words.scores else "",
             "tomatoes": title.tomatoes_url if words.scores else "",
             "tomatoes_score": title.tomatoes_score if words.scores else "",
-            "link": title.phone_url or title.url,
+            "link": title.url,
+            "phone_link": title.phone_url or title.url,
             "button": button,
         }
 
