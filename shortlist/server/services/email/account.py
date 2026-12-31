@@ -140,12 +140,13 @@ def save_microsoft_in_session(session: Session, secrets, *, address: str, refres
 
 
 def disconnect(state: State) -> None:
-    """Forget the account and switch the email off."""
+    """Forget the account and switch every email off."""
     state.microsoft_code = None  # a sign-in still waiting must not connect it again
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
-        store.set_in_transaction("email.enabled", False)
+        for key in ("email.enabled", "email.on_request", "email.on_ready"):
+            store.set_in_transaction(key, False)
         store.set_in_transaction("email.provider", "")
         store.set_in_transaction("email.password", "")
         # A server left behind would read as a connected "other" account.

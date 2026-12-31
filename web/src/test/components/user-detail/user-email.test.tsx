@@ -23,8 +23,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function show(audience: string, user: Partial<User> = {}) {
-  getSettings.mockResolvedValue({ "email.audience": audience });
+function show(audience: string, user: Partial<User> = {}, more: Record<string, unknown> = {}) {
+  getSettings.mockResolvedValue({ "email.audience": audience, ...more });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -33,7 +33,7 @@ function show(audience: string, user: Partial<User> = {}) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return screen.getByRole("switch", { name: "Email them missing titles" });
+  return screen.getByRole("switch", { name: "Email them" });
 }
 
 beforeEach(() => {
@@ -77,6 +77,13 @@ describe("A person's email switch", () => {
     expect(patchUser).toHaveBeenCalledWith(expect.any(Number), {
       email_address: "joe@example.com; debra@example.com",
     });
+  });
+
+  it("switches the emails about their requests off while nobody gets the picks email", async () => {
+    const toggle = show("nobody", { email_picks: null }, { "email.on_ready": true });
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    await userEvent.click(toggle);
+    expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_picks: false });
   });
 
   it("says nobody gets the email yet, and what to do", async () => {

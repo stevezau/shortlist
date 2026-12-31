@@ -660,6 +660,8 @@ VALIDATORS = {
     "email.ask_heading": _one_line(MAX_SECTION_CHARS),
     "email.ask_button": _one_line(MAX_SECTION_CHARS),
     "email.skip_quiet": _is_bool,
+    "email.on_request": _is_bool,
+    "email.on_ready": _is_bool,
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,

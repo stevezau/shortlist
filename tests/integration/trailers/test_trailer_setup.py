@@ -381,3 +381,15 @@ def test_plex_keeping_deleted_clips_holds_the_folder_back_until_it_lets_go(app):
 
     assert {r.state for r in app.records().values()} == {"gone"}
     assert app.folders(FILMS) == ["/plexmedia/Movies"] and not (app.media / folder.NAME).exists()
+
+
+def test_turning_on_can_switch_on_the_emails_about_requests_and_never_switches_them_off(server_app):
+    app = server_app
+    for key, value in {"email.server": "127.0.0.1", "email.from_address": "films@example.org"}.items():
+        app.set(key, value)
+
+    app.turn_on(emails=True)
+    assert app.get("email.on_request") and app.get("email.on_ready") and not app.get("email.enabled")
+
+    app.turn_on({MediaType.MOVIE: str(FILMS)})
+    assert app.get("email.on_request") and app.get("email.on_ready")

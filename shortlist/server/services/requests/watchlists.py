@@ -54,6 +54,7 @@ from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.jobs import enqueue_in_session
 from shortlist.server.services.library import index as library_index
+from shortlist.server.services.requests import arrivals
 from shortlist.server.services.requests.actions import (
     config_for_row,
     recently_refused_requests,
@@ -193,7 +194,8 @@ def run_watchlists(state: State, accounts: Sequence[int] = ()) -> dict:
             if (saved := _state(store)).get("known") or saved.get("empty"):
                 # What is added from here on is seen late, so the next read can't say when.
                 store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}})
-                session.commit()
+            arrivals.stop_waiting(session)
+            session.commit()
             return {"detail": "Nothing needs the Watchlists, so none were read", "quiet": True}
         token = store.get("plex.token")
         if not token:
@@ -225,6 +227,7 @@ def run_watchlists(state: State, accounts: Sequence[int] = ()) -> dict:
         detail += f"; {filed} added to Requests, {sent} sent"
         if note:
             detail += f". {note}"
+    arrivals.note(state, new=True)
     return {"detail": detail, "quiet": not (added or gone or filed or sent)}
 
 
@@ -311,9 +314,17 @@ def _record(
                     came = True
                 else:
                     came = row.gone_at is not None
+                    # A list can read short once and look as if titles went and came back. Overseerr's says it is whole
+                    # even then, so what comes back in one is never taken for a new request.
+                    if came and source != "plex":
+                        row.asked_told_at = row.asked_told_at or now
+                    elif came and row.asked_told_at is not None and now - row.asked_told_at > _WEEK:
+                        row.asked_told_at = None
                 if came:
                     row.gone_at, row.first_seen_at = None, now
                     row.already_listed = unknown and key not in offered
+                    if row.arrival == arrivals.DONE:
+                        row.arrival = ""
                     added += 1
                 row.title = entry.title[:512] or row.title or ""
                 row.year = entry.year or row.year

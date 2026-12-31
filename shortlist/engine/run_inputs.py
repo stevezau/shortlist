@@ -216,6 +216,8 @@ def load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
     delivered = {person for (person, row, _library), picks in ctx.previous_picks.items() if row in slugs and picks}
     # Before plex.tv's reads go over it: titles read there would otherwise vouch for Seerr's empty answers.
     distrust_an_all_empty_read(ledger, {user.plex_account_id for user in viewers if user.slug in delivered})
+    if ctx.watchlists_listed:
+        ledger.read &= {account for account, titles in ledger.titles.items() if titles}
     if ctx.watchlist_client is not None:
         overlay_plex_watchlists(ledger, ctx.watchlist_client, viewers)
     ctx.watchlist_ledger = ledger

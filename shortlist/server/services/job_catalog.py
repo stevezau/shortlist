@@ -302,6 +302,31 @@ CATALOG: tuple[JobKind, ...] = (
         schedule_setting="email.send_cron",
     ),
     JobKind(
+        kind="email.requests",
+        label="Email people about their requests",
+        description=(
+            "Tells someone that Shortlist has the title they added to their Watchlist, and again when it is ready to "
+            "watch, if you chose those emails. Nothing on Plex changes, and in safe mode nothing is sent."
+            "\n\nThere is nothing to schedule or run by hand."
+        ),
+        manual=False,
+        writes_plex=False,  # reads Plex and plex.tv; sends mail
+        later_success_clears_failure=True,  # each pass looks up everything still to be told
+        trigger="Queued when someone adds a title to their Watchlist, and when one of those titles arrives.",
+    ),
+    JobKind(
+        kind="rows.watchlist",
+        label="Update From your watchlist rows",
+        description=(
+            "Builds the From your watchlist row again for the people a title has just arrived for."
+            "\n\nThere is nothing to schedule or run by hand."
+        ),
+        manual=False,
+        writes_plex=False,  # it starts a run, which does the writing
+        routine=True,
+        trigger="Queued when a title on someone's Watchlist arrives in your libraries.",
+    ),
+    JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(

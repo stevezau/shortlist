@@ -121,6 +121,19 @@ def test_turning_on_passes_the_chosen_libraries_and_folder(connected, monkeypatc
 
     assert response.status_code == 200, response.text
     assert asked["libraries"] == {MediaType.MOVIE: "1"} and asked["given"] == "/typed"
+    assert asked["emails"] is False
+    connected.post("/api/trailers/on", json={"film_library": "1", "emails": True})
+    assert asked["emails"] is True
+
+
+def test_the_status_says_whether_people_can_be_emailed(client):
+    assert client.get("/api/trailers").json()["email_account"] is False
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        for key, value in {"email.server": "127.0.0.1", "email.from_address": "films@example.org"}.items():
+            store.set(key, value)
+        session.commit()
+    assert client.get("/api/trailers").json()["email_account"] is True
 
 
 def test_turning_on_answers_with_what_stands_in_the_way(connected, monkeypatch):

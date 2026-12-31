@@ -350,7 +350,8 @@ with Plex at least once, or they get no row. Accounts are matched
 someone is used only if it is a local Overseerr account or signed in with that person's own Plex account,
 so nobody's watchlist reaches another person.
 
-The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
+The row is rebuilt on every run, and again within minutes when a title on someone's watchlist arrives in your
+libraries. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
 their watchlist in full. If Overseerr is down, or every watchlist reads empty while two or more of those
 people had a row, every row stays. For someone read through Overseerr, a plex.tv
@@ -393,6 +394,26 @@ scheduled reads.
 Shortlist reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
+
+### Email people about their requests
+
+Shortlist can send someone two emails about a title they added to their Watchlist: one when it gets their request, and
+one with a **Watch on Plex** button when the title is in your libraries.
+
+1. [Connect an email account](#connect-an-email-account), if you have none yet.
+2. Go to **Settings → Requests → Row in Plex**. With the row off, leave the email switch on and press **Turn on**. With
+   it on, switch on **Email people when we get their request**, **Email them when it's ready to watch**, or both.
+
+- They don't need the picks email to be on. They have its colours, image, genres and IMDb links, and never use your own
+  template.
+- Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
+  do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
+  limit get neither.
+- An email waits until nothing was added for 30 seconds, so titles added together share one.
+- The first email goes once the title is on the Requests page or sent. It says when a title may still need approval.
+- The second goes at once. Titles that arrive in the next 30 minutes share the one after it.
+- Nobody is told about a title you hide from them in Plex, or one in a library they can't open.
+- Turning the row off leaves the emails on. Their switches stay on the card.
 
 ### See who asked
 
@@ -563,7 +584,7 @@ nothing, type the server, port, encryption and user name yourself.
 Outlook and Hotmail no longer accept a password here, so use another account for now.
 
 The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
-turns the email off.
+turns every email off.
 
 What to know:
 
@@ -693,8 +714,8 @@ If your template can't be filled in for someone, they get the Standard email and
 
 If Shortlist can be opened from outside your home, fill in **Web address of Shortlist** under **Settings → Requests
 → Email**, such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
-ends with a **Stop these emails** link. It opens a page with one button, and pressing it switches that person's email
-off. **Who gets it** then says **Stopped it themselves**, and you can tick them again. With an `https` address, mail
+ends with a **Stop these emails** link. It opens a page with one button, and pressing it switches off every email to
+that person, also the ones [about their requests](#email-people-about-their-requests). **Who gets it** then says **Stopped it themselves**, and you can tick them again. With an `https` address, mail
 apps can also offer their own unsubscribe button.
 
 If a sign-in proxy sits in front of Shortlist, let `/api/email/stop` through it.

@@ -1200,3 +1200,53 @@ def test_overseerr_is_put_right_before_a_send_and_the_clips_of_what_was_asked_fo
         ("send",),
         ("drop", [("movie", 2)]),
     ]
+
+
+def test_a_title_that_lands_after_it_was_listed_is_noticed_and_one_listed_again_starts_over(world, monkeypatch):
+    held: set[tuple[str, int]] = set()
+    monkeypatch.setattr(watchlists.arrivals, "_held", lambda _state, keys: held & set(keys))
+    world.lists[ALEX] = [1]
+    _run(world)
+    assert _listed(world, "alex")[1].arrival == "awaited"
+
+    held.add(("movie", 1))
+    _run(world)
+    assert _listed(world, "alex")[1].arrival == "arrived"
+    with world.state.sessions() as session:
+        assert session.query(Job).filter_by(kind="email.requests").count() == 1
+        row = session.query(WatchlistTitle).filter_by(tmdb_id=1).one()
+        row.arrival, row.asked_told_at = "done", datetime.now(UTC) - timedelta(days=30)
+        row.gone_at = datetime.now(UTC)
+        session.commit()
+
+    held.clear()  # it was deleted from the library, and Alex asks again
+    _run(world)
+    again = _listed(world, "alex")[1]
+    assert (again.gone_at, again.arrival, again.asked_told_at) == (None, "awaited", None)
+
+
+def test_a_title_that_drops_out_of_an_overseerr_list_and_returns_is_no_new_request(world, monkeypatch):
+    lists = {ALEX: [1]}
+    _seerr(world, monkeypatch, lists)
+    _run(world)
+    assert _listed(world, "alex")[1].asked_told_at is None
+    with world.state.sessions() as session:
+        session.query(WatchlistTitle).update({"gone_at": datetime.now(UTC)})
+        session.commit()
+
+    _run(world)
+
+    again = _listed(world, "alex")[1]
+    assert again.gone_at is None and again.asked_told_at is not None
+
+
+def test_nothing_is_awaited_once_nobody_reads_the_watchlists(world, monkeypatch):
+    monkeypatch.setattr(watchlists.arrivals, "owned_titles", lambda *_args, **_: set())
+    world.lists[ALEX] = [1]
+    _run(world)
+    assert _listed(world, "alex")[1].arrival == "awaited"
+    world.mode("off")
+
+    assert "none were read" in _run(world)["detail"]
+
+    assert _listed(world, "alex")[1].arrival == ""

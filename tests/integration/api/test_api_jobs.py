@@ -1056,7 +1056,12 @@ class TestRoutineJobsCanBeExcluded:
         """A kind nobody classified must count as news. Defaulting the other way would silence a new
         job kind from the operator's feed by accident — the feed exists to say something happened."""
 
-        assert job_catalog.routine_kinds() == ("library.update", "watch.reconcile", "rows.watch_refresh")
+        assert job_catalog.routine_kinds() == (
+            "library.update",
+            "rows.watchlist",
+            "watch.reconcile",
+            "rows.watch_refresh",
+        )
 
 
 class TestStepsAreNotListedAsJobs:

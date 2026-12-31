@@ -7,14 +7,18 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { BlurSaveField } from "@/components/user-detail/blur-save-field";
 import { usePatchUser, useSettings } from "@/lib/queries";
+import { emailsRequests } from "@/lib/request-emails";
 import type { User } from "@/lib/types";
 
-/** Whether this person would get the picks email now, and the switch that changes it. */
+/** Whether this person would be emailed now, and the switch that changes it. */
 export function UserEmail({ user }: { user: User }) {
   const patchUser = usePatchUser();
   const [saved, setSaved] = useState(false);
   const settings = useSettings();
-  const audience = settings.data?.["email.audience"];
+  const chosen = settings.data?.["email.audience"];
+  // The emails about people's own requests go to everyone unless the owner chose people.
+  const aboutRequests = settings.data !== undefined && emailsRequests(settings.data);
+  const audience = chosen === "nobody" && aboutRequests ? "everyone" : chosen;
   const wanted = audience === "everyone" ? user.email_picks !== false : audience === "chosen" && user.email_picks === true;
   // Why nothing they could switch here would send them anything.
   const blocked =
@@ -36,11 +40,11 @@ export function UserEmail({ user }: { user: User }) {
       <div className="flex items-start justify-between gap-4">
         <div className="max-w-prose space-y-0.5">
           <div className="flex items-center gap-2">
-            <Label htmlFor="user-email-picks">Email them missing titles</Label>
+            <Label htmlFor="user-email-picks">Email them</Label>
             <SavedIndicator show={saved} />
           </div>
           <p className="text-sm text-muted-foreground">
-            A few titles your server doesn’t have, sent by email. Set up under{" "}
+            Picks, and news about their requests. Set up under{" "}
             <Link to="/settings/requests#email" className="underline underline-offset-4">
               Settings, Requests, Email
             </Link>

@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import { CopyButton } from "@/components/copy-button";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
+import { RequestEmails, RequestEmailsChoice } from "@/components/settings/request-emails";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { useReportUnsaved } from "@/components/settings/unsaved";
@@ -24,6 +25,7 @@ import {
   useTurnTrailersOff,
   useTurnTrailersOn,
 } from "@/lib/queries";
+import { emailsRequests } from "@/lib/request-emails";
 import type { Settings, TrailerLook, TrailerStatus } from "@/lib/types";
 
 const CLIP_LINES = [
@@ -41,10 +43,12 @@ const suggested = (look: TrailerLook): Choice => ({ films: look.film_library ?? 
 
 const titleOf = (libraries: TrailerLook["films"], key: string) => libraries.find((library) => library.key === key)?.title;
 
-const request = (choice: Choice, folder: string) => ({
+/** `emails` only ever switches the emails on. */
+const request = (choice: Choice, folder: string, emails = false) => ({
   film_library: choice.films || null,
   show_library: choice.shows || null,
   folder,
+  emails,
 });
 
 /** "**Movies** and **TV Shows**". */
@@ -207,10 +211,13 @@ function NoFolder({
 }
 
 /** The row while it is off: what was found, and the one button. */
-function TurnOn({ active }: { active: boolean }) {
+function TurnOn({ active, emailAccount, settings }: { active: boolean; emailAccount: boolean; settings: Settings }) {
   const [given, setGiven] = useState("");
   const [picked, setPicked] = useState<Choice | null>(null);
   const [changing, setChanging] = useState(false);
+  const [emails, setEmails] = useState(true);
+  // Turning the row off leaves the emails on, so their own switches stay in reach.
+  const [emailsOn] = useState(() => emailsRequests(settings));
   const look = useTrailerLook(given, active);
   const turnOn = useTurnTrailersOn();
 
@@ -224,7 +231,7 @@ function TurnOn({ active }: { active: boolean }) {
   const found = look.data;
   const choice = picked ?? suggested(found);
   const names = [titleOf(found.films, choice.films), titleOf(found.shows, choice.shows)].filter((name) => name !== undefined);
-  const submit = () => turnOn.mutate(request(choice, given));
+  const submit = () => turnOn.mutate(request(choice, given, emails && emailAccount && !emailsOn));
   const recheck = () => void look.refetch();
   const toggle = () => {
     setChanging(!changing);
@@ -240,10 +247,12 @@ function TurnOn({ active }: { active: boolean }) {
             <LibraryLine lead="Goes in" names={names} open={changing} onToggle={toggle} />
           )}
           {(changing || names.length === 0) && <LibrarySelects look={found} choice={choice} onChange={setPicked} />}
+          {!emailsOn && <RequestEmailsChoice settings={settings} account={emailAccount} checked={emails} onChange={setEmails} />}
         </>
       ) : (
         <NoFolder look={found} given={given} checking={look.isFetching} onCheck={recheck} onGiven={setGiven} />
       )}
+      {emailsOn && <RequestEmails settings={settings} account={emailAccount} />}
       <Warnings needs={found.needs} />
       {found.folder && (
         <div className="flex flex-wrap gap-2">
@@ -438,6 +447,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
                 </p>
               )}
               <Problems status={data} />
+              <RequestEmails settings={settings} account={data.email_account} />
               {data.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no clip is added or removed.</p>}
               {data.paused && <p className="text-sm text-warning">Shortlist is paused, so no clip is added or removed.</p>}
             </div>
@@ -491,7 +501,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
                   <Problems status={data} />
                 </>
               )}
-              <TurnOn active={active} />
+              <TurnOn active={active} emailAccount={data.email_account} settings={settings} />
             </div>
           </>
         )}

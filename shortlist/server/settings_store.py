@@ -106,6 +106,9 @@ DEFAULTS: dict[str, Any] = {
     "email.closing": "",  # the owner's own last words, under the titles
     "email.template_mode": "standard",  # standard | own: which look the email has
     "email.template": "",  # the owner's own HTML template (`services/email/template.py`)
+    # Emails about a title someone added to their Watchlist (`services/email/news.py`), sent whatever `enabled` says.
+    "email.on_request": False,
+    "email.on_ready": False,
     # The two lines the clip shows; "" is the standard one (`services/trailers/card.py`).
     "trailers.clip_heading": "",
     "trailers.clip_line": "",

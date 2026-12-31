@@ -13,7 +13,7 @@ from plexapi.library import LibrarySection
 from shortlist.engine.library.embedder import EmbedderError
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig
-from shortlist.server.db.models import Job
+from shortlist.server.db.models import Job, User, WatchlistTitle
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.library import index, live
@@ -217,6 +217,22 @@ def test_an_update_removes_a_title_plex_no_longer_has_and_reads_a_changed_one(se
     assert server.table.counts().ready == before - 1
     assert server.table.search("Different")[0].rating_key == 102
     assert 101 not in {row.rating_key for row in server.table.search(limit=100)}
+
+
+def test_an_update_tells_whoever_waited_for_a_title_that_it_arrived(server):
+    server.state.movies[102].file = "/media/films/Awaited/Awaited.mkv"
+    run(server, "library.index")
+    tmdb_id = server.table.search(server.state.movies[102].title)[0].tmdb_id
+    with server.app.sessions() as session:
+        session.add(User(id=1, plex_account_id=1, username="alex", slug="alex"))
+        session.add(WatchlistTitle(user_id=1, tmdb_id=tmdb_id, media="movie", title="Awaited", arrival="awaited"))
+        session.commit()
+
+    run(server, "library.update", {"sections": {"1": [102]}})
+
+    with server.app.sessions() as session:
+        assert session.query(WatchlistTitle).one().arrival == "arrived"
+        assert session.query(Job).filter_by(kind="email.requests").count() == 1
 
 
 def test_an_index_told_a_library_changed_lists_it_though_plex_reports_no_change(server):

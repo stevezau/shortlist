@@ -868,8 +868,11 @@ class TestHandlers:
             "watch.reconcile",
             # Reads Plex and plex.tv, writes Shortlist's database and sends mail.
             "email.send",
+            "email.requests",
             # Decides which rows a finished playback owes a refresh; a run does the writing.
             "rows.watch_refresh",
+            # Starts a run for the people a title arrived for; the run does the writing.
+            "rows.watchlist",
             "notify.send",
             # Reads the libraries, writes only Shortlist's own database (#138).
             "themes.rotate",

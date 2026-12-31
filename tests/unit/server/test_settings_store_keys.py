@@ -146,6 +146,8 @@ _SHIPPED = {
     "email.ask_heading",
     "email.ask_button",
     "email.skip_quiet",
+    "email.on_request",
+    "email.on_ready",
     "email.request_in",
     "email.overseerr_url",
     "email.subject",

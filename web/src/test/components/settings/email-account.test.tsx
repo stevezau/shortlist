@@ -170,7 +170,7 @@ describe("Settings, Email: connect an account", () => {
     expect(screen.getByRole("radio", { name: "Gmail" })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("The email is switched off. To send again, connect an account and switch it on.")).toBeVisible();
+    expect(within(dialog).getByText("All emails are switched off. To send again, connect an account and switch them on.")).toBeVisible();
     expect(mocks.disconnectEmail).not.toHaveBeenCalled();
     mocks.getEmailStatus.mockResolvedValue(status());
     await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));

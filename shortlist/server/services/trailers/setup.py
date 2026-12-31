@@ -88,10 +88,10 @@ def _largest(sections: list) -> dict[MediaType, str]:
 
 
 def turn_on(
-    state: State, ctx: EngineContext, *, libraries: Mapping[MediaType, str], given: str, actor: dict
+    state: State, ctx: EngineContext, *, libraries: Mapping[MediaType, str], given: str, emails: bool, actor: dict
 ) -> list[dict]:
     """Make the clips folder, switch on what the row needs, and queue the first clips. Also changes the libraries of
-    a row that is on.
+    a row that is on. ``emails`` also switches on the two about people's requests.
 
     Returns:
         The local steps the caller applies once this is saved.
@@ -130,6 +130,8 @@ def turn_on(
         needed = {} if store.get("requests.enabled") else {"requests.enabled": True}
         if store.get(MODE_KEY) == "off":
             needed[MODE_KEY] = "wait"
+        if emails:
+            needed |= {"email.on_request": True, "email.on_ready": True}
         steps = [schedule_rebuild_step()]
         if needed:
             steps += save_settings_in_session(session, state.secrets, needed, actor=actor)[0].steps

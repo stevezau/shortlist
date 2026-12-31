@@ -200,6 +200,21 @@ def test_a_run_records_that_it_put_its_rows_on_home_and_a_shutdown_save_keeps_it
         assert session.get(Run, run_id).stats["promotion_finished"] is True
 
 
+@pytest.mark.parametrize("trigger, listed", [("arrival", True), ("schedule", False)])
+def test_only_a_run_made_for_an_arrival_expects_a_title_on_every_watchlist(
+    service, sessions, monkeypatch, trigger, listed
+):
+    seen: list[bool] = []
+
+    def engine(ctx, profiles, **_):
+        seen.append(ctx.watchlists_listed)
+        return fake_report()
+
+    monkeypatch.setattr(run_service_mod, "engine_run", engine)
+    run_to_completion(service, sessions, trigger=trigger)
+    assert seen == [listed]
+
+
 def cancel_while_queued(service: RunService) -> int:
     """Start a run behind the held writer lock, cancel it there, and let it reach the lock."""
 

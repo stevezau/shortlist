@@ -46,6 +46,7 @@ const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
   paused: false,
   preparing: false,
   last: null,
+  email_account: false,
   ...over,
 });
 const ON = { on: true, libraries: ["Movies", "TV Shows"], folder: "/media/.shortlist-clips" };
@@ -105,7 +106,7 @@ describe("Row in Plex, off", () => {
     getTrailerStatus.mockResolvedValue(status(ON));
     await userEvent.click(button("Turn on"));
 
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "", emails: false });
     expect(await screen.findByText("On")).toBeVisible();
   });
 
@@ -119,7 +120,7 @@ describe("Row in Plex, off", () => {
     await userEvent.selectOptions(screen.getByLabelText("Films"), "3");
     await userEvent.click(button("Turn on"));
 
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: null, folder: "" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: null, folder: "", emails: false });
   });
 
   it("goes back to the suggested libraries on Cancel", async () => {
@@ -129,7 +130,7 @@ describe("Row in Plex, off", () => {
     await userEvent.click(button("Cancel"));
     await userEvent.click(button("Turn on"));
 
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "", emails: false });
   });
 
   it("shows what stands in the way and holds the button", async () => {
@@ -157,7 +158,7 @@ describe("Row in Plex, off", () => {
     await userEvent.click(await findButton("Use this folder"));
     expect(getTrailerSetup).toHaveBeenLastCalledWith("/media");
     await userEvent.click(await findButton("Turn on"));
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "/media" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "1", show_library: "2", folder: "/media", emails: false });
   });
 
   it("says when there is no library to make a line from", async () => {
@@ -231,7 +232,7 @@ describe("Row in Plex, on", () => {
     expect(save()).toBeDisabled();
     await userEvent.selectOptions(films, "3");
     await userEvent.click(save());
-    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: "2", folder: "" });
+    expect(turnTrailersOn).toHaveBeenCalledWith({ film_library: "3", show_library: "2", folder: "", emails: false });
   });
 
   it("asks before turning off", async () => {
@@ -317,5 +318,61 @@ describe("Row in Plex and the Watchlist checks", () => {
     show();
     expect(await findButton("Turn on")).toBeInTheDocument();
     expect(getWatchlistStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("Row in Plex and its emails", () => {
+  const REQUEST = "Email people when we get their request";
+  const READY = "Email them when it’s ready to watch";
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])("switches both emails on with the row: %s", async (emails, presses) => {
+    getTrailerStatus.mockResolvedValue(status({ email_account: true }));
+    show();
+    const both = await screen.findByRole("switch", { name: `${REQUEST}, and when it’s ready to watch` });
+    expect(both).toBeChecked();
+    expect(both).toHaveAccessibleDescription("They go to everyone with an email address on their Plex account.");
+    for (let i = 0; i < presses; i++) await userEvent.click(both);
+    await userEvent.click(button("Turn on"));
+    expect(turnTrailersOn).toHaveBeenCalledWith(expect.objectContaining({ emails }));
+  });
+
+  it("saves each email as it is switched, and puts back one that was refused", async () => {
+    getTrailerStatus.mockResolvedValue(status({ ...ON, email_account: true }));
+    show({ "email.on_ready": true, "email.audience": "chosen" });
+    expect(await screen.findByRole("switch", { name: REQUEST })).not.toBeChecked();
+    expect(screen.getByText("They go to the people you chose under Email.")).toBeVisible();
+    await userEvent.click(screen.getByRole("switch", { name: REQUEST }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.on_request": true });
+    expect(screen.getByRole("switch", { name: REQUEST })).toBeChecked();
+
+    putSettings.mockRejectedValue(new Error("no"));
+    await userEvent.click(screen.getByRole("switch", { name: READY }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("switch", { name: READY })).toBeChecked();
+  });
+
+  it("keeps their switches in reach while the row is off, and turning it on leaves them alone", async () => {
+    getTrailerStatus.mockResolvedValue(status({ email_account: true }));
+    turnTrailersOn.mockResolvedValue(status({ ...ON, email_account: true }));
+    show({ "email.on_ready": true });
+    expect(await screen.findByRole("switch", { name: READY })).toBeChecked();
+    expect(screen.getByRole("switch", { name: REQUEST })).not.toBeChecked();
+    await userEvent.click(button("Turn on"));
+    expect(turnTrailersOn).toHaveBeenCalledWith(expect.objectContaining({ emails: false }));
+
+    await userEvent.click(screen.getByRole("switch", { name: READY }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.on_ready": false });
+    expect(screen.getByRole("switch", { name: READY })).not.toBeChecked();
+  });
+
+  it.each([status(), status(ON)])("leads to the email account when there is none", async (given) => {
+    getTrailerStatus.mockResolvedValue(given);
+    show({ "email.on_ready": true });
+    const link = await screen.findByRole("link", { name: "connect an email account" });
+    expect(link).toHaveAttribute("href", "/settings/requests#email");
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });

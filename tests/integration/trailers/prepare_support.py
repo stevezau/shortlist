@@ -71,9 +71,11 @@ class App:
         ctx.clock, ctx.sleep = clock, self.waited.append
         return ctx
 
-    def turn_on(self, libraries: dict[MediaType, str] | None = None, *, given: str = "") -> list[dict]:
+    def turn_on(
+        self, libraries: dict[MediaType, str] | None = None, *, given: str = "", emails: bool = False
+    ) -> list[dict]:
         chosen = {MediaType.MOVIE: str(FILMS), MediaType.SHOW: str(TV)} if libraries is None else libraries
-        return setup.turn_on(self.state, self.context(), libraries=chosen, given=given, actor={})
+        return setup.turn_on(self.state, self.context(), libraries=chosen, given=given, emails=emails, actor={})
 
     def turn_off(self) -> list[dict]:
         return setup.turn_off(self.state, actor={})

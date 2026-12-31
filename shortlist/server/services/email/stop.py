@@ -73,7 +73,7 @@ _STYLE = (
 def page(kind: Literal["ask", "done", "bad"]) -> str:
     """The whole page. Its form has no action, so it posts to the link it was opened with, behind any base path."""
     body = {
-        "ask": "<p>Stop the emails about films and shows that aren't on the Plex server yet?</p>"
+        "ask": "<p>Stop all emails about films and shows from this Plex server?</p>"
         '<form method="post"><button type="submit">Stop the emails</button></form>',
         "done": "<p>Done. You won't get these emails any more.</p><p>The server owner can turn them on again.</p>",
         "bad": "<p>This link doesn't work. Reply to the email and ask instead.</p>",
