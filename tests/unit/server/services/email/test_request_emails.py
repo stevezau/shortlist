@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import re
+from datetime import timedelta
 
 import pytest
 
@@ -13,7 +14,7 @@ from shortlist.server.services.email.template import TemplateProblem, always_emp
 from shortlist.server.services.email.template_starter import starter
 from shortlist.server.services.requests import arrivals
 from tests.unit.server.services.email.design_support import picture
-from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, OWNER, SAM
+from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, OWNER, SAM
 from tests.unit.server.services.email.news_support import MACHINE, body, lists, news_world, sent
 
 BOTH = pytest.mark.parametrize("kind", ["asked", "arrived"])
@@ -72,7 +73,8 @@ def test_with_nothing_written_both_say_the_standard_words(mailing):
 
 
 @BOTH
-def test_the_owners_words_replace_the_standard_ones_in_that_email_only(mailing, kind):
+def test_the_owners_words_replace_the_standard_ones_in_that_email_only(mailing, monkeypatch, kind):
+    monkeypatch.setattr(request_emails, "local_now", lambda: FRIDAY)
     save(
         mailing,
         kind,
@@ -92,7 +94,7 @@ def test_the_owners_words_replace_the_standard_ones_in_that_email_only(mailing, 
     name, title = ("alex", "Held 7") if kind == "asked" else ("sam", "Held 8")
     assert ours["Subject"] == f"{name}: {title}"
     for part in (body(ours), body(ours, "html")):
-        assert f"Hi {name}" in part and f"{title} is on the list." in part and f"From {datetime.now():%B}" in part
+        assert f"Hi {name}" in part and f"{title} is on the list." in part and "From December" in part
         assert "Watchlist" not in part
     assert f"<strong>Hello</strong> {name}" in body(ours, "html")
     assert "is on the list" not in body(other) and "Watchlist" in body(other)
@@ -186,7 +188,8 @@ def test_the_starter_can_be_saved_and_holds_what_the_standard_email_does(mailing
 
     check(source, kind)
 
-    assert not [name for name in always_empty(kind) if f"{{{{ {name} }}}}" in source]
+    written = " ".join(re.findall(r"\{\{.*?\}\}", source, re.DOTALL))
+    assert not [name for name in always_empty(kind) if re.search(rf"(?<![\w.]){re.escape(name)}\b", written)]
     standard = shown(mailing, kind, image_position=position)
     own = shown(mailing, kind, {"template_mode": "own", "template": source}, image_position=position)
     for words in ("A sample film", "IMDb", "7.4", "84%", "/api/email/image?v=", own.words.heading):

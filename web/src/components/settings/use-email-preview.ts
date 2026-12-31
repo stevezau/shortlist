@@ -73,13 +73,40 @@ function useDrawnEmail<T extends Drawn>({
   return { email, mistake, unfilled, checking };
 }
 
+/** What the emails share: as the form stands, and as it was once the typing stopped. */
+function useSharedDraft(form: Form) {
+  const live = {
+    ready_button: form.readyButton,
+    style: form.style,
+    button_color: form.buttonColor,
+    image_position: form.imagePosition,
+    image_url: form.imageUrl.trim(),
+    imdb_links: form.imdbLinks,
+    genres: form.genres,
+    from_name: form.fromName,
+    public_url: form.publicUrl.trim(),
+  };
+  const settled = {
+    ...live,
+    ready_button: useDebouncedValue(live.ready_button, 400),
+    // A colour box reports every shade the pointer passes over.
+    button_color: useDebouncedValue(live.button_color, 400),
+    image_url: useDebouncedValue(live.image_url, 400),
+    from_name: useDebouncedValue(live.from_name, 400),
+    public_url: useDebouncedValue(live.public_url, 400),
+  };
+  return { live, settled };
+}
+
 /** One person's picks email as the form stands now. `active` is whether to ask the server for it. */
 export function usePreview(form: Form, person: EmailPerson | undefined, active: boolean) {
   // The first template goes at once, so switching to it never checks an empty one.
   const debouncedTemplate = useDebouncedValue(form.template, 400);
   const template = debouncedTemplate || form.template;
+  const shared = useSharedDraft(form);
   // The form as it stands, for a test email: the preview's copy below runs a moment behind it.
   const live: EmailDraft = {
+    ...shared.live,
     count: Number(form.count),
     ready_count: Number(form.readyCount),
     media: form.media,
@@ -91,46 +118,32 @@ export function usePreview(form: Form, person: EmailPerson | undefined, active: 
     ready_text: form.readyText,
     intro: form.intro,
     ready_heading: form.readyHeading,
-    ready_button: form.readyButton,
     ask_heading: form.askHeading,
     ask_button: form.askButton,
-    style: form.style,
-    button_color: form.buttonColor,
-    image_position: form.imagePosition,
-    image_url: form.imageUrl.trim(),
     request_button_color: form.requestButtonColor,
-    imdb_links: form.imdbLinks,
     kind_labels: form.kindLabels,
     descriptions: form.descriptions,
     reasons: form.reasons,
-    genres: form.genres,
     heading: form.heading,
     inbox_line: form.inboxLine,
     closing: form.closing,
-    from_name: form.fromName,
-    public_url: form.publicUrl.trim(),
     template_mode: form.templateMode,
     template: form.template,
   };
   const draft: EmailDraft = {
     ...live,
+    ...shared.settled,
     subject: useDebouncedValue(live.subject, 400),
     note: useDebouncedValue(live.note, 400),
     ready_text: useDebouncedValue(live.ready_text, 400),
     intro: useDebouncedValue(live.intro, 400),
     ready_heading: useDebouncedValue(live.ready_heading, 400),
-    ready_button: useDebouncedValue(live.ready_button, 400),
     ask_heading: useDebouncedValue(live.ask_heading, 400),
     ask_button: useDebouncedValue(live.ask_button, 400),
-    // A colour box reports every shade the pointer passes over.
-    button_color: useDebouncedValue(live.button_color, 400),
-    image_url: useDebouncedValue(live.image_url, 400),
     request_button_color: useDebouncedValue(live.request_button_color, 400),
     heading: useDebouncedValue(live.heading, 400),
     inbox_line: useDebouncedValue(live.inbox_line, 400),
     closing: useDebouncedValue(live.closing, 400),
-    from_name: useDebouncedValue(live.from_name, 400),
-    public_url: useDebouncedValue(live.public_url, 400),
     template,
   };
   const preview = useEmailPreview(person?.user_id ?? null, draft, active);
@@ -150,8 +163,10 @@ export function useRequestPreview(kind: RequestEmailKind, form: Form, person: Em
   // The first template goes at once, so switching to it never checks an empty one.
   const debouncedTemplate = useDebouncedValue(words.template, 400);
   const template = debouncedTemplate || words.template;
+  const shared = useSharedDraft(form);
   // The form as it stands, for a test email: the preview's copy below runs a moment behind it.
   const live: EmailRequestDraft = {
+    ...shared.live,
     email: kind,
     own: {
       subject: words.subject,
@@ -163,15 +178,6 @@ export function useRequestPreview(kind: RequestEmailKind, form: Form, person: Em
       template: words.template,
       ...(kind === "arrived" && { button: words.button }),
     },
-    ready_button: form.readyButton,
-    style: form.style,
-    button_color: form.buttonColor,
-    image_position: form.imagePosition,
-    image_url: form.imageUrl.trim(),
-    imdb_links: form.imdbLinks,
-    genres: form.genres,
-    from_name: form.fromName,
-    public_url: form.publicUrl.trim(),
     on_ready: form.arrived.on,
   };
   const subject = useDebouncedValue(words.subject, 400);
@@ -182,12 +188,8 @@ export function useRequestPreview(kind: RequestEmailKind, form: Form, person: Em
   const button = useDebouncedValue(words.button, 400);
   const draft: EmailRequestDraft = {
     ...live,
+    ...shared.settled,
     own: { ...live.own, subject, heading, note, text, closing, template, ...(kind === "arrived" && { button }) },
-    ready_button: useDebouncedValue(live.ready_button, 400),
-    button_color: useDebouncedValue(live.button_color, 400),
-    image_url: useDebouncedValue(live.image_url, 400),
-    from_name: useDebouncedValue(live.from_name, 400),
-    public_url: useDebouncedValue(live.public_url, 400),
   };
   const preview = useRequestEmailPreview(person?.user_id ?? null, draft, active);
   const drawn = useDrawnEmail<EmailRequestPreview>({

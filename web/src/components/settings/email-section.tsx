@@ -18,6 +18,7 @@ import {
   named,
   type SetField,
   type SetRequestField,
+  templateKey,
 } from "@/components/settings/email-form";
 import { Preview } from "@/components/settings/email-preview";
 import { EmailRequest, RequestPreview, type RequestTab } from "@/components/settings/email-request";
@@ -33,14 +34,13 @@ import { useEmailTemplate } from "@/components/settings/use-email-template";
 import { Button } from "@/components/ui/button";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { queryKeys, useEmailStatus, useSaveSettings } from "@/lib/queries";
-import { REQUEST_SWITCHES } from "@/lib/request-emails";
+import { REQUEST_KINDS, REQUEST_SWITCHES } from "@/lib/request-emails";
 import { emailSetup, findMissingSetup, watchlistSetup } from "@/lib/requests/watchlist-setup";
 import type { RequestEmailKind, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Tab = "in" | "words" | "look" | "send";
-const REQUEST_KINDS = ["asked", "arrived"] as const;
-const EMAIL_KINDS = ["picks", ...REQUEST_KINDS] as const;
+const EMAIL_KINDS: EmailKind[] = ["picks", ...REQUEST_KINDS];
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "in", label: "What’s in it" },
@@ -131,22 +131,18 @@ export function EmailSection({ settings }: { settings: Settings }) {
 
   const patch = changes(form, saved);
   // Only a save that sends the owner's template, or switches to it, waits on the template.
-  const sendsTemplate = {
-    picks: "email.template" in patch || "email.template_mode" in patch,
-    asked: "email.asked_template" in patch || "email.asked_template_mode" in patch,
-    arrived: "email.arrived_template" in patch || "email.arrived_template_mode" in patch,
-  };
+  const sendsTemplate = (email: EmailKind) => templateKey(email) in patch || `${templateKey(email)}_mode` in patch;
   const previewFor = usePreviewChoice(status.data, form.audience);
   // The server is asked for the email on screen, and for one whose template is about to be saved.
-  const active = (email: EmailKind) => kind === email || sendsTemplate[email];
+  const active = (email: EmailKind) => kind === email || sendsTemplate(email);
   const shown = usePreview(sentForm(form), previewFor.person, active("picks"));
   const requestShown = {
     asked: useRequestPreview("asked", form, previewFor.person, active("asked")),
     arrived: useRequestPreview("arrived", form, previewFor.person, active("arrived")),
   };
   const all = { picks: shown, ...requestShown };
-  const mistaken = EMAIL_KINDS.find((email) => sendsTemplate[email] && all[email].mistake);
-  const blocked = mistaken !== undefined || EMAIL_KINDS.some((email) => sendsTemplate[email] && all[email].checking);
+  const mistaken = EMAIL_KINDS.find((email) => sendsTemplate(email) && all[email].mistake);
+  const blocked = mistaken !== undefined || EMAIL_KINDS.some((email) => sendsTemplate(email) && all[email].checking);
   const unsaved = Object.keys(patch).length;
   const dirty = unsaved > 0;
   // A template written and then left behind the Standard look is not saved, though nothing here can save it.
@@ -187,10 +183,10 @@ export function EmailSection({ settings }: { settings: Settings }) {
         // The server trims addresses copied from the browser's address bar.
         const { publicUrl, overseerrUrl } = formFrom(stored);
         // A template left out of the save, behind the Standard look, is still unsaved.
-        const sentTemplate = "email.template" in patch ? form.template : saved.template;
+        const sentTemplate = templateKey("picks") in patch ? form.template : saved.template;
         const request = (email: RequestEmailKind) => ({
           ...form[email],
-          template: `email.${email}_template` in patch ? form[email].template : saved[email].template,
+          template: templateKey(email) in patch ? form[email].template : saved[email].template,
         });
         setSavedForm({
           ...form,
