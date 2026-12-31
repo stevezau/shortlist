@@ -799,6 +799,15 @@ describe("describeChange — the variants inside a scope", () => {
     expect(describeChange(EXAMPLES.find((x) => x.scope === "run.sweep")!.event, names).who).toBe("Sarah");
   });
 
+  it("fills a recorded {user} with the name their rows show", () => {
+    const names = { person: () => "Sarah H", personOnRows: () => "Sal" };
+    const e = event("run.user", { user: "sarah", dry_run: false, diff: { collection_title: "{user}'s picks" } });
+
+    const { who, what } = describeChange(e, names);
+
+    expect([who, what]).toEqual(["Sarah H", "Sal's picks"]);
+  });
+
   it("treats the run-less shelf scopes like their run twins", () => {
     // jobs.py `_audit_hub_orderings` — the same keys as `run.hub_order`, written by a job, with no run_id.
     const e = event("shelf.order", { dry_run: false, library: "Movies", anchor: "", moved: ["a"], repositioned: 1, verified: true, reason: null, row: null });

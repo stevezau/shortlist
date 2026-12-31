@@ -83,6 +83,15 @@ describe("UserRowCard", () => {
     expect(await screen.findByText(text)).toBeVisible();
   });
 
+  it("names a {user} row as it shows on their Plex, not as the owner calls them", async () => {
+    const rows = { ...USER.called.rows, name: "Sal" };
+    getUsers.mockResolvedValue([{ ...USER, display_name: "Sarah H", called: { ...USER.called, rows } }]);
+    getUserRows.mockResolvedValue([row({ name: "{user}'s picks" })]);
+    renderWithProviders(<UserRowsSection user={{ ...USER, display_name: "Sarah H", called: { ...USER.called, rows } }} />);
+
+    expect(await screen.findByRole("switch", { name: "Show Sal's picks for this person" })).toBeInTheDocument();
+  });
+
   it("says which kind of title a row has none of", async () => {
     getUserRows.mockResolvedValue([row({ missing_media: "movie" })]);
     renderSection();

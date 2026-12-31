@@ -54,7 +54,7 @@ from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import write_audit
 from shortlist.server.services.people import names
-from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.people.user_profiles import row_user_profile
 from shortlist.server.services.rows.title_clashes import row_template
 from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.runs.pick_history import latest_delivered
@@ -312,14 +312,8 @@ def _users_data(session) -> list[dict]:
             "slug": u.slug,
             "plex_account_id": u.plex_account_id,
             "prefs": u.prefs or {},
-            # `shown_name` matters: without it a `{user}` row renders to another name here than at delivery,
-            # so every computed title would miss.
-            "profile": user_profile(
-                u,
-                nickname=u.nickname or u.friendly_name,
-                shown_name=names.name_for(u, choice),
-                group_code=u.group_code,
-            ),
+            # The same names delivery used, or a `{user}` row renders to another title here and every match misses.
+            "profile": row_user_profile(u, choice, group_code=u.group_code),
         }
         for u in session.query(User).all()
     ]
@@ -708,12 +702,12 @@ def reconcile_row_rename_iter(
     with state.sessions() as session:
         users_data = _users_data(session)
         other_rows = _other_rows(session, state.secrets, slug)
-        # Only an old `{top_seed}` name is matched through the ledger (see the walk), so only then is it read.
+        # The titles only matter for an old `{top_seed}` name; the keys also find a copy no title does.
         seeded_old = names_a_seed(old_template or "") or (
             slug == DEFAULT_SLUG and any(names_a_seed(u["prefs"].get("row_name_tpl") or "") for u in users_data)
         )
         ledger_titles = _ledger_titles(session, slug) if seeded_old else {}
-        ledger_keys = _ledger_keys(session, slug) if seeded_old else {}
+        ledger_keys = _ledger_keys(session, slug)
     ctx = state.run_service.build_context(dry_run=dry_run, plex_only=True)
     dry_run = ctx.config.dry_run or dry_run  # the chokepoint may force a preview ON, never off
 
@@ -923,25 +917,41 @@ def _rename_per_person_rows(
             )
             if not renamed:  # unnameable — see render_row_name and `_renamed_titles`
                 continue
-            for collection in ctx.plex.find_owned_collections(section, label):
-                current_title = collection.title
+            owned = ctx.plex.find_owned_collections(section, label)
+            keys = ledger_keys.get(udata["slug"], set())
+            elsewhere = theirs.get(str(section.key), ())
+            matches = []
+            for collection in owned:
                 # Scope to THIS row: only rename collections whose stripped title matches what this
                 # row USED to render as.
-                old_display = strip_marker(current_title)
-                if old_display not in renamed or collection.ratingKey in theirs.get(str(section.key), ()):
+                old_display = strip_marker(collection.title)
+                if old_display not in renamed or collection.ratingKey in elsewhere:
                     continue
-                if names_a_seed(effective_old) and int(collection.ratingKey) not in ledger_keys.get(
-                    udata["slug"], set()
-                ):
+                if names_a_seed(effective_old) and int(collection.ratingKey) not in keys:
                     # Its old title came from the ledger, which a static rename does not update — so the
                     # title can be worn by another collection by now. The ledger KEY says which is this row's.
-                    continue
-                new_display = renamed[old_display]
-                if new_display is not None and current_title == new_display + marker:
                     continue
                 if (str(section.key), old_display) in claimed:
                     # Another of this person's rows builds here under that very title (issue #121), so
                     # this is ITS collection, however well the old title matches.
+                    continue
+                matches.append((collection, renamed[old_display]))
+            # A person's new name and a row's new template can be queued as two jobs. Each then looks for one
+            # old half and one new half, so neither title is on Plex: the ledger's key is what still says which
+            # collection is this row's. Empty for a name only a run can give, which delivery retitles by key.
+            current = render_row_name(effective_template, profile, [], library_name=lib_name)
+            if not matches and current and not any(c.title == current + marker for c in owned):
+                matches = [
+                    (c, current)
+                    for c in owned
+                    if int(c.ratingKey) in keys
+                    and c.title.endswith(marker)
+                    and c.ratingKey not in elsewhere
+                    and (str(section.key), strip_marker(c.title)) not in claimed
+                ]
+            for collection, new_display in matches:
+                old_display = strip_marker(collection.title)
+                if new_display is not None and collection.title == new_display + marker:
                     continue
                 if new_display is None:
                     # Named after a watch only a run can pick. Delivery finds this copy by its ledger key and

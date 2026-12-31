@@ -96,7 +96,7 @@ from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people import names
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, usable_override_values
-from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.people.user_profiles import row_user_profile, user_profile
 from shortlist.server.services.plans.plan import NOT_SIGNED_IN, UnusablePlan, plan_curator
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
@@ -1265,10 +1265,9 @@ class ContextBuilder:
         # under `requests.auto_user_tag` — is applied in the engine, not here: it is overridable
         # per row, so it cannot be baked into one value that every row then shares.
         request_tag = (user.request_tag or "").strip()
-        return user_profile(
+        return row_user_profile(
             user,
-            nickname=user.nickname or user.friendly_name,
-            shown_name=names.name_for(user, row_choice),
+            row_choice,
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
             # older install and records on a newer one, and the engine only wants ids.

@@ -71,7 +71,8 @@ POST   /api/users/set-enabled {enabled}
 
 - `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`. Choosing an account (any nonzero value, including the one already chosen) reads Overseerr first and returns 409 when Overseerr is not connected, 502 when it cannot be reached (nothing is saved), and 400 when it has no such account.
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
-- `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
+- `nickname` (string, max 255) is what Shortlist calls this person on your screens. `{user}` in a row name
+  uses it only when they have no `shown_name` and `row.user_name` is `shortlist`. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
 - `shown_name` (string, max 60, one line) is the name they see on rows and in emails, over `row.user_name` and
   `email.user_name`. `""` clears it. Each user in a response has `called: {screens, rows, emails}`, each

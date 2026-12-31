@@ -40,7 +40,8 @@ class _PersonPayload(_StrictModel):
 
 
 class _NicknamePayload(_StrictModel):
-    was_called: dict[str, str] = Field(min_length=1, max_length=500)
+    #: One entry per person whose name moved: no limit, or a large server could not save the setting.
+    was_called: dict[str, str] = Field(min_length=1)
 
 
 class _VisibilityPayload(_StrictModel):

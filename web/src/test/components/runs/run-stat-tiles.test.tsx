@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
+import { displayNameLookup } from "@/lib/people/user-names";
 import { makeTilesRun } from "@/test/support/run-fixtures";
 
 /**
@@ -13,7 +14,7 @@ import { makeTilesRun } from "@/test/support/run-fixtures";
 
 
 /** Leaves every username as it is, for the tiles that name nobody. */
-const sameName = (username: string) => username;
+const sameName = displayNameLookup([]);
 
 function renderFailedRun(overrides: Record<string, unknown>) {
   const run = makeTilesRun({
@@ -353,7 +354,7 @@ describe("the Privacy tile", () => {
       write_failed: ["kid_7"],
       left_alone: [],
     };
-    const displayName = (username: string) => (username === "kid_7" ? "Robin" : username);
+    const displayName = displayNameLookup([{ username: "kid_7", display_name: "Robin" }]);
 
     render(<RunStatTiles run={makeTilesRun({ privacy })} displayName={displayName} />);
 

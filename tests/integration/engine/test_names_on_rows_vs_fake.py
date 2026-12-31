@@ -11,12 +11,13 @@ from shortlist.engine.models import RowSpec
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.plex.delivery import row_marker
 from shortlist.engine.rows.requested import pattern_matches
-from shortlist.server.db.models import Collection, User
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, User
 from shortlist.server.services.people.person_changes import prepare_person_in_session
 from shortlist.server.services.people.user_models import OwnerUserPatch
 from shortlist.server.services.people.user_sync import rename_after_nickname
+from shortlist.server.services.rows.collection_reconcile import run_row_rename_from_plex
 from shortlist.server.services.runs.context_builder import ContextBuilder
-from shortlist.server.services.settings.mutations import plan_settings_in_session
+from shortlist.server.services.settings.mutations import apply_settings_in_session, plan_settings_in_session
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import app_memory_sessions
 from tests.integration.engine.engine_vs_fake_support import EngineConfig, clients, engine_ctx
@@ -51,16 +52,26 @@ def sessions():
         yield factory
 
 
-def _build(fakes, sessions, choice: str):
+def _build(fakes, sessions, choice: str, *, slug: str = "gems", template: str = "{user}'s gems"):
     """Deliver the row to both people as a run would name them, and return the server state."""
     state, pms_url, _tmdb = fakes
     plex, plextv = clients(state, pms_url)
-    row = RowSpec(slug="gems", name_template="{user}'s gems", size=8, media="movie", description="Picked for {user}.")
+    # The default row has no name of its own: its title is the global template, or a person's override of it.
+    name = "" if slug == DEFAULT_SLUG else template
+    row = RowSpec(slug=slug, name_template=name, size=8, media="movie", description="Picked for {user}.")
     ctx = engine_ctx(
         state,
         plex,
         plextv,
-        EngineConfig(row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row], rows_defined=True),
+        EngineConfig(
+            row_size=8,
+            min_history=5,
+            candidates_pre_rank=40,
+            max_seeds=12,
+            rows=[row],
+            rows_defined=True,
+            row_name_template=template,
+        ),
     )
     with sessions() as session:
         SettingsStore(session).set_in_transaction("row.user_name", choice)
@@ -162,3 +173,171 @@ def test_the_request_tag_name_is_still_the_owners_name_for_them(sessions):
     matched = pattern_matches("Jay from work", "{name}", people)
 
     assert [p.username for p in matched] == ["jess"]
+
+
+def _record_deliveries(state, sessions, slug: str = "gems") -> dict[str, int]:
+    """The ledger entries a server run would have written for what is on the fake now."""
+    keys = {}
+    with sessions() as session:
+        for account_id, (username, _nickname) in NOTES.items():
+            key, title, _labels = _rows(state)[account_id]
+            session.add(
+                Delivery(
+                    collection_slug=slug,
+                    user_slug=username,
+                    library_key=str(state.collections[key].section_id),
+                    rating_key=key,
+                    title=title,
+                )
+            )
+            keys[username] = key
+        session.commit()
+    return keys
+
+
+def _new_name_and_new_template(sessions) -> None:
+    """Both saved before either job runs, as two saves in quick succession leave them."""
+    with sessions() as session:
+        SettingsStore(session).set_in_transaction("row.user_name", "username")
+        session.query(Collection).filter_by(slug="gems").one().name_template = "{user}'s finds"
+        session.commit()
+
+
+def _row_rename_job(app):
+    return asyncio.run(
+        run_row_rename_from_plex(
+            app,
+            slug="gems",
+            build="per_person",
+            new_template="{user}'s finds",
+            old_template="{user}'s gems",
+            scope="row.gems",
+        )
+    )
+
+
+def _name_rename_job(app):
+    return asyncio.run(rename_after_nickname(app, {"sarah": "Sal (Eric's mate)", "jess": "Jay from work"}))
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [(_row_rename_job, _name_rename_job), (_name_rename_job, _row_rename_job)],
+    ids=["row then name", "name then row"],
+)
+def test_a_new_name_and_a_new_template_queued_as_two_jobs_both_land_in_either_order(fakes, sessions, jobs):
+    state, app, _profiles = _build(fakes, sessions, "shortlist")
+    keys = _record_deliveries(state, sessions)
+    _new_name_and_new_template(sessions)
+
+    for job in jobs:
+        job(app)
+
+    assert _titles(state) == {"sarah's finds", "jess's finds"}
+    assert {username: _rows(state)[account][0] for account, (username, _n) in NOTES.items()} == keys
+
+
+@pytest.mark.parametrize("claim", ["by its title", "by its own ledger entry"])
+def test_a_ledger_key_that_points_at_another_rows_collection_renames_nothing(fakes, sessions, claim):
+    state, app, _profiles = _build(fakes, sessions, "shortlist")
+    # The collections on the server are "extras"'s; "gems" has a ledger entry that wrongly names them.
+    with sessions() as session:
+        template = "{user}'s gems" if claim == "by its title" else "{user}'s extras"
+        session.add(
+            Collection(slug="extras", name="Extras", name_template=template, media="movie", build="per_person", size=8)
+        )
+        session.commit()
+    _record_deliveries(state, sessions)
+    if claim == "by its own ledger entry":
+        _record_deliveries(state, sessions, slug="extras")
+    before = _rows(state)
+    with sessions() as session:
+        session.query(Collection).filter_by(slug="gems").one().name_template = "{user}'s finds"
+        session.commit()
+
+    asyncio.run(
+        run_row_rename_from_plex(
+            app,
+            slug="gems",
+            build="per_person",
+            new_template="{user}'s finds",
+            old_template="{user}'s old",
+            scope="row.gems",
+        )
+    )
+
+    assert _rows(state) == before
+
+
+def _only_the_default_row(sessions, *, template: str, own_name_for_sarah: str | None = None) -> None:
+    with sessions() as session:
+        session.query(Collection).delete()
+        session.add(Collection(slug=DEFAULT_SLUG, name="Picked", media="movie", build="per_person", size=8))
+        SettingsStore(session).set_in_transaction("row.name_template", template)
+        if own_name_for_sarah:
+            session.query(User).filter_by(slug="sarah").one().prefs = {"row_name_tpl": own_name_for_sarah}
+        session.commit()
+
+
+def _save_and_run(app, sessions, values: dict) -> None:
+    """One save of Settings, then its follow-up steps in the order they were queued."""
+    with sessions() as session:
+        mutation = plan_settings_in_session(session, None, values)
+        apply_settings_in_session(session, None, mutation)
+        session.commit()
+    for step in mutation.steps:
+        if step["kind"] == "row.rename":
+            asyncio.run(run_row_rename_from_plex(app, **step["payload"]))
+        else:
+            assert step["kind"] == "user.nickname_rename"
+            asyncio.run(rename_after_nickname(app, step["payload"]["was_called"]))
+
+
+def test_one_save_of_the_row_name_and_the_choice_renames_each_row_once(fakes, sessions):
+    template = "{user}'s gems"
+    _only_the_default_row(sessions, template=template)
+    state, app, _profiles = _build(fakes, sessions, "shortlist", slug=DEFAULT_SLUG, template=template)
+    before = _rows(state)
+
+    _save_and_run(app, sessions, {"row.name_template": "{user}'s finds", "row.user_name": "username"})
+
+    assert _titles(state) == {"sarah's finds", "jess's finds"}
+    assert {a: key for a, (key, _t, _l) in _rows(state).items()} == {a: key for a, (key, _t, _l) in before.items()}
+
+
+def test_one_save_of_the_language_and_the_choice_renames_each_row_once(fakes, sessions):
+    # No ready-made name carries `{user}`, so only a person's own name for the row puts one beside a translation.
+    template = "✨ {library_name} Picked for You"
+    _only_the_default_row(sessions, template=template, own_name_for_sarah="{user}'s own")
+    state, app, _profiles = _build(fakes, sessions, "shortlist", slug=DEFAULT_SLUG, template=template)
+    before = _rows(state)
+
+    _save_and_run(app, sessions, {"row.language": "fr", "row.user_name": "username"})
+
+    titles = {account: title for account, (_k, title, _l) in _rows(state).items()}
+    assert titles[201] == "sarah's own"
+    assert titles[203] != before[203][1] and "Picked for You" not in titles[203]
+    assert {a: key for a, (key, _t, _l) in _rows(state).items()} == {a: key for a, (key, _t, _l) in before.items()}
+
+
+def test_a_persons_own_name_for_the_row_is_renamed_when_the_rows_name_has_no_user_in_it(fakes, sessions):
+    _only_the_default_row(sessions, template="Gems", own_name_for_sarah="{user}'s own")
+    state, app, _profiles = _build(fakes, sessions, "shortlist", slug=DEFAULT_SLUG, template="Gems")
+    assert _titles(state) == {"Sal (Eric's mate)'s own", "Gems"}
+
+    _save_and_run(app, sessions, {"row.user_name": "username"})
+
+    assert _titles(state) == {"sarah's own", "Gems"}
+
+
+def test_a_server_with_hundreds_of_people_can_still_change_the_choice(sessions):
+    with sessions() as session:
+        session.add_all(
+            User(plex_account_id=1000 + n, username=f"p{n}", slug=f"p{n}", nickname=f"N{n}", user_type="shared")
+            for n in range(600)
+        )
+        session.flush()
+        mutation = plan_settings_in_session(session, None, {"row.user_name": "username"})
+
+    (step,) = mutation.steps
+    assert len(step["payload"]["was_called"]) == 600 + len(NOTES)

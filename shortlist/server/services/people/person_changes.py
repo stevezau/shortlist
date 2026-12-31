@@ -185,7 +185,8 @@ def prepare_person_in_session(
         steps.append(privacy_sync_step("person visibility or sharing preferences changed"))
     if patch.nickname is not None:
         nickname = patch.nickname.strip()
-        reject_display_name_clash(session, user, nickname or user.friendly_name or user.username)
+        proposed = SimpleNamespace(nickname=nickname, friendly_name=user.friendly_name, username=user.username)
+        reject_display_name_clash(session, user, names.first_name(proposed, names.OWNER_ORDER)[0])
         if nickname != (user.nickname or ""):
             values["nickname"] = nickname
     for key in ("request_tag", "requested_by_tag"):

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { SentSection } from "@/components/requests/request-sections";
+import { displayNameLookup } from "@/lib/people/user-names";
 
 const idle = { isError: false, isPending: false, mutate: () => {} } as never;
 
@@ -20,7 +21,7 @@ function renderSent(viaSeerr: boolean) {
       again={idle}
       busy={false}
       arrView={() => ({}) as never}
-      nameOf={(username) => username}
+      nameOf={displayNameLookup([])}
     />,
   );
 }

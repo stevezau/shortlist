@@ -25,7 +25,7 @@ from sqlalchemy.exc import OperationalError
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.engine.plex.delivery import row_marker
-from shortlist.server.db.models import Event, Job
+from shortlist.server.db.models import Event, Job, User
 from shortlist.server.services import job_catalog, jobs, write_audit
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
@@ -1263,6 +1263,23 @@ class TestRestoreAfterUnpause:
         ctx = state.run_service.build_context(dry_run=False)
         collection = ctx.plex.find_owned_collections(None, "shortlist_sarah")[0]
         collection.title = "🌟 My Own Picks" + row_marker(555000100)
+
+        jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
+
+        assert [kwargs for _t, kwargs in promoted] == [{"shared": False, "home": False, "recommended": True}]
+
+    def test_their_collection_is_found_under_the_name_rows_show(self, app_sessions):
+        """A profile built with the owner's name for them would render "Sal's Picks" and match nothing."""
+        promoted: list = []
+        self._add_user(app_sessions)
+        row = replace(self.ROW, name_template="{user}'s Picks")
+        state = self._state(app_sessions, promoted=promoted, merged=[], rows=[row])
+        with app_sessions() as session:
+            SettingsStore(session).set("row.user_name", "username")
+            session.query(User).filter_by(slug="sarah").one().nickname = "Sal"
+            session.commit()
+        ctx = state.run_service.build_context(dry_run=False)
+        ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "sarah's Picks" + row_marker(555000100)
 
         jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
 

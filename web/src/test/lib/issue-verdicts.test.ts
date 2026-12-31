@@ -188,6 +188,21 @@ describe("the funnel verdict when a row got nothing", () => {
   });
 });
 
+describe("the funnel verdict for a row named after the person", () => {
+  it("fills {user} with the name their rows show", () => {
+    const data = {
+      run_id: 1,
+      person: "Luke H",
+      row_user: "Lukey",
+      delivered: 25,
+      stages: [{ pooled: 21 }],
+      empty_rows: [{ name: "{user}'s picks", reason: "no_movies" }],
+    };
+
+    expect(verdictFor("funnel", data)?.text).toContain("Nothing in “Lukey's picks”: Luke H hasn’t watched");
+  });
+});
+
 describe("the read-as verdict", () => {
   it("is a fault when Plex gave no answer at all", () => {
     expect(verdictFor("read-as", { status_code: 0 })).toEqual({

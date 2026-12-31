@@ -53,3 +53,15 @@ def test_a_departed_or_removed_person_left_switched_on_is_not_built_for(builder,
 def test_naming_a_departed_person_does_not_bring_them_into_a_run(builder, seeded_sessions):
     with seeded_sessions() as session:
         assert builder.enabled_profiles(session, [2, 3]) == []
+
+
+@pytest.mark.parametrize("who", ["enabled_profiles", "all_profiles"])
+def test_rows_show_the_name_the_saved_choice_gives_and_keep_the_owners_name_for_tags(builder, seeded_sessions, who):
+    with seeded_sessions() as session:
+        SettingsStore(session).set("row.user_name", "username")
+        session.query(User).filter_by(slug="present").one().nickname = "Sal (Eric's mate)"
+        session.commit()
+
+        (profile,) = getattr(builder, who)(session)
+
+    assert (profile.row_user_name, profile.nickname) == ("present", "Sal (Eric's mate)")

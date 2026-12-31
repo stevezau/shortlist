@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,6 @@ import type * as Api from "@/lib/api";
 import { renderWithProviders } from "@/test/support/render-app";
 import { makeUser } from "@/test/support/user-fixtures";
 
-const getSettings = vi.fn();
 const patchUser = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -15,7 +14,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
-      getSettings: () => getSettings(),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
     },
   };
@@ -33,7 +31,6 @@ const user = makeUser({
 });
 
 beforeEach(() => {
-  getSettings.mockReset().mockResolvedValue({ "row.user_name": "username", "email.user_name": "username" });
   patchUser.mockReset().mockResolvedValue({});
 });
 
@@ -50,7 +47,7 @@ describe("A person's names", () => {
       "luke_88",
       "Name they see→Plex username (in use)",
     ]);
-    expect(screen.getByRole("link", { name: "Change it for everyone" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Choose what rows and emails use for everyone" })).toHaveAttribute(
       "href",
       "/settings/defaults#names",
     );
@@ -67,13 +64,23 @@ describe("A person's names", () => {
     expect(patchUser).toHaveBeenCalledWith(user.id, { shown_name: "Luke" });
   });
 
-  it.each([
-    ["username", "Only you see this."],
-    ["shortlist", "People see it too where Name in Shortlist is chosen."],
-  ])("with emails on %s says who sees the nickname", async (emails, help) => {
-    getSettings.mockResolvedValue({ "row.user_name": "username", "email.user_name": emails });
-    renderWithProviders(<UserNames user={user} />);
+  const PRIVATE = ["shown_name", "username"];
+  const SHARED = ["shown_name", "nickname", "tautulli", "username"];
+  const SEEN = "People can see this too. The lines below show where.";
 
-    await waitFor(() => expect(screen.getByText(help)).toBeVisible());
+  it.each([
+    ["neither order holds it", PRIVATE, PRIVATE, "", "Only you see this."],
+    ["emails hold it", PRIVATE, SHARED, "", SEEN],
+    ["rows hold it", SHARED, PRIVATE, "", SEEN],
+    ["a name they see is typed", SHARED, SHARED, "Luke", "Only you see this."],
+  ])("says who sees the nickname when %s", (_when, rows, emails, shown_name, help) => {
+    const called = {
+      screens: user.called.screens,
+      rows: { ...user.called.rows, order: rows },
+      emails: { ...user.called.emails, order: emails },
+    };
+    renderWithProviders(<UserNames user={{ ...user, shown_name, called }} />);
+
+    expect(screen.getByText(help)).toBeVisible();
   });
 });

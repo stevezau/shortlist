@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { PendingRow } from "@/components/requests/request-parts";
+import { displayNameLookup } from "@/lib/people/user-names";
 import type { ArrView } from "@/lib/requests/requests";
 import type { RequestCandidate } from "@/lib/types";
 
@@ -33,11 +34,11 @@ const ITEM: RequestCandidate = {
   updated_at: null,
 };
 
-function renderRow(arrView: ArrView) {
+function renderRow(arrView: ArrView, item: RequestCandidate = ITEM, nameOf = displayNameLookup([])) {
   render(
     <MemoryRouter>
       <PendingRow
-        item={ITEM}
+        item={item}
         viaSeerr={false}
         checked={false}
         onToggle={vi.fn()}
@@ -46,7 +47,7 @@ function renderRow(arrView: ArrView) {
         languageModeOn={false}
         disabled={false}
         arrView={arrView}
-        nameOf={(name) => name}
+        nameOf={nameOf}
         onSend={vi.fn()}
         onDelete={vi.fn()}
         onReject={vi.fn()}
@@ -70,5 +71,18 @@ describe("what a waiting title says about Radarr", () => {
     await userEvent.click(screen.getByRole("button", { name: /why/i }));
 
     expect(await screen.findByText(/URL and API key are right in Settings → Connections/)).toBeInTheDocument();
+  });
+});
+
+describe("why a title is here", () => {
+  it("fills {user} with the name their rows show, beside the name the owner calls them", async () => {
+    const people = [{ username: "luke_88", display_name: "Luke H", called: { rows: { name: "Lukey" } } }];
+    const why = [{ user: "luke_88", row: "{user}'s picks", source: "", seed: "" }] as RequestCandidate["why"];
+    renderRow({ kind: "status", status: "searching" }, { ...ITEM, why }, displayNameLookup(people));
+
+    await userEvent.click(screen.getByRole("button", { name: /details/i }));
+
+    expect(screen.getByText("Lukey's picks")).toBeInTheDocument();
+    expect(screen.getByText("Luke H")).toBeInTheDocument();
   });
 });

@@ -112,8 +112,8 @@ There are two choices there. **On rows and posters** starts as **Name in Shortli
 To stop people reading your notes, such as "Luke (Eric's mate)", set both choices to **Plex username**. To give one
 person a proper name and keep your note, type it under **Name they see**.
 
-Changing a name or the rows choice renames the rows on Plex that have `{user}` in their name. It doesn't change
-privacy. A description or poster that names them changes on the next run.
+When the name on someone’s rows changes, Shortlist renames the rows on Plex that have `{user}` in their name. It
+doesn’t change privacy. A description or poster that names them changes on the next run.
 
 ## Privacy and your watching account
 

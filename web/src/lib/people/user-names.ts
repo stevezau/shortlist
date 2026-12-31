@@ -14,7 +14,7 @@ export function rowUserName(user: Parameters<typeof personName>[0] & { called?: 
 }
 
 /** Turn a Plex username into the name the rest of the app calls that person, or (`onRows`) their row titles do. */
-export type DisplayNameLookup = ((username: string) => string) & { onRows?: (username: string) => string };
+export type DisplayNameLookup = ((username: string) => string) & { onRows: (username: string) => string };
 
 /**
  * A username → display-name resolver, ignoring letter case as Plex does. Takes the users list, or any

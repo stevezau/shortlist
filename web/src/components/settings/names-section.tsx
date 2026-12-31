@@ -30,7 +30,7 @@ export function NamesSection({ settings }: { settings: Settings }) {
   const mark = useModifiedMarks();
 
   return (
-    <SettingsSection id="names" title="What people are called" description="The names on rows, posters and emails.">
+    <SettingsSection id="names" title="What people are called" description="What you see in Shortlist, and what people see on rows, posters and emails. In each order, the first name that’s filled in is used.">
       <SettingsPanel>
         <div className="space-y-2 px-4 py-4 sm:px-5">
           <p className="text-sm font-medium">You see</p>
@@ -41,7 +41,7 @@ export function NamesSection({ settings }: { settings: Settings }) {
           value={form.rows}
           modified={mark("row.user_name", form.rows, { label: choiceLabel, reset: setRows })}
           onChange={setRows}
-          note="Changing this renames rows on Plex that have {user} in their name."
+          note="Changing this renames rows on Plex that have {user} in their name. Their posters and descriptions change on the next run."
         />
         <Choice
           name="In emails"
@@ -49,12 +49,9 @@ export function NamesSection({ settings }: { settings: Settings }) {
           modified={mark("email.user_name", form.emails, { label: choiceLabel, reset: setEmails })}
           onChange={setEmails}
         />
-        <div className="space-y-2 px-4 py-4 text-sm sm:px-5">
-          {(form.rows === "shortlist" || form.emails === "shortlist") && (
-            <p className="text-warning">People can read your nicknames and Tautulli names there, with any notes in them.</p>
-          )}
-          <p className="text-muted-foreground">To choose one person’s name, type it under Name they see on their page.</p>
-        </div>
+        <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
+          To choose one person’s name, type it under Name they see on their page.
+        </p>
       </SettingsPanel>
     </SettingsSection>
   );
@@ -83,6 +80,11 @@ function Choice({
       </TitleLine>
       <Segmented ariaLabelledBy={id} value={value} options={NAME_CHOICES} onChange={onChange} />
       <NameOrder order={CHOICE_ORDERS[value]} />
+      {value === "shortlist" && (
+        <p className="text-sm text-warning">
+          People can read your nicknames and Tautulli names here, with any notes in them.
+        </p>
+      )}
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
