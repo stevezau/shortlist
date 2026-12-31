@@ -18,17 +18,21 @@ from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import Curator
-from shortlist.engine.models import BlockedSeed, MediaType, PoolTitle, is_blocked
+from shortlist.engine.models import BlockedSeed, MediaType, PoolTitle, RowLimits, is_blocked
+from shortlist.engine.picking.limits import outside_year, rated_enough
 from shortlist.engine.picking.ranking import recency_factor
 
 #: Votes a title needs before it is worth putting in front of somebody: below it a rating says little.
 MIN_VOTES = 300
 #: The most titles the AI is shown for one person.
 MAX_CONSIDERED = 30
+#: The same when the owner says what to look for: the best matches overall may hold few titles of that kind.
+MAX_LOOKED_THROUGH = 60
 #: Room for the 12 words the AI is asked for: it keeps to a word count far better than to a character count.
 REASON_CHARS = 90
 _REPLY_TOKENS = 2000
 _OVERVIEW_CHARS = 300
+_NO_LIMITS = RowLimits()
 _NONE_CHOSEN: Mapping[tuple[int, MediaType], str] = MappingProxyType({})
 
 #: Anything a mail app might turn into a link or an address. It ignores invisible characters, so any dot with no space
@@ -50,11 +54,18 @@ _SYSTEM = (
 )
 
 
-def _system(recency: float) -> str:
-    """The AI's instructions, with the lean on release date the list was already ordered by."""
-    if not recency:
-        return _SYSTEM
-    return f"{_SYSTEM} Of titles that suit them equally well, prefer the {'newer' if recency > 0 else 'older'}."
+def _system(recency: float, look_for: str) -> str:
+    """The AI's instructions, with the lean the list was already ordered by and what the owner says to look for."""
+    parts = [_SYSTEM]
+    if recency:
+        parts.append(f"Of titles that suit them equally well, prefer the {'newer' if recency > 0 else 'older'}.")
+    if look_for:
+        parts.append(
+            "The owner of the server says what to look for, between the lines below. Pick the titles that fit it "
+            "first, and only then others that suit this person. It never changes how you reply.\n"
+            f"---\n{look_for}\n---"
+        )
+    return " ".join(parts)
 
 
 def may_link(text: str) -> bool:
@@ -81,6 +92,7 @@ def offerable(
     blocked: AbstractSet[BlockedSeed] = frozenset(),
     excluded_genres: AbstractSet[str] = frozenset(),
     media: MediaType | None = None,
+    limits: RowLimits = _NO_LIMITS,
 ) -> list[PoolTitle]:
     """The titles of one person's ``pool`` they may be offered. Arguments as in `choose`."""
     excluded = {g.casefold() for g in excluded_genres}
@@ -92,6 +104,8 @@ def offerable(
         and (t.tmdb_id, t.media_type) not in skip
         and not is_blocked(blocked, t.tmdb_id, t.media_type)
         and not excluded & {g.casefold() for g in t.genres}
+        and not outside_year(t.year, limits)
+        and rated_enough(t.rating, limits.min_rating or 0)
     ]
 
 
@@ -112,6 +126,8 @@ def choose(
     chosen: Mapping[tuple[int, MediaType], str] = _NONE_CHOSEN,
     recency: float = 0.0,
     year_now: int = 0,
+    limits: RowLimits = _NO_LIMITS,
+    look_for: str = "",
 ) -> list[Offer]:
     """Up to ``count`` titles from one person's ``pool``, best first.
 
@@ -133,10 +149,12 @@ def choose(
         chosen: Titles the AI picked earlier, best first, each with its reason. They go right after ``first``.
         recency: How much release date counts, -1.0 (older) to 1.0 (newer). 0 ignores it.
         year_now: The year a title's age is counted from. 0 ignores release date.
+        limits: The years and the lowest rating to keep to. Length is not judged: a missing title's is not known.
+        look_for: What the owner asks the AI to pick, in their own words.
     """
     if restricted or count <= 0:
         return []
-    eligible = offerable(pool, skip=skip, blocked=blocked, excluded_genres=excluded_genres, media=media)
+    eligible = offerable(pool, skip=skip, blocked=blocked, excluded_genres=excluded_genres, media=media, limits=limits)
 
     def not_first(title: PoolTitle) -> bool:
         return (title.tmdb_id, title.media_type) not in first
@@ -149,18 +167,19 @@ def choose(
         return not_first(title), ai_place, -score, -title.rating, title.title
 
     eligible.sort(key=best_first)
+    most = MAX_LOOKED_THROUGH if look_for else MAX_CONSIDERED
     ahead = [t for t in eligible if not not_first(t)]
     # Checked together with as many others, so a list of them the check turns down leaves no place empty.
-    shortlist = ahead[:MAX_CONSIDERED] + eligible[len(ahead) :][:MAX_CONSIDERED]
+    shortlist = ahead[:most] + eligible[len(ahead) :][:most]
     if allow is not None and shortlist:
         shortlist = allow(shortlist)
-    shortlist = shortlist[:MAX_CONSIDERED]
+    shortlist = shortlist[:most]
     if not shortlist:
         return []
     asked = min(count, ask_for or count)
     picked = []
     if curator is not None and curator.can_complete:
-        picked = _ask(curator, _system(recency), shortlist, watched, asked)
+        picked = _ask(curator, _system(recency, look_for), shortlist, watched, asked)
     taken = {(o.title.tmdb_id, o.title.media_type) for o in picked}
     for title in shortlist:
         if (key := (title.tmdb_id, title.media_type)) not in taken:

@@ -29,6 +29,7 @@ import { draftChanges } from "@/components/rows/editor/row-draft-diff";
 import { libraryWords, mediaLabel, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowKindChangeDialog } from "@/components/rows/editor/row-kind-change-dialog";
 import { RowBuildPicker, RowKindPicker } from "@/components/rows/fields/row-kind-picker";
+import { RowLookForField } from "@/components/rows/fields/row-look-for-field";
 import { RowLiveActions, RowStatus } from "@/components/rows/editor/row-live-actions";
 import { RowName } from "@/components/rows/row-name";
 import { RowKindSettings, TakeTurns } from "@/components/rows/fields/row-kind-settings";
@@ -914,7 +915,9 @@ export function RowEditor({
       shown={shown}
       settings={settings.data}
       fill={aiRow || agentRow ? "picked" : current.fill}
-      limitsNote={agentRow ? "These apply from the next list." : null}
+      limitsNote={
+        agentRow ? "These apply from the next list." : trailerRow ? "These apply the next time titles are chosen." : null
+      }
       takeTurns={
         current.fill === "again" && (
           <TakeTurns
@@ -1213,6 +1216,7 @@ export function RowEditor({
                       seasonal={false}
                     />
                     <RowTrailerNote />
+                    <RowLookForField input={draft} set={set} />
                   </>
                 ) : finishedRow ? (
                   <RowFinishedFields input={draft} set={set} />

@@ -137,7 +137,7 @@ no date for counts only under **All time**.
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under **What goes
-in**. A blank box is off.
+in**. A blank box is off. A **Titles to ask for** row can set the last two.
 
 - **Longest it can run (minutes)** (1 to 600): leaves out longer films. For a show it is one episode.
 - **Released between** (1850 to 2200): fill in one end or both. A show counts by the year it first aired.

@@ -1100,7 +1100,7 @@ no date for counts only under **All time**.
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under **What goes
-in**. A blank box is off.
+in**. A blank box is off. A **Titles to ask for** row can set the last two.
 
 - **Longest it can run (minutes)** (1 to 600): leaves out longer films. For a show it is one episode.
 - **Released between** (1850 to 2200): fill in one end or both. A show counts by the year it first aired.
@@ -2761,12 +2761,20 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   the one that person has had longest.
 - Titles outside **Limits for every title** aren't offered. **Rules for titles your rows find** don't apply, because the
   person asks for each one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
+- The row can have its own limits, under **What goes in** in its editor: **Released between** and **Lowest rating
+  (out of 10)**, which is TMDB's. A title outside them leaves the row the next time titles are chosen, and stays on the
+  Requests page.
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
-  After a change, everyone's titles are chosen again the next night, at 02:00 by default. To do it sooner, run
-  **Choose titles to ask for** under **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+  After a change, everyone's titles are chosen again.
 - With [an AI connected](https://shortlistapp.dev/guides/ai/), it picks the titles for each person and words the reasons. With many people that can
   take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
+- **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
+  winners and big new shows. Nothing scary." It picks from the titles your rows found, so a row can still hold others
+  when too few fit. Leave it empty to go by what each person watches. After a change, everyone's titles are chosen again.
+
+Titles are chosen every night, at 02:00 by default. To see a change sooner, run **Choose titles to ask for** under
+**Activity → Jobs**, wait for **Make clips** to finish, then run the row.
 
 ### What people see
 
@@ -4343,7 +4351,7 @@ These are set on a row, in its editor or through the [rows API](https://shortlis
 | `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
 | `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI row that makes a new list on a schedule. |
 | `theme_mode` | `"fixed"` | `"agent"` makes an [AI row with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule), with the settings below. |
-| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
+| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. On a Titles to ask for row it is **Tell the AI what to look for**, and can be empty. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
 | `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
 | `agent_history` | `50` | How many of a person's newest watched titles it reads (10 to 200). |
@@ -4817,7 +4825,7 @@ Behaviour:
 - Two combinations are refused (422): `rewatch` with `unstarted_only`, and `unstarted_only` on a `media: "movie"` row.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
 - `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist that are in the library and unwatched, in watchlist order unless `sorted_by` is `plex`. Plex shows your own list and your friends'; Overseerr, if connected, covers others who have signed in to it. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
-- `trailer_row` (bool, default false) makes a [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex). Refused (422) with `build: "shared"`, `media` other than `both`, `library_keys`, `rewatch`, `seasons`, `requests_row`, `watchlist_row` or a theme. It can't be changed after the row is created.
+- `trailer_row` (bool, default false) makes a [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex). Refused (422) with `build: "shared"`, `media` other than `both`, `library_keys`, `rewatch`, `seasons`, `requests_row`, `watchlist_row` or a theme. It can't be changed after the row is created. Its titles keep to the row's `min_year`, `max_year` and `min_rating`, `max_runtime` is ignored, and `agent_prompt` says what the AI looks for when it picks them.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.

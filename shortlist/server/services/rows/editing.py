@@ -45,6 +45,7 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     ThemeHistory,
+    TrailerChoice,
     User,
 )
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
@@ -976,6 +977,7 @@ def apply_row_patch(
     """
     was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
     was_agent = (collection.theme_mode, collection.agent_scope, collection.theme_id)
+    was_asked_for = collection.agent_prompt.strip()
     store = SettingsStore(session, secrets)
     old_name = current_name(collection, str(store.get("row.name_template") or ""))
     if default_rename_to:
@@ -999,6 +1001,9 @@ def apply_row_patch(
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
+    if collection.trailer_row and collection.agent_prompt.strip() != was_asked_for:
+        # Without its last picks, the AI chooses everyone's titles again by the new words.
+        session.query(TrailerChoice).filter_by(collection_id=collection.id).delete(synchronize_session=False)
     if "agent" in (was_agent[0], collection.theme_mode) and was_agent[:2] != (
         collection.theme_mode,
         collection.agent_scope,

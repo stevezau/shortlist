@@ -334,7 +334,7 @@ These are set on a row, in its editor or through the [rows API](api.md).
 | `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
 | `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI row that makes a new list on a schedule. |
 | `theme_mode` | `"fixed"` | `"agent"` makes an [AI row with a new list on a schedule](../guides/ai.md#ai-rows-with-a-new-list-on-a-schedule), with the settings below. |
-| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
+| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. On a Titles to ask for row it is **Tell the AI what to look for**, and can be empty. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
 | `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
 | `agent_history` | `50` | How many of a person's newest watched titles it reads (10 to 200). |

@@ -10,7 +10,8 @@ from sqlalchemy.orm import Query, Session
 from starlette.datastructures import State
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import MediaType, is_blocked
+from shortlist.engine.models import MediaType, RowLimits, is_blocked
+from shortlist.engine.picking.limits import outside_year, rated_enough
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
 from shortlist.server.db.models import (
     Collection,
@@ -27,6 +28,7 @@ from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.people.library_access import library_keys
 from shortlist.server.services.people.person_row_overrides import usable_override_values
 from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
+from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import handled_titles, waiting_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.themes.theme_rotation import rotating_users
@@ -50,7 +52,7 @@ class Place:
     going: list[Key]
     #: Every title they keep is in a library they can open and that takes clips now.
     in_reach: bool
-    #: All their titles are chosen again: the row's lean on release date changed, or the AI picks for them at last.
+    #: All their titles are chosen again: the row's lean on release date changed, or the AI picked a whole new row.
     again: bool
     #: The lean their titles were last chosen by, or are chosen by now.
     lean: float
@@ -111,7 +113,7 @@ class Standing:
             libraries: The kinds that have such a library now.
             dry_run: Whether to leave the database alone.
         """
-        kept = _kept_picks(session, row.id, user, self.leaving, dry_run)
+        kept = _kept_picks(session, row, user, self.leaving, dry_run)
         # Before the lean was recorded, every title was chosen without one.
         chosen_with = self.chosen_by.get(str(row.id), {}).get(str(user.id), 0.0)
         # Titles from a library that is out of reach stay as they are, so choosing again waits for it.
@@ -166,6 +168,11 @@ def access_of(ctx: EngineContext, now: Standing, libraries: dict[MediaType, str]
     }
 
 
+def limits_of(row: Collection) -> RowLimits:
+    """The years and the lowest rating a row's titles keep to."""
+    return RowLimits(min_year=row.min_year, max_year=row.max_year, min_rating=row.min_rating)
+
+
 def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
     """The one kind of title someone can be shown, or None for both."""
     return next(iter(usable)) if len(usable) == 1 else None
@@ -189,10 +196,11 @@ def choose(
 ) -> dict[Key, tuple[str, int | None]]:
     """Bring each person's chosen titles up to date. Returns every title somebody holds, with its name and year.
 
-    A title stays for up to 14 days, with two exceptions. One that waits on the Requests page takes the place of the
-    title that person has had longest. And when the row's lean on release date changed since the last pass, or the AI
-    picks for someone for the first time, that person's titles are chosen again: one they hold stays only while it is
-    still among the best for them. A title that makes room stays until `let_go` finds a clip in its place.
+    A title stays for up to 14 days, unless it falls outside the row's limits, with two exceptions. One that waits on
+    the Requests page takes the place of the title that person has had longest. And when the row's lean on release date
+    changed since the last pass, or the AI picks for someone for the first time or by new words, that person's titles
+    are chosen again: one they hold stays only while it is still among the best for them. A title that makes room stays
+    until `let_go` finds a clip in its place.
 
     Args:
         state: The app state.
@@ -236,7 +244,11 @@ def choose(
                 if not (has_place or may_go):
                     continue
                 person = session.get(User, user.id)
-                scope = {"owned": owned | (now.failed if has_place else now.tried), "media": only_kind(usable)}
+                scope = {
+                    "owned": owned | (now.failed if has_place else now.tried),
+                    "media": only_kind(usable),
+                    "limits": limits_of(row),
+                }
                 could_wait = set() if has_place else waiting_for(session, person, **scope)
                 new_waiting = could_wait - kept.keys() - refused
                 if not (has_place or new_waiting):
@@ -361,15 +373,22 @@ def chosen(session: Session) -> dict[Key, tuple[str, int | None]]:
 
 
 def _kept_picks(
-    session: Session, row_id: int, user: User, leaving: set[Key], dry_run: bool
+    session: Session, row: Collection, user: User, leaving: set[Key], dry_run: bool
 ) -> dict[Key, tuple[str, int | None]]:
-    """The titles this person keeps. One leaves once it is in ``leaving``, on their Watchlist or blocked, or 14 days
-    after it was first offered to them. Longest held first."""
+    """The titles this person keeps. One leaves once it is in ``leaving``, on their Watchlist, blocked or outside the
+    row's limits, or 14 days after it was first offered to them. Longest held first."""
     listed = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(
         WatchlistTitle.user_id == user.id, WatchlistTitle.gone_at.is_(None)
     )
     leaving = leaving | {(media, tmdb_id) for media, tmdb_id in listed}
     blocked = blocked_keys(dict(user.prefs or {}))
+    limits = limits_of(row)
+    if limits.rating_limited:  # one their runs no longer find has no rating on file, so it stays its 14 days
+        leaving |= {
+            (t.media_type.value, t.tmdb_id)
+            for t in pool_of(session, user.id)
+            if not rated_enough(t.rating, limits.min_rating or 0)
+        }
     expired_before = datetime.now(UTC) - KEEP_FOR
     offered = {
         (o.media, o.tmdb_id): o.offered_at
@@ -378,10 +397,11 @@ def _kept_picks(
         .order_by(PickOffer.offered_at)
     }
     kept: dict[Key, tuple[str, int | None]] = {}
-    for pick in _picks_of(session, row_id, user.id):
+    for pick in _picks_of(session, row.id, user.id):
         key = (pick.media, pick.tmdb_id)
         expired = key in offered and offered[key] < expired_before
-        if key in leaving or is_blocked(blocked, pick.tmdb_id, MediaType(pick.media)) or expired:
+        unwanted = is_blocked(blocked, pick.tmdb_id, MediaType(pick.media)) or outside_year(pick.year, limits)
+        if key in leaving or unwanted or expired:
             if not dry_run:
                 session.delete(pick)
             continue

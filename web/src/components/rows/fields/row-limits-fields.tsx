@@ -33,20 +33,23 @@ export function RowLimitsFields({
         Leave a box blank for no limit.
         {note && ` ${note}`}
       </p>
-      <div className="space-y-1.5">
-        <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>
-        <NumberInput
-          optional
-          id={runtimeId}
-          aria-label="Longest it can run (minutes)"
-          value={input.max_runtime}
-          onCommit={(max_runtime) => set({ max_runtime })}
-          min={1}
-          max={MAX_RUNTIME_MINUTES}
-          placeholder="No limit"
-          className="w-28"
-        />
-      </div>
+      {/* A title the server doesn’t have has no length on file. */}
+      {!input.trailer_row && (
+        <div className="space-y-1.5">
+          <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>
+          <NumberInput
+            optional
+            id={runtimeId}
+            aria-label="Longest it can run (minutes)"
+            value={input.max_runtime}
+            onCommit={(max_runtime) => set({ max_runtime })}
+            min={1}
+            max={MAX_RUNTIME_MINUTES}
+            placeholder="No limit"
+            className="w-28"
+          />
+        </div>
+      )}
       <div className="space-y-1.5" role="group" aria-labelledby={yearsId}>
         <Label id={yearsId}>Released between</Label>
         <div className="flex items-center gap-2">
