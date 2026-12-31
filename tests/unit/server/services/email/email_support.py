@@ -20,6 +20,8 @@ ALEX, SAM, OWNER = 101, 102, 1
 #: A config folder that is never made, for a test that keeps nothing in one.
 NO_CONFIG = Path(tempfile.gettempdir()) / "shortlist-tests-no-config-folder"
 ADDRESSES = {ALEX: "alex.address@example.com", SAM: "sam.address@example.com"}
+#: What anybody can open unless a test says otherwise.
+EVERY_LIBRARY = frozenset(str(n) for n in range(1, 10))
 
 
 class Mail:
@@ -130,6 +132,31 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         return found
 
     tmdb = SimpleNamespace(imdb_id=imdb_id)
+    #: The library keys each account can open, None when Plex does not answer for them.
+    access: dict[int, set[str] | None] = {}
+    #: The account of each time Plex was asked what somebody can open.
+    asked: list[int] = []
+
+    class _Reader:
+        """The server read as one account."""
+
+        def __init__(self, who: int) -> None:
+            self.who = who
+
+        def sections(self):
+            asked.append(self.who)
+            keys = box.access.get(self.who, EVERY_LIBRARY)
+            if keys is None:
+                raise ConnectionError("Plex did not answer")
+            return [SimpleNamespace(key=int(key)) for key in sorted(keys)]
+
+        def close(self) -> None:
+            pass
+
+    # Each person's token is their account id, so the reader above knows whose it is.
+    plex = SimpleNamespace(server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader)
+    history = SimpleNamespace(server_token_for=lambda profile: profile.plex_account_id)
+
     state = SimpleNamespace(
         sessions=sessions,
         secrets=secrets,
@@ -141,7 +168,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
             build_requests_context=lambda: (None, tmdb),
             build_tmdb_only=lambda: tmdb,
             build_mdblist_only=lambda: None,
-            build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
+            build_context=lambda **kwargs: SimpleNamespace(plex=plex, history_source=history),
             build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: [], get=lambda keys: []),
         ),
@@ -157,7 +184,9 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         with sessions() as session:
             SettingsStore(session, secrets).set(key, value)
 
-    return SimpleNamespace(
+    box = SimpleNamespace(
+        access=access,
+        asked=asked,
         state=state,
         mail=mail,
         slugs=slugs,
@@ -168,3 +197,4 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         set=set_setting,
         sessions=sessions,
     )
+    return box

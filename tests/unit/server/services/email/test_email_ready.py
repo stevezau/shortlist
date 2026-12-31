@@ -579,3 +579,85 @@ def test_the_one_of_each_swap_still_takes_the_last_place(mailing):
 
     lines = body(mailing, ALEX).splitlines()
     assert [line.split(" (")[0] for line in lines if line.startswith(("Held ", "Series "))] == ["Held 4", "Series 11"]
+
+
+def test_a_library_they_can_no_longer_open_gives_no_titles(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    mailing.access[ALEX] = {"1"}
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 2, 3]
+
+
+def test_a_library_they_watched_and_lost_does_not_take_the_places(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "2", 20)
+    mailing.access[ALEX] = {"1"}
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 2, 3]
+
+
+def test_plex_not_answering_for_a_person_sends_no_titles_ready_to_watch(mailing):
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [2])
+    mailing.access[ALEX] = None
+
+    sender.run_email(mailing.state)
+
+    assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM]]
+    assert named(body(mailing, SAM)) == [2]
+
+
+@pytest.mark.parametrize("unanswered", ["their libraries", "the connection"])
+def test_the_rest_of_the_email_still_goes_when_plex_cannot_answer(mailing, monkeypatch, unanswered):
+    mailing.set("email.count", 2)
+    deliver(mailing, ALEX, [1])
+    if unanswered == "their libraries":
+        mailing.access[ALEX] = None
+    else:
+
+        def refuse(**_):
+            raise ConnectionError("Plex did not answer")
+
+        monkeypatch.setattr(mailing.state.run_service, "build_context", refuse)
+
+    sender.run_email(mailing.state)
+
+    text = body(mailing, ALEX)
+    assert "alex film 1" in text and "alex film 2" in text
+    assert named(text) == [] and "Watch on Plex: " not in text
+
+
+def test_the_owner_gets_titles_from_every_library(mailing):
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=OWNER).update({"enabled": True})
+        session.commit()
+    deliver_by_library(mailing, OWNER, TWO_LIBRARIES)
+
+    sender.run_email(mailing.state)
+
+    message = next(m for m in mailing.mail.sent if m["To"] == "owner@example.com")
+    assert named(message.get_body(("plain",)).get_content()) == [1, 4, 2]
+
+
+def test_the_preview_asks_plex_nothing(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    mailing.access[ALEX] = {"1"}
+
+    preview = sender.preview(mailing.state, person_id(mailing, ALEX), {})
+
+    assert [t.rating_key for t in preview.ready] == [1001, 1004, 1002]
+    assert mailing.asked == []
+
+
+def test_the_test_email_for_a_person_leaves_out_a_library_they_cannot_open(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    mailing.access[ALEX] = {"1"}
+
+    ok, _ = sender.send_test(mailing.state, user_id=person_id(mailing, ALEX))
+
+    assert ok
+    assert named(mailing.mail.sent[0].get_body(("plain",)).get_content()) == [1, 2, 3]

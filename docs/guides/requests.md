@@ -681,6 +681,10 @@ On the **What's in it** tab:
   ready to watch show the scores Plex has. Scores of titles to request come from MDBList, so add its free API key under
   **Settings → Connections**. Without it, those titles have the IMDb link and no scores.
 
+**Titles ready to watch** follow each person's last 20 watched titles. A library that holds more of them gets more of
+the places, and a show counts once. Someone with fewer than 5 watched titles gets the first title of each row, in the
+order on the **Rows** page. Titles in a library they can no longer open are left out.
+
 ### Write your own words
 
 On the **Words** tab you can set the **Sender name**, **Subject**, **Inbox line** (what an inbox shows after the

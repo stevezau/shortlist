@@ -10,6 +10,7 @@ from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -47,6 +48,7 @@ def ready_for(
     user: User,
     count: int,
     *,
+    libraries: Container[str] | None,
     sent: Container[str] = (),
     media: MediaType | None = None,
     mixed: bool = False,
@@ -56,14 +58,16 @@ def ready_for(
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or
     none in a library that has a title, that second rule alone decides. Left out: what they watched or started, what
-    they blocked, what ``sent`` holds (`ReadyTitle.key`), what the libraries no longer hold, and rows of titles they
-    asked for themselves.
+    they blocked, what ``sent`` holds (`ReadyTitle.key`), what the libraries no longer hold, what is in a library they
+    cannot open, and rows of titles they asked for themselves.
 
     Args:
         session: An open session.
         table: The copy of the libraries.
         user: The person.
         count: The most titles to return.
+        libraries: The keys of the libraries this person can open (`library_access.library_keys`). None when Plex was
+            not asked, and nothing is left out for it.
         sent: Titles an earlier email held.
         media: Only films, or only shows.
         mixed: One film and one show when they have both (`mix.top`).
@@ -87,10 +91,15 @@ def ready_for(
     held = {row.rating_key: row for row in table.get([pick.rating_key for pick in picks])}
 
     ranked: dict[str, tuple[str, ReadyTitle]] = {}
+    closed: set[int] = set()
     for pick in picks:
         title = held.get(pick.rating_key)
         # A Plex key can be given to another title once its own is deleted.
         if title is None or (title.media.value, title.tmdb_id) != (pick.media_type, pick.tmdb_id):
+            continue
+        # The title's own library: a pick can be on record with none.
+        if libraries is not None and title.section_key not in libraries:
+            closed.add(title.rating_key)
             continue
         if media not in (None, title.media):
             continue
@@ -101,6 +110,8 @@ def ready_for(
         ready = ReadyTitle(title, _STANDARD_REASON if may_link(pick.reason) else pick.reason)
         if ready.key not in sent:
             ranked.setdefault(ready.key, (pick.section_key, ready))
+    if closed:
+        logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, len(closed))
     shared = _by_library(list(ranked.values()), _recently_watched(session, user.id))
     return mix.top(shared, count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed)
 

@@ -24,6 +24,7 @@ from starlette.datastructures import State
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plextv import MailContact, PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
@@ -54,6 +55,7 @@ from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_r
 from shortlist.server.services.email.recipients import Person, addresses, mask, people, person_of, wants_email
 from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.stop import stop_url
+from shortlist.server.services.people.library_access import library_keys
 from shortlist.server.services.requests.offering import AppCheck, offers_for
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
@@ -984,11 +986,29 @@ def _letter(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], r
 
 
 def _ready_next(
-    state: State, session: Session, user: User, count: int, today: date, cfg: EmailConfig
+    state: State,
+    session: Session,
+    user: User,
+    count: int,
+    today: date,
+    cfg: EmailConfig,
+    libraries: set[str] | None,
 ) -> list[ReadyTitle]:
     """The titles ready to watch for this person's next email: none an email held lately."""
     sent = _ready_sent(SettingsStore(session, state.secrets), user.id, today)
-    return ready_for(session, state.run_service.library_table, user, count, sent=sent, media=cfg.only, mixed=cfg.mixes)
+    table = state.run_service.library_table
+    return ready_for(session, table, user, count, libraries=libraries, sent=sent, media=cfg.only, mixed=cfg.mixes)
+
+
+def _libraries_for_test(state: State, user: User) -> set[str] | None:
+    """The libraries this person can open, for the test email. None when Plex cannot say, and the titles are then
+    shown anyway, as only the owner is sent them."""
+    try:
+        ctx = state.run_service.build_context(dry_run=True, plex_only=True)
+    except Exception as e:
+        logger.warning("email: person {}'s libraries could not be checked ({})", user.id, describe_error(e))
+        return None
+    return library_keys(ctx, user)
 
 
 def linked_machine_id(session: Session) -> str:
@@ -1025,11 +1045,30 @@ def _send_to(
     scores = ListedScores(None) if dry_run else listed_scores(state, cfg)
     name = server_name(state)
     design = design_of(state, cfg)
+    # One for the whole send, so plex.tv's list of everyone's tokens is read once.
+    ctx: EngineContext | None = None
+    if cfg.ready_count:
+        try:
+            ctx = state.run_service.build_context(dry_run=True, plex_only=True)
+        except Exception as e:
+            logger.warning("email: Plex could not be asked who can open what ({})", describe_error(e))
 
-    def contents_for(person: Person) -> _Contents:
+    def libraries_of(person: Person) -> set[str] | None:
         with state.sessions() as session:
             user = session.get(User, person.id)
-            ready = _ready_next(state, session, user, cfg.ready_count, today, cfg)
+        return library_keys(ctx, user) if ctx else None
+
+    def contents_for(person: Person) -> _Contents:
+        libraries = libraries_of(person) if cfg.ready_count else None
+        # As with the Watchlist emails, nobody is told of a title we cannot vouch for.
+        unknown = bool(cfg.ready_count) and libraries is None
+        if unknown:
+            logger.warning(
+                "email: person {} gets no titles ready to watch, as Plex could not say what they can open", person.id
+            )
+        with state.sessions() as session:
+            user = session.get(User, person.id)
+            ready = [] if unknown else _ready_next(state, session, user, cfg.ready_count, today, cfg, libraries)
             # Only a Plex page can turn out to be missing. The AI words no more titles than it did before.
             worded = cfg.ask_count + (0 if cfg.overseerr else _SPARE)
             offers = (
@@ -1356,8 +1395,14 @@ def _test_titles(
         with state.sessions() as session:
             machine_id = linked_machine_id(session)
             user = session.get(User, person.id)
+        libraries = _libraries_for_test(state, user) if user and cfg.ready_count else None
+        with state.sessions() as session:
             table = state.run_service.library_table
-            found = ready_for(session, table, user, cfg.ready_count, media=cfg.only, mixed=cfg.mixes) if user else []
+            found = (
+                ready_for(session, table, user, cfg.ready_count, libraries=libraries, media=cfg.only, mixed=cfg.mixes)
+                if user
+                else []
+            )
         titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts, scores)]
         ready = [ready_mail_title(title, machine_id, facts) for title in found]
         facts.warn_failures()
@@ -1479,7 +1524,9 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         if user is None:
             return None
         name = person_of(user).called(cfg.user_name)
-        found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg)
+        # A preview sends nothing, and asking would cost a round trip to plex.tv on every refresh and hold the page
+        # when plex.tv hangs.
+        found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg, libraries=None)
     # A page asks MDBList nothing, so a title it never answered for shows no score here.
     scores = listed_scores(state, cfg, cached_only=True)
     titles = mix.top(
