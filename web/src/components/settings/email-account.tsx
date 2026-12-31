@@ -18,7 +18,6 @@ import {
   useDisconnectEmail,
   useEmailChanged,
   useMicrosoftCheck,
-  useSendEmailTest,
   useStartMicrosoftSignIn,
   type useEmailStatus,
 } from "@/lib/queries";
@@ -477,17 +476,14 @@ function ProviderTiles({
   );
 }
 
-/** Settings, Requests, Email, "Send from": the connected account, or the way to connect one. */
+/** Settings, Requests, Email, "Send from": the account all three emails use, or the way to connect one. */
 export function EmailAccount({
   settings,
   status,
-  dirty,
   onDisconnected,
 }: {
   settings: Settings;
   status: ReturnType<typeof useEmailStatus>;
-  /** Unsaved changes in the rest of the form, which a test would not use. */
-  dirty: boolean;
   onDisconnected: () => void;
 }) {
   const [changing, setChanging] = useState(false);
@@ -498,7 +494,6 @@ export function EmailAccount({
   const [carried, setCarried] = useState("");
   const connect = useConnectEmail();
   const disconnect = useDisconnectEmail();
-  const test = useSendEmailTest();
   const changed = useEmailChanged();
 
   const data = status.data;
@@ -524,7 +519,6 @@ export function EmailAccount({
   const clear = () => {
     setSignedIn("");
     connect.reset();
-    test.reset();
   };
   const close = () => {
     setChanging(false);
@@ -598,27 +592,21 @@ export function EmailAccount({
           )}
         </>
       ) : (
-        <>
-          <p id="email-account-heading" className="break-words text-sm font-medium">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <p id="email-account-heading" className="min-w-0 flex-1 basis-48 break-words text-sm font-medium">
             Sending from {connectedAs} with {providerName}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={dirty || test.isPending}>
-              {test.isPending ? "Sending…" : "Send a test to me"}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                clear();
-                setChanging(true);
-              }}
-            >
-              Change
-            </Button>
-          </div>
-          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send.</p>}
-        </>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              clear();
+              setChanging(true);
+            }}
+          >
+            Change
+          </Button>
+        </div>
       )}
       {answer && (
         <p role="status" className={answer.ok ? "text-sm text-success" : "text-sm text-destructive-text"}>
@@ -626,12 +614,6 @@ export function EmailAccount({
         </p>
       )}
       {connect.isError && <MutationAlert error={connect.error} fallback="Couldn’t connect. Nothing changed." />}
-      {test.data && (
-        <p role="status" className={test.data.ok ? "text-sm text-success" : "text-sm text-destructive-text"}>
-          {test.data.message}
-        </p>
-      )}
-      {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send the test." />}
       {disconnect.isError && <MutationAlert error={disconnect.error} fallback="Couldn’t disconnect." />}
 
       <Dialog open={confirming} onOpenChange={setConfirming}>

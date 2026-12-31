@@ -8,7 +8,6 @@ import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { people } from "@/lib/format";
 import { REQUEST_EMAILS } from "@/lib/request-emails";
 import type { emailSetup, SetupStep } from "@/lib/requests/watchlist-setup";
-import { textLinkClass } from "@/lib/text-link";
 import type { EmailStatus, RequestEmailKind } from "@/lib/types";
 import { wallClock } from "@/lib/when";
 
@@ -105,7 +104,6 @@ export function RequestStrip({
   status,
   needed,
   onChange,
-  onConnect,
 }: {
   kind: RequestEmailKind;
   checked: boolean;
@@ -114,8 +112,6 @@ export function RequestStrip({
   /** What must be switched on before anything added to a Watchlist does anything. */
   needed: Required<SetupStep> | null;
   onChange: (on: boolean) => void;
-  /** Goes to where an account is connected. */
-  onConnect: () => void;
 }) {
   const id = `email-${kind}-on`;
   const connected = Boolean(status?.connected_as);
@@ -132,13 +128,7 @@ export function RequestStrip({
         ) : (
           status && (
             <p className="text-sm text-muted-foreground">
-              {connected ? (
-                LINES[kind][audience === "chosen" ? "chosen" : "everyone"]
-              ) : (
-                <button type="button" className={textLinkClass} onClick={onConnect}>
-                  Connect an account first
-                </button>
-              )}
+              {connected ? LINES[kind][audience === "chosen" ? "chosen" : "everyone"] : "Connect an account first."}
             </p>
           )
         )}

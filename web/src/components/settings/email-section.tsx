@@ -5,6 +5,7 @@ import { useLocation } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
+import { EmailAccount } from "@/components/settings/email-account";
 import { EmailChoice } from "@/components/settings/email-choice";
 import { EmailContents } from "@/components/settings/email-contents";
 import { EmailDesign } from "@/components/settings/email-design";
@@ -31,7 +32,6 @@ import { useReportUnsaved } from "@/components/settings/unsaved";
 import { usePreview, usePreviewChoice, useRequestPreview } from "@/components/settings/use-email-preview";
 import { useEmailTemplate } from "@/components/settings/use-email-template";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { queryKeys, useEmailStatus, useSaveSettings } from "@/lib/queries";
 import { emailSetup, findMissingSetup, watchlistSetup } from "@/lib/requests/watchlist-setup";
@@ -56,7 +56,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const [form, setForm] = useState(saved);
   const [justSaved, setJustSaved] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab>("in");
   const [kind, setKind] = useState<EmailKind>("picks");
   const [requestTabs, setRequestTabs] = useState<Record<RequestEmailKind, RequestTab>>({
     asked: "words",
@@ -69,9 +69,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
   // Read only while this page is showing: it asks plex.tv for addresses, and every page stays mounted.
   const showing = pathname.startsWith("/settings/requests") && resolveSettingsAnchor(hash.slice(1))?.page === "email";
   const status = useEmailStatus(showing);
-  const connected = Boolean(status.data?.connected_as);
-  // Chosen once, so connecting an account does not move the owner off the tab they did it on.
-  if (tab === null && (status.data || status.isError)) setTab(connected ? "in" : "send");
   const needed = emailSetup(settings, {
     ask: Number(form.count),
     ready: Number(form.readyCount),
@@ -158,11 +155,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
       (email) => form[email].template !== saved[email].template && form[email].template !== templates[email].filled,
     );
   useReportUnsaved(dirty || draftLeft);
-  const connect = () => {
-    setKind("picks");
-    setTab("send");
-    setSide("settings");
-  };
   // Disconnecting switches every email off on the server, so the form must not still show one on.
   const switchedOff = () => {
     const off = (current: Form): Form => ({
@@ -224,6 +216,10 @@ export function EmailSection({ settings }: { settings: Settings }) {
     >
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
 
+      <SettingsPanel>
+        <EmailAccount settings={settings} status={status} onDisconnected={switchedOff} />
+      </SettingsPanel>
+
       <EmailChoice form={form} value={kind} onChange={setKind} />
 
       <SettingsPanel className="flex flex-wrap items-center gap-x-4 gap-y-3 divide-y-0 p-4 sm:px-5">
@@ -239,7 +235,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
             status={status.data}
             needed={watchlistSetup(settings)}
             onChange={(on) => setRequest(kind)("on", on)}
-            onConnect={connect}
           />
         )}
       </SettingsPanel>
@@ -258,69 +253,56 @@ export function EmailSection({ settings }: { settings: Settings }) {
 
       <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <SettingsPanel className={cn("min-w-0 divide-y-0", side === "preview" && "hidden xl:block")}>
-          {/* Always mounted: its Sending tab holds a half-typed account form. */}
+          {/* Always mounted: its Sending tab can hold a half-typed schedule. */}
           <div hidden={kind !== "picks"}>
-            {tab === null ? (
-              // Nothing is read while another settings page is showing, so nothing is loading then.
-              status.isLoading && (
-                <div className="p-4 sm:px-5">
-                  <Skeleton className="h-40 w-full" />
-                </div>
-              )
-            ) : (
-              <>
-                <Tabs<Tab>
-                  id="email"
-                  ariaLabel="Email settings"
-                  value={tab}
-                  onChange={setTab}
-                  options={TABS}
-                  className="px-2 pt-1"
-                />
-                {/* All mounted, so nothing typed or half chosen is lost between them. */}
-                <TabPanel id="email" value="in" hidden={tab !== "in"}>
-                  <EmailContents form={form} set={set} />
-                </TabPanel>
-                <TabPanel id="email" value="words" hidden={tab !== "words"}>
-                  <EmailWords
-                    form={form}
-                    set={set}
-                    preview={shown.preview.data}
-                    senderName={status.data?.default_sender_name}
-                  />
-                </TabPanel>
-                <TabPanel id="email" value="look" hidden={tab !== "look"}>
-                  <EmailDesign
-                    form={form}
-                    set={set}
-                    imageVersion={status.data?.image_version ?? null}
-                    onImageChanged={imageChanged}
-                    onMode={template.choose}
-                    own={
-                      <EmailTemplate
-                        kind="picks"
-                        settings={settings}
-                        source={form.template}
-                        template={template}
-                        problem={shown.mistake}
-                        stopLineAdded={shown.preview.data?.stop_line_added ?? false}
-                      />
-                    }
-                  />
-                </TabPanel>
-                <TabPanel id="email" value="send" hidden={tab !== "send"}>
-                  <EmailSending
-                    form={form}
-                    set={set}
+            <Tabs<Tab>
+              id="email"
+              ariaLabel="Email settings"
+              value={tab}
+              onChange={setTab}
+              options={TABS}
+              className="px-2 pt-1"
+            />
+            {/* All mounted, so nothing typed or half chosen is lost between them. */}
+            <TabPanel id="email" value="in" hidden={tab !== "in"}>
+              <EmailContents form={form} set={set} />
+            </TabPanel>
+            <TabPanel id="email" value="words" hidden={tab !== "words"}>
+              <EmailWords
+                form={form}
+                set={set}
+                preview={shown.preview.data}
+                senderName={status.data?.default_sender_name}
+              />
+            </TabPanel>
+            <TabPanel id="email" value="look" hidden={tab !== "look"}>
+              <EmailDesign
+                form={form}
+                set={set}
+                imageVersion={status.data?.image_version ?? null}
+                onImageChanged={imageChanged}
+                onMode={template.choose}
+                own={
+                  <EmailTemplate
+                    kind="picks"
                     settings={settings}
-                    status={status}
-                    dirty={dirty}
-                    onDisconnected={switchedOff}
-                    revision={revision}
+                    source={form.template}
+                    template={template}
+                    problem={shown.mistake}
+                    stopLineAdded={shown.preview.data?.stop_line_added ?? false}
                   />
-                </TabPanel>
-              </>
-            )}
+                }
+              />
+            </TabPanel>
+            <TabPanel id="email" value="send" hidden={tab !== "send"}>
+              <EmailSending
+                form={form}
+                set={set}
+                status={status}
+                dirty={dirty}
+                revision={revision}
+              />
+            </TabPanel>
           </div>
           {kind !== "picks" && (
             <EmailRequest

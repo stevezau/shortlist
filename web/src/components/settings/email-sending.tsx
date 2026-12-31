@@ -1,15 +1,16 @@
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { CronInput } from "@/components/fields/cron-input";
 import { Segmented } from "@/components/fields/segmented";
-import { EmailAccount, Field, SwitchRow } from "@/components/settings/email-account";
+import { Field, SwitchRow } from "@/components/settings/email-account";
 import type { Form, SetField } from "@/components/settings/email-form";
 import { EmailPeople } from "@/components/settings/email-people";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { cronFromTime, dailyCronTime, isAtMostWeekly } from "@/lib/cron";
-import type { useEmailStatus } from "@/lib/queries";
-import type { Settings } from "@/lib/types";
+import { type useEmailStatus, useSendEmailTest } from "@/lib/queries";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -50,22 +51,38 @@ function SendTime({
   );
 }
 
-/** Settings, Email, "Sending": the account it goes from, who gets it and when. */
+/** Sends the picks email as it is saved. */
+function TestSend({ dirty }: { dirty: boolean }) {
+  const test = useSendEmailTest();
+  return (
+    <div className="space-y-2 p-4 sm:px-5">
+      <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={dirty || test.isPending}>
+        {test.isPending ? "Sending…" : "Send a test to me"}
+      </Button>
+      {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send.</p>}
+      {test.data && (
+        <p role="status" className={test.data.ok ? "text-sm text-success" : "text-sm text-destructive-text"}>
+          {test.data.message}
+        </p>
+      )}
+      {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send the test." />}
+    </div>
+  );
+}
+
+/** Settings, Email, Picks, "Sending": who gets it and when. */
 export function EmailSending({
   form,
   set,
-  settings,
   status,
   dirty,
-  onDisconnected,
   revision,
 }: {
   form: Form;
   set: SetField;
-  settings: Settings;
   status: ReturnType<typeof useEmailStatus>;
+  /** Unsaved changes, which a test would not use. */
   dirty: boolean;
-  onDisconnected: () => void;
   /** Goes up when changes are thrown away, so a half-typed schedule goes with them. */
   revision: number;
 }) {
@@ -87,7 +104,6 @@ export function EmailSending({
 
   return (
     <div className="divide-y">
-      <EmailAccount settings={settings} status={status} dirty={dirty} onDisconnected={onDisconnected} />
       <div className="space-y-5 p-4 sm:px-5">
         <div className="space-y-2">
           <Segmented<Form["audience"]>
@@ -183,6 +199,8 @@ export function EmailSending({
           </p>
         </Field>
       </div>
+      {/* What the last test said is about the account it went from. */}
+      {data?.connected_as && <TestSend key={data.connected_as} dirty={dirty} />}
     </div>
   );
 }

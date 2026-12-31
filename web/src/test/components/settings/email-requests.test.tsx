@@ -177,17 +177,26 @@ describe("Settings, Requests, Email, the three emails", () => {
     expect(screen.getByRole("link", { name: "First choose what happens under Watchlist requests" })).toBeVisible();
   });
 
-  it("cannot be switched on without an account, and links to where one is connected", async () => {
+  it("cannot be switched on without an account, which is connected at the top whichever email is chosen", async () => {
     getEmailStatus.mockResolvedValue(status(null));
     show();
     await loaded();
     await choose("We got your request");
 
     expect(asked()).toBeDisabled();
-    await press("Connect an account first");
+    // The hidden Picks part says it too.
+    expect(screen.getAllByText("Connect an account first.").at(-1)).toBeVisible();
+    expect(screen.getByRole("radiogroup", { name: "Send from" })).toBeVisible();
+  });
 
-    expect(card("Picks")).toBeChecked();
-    expect(screen.getByRole("tab", { name: "Sending" })).toHaveAttribute("aria-selected", "true");
+  it("says which account all three are sent from, with a way to change it", async () => {
+    show();
+    await loaded();
+    await choose("Ready to watch");
+
+    expect(screen.getByText(/^Sending from movies@example.com/)).toBeVisible();
+    await press("Change");
+    expect(screen.getByRole("radiogroup", { name: "Send from" })).toBeVisible();
   });
 
   it("saves only the words that changed, under that email's keys", async () => {
@@ -342,7 +351,6 @@ describe("Settings, Requests, Email, the three emails", () => {
     await choose("Ready to watch");
     await userEvent.click(screen.getByRole("switch", { name: "Email them when it’s ready to watch" }));
     await choose("Picks");
-    await openTab("Sending");
     await press("Change");
     await press("Disconnect");
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Disconnect" }));

@@ -271,10 +271,11 @@ describe("Settings, Email: the switch's line, the tabs and the save bar", () => 
     expect(screen.getByRole("textbox", { name: "Sender name" })).toHaveValue("Films");
   });
 
-  it("opens on Sending with no account connected", async () => {
+  it("asks for an account above the tabs with none connected", async () => {
     getEmailStatus.mockResolvedValue({ ...status("wait"), provider: "", connected_as: null });
     show();
-    expect(await screen.findByRole("tab", { name: "Sending" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("radiogroup", { name: "Send from" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "What’s in it" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("puts a name at the cursor of the box last typed in, the subject to begin with", async () => {

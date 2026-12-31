@@ -553,8 +553,7 @@ starts with three titles to request.
 With **Picks** chosen, the settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a
 preview of one person's email.
 
-1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
-   from.
+1. Open **Settings → Requests → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. On **Sending**, choose **Who gets it** and **When**: **Every week**, **Every 2 weeks** or **First of the month**, at
    the **Time** you set. **Custom** takes a schedule of your own, like "tuesdays at 7pm" or a cron. It goes once a
    week at most.
@@ -581,15 +580,16 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1650" loading="lazy"
-       alt="The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1802" loading="lazy"
+       alt="The Email settings: the account it sends from, a card for each of the three emails, and the picks email's four tabs beside a preview of one person's email.">
   <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
 ### Connect an email account
 
-Under **Send from**, pick **Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address
-and an app password, which is a separate password the provider makes for one app.
+All three emails go from one account, at the top of **Settings → Requests → Email**. Under **Send from**, pick
+**Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address and an app password, which is a
+separate password the provider makes for one app.
 
 For Gmail:
 
@@ -608,8 +608,8 @@ nothing, type the server, port, encryption and user name yourself.
 
 Outlook and Hotmail no longer accept a password here, so use another account for now.
 
-The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
-turns every email off.
+The account is saved only once it signs in. The page then says **Sending from** with your address. To replace or remove
+it, press **Change**. **Disconnect** also turns every email off.
 
 What to know:
 
