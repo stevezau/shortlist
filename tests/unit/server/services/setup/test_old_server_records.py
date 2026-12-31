@@ -486,6 +486,7 @@ KEPT = {
     "shared_row_watches",
     "suggestions",
     "theme_history",
+    "trailer_choices",
     "trailer_picks",
     "watchlist_titles",
 }
@@ -517,6 +518,7 @@ JOBS_LEFT_ALONE = {
     "sync.history",
     "sync.users",
     "themes.rotate",
+    "trailers.choose",
     "trailers.prepare",
     "user.cleanup",
     "user.hide",

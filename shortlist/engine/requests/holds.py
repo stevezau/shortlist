@@ -12,6 +12,7 @@ from loguru import logger
 
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle
+from shortlist.engine.picking.limits import LookupGuard
 
 # The leading words of every hold's inbox reason, which `held_by` reads back out of a stored note.
 HOLD_REASON_PREFIX = "held by your request filter"
@@ -102,23 +103,33 @@ def match_exception(tmdb: TmdbClient, tmdb_id: int, media_type: MediaType, ratin
     return ""
 
 
-def hold_reason(tmdb: TmdbClient, title: MissingTitle, holds: HoldFilter) -> str:
+def hold_reason(tmdb: TmdbClient, title: MissingTitle, holds: HoldFilter, lookups: LookupGuard | None = None) -> str:
     """The request pass's verdict on one title: what holds it, or "" when it may go out on its own.
 
     ``holds`` are the picks for the title's own kind (`RequestConfig.holds_for`). A failed read holds the
     title (the owner asked not to auto-send these, and "couldn't check" is not a yes); the next run checks
     it again. A failed exception read keeps the match's hold for the same reason. Errors are logged,
     never put in the reason: client exceptions can carry an authenticated URL.
+
+    With ``lookups``, shared by a pass over many titles, TMDB is not asked again once it has stopped answering.
     """
     if not holds.picked:
         return ""
-    try:
-        reason = match_hold(tmdb, title.tmdb_id, title.media_type, genres=holds.genres, tags=holds.tags)
-    except Exception as e:
-        logger.warning(
-            "requests: couldn't read TMDB genres/tags for {!r} ({}) — holding it", title.title, type(e).__name__
-        )
+    lookups = lookups or LookupGuard()
+    stopped = lookups.open
+    found = lookups.call(
+        title.title,
+        lambda: match_hold(tmdb, title.tmdb_id, title.media_type, genres=holds.genres, tags=holds.tags),
+    )
+    if found is None:
+        if not stopped:
+            logger.warning(
+                "requests: couldn't read TMDB genres/tags for {!r} ({}) — holding it",
+                title.title,
+                type(lookups.error).__name__,
+            )
         return "couldn't read its genres and tags from TMDB; it's checked again next run"
+    [reason] = found
     if not reason:
         return ""
     try:

@@ -20,6 +20,7 @@ def connected(client, monkeypatch):
     monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
     monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **_: MagicMock())
     monkeypatch.setattr(jobs, "drain_in_background", lambda *_: None)
+    monkeypatch.setattr(jobs, "drain_kind_in_background", lambda *_: None)
     return client
 
 
@@ -51,9 +52,13 @@ def test_the_status_counts_clips_on_disk_and_says_when_a_preparation_is_under_wa
     status = client.get("/api/trailers").json()
     assert (status["films"], status["shows"], status["preparing"], status["last"]) == (2, 0, False, None)
 
+
+@pytest.mark.parametrize("kind", ["trailers.choose", "trailers.prepare"])
+def test_the_status_says_clips_are_on_their_way_from_the_choice_of_titles_on(client, kind):
     with client.app.state.sessions() as session:
-        session.add(Job(kind="trailers.prepare", status="running", payload={}))
+        session.add(Job(kind=kind, status="queued", payload={}))
         session.commit()
+
     assert client.get("/api/trailers").json()["preparing"] is True
 
 
@@ -124,6 +129,19 @@ def test_turning_on_passes_the_chosen_libraries_and_folder(connected, monkeypatc
     assert asked["emails"] is False
     connected.post("/api/trailers/on", json={"film_library": "1", "emails": True})
     assert asked["emails"] is True
+
+
+def test_only_turning_on_starts_choosing_titles_at_once(connected, monkeypatch):
+    started = []
+    monkeypatch.setattr(setup, "turn_on", lambda *_args, **_given: [])
+    monkeypatch.setattr(setup, "turn_off", lambda *_args, **_given: [])
+    monkeypatch.setattr(jobs, "drain_kind_in_background", lambda _state, kind: started.append(kind))
+
+    assert connected.post("/api/trailers/off").status_code == 200
+    assert started == []
+    connected.post("/api/trailers/on", json={"film_library": "1"})
+
+    assert started == ["trailers.choose"]
 
 
 def test_the_status_says_whether_people_can_be_emailed(client):

@@ -187,3 +187,26 @@ class TestOnlyFilmsOrOnlyShows:
         assert json.loads(curator.prompts[0])["pick"] == 2
         assert ids(offers) == [3, 1, 2, 4]
         assert [o.reason for o in offers] == ["A quiet one.", *["Picked from what you watch."] * 3]
+
+
+#: What the AI picked on an earlier day, best first.
+_CHOSEN = {(3, MediaType.MOVIE): "A quiet one.", (2, MediaType.MOVIE): "", (9, MediaType.MOVIE): "Gone."}
+
+
+class TestPickedEarlierByTheAi:
+    def test_they_go_ahead_of_a_better_score_in_the_ais_order_with_its_words(self):
+        offers = choose([title(1), title(2), title(3)], 3, chosen=_CHOSEN)
+
+        assert [(o.title.tmdb_id, o.by_ai) for o in offers] == [(3, True), (2, True), (1, False)]
+        assert [o.reason for o in offers] == ["A quiet one.", *["Picked from what you watch."] * 2]
+
+    def test_one_that_may_no_longer_be_offered_stays_out(self):
+        assert ids(choose([title(1), title(3)], 2, chosen=_CHOSEN, skip={(3, MediaType.MOVIE)})) == [1]
+
+    def test_what_goes_first_still_does(self):
+        assert ids(choose([title(1), title(3)], 2, chosen=_CHOSEN, first={(1, MediaType.MOVIE)})) == [1, 3]
+
+    def test_only_what_the_ai_answered_with_is_marked_as_its_own(self):
+        offers = choose([title(1), title(2)], 2, curator=_Curator([{"id": "movie:2", "reason": "Loud."}]))
+
+        assert [(o.title.tmdb_id, o.by_ai) for o in offers] == [(2, True), (1, False)]

@@ -180,7 +180,7 @@ describe("Row in Plex, on", () => {
   it.each([
     [{ films: 2, shows: 1 }, "3 clips in Plex: 2 films, 1 show"],
     [{ films: 1 }, "1 clip in Plex"],
-    [{ preparing: true }, "Making the first clips…"],
+    [{ preparing: true }, "Choosing titles and making the first clips. With many people this can take half an hour."],
     [{}, "Clips are made after your rows have run once, for the titles they find missing."],
     [{ films: 3, waiting: 2 }, "1 clip in Plex"],
     [{ films: 3, waiting: 2 }, "2 more are waiting for Plex to list them."],
@@ -261,7 +261,7 @@ describe("Row in Plex, on", () => {
         .mockResolvedValueOnce(status({ ...ON, preparing: true }))
         .mockRejectedValueOnce(new Error("offline"));
       show();
-      expect(await screen.findByText("Making the first clips…")).toBeVisible();
+      expect(await screen.findByText("Choosing titles and making the first clips. With many people this can take half an hour.")).toBeVisible();
       await act(() => vi.advanceTimersByTimeAsync(3500)); // the read that fails
       expect(getTrailerStatus).toHaveBeenCalledTimes(2);
       await act(() => vi.advanceTimersByTimeAsync(15_500));

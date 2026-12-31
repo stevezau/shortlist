@@ -47,12 +47,20 @@ ROWS_SUGGEST_JOB_ID = "rows-suggest"
 LIBRARY_INDEX_JOB_ID = "library-index"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 LIBRARY_DRAIN_JOB_ID = "library.drain"
+TITLES_DRAIN_JOB_ID = "trailers.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
 # The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
 # recording it would only bury the misses that matter.
 _UNRECORDED_MISSES = frozenset(
-    {JOBS_DRAIN_JOB_ID, LIBRARY_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID, MOVIE_NIGHT_END_JOB_ID}
+    {
+        JOBS_DRAIN_JOB_ID,
+        LIBRARY_DRAIN_JOB_ID,
+        TITLES_DRAIN_JOB_ID,
+        JOBS_SWEEP_JOB_ID,
+        REQUEST_LANDINGS_JOB_ID,
+        MOVIE_NIGHT_END_JOB_ID,
+    }
 )
 
 #: How long a fire waits before its one retry of a start that failed: long enough for the lock a backup or a
@@ -462,8 +470,8 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
     # Reads Plex Watchlists; asks the download apps only when watchlist requests are switched on.
     ("watchlists.read_cron", WATCHLISTS_JOB_ID, _queued("watchlists.read")),
-    # Makes and removes the trailer row's clips; does nothing without a trailer row.
-    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.prepare")),
+    # Chooses the trailer row's titles, then queues its clips; does nothing without a trailer row.
+    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.choose")),
     # Sends the missing-picks email when it is due; does nothing while it is off.
     ("email.send_cron", EMAIL_JOB_ID, _queued("email.send")),
     # Suggested row changes; does nothing while they are switched off.
@@ -561,7 +569,7 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
 
     async def drain():
         try:
-            await jobs.run_pending(app.state, leave=jobs.LIBRARY_READS)
+            await jobs.run_pending(app.state, leave=jobs.SLOW_READS)
         except Exception:
             logger.exception("job worker tick failed")  # never let a bad tick kill the scheduler
 
@@ -571,6 +579,12 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
                 await jobs.drain_kind(app.state, kind)
         except Exception:
             logger.exception("library read tick failed")
+
+    async def choose_titles():
+        try:
+            await jobs.drain_kind(app.state, "trailers.choose")
+        except Exception:
+            logger.exception("title choosing tick failed")
 
     async def sweep():
         try:
@@ -586,10 +600,10 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
     # work queued while something else held the lock, or retries after a backoff. Ten seconds bought
     # nothing and cost a pair of scheduler log lines every ten seconds, all day.
     scheduler.add_job(drain, "interval", seconds=60, id=JOBS_DRAIN_JOB_ID, max_instances=1, replace_existing=True)
-    # Its own tick: a drain waits for what it started, and a retry must not wait out a library being read.
-    scheduler.add_job(
-        read_libraries, "interval", seconds=60, id=LIBRARY_DRAIN_JOB_ID, max_instances=1, replace_existing=True
-    )
+    # Ticks of their own (`jobs.SLOW_READS`): a drain waits for what it started, and a retry must not wait out a library
+    # being read or the AI choosing everyone's titles.
+    for tick, job_id in ((read_libraries, LIBRARY_DRAIN_JOB_ID), (choose_titles, TITLES_DRAIN_JOB_ID)):
+        scheduler.add_job(tick, "interval", seconds=60, id=job_id, max_instances=1, replace_existing=True)
     scheduler.add_job(sweep, "interval", minutes=5, id=JOBS_SWEEP_JOB_ID, max_instances=1, replace_existing=True)
 
 

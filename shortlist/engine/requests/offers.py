@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from loguru import logger
 
@@ -28,6 +29,7 @@ MAX_CONSIDERED = 30
 REASON_CHARS = 90
 _REPLY_TOKENS = 2000
 _OVERVIEW_CHARS = 300
+_NONE_CHOSEN: Mapping[tuple[int, MediaType], str] = MappingProxyType({})
 
 #: Anything a mail app might turn into a link or an address. It ignores invisible characters, so any dot with no space
 #: around it counts.
@@ -68,6 +70,8 @@ def may_link(text: str) -> bool:
 class Offer:
     title: PoolTitle
     reason: str
+    #: The AI picked it, just now or earlier (``chosen``).
+    by_ai: bool = False
 
 
 def offerable(
@@ -105,6 +109,7 @@ def choose(
     media: MediaType | None = None,
     ask_for: int | None = None,
     first: AbstractSet[tuple[int, MediaType]] = frozenset(),
+    chosen: Mapping[tuple[int, MediaType], str] = _NONE_CHOSEN,
     recency: float = 0.0,
     year_now: int = 0,
 ) -> list[Offer]:
@@ -125,6 +130,7 @@ def choose(
         ask_for: How many the AI is asked to pick and word, when that is fewer than ``count``. The rest follow
             its choice in score order.
         first: Titles that go ahead of every other, whatever their score or the AI's order.
+        chosen: Titles the AI picked earlier, best first, each with its reason. They go right after ``first``.
         recency: How much release date counts, -1.0 (older) to 1.0 (newer). 0 ignores it.
         year_now: The year a title's age is counted from. 0 ignores release date.
     """
@@ -135,11 +141,14 @@ def choose(
     def not_first(title: PoolTitle) -> bool:
         return (title.tmdb_id, title.media_type) not in first
 
-    def by_score(title: PoolTitle) -> tuple:
-        score = title.score * recency_factor(title.year, year_now, recency)
-        return not_first(title), -score, -title.rating, title.title
+    place = {key: n for n, key in enumerate(chosen)}
 
-    eligible.sort(key=by_score)
+    def best_first(title: PoolTitle) -> tuple:
+        score = title.score * recency_factor(title.year, year_now, recency)
+        ai_place = place.get((title.tmdb_id, title.media_type), len(place))
+        return not_first(title), ai_place, -score, -title.rating, title.title
+
+    eligible.sort(key=best_first)
     ahead = [t for t in eligible if not not_first(t)]
     # Checked together with as many others, so a list of them the check turns down leaves no place empty.
     shortlist = ahead[:MAX_CONSIDERED] + eligible[len(ahead) :][:MAX_CONSIDERED]
@@ -153,7 +162,9 @@ def choose(
     if curator is not None and curator.can_complete:
         picked = _ask(curator, _system(recency), shortlist, watched, asked)
     taken = {(o.title.tmdb_id, o.title.media_type) for o in picked}
-    picked += [Offer(t, default_reason(t)) for t in shortlist if (t.tmdb_id, t.media_type) not in taken]
+    for title in shortlist:
+        if (key := (title.tmdb_id, title.media_type)) not in taken:
+            picked.append(Offer(title, chosen.get(key) or default_reason(title), by_ai=key in chosen))
     picked.sort(key=lambda offer: not_first(offer.title))
     return picked[:count]
 
@@ -200,7 +211,8 @@ def _ask(curator: Curator, system: str, titles: list[PoolTitle], watched: Sequen
         if title is None:
             unknown += 1
             continue
-        offers.append(Offer(title, _checked_reason(item.get("reason"), title, watched) or default_reason(title)))
+        reason = _checked_reason(item.get("reason"), title, watched) or default_reason(title)
+        offers.append(Offer(title, reason, by_ai=True))
     if unknown:
         logger.info("offers: dropped {} titles the AI named that were not in its list", unknown)
     return offers
