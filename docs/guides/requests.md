@@ -401,14 +401,14 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Go to **Settings → Requests → Row in Plex**.
-   - If the row is off, leave **Email people when we get their request, and when it's ready to watch** on and press
-     **Turn on**.
-   - If the row is on, switch on **Email people when we get their request**, **Email them when it's ready to watch**,
-     or both.
+2. Go to **Settings → Requests → Email** and choose **We got your request**.
+3. Turn on **Email people when we get their request**.
+4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
+5. Press **Save email**.
 
-- They don't need the picks email to be on. They have its colours, image, genres, scores and links, and never use your
-  own template.
+The two switches are also under **Settings → Requests → Row in Plex**.
+
+- They don't need the picks email to be on.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
@@ -418,6 +418,22 @@ one with a **Watch on Plex** button when the title is in your libraries.
   in between share the next one.
 - Nobody is told about a title you hide from them in Plex, or one in a library they can't open.
 - Turning the row off leaves the emails on. Their switches stay on the card.
+
+#### Change what these two say and how they look
+
+Choose **We got your request** or **Ready to watch** on the Email page. The preview shows the newest title that person
+asked for, or a sample title, and **Send this to me** sends it to your own address.
+
+On **Words**, an empty box says the standard words, which show in grey. **What happens next** and **What it says**
+replace the standard lines under the headline. The [names and formatting](#write-your-own-words) are those of the picks
+email, except that `{title}` is the title they asked for.
+
+On **Look**:
+
+- **Standard** has the picks email's style, colours, image, genres, scores and links. To change them for all three
+  emails, choose **Picks**.
+- **Own template** draws this email from [a template of its own](#use-your-own-template). **Start from** copies in the
+  Standard look or your picks template.
 
 ### See who asked
 
@@ -533,8 +549,8 @@ one out:
 Most titles also show their IMDb and Rotten Tomatoes scores, each a link. The email is off until you set it up, and
 starts with three titles to request.
 
-The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
-person's email.
+With **Picks** chosen, the settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a
+preview of one person's email.
 
 1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
    from.
@@ -690,7 +706,7 @@ To change it yourself, edit the **HTML**:
 
 - **Insert a value** lists every value you can use, with what it holds.
 - **Versions** goes back to an earlier template. The last 10 you replaced are kept.
-- **Start from Standard** begins again.
+- **Start from Standard** begins again. The other two emails can also start from your picks template.
 
 A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
 under the preview and open the email in the mail apps your people use: each one draws a page differently.

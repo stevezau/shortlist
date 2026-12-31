@@ -10,7 +10,7 @@ never mails anyone twice. Nothing here writes to Plex or plex.tv.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, date, datetime, time, timedelta
 from email.message import EmailMessage
 from typing import Any
@@ -38,6 +38,7 @@ from shortlist.server.services.email.message import (
     STANDARD_WATCH_BUTTON,
     Design,
     MailTitle,
+    OwnWords,
     Scores,
     Words,
     build_message,
@@ -102,6 +103,19 @@ _MORE_SAMPLES = (
     replace(_SAMPLES[0], title="Another sample film", year=2022, genres=("Drama",)),
     replace(_SAMPLES[1], title="Another sample show", year=2021, genres=("Comedy",)),
 )
+
+
+@dataclass(frozen=True)
+class RequestEmail(OwnWords):
+    """One of the two emails about a person's own request: the owner's words for it, and their template."""
+
+    template_mode: str = "standard"
+    template: str = ""
+
+    @property
+    def own_template(self) -> str | None:
+        """The template it is drawn from, None for the Standard look."""
+        return self.template if self.template_mode == "own" else None
 
 
 @dataclass(frozen=True)
@@ -176,6 +190,14 @@ class EmailConfig:
     #: Tell someone their request came in, and that it arrived (`news`). Neither needs ``enabled``.
     on_request: bool = False
     on_ready: bool = False
+    #: What those two say, and their templates (`request_emails`).
+    asked: RequestEmail = RequestEmail()
+    arrived: RequestEmail = RequestEmail()
+
+    @property
+    def own_template(self) -> str | None:
+        """The template the picks email is drawn from, None for the Standard look."""
+        return self.template if self.template_mode == "own" else None
 
     @property
     def only(self) -> MediaType | None:
@@ -265,6 +287,13 @@ class Person:
     stopped: bool = False  # off because they pressed the link in an email
 
 
+def _request_email(get: Callable[[str], Any], kind: str) -> RequestEmail:
+    """``kind`` is "asked" or "arrived", as in the names of its settings."""
+    # A title that was only asked for has no button.
+    names = [field.name for field in fields(RequestEmail) if kind == "arrived" or field.name != "button"]
+    return RequestEmail(**{name: str(get(f"email.{kind}_{name}") or "") for name in names})
+
+
 def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
     """The email settings ``get`` answers. ``signed_in``: a Microsoft sign-in is saved."""
     provider = providers.read_provider(get)
@@ -330,6 +359,8 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         template=str(get("email.template") or ""),
         on_request=bool(get("email.on_request")),
         on_ready=bool(get("email.on_ready")),
+        asked=_request_email(get, "asked"),
+        arrived=_request_email(get, "arrived"),
     )
 
 
@@ -916,13 +947,23 @@ def _words(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], re
     )
 
 
+@dataclass(frozen=True)
+class Letter:
+    """What one person's email holds, before it is drawn."""
+
+    #: The person.
+    name: str
+    words: Words
+    #: The titles to request, or that they asked for.
+    titles: list[MailTitle]
+    ready: list[MailTitle]
+    #: The owner's template, None for the Standard look.
+    template: str | None
+
+
 def _own_html(
-    cfg: EmailConfig,
+    letter: Letter,
     server: str,
-    name: str,
-    words: Words,
-    titles: list[MailTitle],
-    ready: list[MailTitle],
     *,
     stop_url: str,
     design: Design,
@@ -936,22 +977,23 @@ def _own_html(
     Raises:
         template.TemplateProblem: There is no template, it is not allowed, or it cannot be filled in for them.
     """
-    if not cfg.template.strip():
+    source = letter.template or ""
+    if not source.strip():
         raise template.TemplateProblem(template.WRITE_FIRST)
     values = template.values_for(
-        words,
-        titles,
-        ready,
+        letter.words,
+        letter.titles,
+        letter.ready,
         stop_url=stop_url,
         design=design,
         image_src=image_src,
         server=server,
-        user=name,
+        user=letter.name,
         today=local_now().date(),
         poster_src=poster_src,
         imdb_href=imdb_href,
     )
-    return template.render(cfg.template, values, on_stop_line_added=on_stop_line_added)
+    return template.render(source, values, on_stop_line_added=on_stop_line_added)
 
 
 def _check_saveable(source: str) -> None:
@@ -965,40 +1007,37 @@ def _check_saveable(source: str) -> None:
     template.check(source)
 
 
-def _message(
+def message_for(
     state: State,
     cfg: EmailConfig,
     server: str,
-    person: Person,
-    titles: list[MailTitle],
-    ready: list[MailTitle],
+    letter: Letter,
     to: str,
     design: Design,
     *,
+    stop_for: Person,
     on_template_problem: Callable[[template.TemplateProblem], None],
-    stop_for: Person | None = None,
 ) -> EmailMessage:
     """One person's message.
 
     Args:
-        person: Whose email it is.
+        state: The app's state.
+        cfg: The email settings.
+        server: The Plex server's name.
+        letter: What it holds.
+        to: The addresses the owner or Plex has for them.
+        design: How it looks.
+        stop_for: Whose stop link it carries: the person's, or the owner's in a test.
         on_template_problem: Told why the owner's template could not be filled in. The message then has the
             standard look.
-        stop_for: Whose stop link it carries, when it is not theirs: a test to the owner holds the owner's.
     """
-    stopper = stop_for or person
-    link = stop_url(state, cfg.public_url, stopper.account_id) if cfg.public_url else ""
-    words = _words(cfg, server, person.name, titles, ready)
+    link = stop_url(state, cfg.public_url, stop_for.account_id) if cfg.public_url else ""
 
     def own_html(image_src: str) -> str | None:
         try:
             return _own_html(
-                cfg,
+                letter,
                 server,
-                person.name,
-                words,
-                titles,
-                ready,
                 stop_url=link,
                 design=design,
                 image_src=image_src,
@@ -1010,17 +1049,22 @@ def _message(
             return None
 
     return build_message(
-        words,
-        titles,
-        ready=ready,
+        letter.words,
+        letter.titles,
+        ready=letter.ready,
         # One message to every address the owner typed for them: a mail header takes commas between addresses.
         to=", ".join(transport.split_addresses(to)),
         from_name=sender_name(cfg.from_name, server),
         from_address=cfg.from_address,
         stop_url=link,
         design=design,
-        html_part=own_html if cfg.template_mode == "own" else None,
+        html_part=None if letter.template is None else own_html,
     )
+
+
+def _letter(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], ready: list[MailTitle]) -> Letter:
+    """The picks email for one person."""
+    return Letter(name, _words(cfg, server, name, titles, ready), titles, ready, cfg.own_template)
 
 
 def _ready_next(
@@ -1111,15 +1155,14 @@ def _send_to(
                 if not contents:
                     counts.nothing += 1
                     continue
-                message = _message(
+                message = message_for(
                     state,
                     cfg,
                     name,
-                    person,
-                    contents.ask_titles,
-                    contents.ready_titles,
+                    _letter(cfg, name, person.name, contents.ask_titles, contents.ready_titles),
                     contact.address,
                     design,
+                    stop_for=person,
                     on_template_problem=problems.append,
                 )
             except Exception as e:
@@ -1230,17 +1273,24 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
     return {"detail": detail, "quiet": quiet}
 
 
-def send_test(
-    state: State, *, user_id: int | None = None, draft: Mapping[str, object] | None = None
+def send_to_owner(
+    state: State,
+    user_id: int | None,
+    changed: Callable[[EmailConfig], EmailConfig],
+    letter_for: Callable[[EmailConfig, str, str, Person, bool], tuple[Letter, str]],
+    refusal: Callable[[EmailConfig], str] = lambda _: "",
 ) -> tuple[bool, str] | None:
-    """Send the owner one email at their own Plex address. Records no offer.
+    """Send the owner one email at their own Plex address.
 
     Args:
         state: The app's state.
         user_id: Whose email to show, None for the owner's own. It never changes who the message goes to, or
             whose stop link it carries.
-        draft: What the page holds and has not saved, under `EmailConfig`'s field names, laid over the saved
-            settings. It must hold nothing about the account or the sending address.
+        changed: Lays what the page holds and has not saved over the saved settings. It must change nothing about
+            the account or the sending address.
+        letter_for: What the message holds, and a note for the owner, given the settings, the Plex token, the server's
+            name, the person and whether that is the owner.
+        refusal: Why these settings make no email, or "".
 
     Returns:
         Whether it was sent, and a sentence for the owner. None when ``user_id`` names nobody.
@@ -1256,18 +1306,13 @@ def send_test(
                 return None
             shown = _person(user)
     # The stop link is the owner's own and goes where the saved settings say, never where a draft does.
-    cfg = replace(saved, **{**(draft or {}), "public_url": saved.public_url})
+    cfg = replace(changed(saved), public_url=saved.public_url)
     if not cfg.can_send:
         return False, "Connect your email account first, under Settings, Requests, Email."
     if not token:
         return False, "Plex is not connected yet."
-    if not (cfg.count or cfg.ready_count):
-        return False, "Choose at least one title for the email first."
-    if cfg.count and cfg.overseerr and not cfg.overseerr_url:
-        return False, "Enter the web address of Overseerr first."
-    # As a real send leaves titles to request out. On their own they are shown, so an owner sees them before
-    # switching requests on.
-    asks = cfg.ask_count if cfg.ready_count else cfg.count
+    if refused := refusal(cfg):
+        return False, refused
     owner = _owner(state)
     try:
         contact = addresses(state, token, [owner]).get(owner.account_id) if owner else None
@@ -1276,25 +1321,24 @@ def send_test(
     if owner is None or contact is None or not contact.address:
         return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
     person = shown or owner
-    titles, ready, note = _test_titles(state, token, cfg, person, asks, whose_own=person.id == owner.id)
-    held = len(titles) + len(ready)
+    server = server_name(state)
+    letter, note = letter_for(cfg, token, server, person, person.id == owner.id)
+    held = len(letter.titles) + len(letter.ready)
     if force_dry_run():
         would = f"{held} {'title' if held == 1 else 'titles'}"
         return False, f"Safe mode is on, so nothing was sent. It would have sent {would} to you."
-    if cfg.template_mode == "own":
+    if letter.template is not None:
         try:
             # So a test never passes a template that cannot be kept.
-            _check_saveable(cfg.template)
+            _check_saveable(letter.template)
         except template.TemplateProblem as problem:
             return False, str(problem)
     problems: list[template.TemplateProblem] = []
-    message = _message(
+    message = message_for(
         state,
         cfg,
-        server_name(state),
-        person,
-        titles,
-        ready,
+        server,
+        letter,
         contact.address,
         design_of(state, cfg),
         stop_for=owner,
@@ -1311,13 +1355,38 @@ def send_test(
     with state.sessions() as session:
         add_audit(session, "email.test", "info", titles=held)
         session.commit()
-    if cfg.count and not asks:
-        note += f" It leaves out titles to request. {cfg.ask_problem}"
     if problems:
         reason = str(problems[0]).rstrip(".")
         note += f" This is the Standard email, because your template could not be filled in: {reason}."
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
     return True, f"Sent to {mask(contact.address)}{where}.{note}"
+
+
+def send_test(
+    state: State, *, user_id: int | None = None, draft: Mapping[str, object] | None = None
+) -> tuple[bool, str] | None:
+    """Send the owner one picks email (`send_to_owner`). Records no offer.
+
+    ``draft`` is what the page holds and has not saved, under `EmailConfig`'s field names.
+    """
+
+    def refusal(cfg: EmailConfig) -> str:
+        if not (cfg.count or cfg.ready_count):
+            return "Choose at least one title for the email first."
+        if cfg.count and cfg.overseerr and not cfg.overseerr_url:
+            return "Enter the web address of Overseerr first."
+        return ""
+
+    def letter_for(cfg: EmailConfig, token: str, server: str, person: Person, whose_own: bool) -> tuple[Letter, str]:
+        # As a real send leaves titles to request out. On their own they are shown, so an owner sees them before
+        # switching requests on.
+        asks = cfg.ask_count if cfg.ready_count else cfg.count
+        titles, ready, note = _test_titles(state, token, cfg, person, asks, whose_own=whose_own)
+        if cfg.count and not asks:
+            note += f" It leaves out titles to request. {cfg.ask_problem}"
+        return _letter(cfg, server, person.name, titles, ready), note
+
+    return send_to_owner(state, user_id, lambda saved: replace(saved, **(draft or {})), letter_for, refusal)
 
 
 def _owner(state: State) -> Person | None:
@@ -1392,8 +1461,80 @@ def _test_titles(
     return titles, ready, ""
 
 
-@dataclass(frozen=True)
-class Preview:
+@dataclass(frozen=True, kw_only=True)
+class Page:
+    """One email drawn for the settings page, with its pictures read from this server."""
+
+    #: "" when the template is ``refused``.
+    html: str
+    #: What is wrong with the owner's own template, or None.
+    template_problem: template.TemplateProblem | None = None
+    #: A save would refuse the template. False with a `template_problem`: it cannot be filled in for this person, and
+    #: `html` is the standard email they would be sent.
+    refused: bool = False
+    #: The owner's template left the stop link out, so its line was added.
+    stop_line_added: bool = False
+
+
+def page_for(state: State, cfg: EmailConfig, server: str, letter: Letter) -> Page:
+    """The email as `message_for` would send it."""
+    design = design_of(state, cfg)
+    api = f"{state.base_path}/api"
+    # As a message does: the linked copy when there is one, and only for an image that was uploaded.
+    image_src = (design.image_url or f"{api}/email/image?v={design.image.version}") if design.image else ""
+
+    def poster_src(title: MailTitle) -> str:
+        # A title in a library has no TMDB poster here: the page shows the one Plex has.
+        if title.rating_key:
+            return f"{api}/picks/{title.rating_key}/poster"
+        return title.big_poster_url if letter.words.descriptions else title.poster_url
+
+    def imdb_href(title: MailTitle) -> str:
+        # No title is looked up for a page, so each link is drawn and goes nowhere, as the stop link does.
+        return title.imdb_url or "#"
+
+    def standard_page() -> str:
+        return html_for(
+            letter.words,
+            letter.titles,
+            letter.ready,
+            # Drawn as a link, and never one that stops anybody's emails.
+            stop_url="#" if cfg.public_url else "",
+            design=design,
+            image_src=image_src,
+            image_alt=sender_name(cfg.from_name, server),
+            poster_src=poster_src,
+            imdb_href=imdb_href,
+        )
+
+    if letter.template is None:
+        return Page(html=standard_page())
+    try:
+        # What a save would refuse shows here too, before the owner presses it.
+        _check_saveable(letter.template)
+    except template.TemplateProblem as problem:
+        return Page(html="", template_problem=problem, refused=True)
+    added: list[bool] = []
+    try:
+        page = _own_html(
+            letter,
+            server,
+            # An address no link in a template is likely to equal, so the stop line is added when it is missing.
+            stop_url="#stop" if cfg.public_url else "",
+            design=design,
+            image_src=image_src,
+            poster_src=poster_src,
+            imdb_href=imdb_href,
+            on_stop_line_added=lambda: added.append(True),
+        )
+    except template.TemplateProblem as problem:
+        return Page(html=standard_page(), template_problem=problem)
+    # Without a public address the line says how to stop, and holds no link.
+    return Page(html=page, stop_line_added=bool(cfg.public_url and added))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Preview(Page):
     words: Words
     #: The titles to request, and the ones ready to watch.
     titles: list[MailTitle]
@@ -1404,15 +1545,6 @@ class Preview:
     standard_ready_button: str
     standard_ask_heading: str
     standard_ask_button: str
-    #: The email as it would be sent, with its pictures read from this server. "" when the template is ``refused``.
-    html: str
-    #: What is wrong with the owner's own template, or None.
-    template_problem: template.TemplateProblem | None = None
-    #: A save would refuse the template. False with a `template_problem`: it cannot be filled in for this person, and
-    #: `html` is the standard email they would be sent.
-    refused: bool = False
-    #: The owner's template left the stop link out, so its line was added.
-    stop_line_added: bool = False
 
 
 def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview | None:
@@ -1448,79 +1580,17 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
     ready = [ready_mail_title(title, "", TmdbFacts(None)) for title in found]
     shown = (titles, ready) if titles or ready else _samples(cfg.count, cfg.ready_count, cfg.media)
     server = server_name(state, for_page=True)
-    words = _words(cfg, server, name, *shown)
-    design = design_of(state, cfg)
-    api = f"{state.base_path}/api"
-    # As a message does: the linked copy when there is one, and only for an image that was uploaded.
-    image_src = (design.image_url or f"{api}/email/image?v={design.image.version}") if design.image else ""
-
-    def poster_src(title: MailTitle) -> str:
-        # A title in a library has no TMDB poster here: the page shows the one Plex has.
-        if title.rating_key:
-            return f"{api}/picks/{title.rating_key}/poster"
-        return title.big_poster_url if words.descriptions else title.poster_url
-
-    def imdb_href(title: MailTitle) -> str:
-        # No title is looked up for a page, so each link is drawn and goes nowhere, as the stop link does.
-        return title.imdb_url or "#"
-
-    def standard_page() -> str:
-        return html_for(
-            words,
-            shown[0],
-            shown[1],
-            # Drawn as a link, and never one that stops anybody's emails.
-            stop_url="#" if cfg.public_url else "",
-            design=design,
-            image_src=image_src,
-            image_alt=sender_name(cfg.from_name, server),
-            poster_src=poster_src,
-            imdb_href=imdb_href,
-        )
-
-    page, problem, refused = "", None, False
-    added: list[bool] = []
-    if cfg.template_mode != "own":
-        page = standard_page()
-    else:
-        try:
-            # What a save would refuse shows here too, before the owner presses it.
-            _check_saveable(cfg.template)
-        except template.TemplateProblem as e:
-            problem, refused = e, True
-        else:
-            try:
-                page = _own_html(
-                    cfg,
-                    server,
-                    name,
-                    words,
-                    shown[0],
-                    shown[1],
-                    # An address no link in a template is likely to equal, so the stop line is added when it is
-                    # missing.
-                    stop_url="#stop" if cfg.public_url else "",
-                    design=design,
-                    image_src=image_src,
-                    poster_src=poster_src,
-                    imdb_href=imdb_href,
-                    on_stop_line_added=lambda: added.append(True),
-                )
-            except template.TemplateProblem as e:
-                page, problem = standard_page(), e
+    letter = _letter(cfg, server, name, *shown)
     ready_heading, ask_heading = standard_headings(len(shown[0]))
+    how_to_ask = standard_intro(server, cfg.mode, overseerr=cfg.overseerr, one=cfg.count == 1, button=cfg.ask_button)
     return Preview(
-        words,
-        titles,
-        ready,
-        standard_intro(server, cfg.mode, overseerr=cfg.overseerr, one=cfg.count == 1, button=cfg.ask_button),
-        ready_heading,
-        STANDARD_WATCH_BUTTON,
-        ask_heading,
-        standard_button(cfg.overseerr),
-        page,
-        problem,
-        refused,
-        # Without a public address the line says how to stop, and holds no link.
-        bool(cfg.public_url and added),
+        words=letter.words,
+        titles=titles,
+        ready=ready,
+        standard_intro=how_to_ask,
+        standard_ready_heading=ready_heading,
+        standard_ready_button=STANDARD_WATCH_BUTTON,
+        standard_ask_heading=ask_heading,
+        standard_ask_button=standard_button(cfg.overseerr),
+        **vars(page_for(state, cfg, server, letter)),
     )

@@ -1,4 +1,4 @@
-"""The picks email: the account it comes from, who would get it, a preview and a test to the owner.
+"""The emails to people: the account they come from, who would get the picks email, previews and tests to the owner.
 
 The account is connected here; the other settings are saved through `PUT /api/settings`. No response here holds a
 person's whole address: only the owner's own sending address is returned.
@@ -31,6 +31,7 @@ from shortlist.server.services.email import (
     lookup,
     microsoft,
     providers,
+    request_emails,
     sender,
     stop,
     template_starter,
@@ -43,11 +44,11 @@ from shortlist.server.services.email.message import (
     STANDARD_READY_TEXT,
     MailTitle,
 )
-from shortlist.server.services.email.template import MAX_TEMPLATE_CHARS, TITLE_VALUES, VALUES
+from shortlist.server.services.email.template import MAX_TEMPLATE_CHARS, values_in
 from shortlist.server.services.jobs import AlreadyQueued, run_now
 from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
 from shortlist.server.services.runs.context_builder import local_now
-from shortlist.server.settings_store import EMAIL_TEMPLATE_VERSIONS_KEY, SettingsStore
+from shortlist.server.settings_store import EMAIL_TEMPLATES, SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
 #: No sign-in: the link's signed token is the only credential. Nothing else belongs here.
@@ -138,7 +139,29 @@ class EmailTemplateProblemOut(PassthroughModel):
     )
 
 
-class EmailPreviewOut(PassthroughModel):
+class EmailPageOut(PassthroughModel):
+    html: str = Field(
+        description="The email as it would be sent. Its image and library posters are read from this server. "
+        '"" when `template_problem.refused`.'
+    )
+    template_problem: EmailTemplateProblemOut | None = Field(
+        description="What is wrong with your own template; null without a problem, and with the standard look."
+    )
+    stop_line_added: bool = Field(
+        description="Your own template left out the link that stops the emails, so its line was added."
+    )
+
+
+class EmailRequestPreviewOut(EmailPageOut):
+    subject: str
+    heading: str
+    standard_subject: str = Field(description="What the email says where you leave a box empty.")
+    standard_heading: str
+    standard_text: str
+    standard_button: str
+
+
+class EmailPreviewOut(EmailPageOut):
     subject: str
     inbox_line: str = Field(description='What an inbox shows after the subject. "" is the start of the email.')
     heading: str
@@ -150,16 +173,6 @@ class EmailPreviewOut(PassthroughModel):
     standard_ask_button: str
     titles: list[EmailTitleOut] = Field(description="Titles the server lacks.")
     ready: list[EmailTitleOut] = Field(description="Titles from the person's own rows, ready to watch.")
-    html: str = Field(
-        description="The email as it would be sent. Its image and library posters are read from this server. "
-        '"" when `template_problem.refused`.'
-    )
-    template_problem: EmailTemplateProblemOut | None = Field(
-        description="What is wrong with your own template; null without a problem, and with the standard look."
-    )
-    stop_line_added: bool = Field(
-        description="Your own template left out the link that stops the emails, so its line was added."
-    )
 
 
 class EmailImageOut(PassthroughModel):
@@ -218,6 +231,41 @@ class EmailPreviewIn(StrictRequestModel):
     template_mode: Literal["standard", "own"] | None = None
     # Over the longest that can be saved, so one that is too long answers with its `template_problem`.
     template: str | None = Field(default=None, max_length=2 * MAX_TEMPLATE_CHARS)
+
+
+class EmailRequestWordsIn(StrictRequestModel):
+    # Named as in `sender.RequestEmail`, over which it is laid.
+    subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    heading: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    note: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
+    text: str | None = Field(
+        default=None, max_length=MAX_NOTE_CHARS, description="In place of the standard lines under the headline."
+    )
+    button: str | None = Field(default=None, max_length=MAX_SECTION_CHARS, description='Only for "arrived".')
+    closing: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
+    template_mode: Literal["standard", "own"] | None = None
+    template: str | None = Field(default=None, max_length=2 * MAX_TEMPLATE_CHARS)
+
+
+class EmailRequestPreviewIn(StrictRequestModel):
+    user_id: int
+    email: Literal["asked", "arrived"] = Field(
+        description='"asked" says a request came in, "arrived" that a title is ready to watch.'
+    )
+    own: EmailRequestWordsIn = Field(description="That email's own words and template.")
+    # The rest is shared with the picks email, and named as in `sender.EmailConfig`.
+    ready_button: str | None = Field(default=None, max_length=MAX_SECTION_CHARS)
+    style: Literal["light", "dark"] | None = None
+    button_color: str | None = Field(default=None, pattern=_COLOR)
+    image_position: Literal["full", "left", "center", "right"] | None = None
+    image_url: str | None = Field(default=None, max_length=2000)
+    imdb_links: bool | None = None
+    genres: bool | None = None
+    from_name: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    public_url: str | None = Field(default=None, max_length=2000, description="Only whether there is one shows.")
+    on_ready: bool | None = Field(
+        default=None, description='Whether "asked" can promise an email when the title is ready to watch.'
+    )
 
 
 class EmailLookupIn(StrictRequestModel):
@@ -332,6 +380,17 @@ def _title_out(title: MailTitle) -> dict:
     }
 
 
+def _page_out(page: sender.Page) -> dict:
+    problem = page.template_problem
+    return {
+        "html": page.html,
+        "template_problem": (
+            {"line": problem.line, "message": problem.message, "refused": page.refused} if problem else None
+        ),
+        "stop_line_added": page.stop_line_added,
+    }
+
+
 @router.post("/preview", response_model=EmailPreviewOut)
 async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
     """Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used."""
@@ -351,13 +410,33 @@ async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
         "standard_ask_button": built.standard_ask_button,
         "titles": [_title_out(title) for title in built.titles],
         "ready": [_title_out(title) for title in built.ready],
-        "html": built.html,
-        "template_problem": (
-            {"line": problem.line, "message": problem.message, "refused": built.refused}
-            if (problem := built.template_problem)
-            else None
-        ),
-        "stop_line_added": built.stop_line_added,
+        **_page_out(built),
+    }
+
+
+def _request_draft(body: EmailRequestPreviewIn) -> dict:
+    """What `request_emails` takes: whose email, which one, and what the page holds."""
+    draft = body.model_dump(exclude_none=True, exclude={"user_id", "email", "own"})
+    own = body.own.model_dump(exclude_none=True)
+    return {"user_id": body.user_id, "kind": body.email, "own": own, "draft": draft}
+
+
+@router.post("/requests/preview", response_model=EmailRequestPreviewOut)
+async def email_request_preview(request: Request, body: EmailRequestPreviewIn) -> dict:
+    """One of the two emails about a title someone asked for, as one person would get it. Everything but ``user_id``
+    and ``email`` is what is chosen and not saved yet; left out, the saved one is used.
+    """
+    built = await asyncio.to_thread(request_emails.preview, request.app.state, **_request_draft(body))
+    if built is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    return {
+        "subject": built.words.subject,
+        "heading": built.words.heading,
+        "standard_subject": built.standard.subject,
+        "standard_heading": built.standard.heading,
+        "standard_text": built.standard.intro,
+        "standard_button": built.standard.watch_button,
+        **_page_out(built),
     }
 
 
@@ -440,6 +519,18 @@ async def email_test(request: Request, body: EmailPreviewIn | None = None) -> di
     return {"ok": ok, "message": message}
 
 
+@router.post("/requests/test", response_model=EmailTestOut)
+async def email_request_test(request: Request, body: EmailRequestPreviewIn) -> dict:
+    """Send one of the two emails about a title someone asked for to your own address, as that person would get it,
+    with what you have not saved. Its stop link is your own.
+    """
+    result = await asyncio.to_thread(request_emails.send_test, request.app.state, **_request_draft(body))
+    if result is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    ok, message = result
+    return {"ok": ok, "message": message}
+
+
 class EmailTemplateValueOut(PassthroughModel):
     name: str
     description: str
@@ -460,13 +551,14 @@ class EmailTemplateOut(PassthroughModel):
 @router.get("/template", response_model=EmailTemplateOut)
 async def email_template(
     request: Request,
+    email: Literal["picks", "asked", "arrived"] = "picks",
     style: Literal["light", "dark"] | None = None,
     button_color: Annotated[str | None, Query(pattern=_COLOR)] = None,
     request_button_color: Annotated[str | None, Query(pattern=_COLOR)] = None,
     image_position: Literal["full", "left", "center", "right"] | None = None,
     descriptions: bool | None = None,
 ) -> dict:
-    """What the template editor needs. `starter` has the look you name, and the saved one for the rest."""
+    """What the template editor needs for one email. `starter` has the look you name, and the saved one for the rest."""
     state = request.app.state
     look = {
         "style": style,
@@ -480,11 +572,13 @@ async def email_template(
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
             cfg = replace(sender.saved_config(store), **{k: v for k, v in look.items() if v is not None})
-            versions = store.get(EMAIL_TEMPLATE_VERSIONS_KEY) or []
+            versions = store.get(EMAIL_TEMPLATES[email].versions) or []
+        design = sender.design_of(state, cfg)
+        values, title_values = values_in(email)
         return {
-            "starter": template_starter.starter(sender.design_of(state, cfg), descriptions=cfg.descriptions),
-            "values": [{"name": v.name, "description": v.description} for v in VALUES],
-            "title_values": [{"name": v.name, "description": v.description} for v in TITLE_VALUES],
+            "starter": template_starter.starter(design, descriptions=cfg.descriptions, email=email),
+            "values": [{"name": v.name, "description": v.description} for v in values],
+            "title_values": [{"name": v.name, "description": v.description} for v in title_values],
             "versions": versions,
         }
 

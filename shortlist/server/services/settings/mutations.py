@@ -36,14 +36,14 @@ from shortlist.server.services.setup.plex_reachability import describe_address
 from shortlist.server.services.themes import season_changes
 from shortlist.server.settings_store import (
     DEFAULTS,
-    EMAIL_TEMPLATE_VERSIONS_KEY,
+    EMAIL_TEMPLATES,
     PLAN_PROVIDER,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
     SettingsStore,
 )
 
-#: How many earlier versions of the owner's email template are kept.
+#: How many earlier versions of each of the owner's email templates are kept.
 _TEMPLATE_VERSIONS = 10
 
 
@@ -171,12 +171,13 @@ def plan_settings_in_session(
     ):
         _require_email_setup(proposed, store)
 
-    if (
-        {"email.template_mode", "email.template"} & (set(normalized) | reset_keys)
-        and proposed("email.template_mode") == "own"
-        and not str(proposed("email.template") or "").strip()
-    ):
-        raise HTTPException(status_code=422, detail=WRITE_FIRST)
+    for email in EMAIL_TEMPLATES.values():
+        if (
+            {email.mode, email.template} & (set(normalized) | reset_keys)
+            and proposed(email.mode) == "own"
+            and not str(proposed(email.template) or "").strip()
+        ):
+            raise HTTPException(status_code=422, detail=WRITE_FIRST)
 
     if normalized.get("curator.provider") == PLAN_PROVIDER and not chosen_id(store):
         raise HTTPException(status_code=422, detail="Sign in to an AI plan first, under Settings, Connections.")
@@ -285,13 +286,13 @@ def save_settings_in_session(
     return mutation, job is not None
 
 
-def _keep_template(store: SettingsStore, template: str) -> None:
-    """Put a replaced email template on the list of earlier versions, in the caller's transaction."""
-    versions = store.get(EMAIL_TEMPLATE_VERSIONS_KEY) or []
+def _keep_template(store: SettingsStore, versions_key: str, template: str) -> None:
+    """Put a replaced email template on its list of earlier versions, in the caller's transaction."""
+    versions = store.get(versions_key) or []
     if versions and versions[0]["template"] == template:
         return
     newest = {"saved_at": datetime.now(UTC).isoformat(timespec="seconds"), "template": template}
-    store.set_in_transaction(EMAIL_TEMPLATE_VERSIONS_KEY, [newest, *versions][:_TEMPLATE_VERSIONS])
+    store.set_in_transaction(versions_key, [newest, *versions][:_TEMPLATE_VERSIONS])
 
 
 def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutation) -> None:
@@ -304,13 +305,14 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     watchlist_mode = watchlists.effective_mode(store.get)
     language = store.get("row.language")
     old_name = str(store.get("row.name_template") or "")
-    old_template = str(store.get("email.template") or "")
+    old_templates = {email: str(store.get(email.template) or "") for email in EMAIL_TEMPLATES.values()}
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
-    if old_template and old_template != store.get("email.template"):
-        _keep_template(store, old_template)
+    for email, old_template in old_templates.items():
+        if old_template and old_template != store.get(email.template):
+            _keep_template(store, email.versions, old_template)
     watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
     if "row.name_template" in mutation.changed:
         default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()

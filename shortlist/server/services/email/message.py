@@ -409,6 +409,21 @@ class Words:
     ask_text: str = ""
 
 
+@dataclass(frozen=True)
+class OwnWords:
+    """The owner's words for one of the two emails about a person's own request. "" is the standard ones, or none
+    where there are none. The names of `words_for` work in all but ``button``."""
+
+    subject: str = ""
+    heading: str = ""
+    #: Their own message, at the top.
+    note: str = ""
+    #: In place of the standard lines that say what happened, and what happens next.
+    text: str = ""
+    button: str = ""
+    closing: str = ""
+
+
 def watch_url(media: str, slug: str) -> str:
     """The title's public Plex page. On a phone it opens the Plex app; in a browser it never shows a server's copy."""
     return f"https://watch.plex.tv/{'movie' if media == 'movie' else 'show'}/{slug}"
@@ -509,17 +524,19 @@ def _opening(server_name: str, ready: int, ask: int) -> str:
     )
 
 
-def _names(titles: Sequence[MailTitle]) -> str:
-    """The titles as one short phrase: "A", "A and B", "A, B and C", "A, B and 3 more"."""
+def _names(titles: Sequence[MailTitle], total: int) -> str:
+    """The titles as one short phrase: "A", "A and B", "A, B and C", "A, B and 3 more". ``total`` counts the ones the
+    email leaves out too."""
     names = [title.title for title in titles]
-    if len(names) > 3:
-        names = [*names[:2], f"{len(names) - 2} more"]
+    if total > 3:
+        names = [*names[:2], f"{total - 2} more"]
     return " and ".join(filter(None, [", ".join(names[:-1]), *names[-1:]]))
 
 
-def _names_for(name: str, titles: Sequence[MailTitle], today: date | None) -> dict[str, str]:
-    """What each name in braces stands for in this email."""
-    known = {USER: name, TITLE: titles[0].title if titles else "", TITLES: _names(titles)}
+def _names_for(name: str, titles: Sequence[MailTitle], today: date | None, total: int = 0) -> dict[str, str]:
+    """What each name in braces stands for in this email. ``total`` is how many titles it is about, 0 for the ones it
+    shows."""
+    known = {USER: name, TITLE: titles[0].title if titles else "", TITLES: _names(titles, total or len(titles))}
     if today:
         known |= {DATE: f"{today:%b} {today.day}", MONTH: f"{today:%B}"}
     return {key: _line(value) for key, value in known.items()}
@@ -634,6 +651,36 @@ def _rest(titles: Sequence[MailTitle], total: int) -> str:
     """The line about the titles an email does not show, or ""."""
     left = total - len(titles)
     return f"\nThere {'is' if left == 1 else 'are'} {left} more, not listed here." if left else ""
+
+
+def in_their_words(
+    words: Words, own: OwnWords, name: str, titles: Sequence[MailTitle], *, total: int, today: date
+) -> Words:
+    """``words``, from `asked_words` or `arrived_words`, with what the owner wrote in place of the standard ones.
+
+    Args:
+        words: The standard words.
+        own: The owner's.
+        name: The person.
+        titles: The ones the email shows.
+        total: How many it is about.
+        today: The day it is sent.
+    """
+    names = _names_for(name, titles, today, total)
+    text = _paragraphs(own.text)
+    return replace(
+        words,
+        subject=_filled(own.subject, names) or words.subject,
+        heading=_filled(own.heading, names) or words.heading,
+        note=_paragraphs(own.note),
+        intro=text or words.intro,
+        # Their words cannot say that some titles are not listed, so that line stays.
+        intro_more=_rest(titles, total).strip() if text else "",
+        closing=_paragraphs(own.closing),
+        watch_button=_line(own.button) or words.watch_button,
+        names=names,
+        own=frozenset({"intro"}) if text else frozenset(),
+    )
 
 
 def asked_words(

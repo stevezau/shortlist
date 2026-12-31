@@ -2599,14 +2599,14 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Go to **Settings → Requests → Row in Plex**.
-   - If the row is off, leave **Email people when we get their request, and when it's ready to watch** on and press
-     **Turn on**.
-   - If the row is on, switch on **Email people when we get their request**, **Email them when it's ready to watch**,
-     or both.
+2. Go to **Settings → Requests → Email** and choose **We got your request**.
+3. Turn on **Email people when we get their request**.
+4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
+5. Press **Save email**.
 
-- They don't need the picks email to be on. They have its colours, image, genres, scores and links, and never use your
-  own template.
+The two switches are also under **Settings → Requests → Row in Plex**.
+
+- They don't need the picks email to be on.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
@@ -2616,6 +2616,22 @@ one with a **Watch on Plex** button when the title is in your libraries.
   in between share the next one.
 - Nobody is told about a title you hide from them in Plex, or one in a library they can't open.
 - Turning the row off leaves the emails on. Their switches stay on the card.
+
+#### Change what these two say and how they look
+
+Choose **We got your request** or **Ready to watch** on the Email page. The preview shows the newest title that person
+asked for, or a sample title, and **Send this to me** sends it to your own address.
+
+On **Words**, an empty box says the standard words, which show in grey. **What happens next** and **What it says**
+replace the standard lines under the headline. The [names and formatting](#write-your-own-words) are those of the picks
+email, except that `{title}` is the title they asked for.
+
+On **Look**:
+
+- **Standard** has the picks email's style, colours, image, genres, scores and links. To change them for all three
+  emails, choose **Picks**.
+- **Own template** draws this email from [a template of its own](#use-your-own-template). **Start from** copies in the
+  Standard look or your picks template.
 
 ### See who asked
 
@@ -2728,8 +2744,8 @@ one out:
 Most titles also show their IMDb and Rotten Tomatoes scores, each a link. The email is off until you set it up, and
 starts with three titles to request.
 
-The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
-person's email.
+With **Picks** chosen, the settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a
+preview of one person's email.
 
 1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
    from.
@@ -2882,7 +2898,7 @@ To change it yourself, edit the **HTML**:
 
 - **Insert a value** lists every value you can use, with what it holds.
 - **Versions** goes back to an earlier template. The last 10 you replaced are kept.
-- **Start from Standard** begins again.
+- **Start from Standard** begins again. The other two emails can also start from your picks template.
 
 A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
 under the preview and open the email in the mail apps your people use: each one draws a page differently.
@@ -4099,7 +4115,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.ready_text` | `""` | **How to watch**: your own words above the titles ready to watch, up to 600 characters, with the same names and formatting. Empty uses the standard words. With no titles to request it follows the opening line. Left out of an email with no titles ready to watch. |
 | `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. It takes the same names and formatting. |
 | `email.closing` | `""` | **Closing line**: your own words under the titles, up to 1500 characters, with the same names and formatting. |
-| `email.template_mode` | `standard` | `standard` or `own`. `own` draws the email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
+| `email.template_mode` | `standard` | `standard` or `own`. `own` draws the picks email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
 | `email.template` | `""` | Your own HTML template, up to 100,000 characters. A save is refused while it has a mistake. The last 10 templates you replaced are kept. |
 | `email.style` | `light` | **Style**: `light` or `dark`. |
 | `email.button_color` | `""` | **Watch button** colour, as `#rrggbb`, such as `#d92b40`. Empty uses the standard amber. |
@@ -4122,8 +4138,23 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.ask_heading` | `""` | **Section title** over titles to request, one line of up to 60 characters. Empty uses "Request these" or "Request this one", shown only when the email has both parts. |
 | `email.ask_button` | `""` | **Button** on a title to request, one line of up to 60 characters. Empty uses "Open in Plex", or "Request it" for Overseerr. |
 | `email.skip_quiet` | `false` | **Skip people who have gone quiet**: the schedule leaves out anyone who has watched nothing since the day of their last email. **Send now…** ignores it. |
-| `email.on_request` | `false` | **Email people when we get their request**, on the Row in Plex page. Tells someone their Watchlist title was asked for. Needs a connected email account, not `email.enabled`. Not sent while requests or `requests.watchlist_mode` are off. |
+| `email.on_request` | `false` | **Email people when we get their request**. Tells someone their Watchlist title was asked for. Needs a connected email account, not `email.enabled`. Not sent while requests or `requests.watchlist_mode` are off. |
 | `email.on_ready` | `false` | **Email them when it's ready to watch**. Tells someone a title on their Watchlist is in a library they can open. Needs a connected email account, not `email.enabled`. |
+| `email.asked_subject` | `""` | **Subject** of the **We got your request** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
+| `email.asked_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
+| `email.asked_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](https://shortlistapp.dev/guides/requests/#write-your-own-words). |
+| `email.asked_text` | `""` | **What happens next**: replaces the line that says that Shortlist will try to get it, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
+| `email.asked_closing` | `""` | **Closing line** of that email, up to 1500 characters, with the same names and formatting. |
+| `email.asked_template_mode` | `standard` | `standard` or `own`. `own` draws that email from `email.asked_template`, which must not be empty. |
+| `email.asked_template` | `""` | Your own HTML template for that email, up to 100,000 characters. A save is refused while it has a mistake. The last 10 you replaced are kept. |
+| `email.arrived_subject` | `""` | **Subject** of the **Ready to watch** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
+| `email.arrived_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
+| `email.arrived_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](https://shortlistapp.dev/guides/requests/#write-your-own-words). |
+| `email.arrived_text` | `""` | **What it says**: replaces the line that says where the title came from, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
+| `email.arrived_button` | `""` | **Button** in that email, one line of up to 60 characters. Empty uses `email.ready_button`, or "Watch on Plex" when that is empty too. |
+| `email.arrived_closing` | `""` | **Closing line** of that email, up to 1500 characters, with the same names and formatting. |
+| `email.arrived_template_mode` | `standard` | `standard` or `own`. `own` draws that email from `email.arrived_template`, which must not be empty. |
+| `email.arrived_template` | `""` | Your own HTML template for that email, up to 100,000 characters. A save is refused while it has a mistake. The last 10 you replaced are kept. |
 | `email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
 | `email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
 | `email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |
@@ -5078,7 +5109,9 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 GET  /api/email
 POST /api/email/preview        # {"user_id": 1, "ready_count": 3, "count": 2}
 POST /api/email/test           # optional body: as for preview
-GET  /api/email/template
+POST /api/email/requests/preview  # {"user_id": 1, "email": "asked", "own": {}}
+POST /api/email/requests/test     # the same body
+GET  /api/email/template       # ?email=picks, asked or arrived
 POST /api/email/template/ask   # {"template": "...", "change": "Make the headings blue"}
 POST /api/email/send           # {"user_ids": [1, 2]}
 POST /api/email/image         # multipart: file
@@ -5098,8 +5131,10 @@ POST /api/email/stop?t=<token>
 - `POST /api/email/image` takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. It returns `{ok, image_version, image_url}`. Uploading or removing the image clears `email.image_url`, so `image_url` is `""`. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it and returns the same three fields.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings. With a body like the preview's, it sends you what that person would be shown, with the values you have not saved. It always goes to your address, with your own stop link, which `public_url` in the body does not change. An unknown person answers `404`. A template that saving would refuse gives `ok: false` with the mistake, and nothing is sent. One that can't be filled in for the person shown sends the Standard email, and `message` says why.
-- `GET /api/email/template` -> `{starter, values: [{name, description}], title_values: [{name, description}], versions: [{saved_at, template}]}`. `starter` is a template to start from, which looks like the Standard email with your saved settings. Send `style`, `button_color`, `request_button_color`, `image_position` or `descriptions` (`true` for the layout with what each title is about) in the query to use those instead. `versions` holds the last 10 templates you replaced, newest first.
-- `POST /api/email/template/ask {template, change}` -> `{template, said}`. Asks your AI to change the template and saves nothing. It needs your browser session, not an API token. `change` is up to 1,000 characters. It answers `409` without a working AI, and `422` when the AI can't be asked, changes nothing or writes a template that does not work.
+- `POST /api/email/requests/preview {user_id, email, own, ...}` -> `{subject, heading, standard_subject, standard_heading, standard_text, standard_button, html, template_problem, stop_line_added}`. One of the two emails about a request, as that person would get it: `email` is `asked` for "We got your request" and `arrived` for "Ready to watch". It shows the newest title they asked for, or a sample title. `own` holds that email's own `subject`, `heading`, `note`, `text`, `button`, `closing`, `template_mode` and `template`, and `{}` uses the saved ones. These are shared with the picks email and can be sent beside `own` when they are not saved: `ready_button`, `style`, `button_color`, `image_position`, `image_url`, `imdb_links`, `genres`, `from_name`, `public_url` and `on_ready`. `html`, `template_problem` and `stop_line_added` are as for `/api/email/preview`.
+- `POST /api/email/requests/test` -> `{ok, message}`. Takes the same body and sends that email to your own address, as `/api/email/test` does. `message` says when the title in it is a sample.
+- `GET /api/email/template` -> `{starter, values: [{name, description}], title_values: [{name, description}], versions: [{saved_at, template}]}`. `email` in the query is `picks` (the default), `asked` or `arrived`, and the values and versions are that email's. `starter` is a template to start from, which looks like the Standard email with your saved settings. Send `style`, `button_color`, `request_button_color`, `image_position` or `descriptions` (`true` for the layout with what each title is about) in the query to use those instead. `versions` holds the last 10 templates you replaced, newest first.
+- `POST /api/email/template/ask {template, change, email?}` -> `{template, said}`. Asks your AI to change the template and saves nothing. `email` is as for `GET`. It needs your browser session, not an API token. `change` is up to 1,000 characters. It answers `409` without a working AI, and `422` when the AI can't be asked, changes nothing or writes a template that does not work.
 - `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.

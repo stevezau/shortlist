@@ -1,4 +1,4 @@
-"""The owner's own template for the picks email: what it may say, the values it is filled with, and filling it in.
+"""The owner's own template for an email: what it may say, the values it is filled with, and filling it in.
 
 A template is written by the owner or by their AI, so its parsed tree is checked against a list of what is allowed
 before anything runs, and a sandbox fills it in. Every value is escaped except the boxes `message` has already
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from difflib import get_close_matches
 from functools import lru_cache
@@ -118,6 +118,57 @@ TITLE_VALUES: tuple[Value, ...] = (
     Value("phone_link", "Where the button goes on a phone. A title to watch opens in the Plex app there."),
     Value("button", "The words of the button."),
 )
+#: What is empty in every email about a person's own request (`request_emails`), and what the rest says there.
+_EMPTY = {
+    "asked": frozenset(
+        [
+            "ready",
+            "ready_title",
+            "ready_text",
+            "ask_title",
+            "ask_text",
+            "t.genres",
+            "t.about",
+            "t.kind",
+            "t.link",
+            "t.phone_link",
+            "t.button",
+        ]
+    ),
+    "arrived": frozenset(["ask", "ask_title", "ask_text", "ready_title", "ready_text", "t.about", "t.why", "t.kind"]),
+}
+_SAYS = {
+    "asked": {
+        "opening": "What happens next, under the headline.",
+        "ask": "The titles they asked for.",
+        "t.why": "How the request stands, like “We're looking for it now.”",
+    },
+    "arrived": {
+        "opening": "What it says, under the headline.",
+        "ready": "The titles that arrived.",
+        "t.link": "Where the button goes: the title on your server.",
+        "t.phone_link": "Where the button goes on a phone. The title opens in the Plex app there.",
+    },
+}
+
+
+def values_in(email: str) -> tuple[list[Value], list[Value]]:
+    """The values that say something in one email, "picks", "asked" or "arrived", and those of each of its titles."""
+    empty, says = _EMPTY.get(email, frozenset()), _SAYS.get(email, {})
+
+    def used(values: Sequence[Value], before: str = "") -> list[Value]:
+        kept = ((before + value.name, value) for value in values if before + value.name not in empty)
+        return [replace(value, description=says.get(name, value.description)) for name, value in kept]
+
+    return used(VALUES), used(TITLE_VALUES, "t.")
+
+
+def always_empty(email: str) -> list[str]:
+    """The values that say nothing in this email, each title's as "t.link"."""
+    names = [*(value.name for value in VALUES), *(f"t.{value.name}" for value in TITLE_VALUES)]
+    return [name for name in names if name in _EMPTY.get(email, frozenset())]
+
+
 #: The values that are HTML already, and the box of `message.Words` each is drawn from.
 BOXES = {
     "message": "note",
@@ -655,6 +706,11 @@ def _with_stop_line(page: str, link: str, words: str) -> str:
     return page
 
 
+#: A link with no address and no words, such as the button of a title that has none. Each part is matched once and
+#: never gone back over, so a page made to be slow is not.
+_DEAD_LINK = re.compile(r"""<a\b(?=[^<>]*?\shref=(?:""|''))[^<>]*+>\s*+</a\s*+>""", re.IGNORECASE)
+
+
 def render(source: str, values: Mapping[str, object], *, on_stop_line_added: Callable[[], None] | None = None) -> str:
     """The HTML of one email from the owner's template.
 
@@ -665,14 +721,14 @@ def render(source: str, values: Mapping[str, object], *, on_stop_line_added: Cal
 
     Returns:
         The filled in template, with the inbox line at the top of its body, and a line that stops the emails added
-        when the template has none.
+        when the template has none. A link with no address and no words is left out.
 
     Raises:
         TemplateProblem: The template is not allowed, or cannot be filled in for this person.
     """
     values = dict(values)
     inbox_line = str(values.pop(_INBOX_LINE, ""))
-    filled = _fill_in(_compiled(source), values)
+    filled = _DEAD_LINK.sub("", _fill_in(_compiled(source), values))
     page = _with_stop_line(filled, str(values["stop_link"]), str(values["stop_text"]))
     added = page != filled
     if inbox_line:

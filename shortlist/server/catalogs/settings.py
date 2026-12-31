@@ -1052,6 +1052,37 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
+    *(
+        _setting(
+            f"email.{kind}_{name}",
+            label,
+            f"{description} In the “{email}” email.",
+            SettingGroup.NOTIFICATIONS,
+            options=_options(("standard", "own"), {"standard": "Standard", "own": "Own template"})
+            if name == "template_mode"
+            else (),
+            assistant_writable=False,
+            effects=(
+                LOCAL,
+                _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how."),
+            ),
+        )
+        for kind, email, what in (
+            ("asked", "We got your request", "What happens next"),
+            ("arrived", "Ready to watch", "What it says"),
+        )
+        for name, label, description in (
+            ("subject", "Subject", "Your own subject. Blank uses the standard one."),
+            ("heading", "Headline", "Your own line at the top. Blank uses the standard one."),
+            ("note", "Your message", "Your own message under the headline."),
+            ("text", what, "Your own words in place of the standard ones."),
+            ("button", "Button", "Your own words on the button. Blank uses the picks email's."),
+            ("closing", "Closing line", "Your own words under the titles."),
+            ("template_mode", "Email template", "Whether it has the standard look or your own HTML template."),
+            ("template", "Own template", "Your own HTML template."),
+        )
+        if (kind, name) != ("asked", "button")
+    ),
     _setting(
         "email.style",
         "Email style",

@@ -141,6 +141,20 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "email.closing": (["", "See you\nsoon", "x" * 1500], ["x" * 1501, 1]),
     "email.template_mode": (["standard", "own"], ["mine", ""]),
     "email.template": (["", "<p>{{ headline }}</p>"], ["<p>{{ nothing }}</p>", 1]),
+    **{
+        f"email.{kind}_{name}": cases
+        for kind in ("asked", "arrived")
+        for name, cases in {
+            "subject": (["", "{title} is in"], ["a\nb", "x" * 151, 1]),
+            "heading": (["", "{user}, it is in"], ["a\nb", "x" * 151, 1]),
+            "note": (["", "Hello\nthere", "x" * 1500], ["x" * 1501, 1]),
+            "text": (["", "Hello\nthere", "x" * 600], ["x" * 601, 1]),
+            "closing": (["", "See you\nsoon", "x" * 1500], ["x" * 1501, 1]),
+            "template_mode": (["standard", "own"], ["mine", ""]),
+            "template": (["", "<p>{{ headline }}</p>"], ["<p>{{ nothing }}</p>", 1]),
+        }.items()
+    },
+    "email.arrived_button": (["", "Watch now", "x" * 60], ["a\nb", "x" * 61, 1]),
     "email.descriptions": ([True, False], ["yes", 1]),
     "email.kind_labels": ([True, False], ["yes", 1]),
     "email.media": (["both", "movie", "show"], ["film", ""]),
