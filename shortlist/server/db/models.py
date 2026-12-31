@@ -1540,6 +1540,8 @@ class MissingPick(Base):
     genres: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     seed_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    #: The row of theirs that found it. A request for it goes where that row's requests go.
+    row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
     seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 

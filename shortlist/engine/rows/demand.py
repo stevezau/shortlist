@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from loguru import logger
 
 from shortlist.engine.clients.plex_pms import section_kind
@@ -29,7 +31,14 @@ from shortlist.engine.rows.titles import render_row_name, resolve_row_template
 POOL_SIZE = 200
 
 
-def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate], gathered: bool) -> None:
+class Found(NamedTuple):
+    """A missing title, and the row of one person's that liked it best."""
+
+    title: Candidate
+    row_slug: str
+
+
+def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Found], gathered: bool) -> None:
     """File this person's own missing titles on their report, best first.
 
     Partial (added to what is stored, not replacing it) when a row of theirs was not gathered or a source
@@ -48,7 +57,7 @@ def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate],
     excluded = {g.lower() for g in user.excluded_genres}
     offerable = [
         c
-        for c in wanted.values()
+        for c, _row_slug in wanted.values()
         if not is_blocked(user.blocked_seeds, c.tmdb_id, c.media_type) and not excluded & {g.lower() for g in c.genres}
     ]
     # `offers.choose` never offers these, so they would only take places from titles it can.
@@ -69,6 +78,7 @@ def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate],
             genres=tuple(c.genres),
             seed_title=c.top_seed.title if c.top_seed else "",
             score=ranking.score(c),
+            row_slug=wanted[c.key].row_slug,
         )
         for c in offerable[:POOL_SIZE]
     ]
@@ -107,9 +117,7 @@ def requestable_in_enabled_libraries(
     return kept
 
 
-def record_demand(
-    policy: RowPolicy, demand: requests_mod.RowDemand
-) -> tuple[dict[tuple[int, MediaType], Candidate], bool]:
+def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> tuple[dict[tuple[int, MediaType], Found], bool]:
     """Record what this user wanted that the server doesn't have, for the run-wide request pass.
 
     A missing title is attributed to exactly the rows whose pool surfaced it: it gets the user's own
@@ -135,7 +143,7 @@ def record_demand(
     first_seen: dict[str, dict[tuple[int, MediaType], Candidate]] = {}
     title_tags: dict[str, dict[tuple[int, MediaType], set[str]]] = {}
     title_why: dict[str, dict[tuple[int, MediaType], list[RequestWhy]]] = {}
-    wanted: dict[tuple[int, MediaType], Candidate] = {}
+    wanted: dict[tuple[int, MediaType], Found] = {}
     gathered_any = False
     for spec in policy.gathered_specs():
         if spec.theme is not None:
@@ -184,8 +192,8 @@ def record_demand(
             key = c.key
             # Nothing after this checks an offered title's language. The request pass applies the rule to `demand`.
             offerable = row_requests is None or requests_mod.language_allowed(row_requests, c.language)
-            if offerable and (key not in wanted or ranking.score(c) > ranking.score(wanted[key])):
-                wanted[key] = c
+            if offerable and (key not in wanted or ranking.score(c) > ranking.score(wanted[key].title)):
+                wanted[key] = Found(c, spec.slug)
             row_seen.setdefault(key, c)
             tags = row_tags.setdefault(key, set())
             # The user wanted it, whatever the row's media — so their tag is not media-gated the way

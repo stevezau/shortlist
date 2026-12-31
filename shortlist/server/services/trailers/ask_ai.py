@@ -178,7 +178,9 @@ def _still_on(state: State) -> bool:
 def _still_theirs(session: Session, need: _Need) -> bool:
     """Whether the row is still there and on, and still builds for this person."""
     row = session.query(Collection).filter_by(id=need.row_id, enabled=True, trailer_row=True).one_or_none()
-    return row is not None and any(user.id == need.user_id for user in rotating_users(session, row))
+    if row is None:
+        return False
+    return any(user.id == need.user_id and not user.restriction_profile for user in rotating_users(session, row))
 
 
 def _needs(

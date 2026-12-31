@@ -291,13 +291,14 @@ def test_turning_the_row_off_stops_the_asking(app, people, ai):
     assert len(ai.asked) == 1
 
 
-def test_someone_switched_off_meanwhile_is_not_put_to_the_ai(app, people, ai):
-    def switch_off_the_last() -> None:
+@pytest.mark.parametrize("change", [{"enabled": False}, {"restriction_profile": "little_kid"}])
+def test_someone_the_row_is_not_for_any_more_is_not_put_to_the_ai(app, people, ai, change):
+    def change_the_last() -> None:
         with app.state.sessions() as session:
-            session.get(User, people[-1]).enabled = False
+            session.query(User).filter_by(id=people[-1]).update(change)
             session.commit()
 
-    while_the_ai_answers(ai, switch_off_the_last)
+    while_the_ai_answers(ai, change_the_last)
 
     result = ask_ai.run_choose(app.state)
 
