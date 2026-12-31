@@ -8285,6 +8285,11 @@
       "LibraryOut": {
         "additionalProperties": true,
         "properties": {
+          "has_clips": {
+            "description": "A Titles to ask for row builds here: this library was chosen for Row in Plex.",
+            "title": "Has Clips",
+            "type": "boolean"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -8305,7 +8310,8 @@
         "required": [
           "key",
           "title",
-          "type"
+          "type",
+          "has_clips"
         ],
         "title": "LibraryOut",
         "type": "object"

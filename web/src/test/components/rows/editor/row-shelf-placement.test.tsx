@@ -287,6 +287,33 @@ describe("RowShelfPlacement", () => {
   });
 });
 
+describe("RowShelfPlacement for a Titles to ask for row", () => {
+  it("offers only the libraries its clips are in, and is offered only there", async () => {
+    getLibraries.mockResolvedValue([
+      { key: "12", title: "Sports", type: "show", has_clips: false },
+      { key: "2", title: "TV Shows", type: "show", has_clips: true },
+    ]);
+    getLibraryCollections.mockResolvedValue([]);
+    const asks = { slug: "asks", name: "Get More", media: "both", library_keys: [], trailer_row: true };
+    listCollections.mockResolvedValue([asks]);
+    const placement = { value: {}, libraryKeys: [], media: "both" as const, onChange: () => {} };
+    const { unmount } = renderWithProviders(<RowShelfPlacement {...placement} trailerRow rowSlug="asks" />);
+
+    expect(await screen.findByText("TV Shows")).toBeInTheDocument();
+    expect(screen.queryByText("Sports")).toBeNull();
+    unmount();
+
+    renderWithProviders(
+      <RowShelfPlacement
+        {...placement}
+        value={{ "12": { anchor: "", row: "asks" }, "2": { anchor: "", row: "asks" } }}
+      />,
+    );
+    expect(await screen.findByText("Sports")).toBeInTheDocument();
+    expect(await screen.findAllByRole("option", { name: "Get More" })).toHaveLength(1);
+  });
+});
+
 describe("RowShelfPlacement when a library's collections can't be read", () => {
   it("says so and reads them again on Try again", async () => {
     getLibraries.mockResolvedValue([{ key: "2", title: "TV Shows", type: "show" }]);

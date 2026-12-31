@@ -57,6 +57,7 @@ function LibraryAnchor({
     name: string;
     media: CollectionInput["media"];
     libraryKeys: string[];
+    trailerRow: boolean;
   }[];
 }) {
   const mode = modeOf(entry);
@@ -67,7 +68,7 @@ function LibraryAnchor({
   // relative to, so offering it would save cleanly and then be skipped every run, for good, with
   // nothing on screen saying why.
   const candidates = otherRows.filter((row) =>
-    targetsLibrary(library, row.libraryKeys, row.media),
+    targetsLibrary(library, row.libraryKeys, row.media, row.trailerRow),
   );
   // A collection on no Plex shelf has no position to be relative to, so it can
   // anchor nothing (issue #106 — following it anyway buries the row at the very
@@ -220,12 +221,15 @@ export function RowShelfPlacement({
   value,
   libraryKeys,
   media,
+  trailerRow = false,
   rowSlug,
   onChange,
 }: {
   value: HubAnchorMap;
   libraryKeys: string[];
   media: CollectionInput["media"];
+  /** A Titles to ask for row, which builds only in the libraries its clips are in. */
+  trailerRow?: boolean;
   /** The row being edited — excluded from the list of rows it can be positioned against, since a row
    *  cannot follow itself (issue #81). Undefined while creating: an unsaved row has no slug yet. */
   rowSlug?: string;
@@ -242,6 +246,7 @@ export function RowShelfPlacement({
       name: row.name,
       media: row.media,
       libraryKeys: row.library_keys ?? [],
+      trailerRow: row.trailer_row ?? false,
     }));
 
   const setLibrary = (key: string, entry: Entry | undefined) => {
@@ -258,7 +263,7 @@ export function RowShelfPlacement({
     >
       {(all) => {
         const targeted = all.filter((library) =>
-          targetsLibrary(library, libraryKeys, media),
+          targetsLibrary(library, libraryKeys, media, trailerRow),
         );
         if (targeted.length === 0) {
           return (

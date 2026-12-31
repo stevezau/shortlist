@@ -46,6 +46,7 @@ from shortlist.server.services.settings.connection_choices import (
     saved_plex_client,
 )
 from shortlist.server.services.setup.uninstall import UninstallStopped, uninstall_server
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.settings_store import SettingsStore, UnreadableSecret
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
@@ -273,6 +274,7 @@ class LibraryOut(PassthroughModel):
     #: Closed by the READ, not by Plex: `PlexClient.sections()` defaults to `("movie", "show")` and
     #: filters everything else out, so a music or photo library never reaches this response.
     type: Literal["movie", "show"]
+    has_clips: bool = Field(description="A Titles to ask for row builds here: this library was chosen for Row in Plex.")
 
 
 @_authed.get("/libraries", response_model=list[LibraryOut])
@@ -281,7 +283,10 @@ async def libraries(request: Request) -> list[dict]:
 
     def read() -> list[dict]:
         with _reading_plex():
-            return read_libraries(request.app.state)
+            found = read_libraries(request.app.state)
+        with request.app.state.sessions() as session:
+            clips = set(trailer_state.setup_of(session).libraries.values())
+        return [{**library, "has_clips": library["key"] in clips} for library in found]
 
     return await asyncio.get_running_loop().run_in_executor(None, read)
 

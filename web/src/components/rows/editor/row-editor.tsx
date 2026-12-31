@@ -1424,6 +1424,7 @@ export function RowEditor({
                       value={input.hub_anchor}
                       libraryKeys={input.library_keys}
                       media={input.media}
+                      trailerRow={trailerRow}
                       rowSlug={collection?.slug}
                       onChange={(hub_anchor) => set({ hub_anchor })}
                     />

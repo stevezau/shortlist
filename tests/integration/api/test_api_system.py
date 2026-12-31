@@ -510,8 +510,31 @@ class TestSystemResponseShapes:
 
         body = client.get("/api/system/libraries").json()
 
-        assert body == [{"key": "1", "title": "Movies", "type": "movie"}]
+        assert body == [{"key": "1", "title": "Movies", "type": "movie", "has_clips": False}]
         assert built == [{"url": "http://pms:32400", "token": "tok", "timeout": INTERACTIVE_TIMEOUT_S}]
+
+    def test_libraries_say_which_ones_a_titles_to_ask_for_row_builds_in(self, client: TestClient, monkeypatch):
+        """The row names no libraries of its own, so without this its card claimed every library on the server."""
+        from types import SimpleNamespace
+
+        from shortlist.server.services.trailers import state as trailer_state
+
+        _connect_plex(client)
+        stand_in_plex_client(
+            monkeypatch,
+            SimpleNamespace(key=1, title="Movies", type="movie"),
+            SimpleNamespace(key=2, title="TV Shows", type="show"),
+            SimpleNamespace(key=12, title="Sports", type="show"),
+        )
+
+        def with_clips() -> list[str]:
+            return [found["title"] for found in client.get("/api/system/libraries").json() if found["has_clips"]]
+
+        assert with_clips() == []
+        with client.app.state.sessions() as session:
+            trailer_state.update_in_transaction(session, on=True, libraries={"movie": "1", "show": "2"})
+            session.commit()
+        assert with_clips() == ["Movies", "TV Shows"]
 
     def test_library_collections_offers_only_foreign_anchors(self, client: TestClient, monkeypatch):
         """Our own collections are never title-anchors: a per-person row is one collection PER PERSON,
