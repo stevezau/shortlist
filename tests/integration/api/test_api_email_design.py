@@ -99,7 +99,7 @@ def test_the_status_says_when_the_next_email_goes(client, audience, expected):
 @pytest.mark.parametrize(
     ("raw", "status", "words"),
     [
-        (b"not a picture", 422, "that file isn't an image we can read"),
+        (b"not a picture", 422, "That file isn't an image we can read. Use a JPG or PNG."),
         (b"", 422, "no file was uploaded"),
         (b"x" * (MAX_UPLOAD_BYTES + 1), 413, "The image is over 8 MB. Use a smaller one."),
     ],

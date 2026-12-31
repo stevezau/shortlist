@@ -247,39 +247,47 @@ export function agentTryBody(input: CollectionInput, collectionId: number | null
   };
 }
 
+/** Said wherever a press starts a run with an AI that is paid for by use. */
+export const MAY_COST = "It uses your AI provider, which may cost money.";
+
 /** What a try writes and what it costs. */
 export function tryNote(onPlan: boolean): string {
-  return onPlan
-    ? "Nothing is written to Plex. It uses your AI plan."
-    : "Nothing is written to Plex. It uses your AI provider, which may cost money.";
+  return `Nothing is written to Plex. ${onPlan ? "It uses your AI plan." : MAY_COST}`;
 }
 
-/** A list tried now, asked about again while it is being made. Leaving the page stops the asking.
- *  `startAt` is a try to go on with, and `onStarted` hears each new one's id. */
-export function useAgentTry(startAt: number | null = null, onStarted?: (id: number) => void) {
-  const [runId, setRunId] = useState<number | null>(startAt);
-  const start = useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+/** One list, asked about again while it is being made. */
+export function useAgentRun(runId: number | null) {
   const run = useQuery({
     queryKey: agentKeys.run(runId ?? 0),
     queryFn: () => api.getAgentRun(runId ?? 0),
     enabled: runId !== null,
     refetchInterval: (query) => (query.state.data?.status === "running" ? POLL_MS : false),
   });
-  const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
+  const running = runId !== null && !run.isError && (!run.data || run.data.status === "running");
   return {
-    start,
     run,
     running,
     /** The run it ended as. */
     tried: runId !== null && !running ? run.data : undefined,
     runFailed: runId !== null && run.isError,
+  };
+}
+
+/** A list tried now. Leaving the page stops the asking. */
+export function useAgentTry() {
+  const [runId, setRunId] = useState<number | null>(null);
+  const start = useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+  const made = useAgentRun(runId);
+  const running = start.isPending || made.running;
+  return {
+    ...made,
+    start,
+    running,
+    tried: running ? undefined : made.tried,
     go: (body: AgentTryInput) => {
       setRunId(null);
       start.mutate(body, {
-        onSuccess: (started) => {
-          setRunId(started.run_id);
-          onStarted?.(started.run_id);
-        },
+        onSuccess: (started) => setRunId(started.run_id),
       });
     },
     clear: () => {

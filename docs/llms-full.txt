@@ -31,10 +31,10 @@ In the `:dev` image until the next release:
 - Movie night: pick who is watching and get films none of them has seen, in a row that is removed afterwards.
 - Requests from people's Plex Watchlists, with your approval if you want it and a weekly limit for each person.
 - An email with a few titles for each person.
-- AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
+- AI rows that make a new list every 1 to 90 days, and a Library search that picks for one person from what they watched.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
 - Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
-  server unless you let your AI read searches, which finds titles by mood.
+  server unless you let your AI help, which finds titles by mood.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude or GitHub Copilot), and single sign-on for the owner.
 
@@ -1523,24 +1523,25 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast. Nothing leaves your server unless you
-  [let your AI read searches](#let-your-ai-read-searches).
+  [search with your AI](#search-with-your-ai).
 - Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
   you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
+  Your words stay in the box.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
-- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
+- **For** picks titles for [one person](#pick-for-someone), with a connected AI.
 
 Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
 also sort the results.
 With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
 "horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
 2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
-slightly wrong, such as "horor films", still counts. Your next search clears the ones you typed and keeps the
-ones you picked from a menu.
+slightly wrong, such as "horor films", still counts. Each filter shows as a tag. Your next search clears the
+ones you typed and keeps the ones you picked from a menu.
 
 For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
 
@@ -1548,47 +1549,55 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
-### Let your AI read searches
+### Search with your AI
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-With a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai), turn on **Use AI to understand searches** under the search box to search by
-mood, by what a story is like, or by several things at once. "Feel good film for a rainy Sunday, nothing too long" and
-"slow burn detective shows set somewhere cold" both work, spelling mistakes included.
+With a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai) you can search by mood, by what a story is like, or by several things at once.
+"Feel good film for a rainy Sunday, nothing too long" and "slow burn detective shows set somewhere cold" both work,
+spelling mistakes included.
 
-The usual results show first. Your AI's list replaces them a few seconds later, with tags above it for each filter it
-understood, such as **110 minutes or shorter**. Click a tag to take that part off. These skip the AI: a title's name or
-its first words, and a search that is only filters, "like" or "without".
+The first time you search like that, Shortlist asks **Let your AI help with searches?** Until you click **Turn on**, your
+AI gets a search only when you [pick for someone](#pick-for-someone) or [look further](#look-further). You can change your
+answer under **Settings → Connections**, in **AI**.
 
-It is off until you turn it on. Your AI is sent the words you type, the filters you set, and the names of your genres and
-countries. It isn't sent your titles or anything about people. Each new search is one small request to your AI.
+The usual results show first. Your AI's list replaces them a few seconds later, with a tag for each filter it
+understood, such as **110 minutes or shorter**. These skip the AI: a title's name or its first words, and a search
+that is only filters, "like" or "without".
 
-### Let AI pick
+Your AI is sent the words you type, the filters you set, and the names of your genres and countries. It isn't sent your
+titles or anything about people. Each new search is one small request to your AI. Picking for someone and looking
+further do send titles.
+
+### Pick for someone
 
 In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
 
-Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
-they would like", or to try out your AI. It needs a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai).
-
-Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
-titles and you want older ones too, say "any year" in your request.
-
-1. Say what you are looking for in the search box, click **Let AI pick**, and choose films, shows or both.
-2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
-   their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
-3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
-   what the AI asked for and what came back.
+Set **For** to a person and press **Search**. Your AI reads what they watched and what is on their Watchlist, looks
+first at titles close to what they watched lately, and leaves out titles they have watched. "New films they would like" is
+enough to go on. It takes a minute or two, and each look-up shows as it happens: what the AI asked for and what came back.
+**For** and the filters stay as they are until it is done.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
 click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
-[AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
-for one person, the row is for them only.
+[AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) for that person with your request, which asks again every 7 days.
 
-Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
-Let AI pick on the Library page, after a request for anyone.
+This longer search follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards
+newer titles and you want older ones too, say "any year".
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
+
+### Look further
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
+**Look further** is under the results of a search for **Anyone**, unless you typed a title's name or only set filters.
+Click it and your AI does the same longer search on the same words, for nobody in particular. An AI row made from it is for everyone. The first results stay below
+while it works, and **Back to the first results** returns to them afterwards.
+
+The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
+What Look further found on the Library page.
 
 ## Blocking a watch
 
@@ -1719,8 +1728,9 @@ AI is used in these places, each optional:
 - [**Find ideas**](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
-- [**Use AI to understand searches**](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches) on the Library page reads what you type.
-- [**Let AI pick**](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) on the Library page finds titles you own for a request.
+- [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai) has the AI read what you type, once you let it.
+- On the Library page, the AI picks titles you own [for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone), or for anyone with
+  [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further).
 
 With no AI connected, these are off, except AI web search through Exa.
 
@@ -2826,8 +2836,9 @@ On the **Look** tab. **Style** and the two button colours show with **Standard**
 ### Use your own template
 
 On **Look**, choose **Own template** to change anything about the email's page. It starts out like the
-Standard email, in your colours. **What's in it** and **Words** still decide the titles and the text, and a button you
-type in a message box keeps the **Watch button** colour. The subject and the plain-text copy stay as they are.
+Standard email you have on screen, and follows it until you change the template. **What's in it** and **Words** still
+decide the titles and the text, and a button you type in a message box keeps the **Watch button** colour. The subject
+and the plain-text copy stay as they are.
 
 To change it with AI, [connect one](https://shortlistapp.dev/guides/ai/#connect-an-ai), type what you want under **Tell the AI what to change**, such
 as "Bigger posters and blue headings", and press **Change with AI**. It can take a few minutes, and **Undo** puts back the
@@ -3947,7 +3958,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
 | `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI names similar titles, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
-| `library.ai_search` | `false` | **Use AI to understand searches** on the Library page. Your AI is sent what you type, the filters you set, and the names of your genres and countries, never your titles. See [Let your AI read searches](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches). |
+| `library.ai_search` | `false` | **Let your AI help with Library searches**. Your AI is sent what you type, the filters you set, and the names of your genres and countries, not your titles. See [Search with your AI](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -5030,7 +5041,7 @@ POST /api/email/stop?t=<token>
 - `POST /api/email/image` takes one image of up to 8 MB as the form field `file`, scales it to at most 1120 pixels wide and keeps it in the config folder in place of any before. It returns `{ok, image_version, image_url}`. Uploading or removing the image clears `email.image_url`, so `image_url` is `""`. Something that is not an image answers `422`, and one that is too big `413`. `GET` returns the image, or `404` without one. `DELETE` removes it and returns the same three fields.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings. With a body like the preview's, it sends you what that person would be shown, with the values you have not saved. It always goes to your address, with your own stop link, which `public_url` in the body does not change. An unknown person answers `404`. A template that saving would refuse gives `ok: false` with the mistake, and nothing is sent. One that can't be filled in for the person shown sends the Standard email, and `message` says why.
-- `GET /api/email/template` -> `{starter, values: [{name, description}], title_values: [{name, description}], versions: [{saved_at, template}]}`. `starter` is a template to start from, in your saved colours. `versions` holds the last 10 templates you replaced, newest first.
+- `GET /api/email/template` -> `{starter, values: [{name, description}], title_values: [{name, description}], versions: [{saved_at, template}]}`. `starter` is a template to start from, which looks like the Standard email with your saved settings. Send `style`, `button_color`, `request_button_color`, `image_position` or `descriptions` (`true` for the layout with what each title is about) in the query to use those instead. `versions` holds the last 10 templates you replaced, newest first.
 - `POST /api/email/template/ask {template, change}` -> `{template, said}`. Asks your AI to change the template and saves nothing. It needs your browser session, not an API token. `change` is up to 1,000 characters. It answers `409` without a working AI, and `422` when the AI can't be asked, changes nothing or writes a template that does not work.
 - `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
@@ -5903,11 +5914,13 @@ it for goes to that plan's company.
   for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- [Use AI to understand searches](https://shortlistapp.dev/guides/title-sources/#let-your-ai-read-searches): the words you type, the filters you set, and the names of
+- [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick): your request, titles from your libraries and, when you pick for anyone, how
-  many people have watched a title, when two or more have. When you pick for one person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
-  A web search can name a title they watched.
+- [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further) on the Library page: your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and how many people have watched a title, when two or more have.
+- [A Library search for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone): your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and what that person watched, the genres they watch most and
+  titles on their Watchlist, without their name. A web search can name a title they watched.
 - [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
@@ -5928,8 +5941,8 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, Let AI pick for one person, AI rows with a new list on a
-schedule and ideas for rows send anything about when something was watched.
+only as the part before the @. Only Ask Shortlist, **Look further**, a Library search for one person, AI rows with a
+new list on a schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

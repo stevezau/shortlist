@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { EmailSection } from "@/components/settings/email-section";
 import { UnsavedContext } from "@/components/settings/unsaved";
 import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
-import type { EmailDraft, Settings } from "@/lib/types";
+import type { EmailDraft, EmailLook, Settings } from "@/lib/types";
 
 import { emailShows, openTab, withHtml } from "./email-preview-support";
 
@@ -39,7 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
           image_version: null,
         }),
       getEmailPreview: (userId: number, draft: EmailDraft) => getEmailPreview(userId, draft),
-      getEmailTemplate: () => getEmailTemplate(),
+      getEmailTemplate: (look: EmailLook) => getEmailTemplate(look),
       askEmailTemplate: (body: unknown) => askEmailTemplate(body),
       sendEmailDraft: (userId: number, draft: EmailDraft) => sendEmailDraft(userId, draft),
       putSettings: (values: unknown) => putSettings(values),
@@ -152,6 +152,77 @@ describe("Settings, Email, own template", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Own template" }));
 
     expect(editor()).toHaveValue(`${STARTER}x`);
+  });
+
+  it("starts from the look on the page, saved or not, until the starter has been edited", async () => {
+    const looks: string[] = [];
+    getEmailTemplate.mockImplementation((look: EmailLook) => {
+      looks.push(look.style);
+      return Promise.resolve({ starter: `<p>${look.style} ${look.button_color}</p>`, values: [], title_values: [], versions: [] });
+    });
+    show();
+    await openTab("Look");
+    await press("Dark");
+    fireEvent.change(screen.getByLabelText("Watch button"), { target: { value: "#00aa66" } });
+
+    await choose("Own template");
+    await waitFor(() => expect(editor()).toHaveValue("<p>dark #00aa66</p>"));
+
+    await choose("Standard");
+    await press("Light");
+    await choose("Own template");
+    await waitFor(() => expect(editor()).toHaveValue("<p>light #00aa66</p>"));
+    await typeInto("x");
+
+    await choose("Standard");
+    await press("Dark");
+    await choose("Own template");
+    await waitFor(() => expect(looks).toEqual(["dark", "light", "dark"]));
+    expect(editor()).toHaveValue("<p>light #00aa66</p>x");
+  });
+
+  it("lays an unedited starter out again when the titles say what they are about, and leaves an emptied box alone", async () => {
+    getEmailTemplate.mockImplementation((look: EmailLook) =>
+      Promise.resolve({ starter: look.descriptions ? "<p>big</p>" : "<p>small</p>", values: [], title_values: [], versions: [] }),
+    );
+    show();
+    await openTab("Look");
+    await choose("Own template");
+    await waitFor(() => expect(editor()).toHaveValue("<p>small</p>"));
+
+    const about = async () => {
+      await openTab("What’s in it");
+      await userEvent.click(screen.getByRole("switch", { name: "What it’s about" }));
+      await openTab("Look");
+    };
+    await about();
+    await waitFor(() => expect(editor()).toHaveValue("<p>big</p>"));
+
+    await userEvent.clear(editor());
+    await about();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start from Standard" })).toBeEnabled());
+    expect(editor()).toHaveValue("");
+  });
+
+  it.each(["arrives late", "fails first"])("keeps what was typed before a starter that %s", async (how) => {
+    let answer: (value: unknown) => void = () => {};
+    const late = new Promise((resolve) => (answer = resolve));
+    const starter = { starter: STARTER, values: [], title_values: [], versions: [] };
+    if (how === "fails first") getEmailTemplate.mockRejectedValueOnce(new ApiError(500, "Not now."));
+    else getEmailTemplate.mockReturnValue(late);
+    show();
+    await openTab("Look");
+    await choose("Own template");
+    if (how === "fails first") await screen.findByRole("button", { name: "Try again" });
+    await typeInto("<p>typed</p>");
+
+    if (how === "fails first") {
+      getEmailTemplate.mockResolvedValue(starter);
+      await press("Try again");
+    } else await act(async () => answer(starter));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start from Standard" })).toBeEnabled());
+    expect(editor()).toHaveValue("<p>typed</p>");
   });
 
   it("changes the template with AI, holds the box still meanwhile, and undoes it", async () => {

@@ -219,7 +219,7 @@ export function EmailDesign({
 }) {
   return (
     <div className="divide-y">
-      <div role="radiogroup" aria-label="Design" className="grid gap-3 p-4 sm:grid-cols-2 sm:px-5">
+      <div role="radiogroup" aria-label="Design" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3 p-4 sm:px-5">
         <ChoiceCard
           name="email-design"
           title="Standard"
@@ -248,7 +248,7 @@ export function EmailDesign({
             ]}
             onChange={(value) => set("style", value)}
           />
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-5">
             <ColorField
               id="email-button-color"
               label="Watch button"

@@ -129,24 +129,25 @@ last checked them. **Check now** reads your libraries again.
 - Type a title, a person, a genre, or a description such as "people stranded in space", and press **Search**.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
   shows or both. It looks through titles, plots, genres, directors and main cast. Nothing leaves your server unless you
-  [let your AI read searches](#let-your-ai-read-searches).
+  [search with your AI](#search-with-your-ai).
 - Type a title's exact name, such as "Heat", and a section such as **Titles like Heat (1995)** also lists the titles
   you own that are most like it.
 - Say "like" and a title to find ones close to it. To leave out a title, a genre, a person or a thing in the story, add
   a comma or "but", then "without" or "not". Use "without" for a thing of more than one word. "Films like The Matrix but
   not Inception" and "small towns, without serial killers" both work. What it understood shows as tags above the results. Click a tag to take that part off.
+  Your words stay in the box.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
-- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
+- **For** picks titles for [one person](#pick-for-someone), with a connected AI.
 
 Under the search box, **Filters** opens filters for IMDb score, genre, age rating, country, year and length. You can
 also sort the results.
 With a filter set you can search without typing anything. Typing something like "new sci-fi films, highly rated",
 "horror 2026" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. "New" means the last
 2 years. "Highly rated", "top rated" and "acclaimed" mean an IMDb score of 7 or higher. A genre spelled
-slightly wrong, such as "horor films", still counts. Your next search clears the ones you typed and keeps the
-ones you picked from a menu.
+slightly wrong, such as "horor films", still counts. Each filter shows as a tag. Your next search clears the
+ones you typed and keeps the ones you picked from a menu.
 
 For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
 
@@ -154,50 +155,58 @@ Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores,
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 
-### Let your AI read searches
+### Search with your AI
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-With a [connected AI](ai.md#connect-an-ai), turn on **Use AI to understand searches** under the search box to search by
-mood, by what a story is like, or by several things at once. "Feel good film for a rainy Sunday, nothing too long" and
-"slow burn detective shows set somewhere cold" both work, spelling mistakes included.
+With a [connected AI](ai.md#connect-an-ai) you can search by mood, by what a story is like, or by several things at once.
+"Feel good film for a rainy Sunday, nothing too long" and "slow burn detective shows set somewhere cold" both work,
+spelling mistakes included.
 
-The usual results show first. Your AI's list replaces them a few seconds later, with tags above it for each filter it
-understood, such as **110 minutes or shorter**. Click a tag to take that part off. These skip the AI: a title's name or
-its first words, and a search that is only filters, "like" or "without".
+The first time you search like that, Shortlist asks **Let your AI help with searches?** Until you click **Turn on**, your
+AI gets a search only when you [pick for someone](#pick-for-someone) or [look further](#look-further). You can change your
+answer under **Settings → Connections**, in **AI**.
 
-It is off until you turn it on. Your AI is sent the words you type, the filters you set, and the names of your genres and
-countries. It isn't sent your titles or anything about people. Each new search is one small request to your AI.
+The usual results show first. Your AI's list replaces them a few seconds later, with a tag for each filter it
+understood, such as **110 minutes or shorter**. These skip the AI: a title's name or its first words, and a search
+that is only filters, "like" or "without".
 
-### Let AI pick
+Your AI is sent the words you type, the filters you set, and the names of your genres and countries. It isn't sent your
+titles or anything about people. Each new search is one small request to your AI. Picking for someone and looking
+further do send titles.
+
+### Pick for someone
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-Use **Let AI pick**, beside the search box on the **Library** page, when a search isn't enough, such as "new films from 2024 to 2026
-they would like", or to try out your AI. It needs a [connected AI](ai.md#connect-an-ai).
-
-Let AI pick follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards newer
-titles and you want older ones too, say "any year" in your request.
-
-1. Say what you are looking for in the search box, click **Let AI pick**, and choose films, shows or both.
-2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
-   their Watchlist, looks first at titles close to what they watched lately, and leaves out titles they have watched.
-3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens:
-   what the AI asked for and what came back.
+Set **For** to a person and press **Search**. Your AI reads what they watched and what is on their Watchlist, looks
+first at titles close to what they watched lately, and leaves out titles they have watched. "New films they would like" is
+enough to go on. It takes a minute or two, and each look-up shows as it happens: what the AI asked for and what came back.
+**For** and the filters stay as they are until it is done.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
 click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
-[AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
-for one person, the row is for them only.
+[AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) for that person with your request, which asks again every 7 days.
 
-<figure class="shot">
-  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="1230" loading="lazy"
-       alt="Let AI pick on the Library page. The request is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
-  <figcaption><strong>Let AI pick</strong> on the <strong>Library</strong> page, after a request for anyone.</figcaption>
-</figure>
+This longer search follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards
+newer titles and you want older ones too, say "any year".
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is sent.
+
+### Look further
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
+**Look further** is under the results of a search for **Anyone**, unless you typed a title's name or only set filters.
+Click it and your AI does the same longer search on the same words, for nobody in particular. An AI row made from it is for everyone. The first results stay below
+while it works, and **Back to the first results** returns to them afterwards.
+
+<figure class="shot">
+  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="970" loading="lazy"
+       alt="The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
+  <figcaption>What <strong>Look further</strong> found on the <strong>Library</strong> page.</figcaption>
+</figure>
 
 ## Blocking a watch
 

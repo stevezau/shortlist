@@ -250,7 +250,7 @@ describe("LibraryPage: search", () => {
     expect(router.state.location.search).toBe("?q=heat");
   });
 
-  it("turns typed words into filters and empties the box", async () => {
+  it("turns typed words into filters, keeps the words in the box and tags what they were read as", async () => {
     api.getLibraryFilters.mockResolvedValue({ ...OPTIONS, genres: ["Drama", "Science Fiction"] });
     const router = renderAt();
     await openFilters();
@@ -261,8 +261,11 @@ describe("LibraryPage: search", () => {
 
     expect(screen.getByRole("combobox", { name: "Genre" })).toHaveValue("Science Fiction");
     expect(screen.getByRole("combobox", { name: "Rated at least (IMDb)" })).toHaveValue("7");
-    expect(box).toHaveValue("");
-    expect(router.state.location.search).toBe("?rating=7&genre=Science+Fiction");
+    expect(box).toHaveValue("sci-fi with rating above 7");
+    expect(screen.getByRole("list", { name: "What this search was read as" })).toHaveTextContent(
+      "Science FictionIMDb 7 or higher",
+    );
+    expect(router.state.location.search).toBe("?say=sci-fi+with+rating+above+7&rating=7&genre=Science+Fiction");
     await waitFor(() =>
       expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", null, {
         min_rating: 7,
@@ -285,8 +288,8 @@ describe("LibraryPage: search", () => {
     expect(api.searchLibraryTitles).not.toHaveBeenCalled();
 
     arrive(OPTIONS);
-    await waitFor(() => expect(router.state.location.search).toBe("?genre=Drama&length=90"));
-    expect(box).toHaveValue("");
+    await waitFor(() => expect(router.state.location.search).toBe("?say=dramas+under+90+minutes&genre=Drama&length=90"));
+    expect(box).toHaveValue("dramas under 90 minutes");
     await waitFor(() => expect(searches()).toEqual([["", null, { genre: "Drama", max_minutes: 90 }]]));
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
@@ -323,7 +326,7 @@ describe("LibraryPage: search", () => {
     await userEvent.type(screen.getByRole("searchbox"), "westerns{Enter}");
     expect(router.state.location.search).toBe("?media=movie");
     arrive({ ...OPTIONS, genres: ["Western"] });
-    await waitFor(() => expect(router.state.location.search).toBe("?media=movie&genre=Western"));
+    await waitFor(() => expect(router.state.location.search).toBe("?media=movie&say=westerns&genre=Western"));
   });
 
   it("still searches by words when the genres can’t be read", async () => {
@@ -354,7 +357,7 @@ describe("LibraryPage: search", () => {
     it("go when the next search is typed", async () => {
       const router = renderAt();
       await typing("crime rated above 7");
-      expect(router.state.location.search).toBe("?rating=7&genre=Crime");
+      expect(router.state.location.search).toBe("?say=crime+rated+above+7&rating=7&genre=Crime");
       await typing("heat");
       expect(router.state.location.search).toBe("?q=heat");
     });
@@ -367,13 +370,35 @@ describe("LibraryPage: search", () => {
       expect(router.state.location.search).toBe("?age=R&genre=Drama&q=heat");
     });
 
-    it("stay when the emptied box is searched again", async () => {
+    it("stay when the same words are searched again, less one that was taken off", async () => {
       const router = renderAt();
       await typing("crime rated above 7");
+      await userEvent.click(screen.getByRole("button", { name: "Take off IMDb 7 or higher" }));
+      expect(router.state.location.search).toBe("?say=crime+rated+above+7&genre=Crime");
+      expect(screen.getByRole("searchbox")).toHaveValue("crime rated above 7");
+      expect(screen.getByRole("searchbox")).toHaveFocus();
       await userEvent.click(screen.getByRole("button", { name: "Search" }));
-      expect(router.state.location.search).toBe("?rating=7&genre=Crime");
+      expect(router.state.location.search).toBe("?say=crime+rated+above+7&genre=Crime");
       await typing("heat");
       expect(router.state.location.search).toBe("?q=heat");
+    });
+
+    it("go when the box is emptied and searched, leaving the ones picked", async () => {
+      const router = renderAt("/library?age=R");
+      await typing("crime rated above 7");
+      await userEvent.clear(screen.getByRole("searchbox"));
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect(router.state.location.search).toBe("?age=R");
+    });
+
+    it("empty the box once the last of them is taken off", async () => {
+      const router = renderAt();
+      await typing("films from 2001 to 2005");
+      expect(router.state.location.search).toBe("?say=films+from+2001+to+2005&media=movie&from=2001&to=2005");
+      await userEvent.click(screen.getByRole("button", { name: "Take off Films" }));
+      await userEvent.click(screen.getByRole("button", { name: "Take off 2001 to 2005" }));
+      expect(router.state.location.search).toBe("");
+      expect(screen.getByRole("searchbox")).toHaveValue("");
     });
 
     it("go after a look at More like this too", async () => {
@@ -388,18 +413,20 @@ describe("LibraryPage: search", () => {
     it("include films or shows, which goes back to both", async () => {
       const router = renderAt();
       await typing("80s shows");
-      expect(router.state.location.search).toBe("?media=show&from=1980&to=1989");
+      expect(router.state.location.search).toBe("?say=80s+shows&media=show&from=1980&to=1989");
       await typing("heat");
       expect(router.state.location.search).toBe("?q=heat");
     });
 
-    it("Clear filters leaves the films or shows that was typed, which still goes with the next search", async () => {
-      const router = renderAt();
-      await typing("80s shows");
+    it.each([
+      ["typed", "/library", ""],
+      ["picked", "/library?media=show", "?media=show"],
+    ])("go with Clear filters, and so does films or shows only when it was typed (%s)", async (_how, at, left) => {
+      const router = renderAt(at);
+      await typing(left ? "from the 80s" : "80s shows");
       await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-      expect(router.state.location.search).toBe("?media=show");
-      await typing("heat");
-      expect(router.state.location.search).toBe("?q=heat");
+      expect(router.state.location.search).toBe(left);
+      expect(screen.getByRole("searchbox")).toHaveValue("");
     });
 
     it("keep films or shows when it was picked", async () => {
@@ -496,13 +523,13 @@ describe("LibraryPage: search", () => {
   it("a typed year replaces both ends of the stored range", async () => {
     const router = renderAt("/library?from=1980&to=1989");
     await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "after 2000{Enter}");
-    expect(router.state.location.search).toBe("?from=2001");
+    expect(router.state.location.search).toBe("?say=after+2000&from=2001");
   });
 
   it("a typed kind picks films or shows", async () => {
     const router = renderAt();
     await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person, genre or description" }), "80s shows{Enter}");
-    expect(router.state.location.search).toBe("?media=show&from=1980&to=1989");
+    expect(router.state.location.search).toBe("?say=80s+shows&media=show&from=1980&to=1989");
   });
 
   it("searches with a filter and no words", async () => {
@@ -549,6 +576,7 @@ describe("LibraryPage: search", () => {
 
   it("says what a filter is even when the library has no such choice", async () => {
     renderAt("/library?rating=7.2&from=1980&to=1989&age=15&length=100");
+    await openFilters();
     expect(await screen.findByRole("option", { name: "IMDb 7.2+", selected: true })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "From 1980", selected: true })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "To 1989", selected: true })).toBeInTheDocument();
@@ -561,9 +589,10 @@ describe("LibraryPage: search", () => {
     const box = await screen.findByRole("searchbox", { name: "Title, person, genre or description" });
 
     await userEvent.type(box, "films under 90 minutes{Enter}");
-    expect(router.state.location.search).toBe("?media=movie&length=90");
+    expect(router.state.location.search).toBe("?say=films+under+90+minutes&media=movie&length=90");
     await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", "movie", { max_minutes: 90 }));
 
+    await openFilters();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Film length" }), "Up to 120 min");
     expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", "movie", { max_minutes: 120 });
   });
@@ -634,7 +663,7 @@ describe("LibraryPage: like and without", () => {
     await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("like Heat", null, {}));
     expect(new URLSearchParams(router.state.location.search).get("q")).toBe("like Heat");
     expect(screen.getByRole("searchbox")).toHaveFocus();
-    expect(screen.getByRole("searchbox")).toHaveValue("like Heat");
+    expect(screen.getByRole("searchbox")).toHaveValue("like heat but not inception");
   });
 
   it("taking off the last part empties the search", async () => {
@@ -661,7 +690,7 @@ describe("LibraryPage: like and without", () => {
 });
 
 describe("LibraryPage: the box", () => {
-  it("has no tabs, and keeps the filters behind a button until one is set", async () => {
+  it("has no tabs, and keeps the filters behind a button", async () => {
     renderAt();
     await screen.findByText(/Checked/);
 
@@ -675,16 +704,16 @@ describe("LibraryPage: the box", () => {
     expect(screen.getByRole("combobox", { name: "Genre" })).toBeInTheDocument();
   });
 
-  it("opens the filters an address already has, counts them, and keeps Clear filters when they are closed", async () => {
-    const router = renderAt("/library?genre=Crime&from=1995&sort=imdb");
-    expect(await screen.findByRole("combobox", { name: "Genre" })).toBeInTheDocument();
+  it("tags the filters an address already has and counts them, with the menus closed", async () => {
+    const router = renderAt("/library?genre=Crime&from=1995&sort=imdb&media=show");
+    expect(await screen.findByRole("list", { name: "What this search was read as" })).toHaveTextContent(
+      /^Crime1995 or later$/,
+    );
     expect(filtersButton()).toHaveTextContent("Filters (2)");
-
-    await userEvent.click(filtersButton());
     expect(screen.queryByRole("combobox", { name: "Genre" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
 
-    expect(router.state.location.search).toBe("");
+    expect(router.state.location.search).toBe("?media=show");
     expect(filtersButton()).toHaveTextContent(/^Filters$/);
   });
 

@@ -31,6 +31,7 @@ import type {
   CollectionInput,
   DateRule,
   EmailDraft,
+  EmailLook,
   ReportWindow,
   Run,
   RowOverridePatch,
@@ -88,7 +89,7 @@ export const queryKeys = {
   libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreviews: ["email", "preview"] as const,
-  emailTemplate: ["email", "template"] as const,
+  emailTemplate: (look: EmailLook) => ["email", "template", look] as const,
   emailPreview: (userId: number | null, draft: EmailDraft) => ["email", "preview", userId, draft] as const,
   collections: ["collections"] as const,
   wizardFacts: ["wizard-facts"] as const,
@@ -805,9 +806,15 @@ export function useSendEmailDraft() {
   });
 }
 
-/** Read again after a save, which may have added an earlier version and changed the starter's colours. */
-export function useEmailTemplateInfo(enabled: boolean) {
-  return useQuery({ queryKey: queryKeys.emailTemplate, queryFn: api.getEmailTemplate, enabled });
+/** Read again after a save, which may have added an earlier version. */
+export function useEmailTemplateInfo(look: EmailLook, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.emailTemplate(look),
+    queryFn: () => api.getEmailTemplate(look),
+    enabled,
+    // The values and versions do not change with the look.
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAskEmailTemplate() {
