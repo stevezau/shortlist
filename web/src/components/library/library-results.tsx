@@ -1,5 +1,5 @@
 import { SearchX, X } from "lucide-react";
-import { useNavigate } from "react-router";
+import type { ReactNode } from "react";
 
 import { Titles, TitlesLoading } from "@/components/library/library-titles";
 import { MutationAlert } from "@/components/mutation-alert";
@@ -7,7 +7,6 @@ import { EmptyState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import type { AiSearch } from "@/lib/library-ai";
-import type { Media } from "@/lib/library-media";
 import { withYear } from "@/lib/library-titles";
 import { useLibraryStatus } from "@/lib/queries";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
@@ -17,24 +16,21 @@ const keyOf = (title: LibraryMatch) => `${title.media}-${title.tmdb_id}`;
 export function Results({
   found,
   words,
-  media,
   filtered,
   alike,
-  request,
   ai,
   onMoreLike,
+  action,
 }: {
   found: LibraryFound;
   words: string;
-  media: Media;
   filtered: boolean;
   alike: boolean;
-  /** The search in words, for an AI row. */
-  request: string;
   ai: AiSearch;
   onMoreLike: (title: LibraryMatch) => void;
+  /** Beside the first heading, whichever list that is, or where the titles would be. */
+  action?: ReactNode;
 }) {
-  const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
   const alikeTo = found.alike_to;
   const likeness = alikeTo ? (found.alike ?? []) : [];
@@ -53,36 +49,22 @@ export function Results({
     return (
       <div className="space-y-6">
         <AiNote ai={ai} none />
-        <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} />
+        <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} action={action} />
       </div>
     );
   }
-  // Beside the first heading, whichever list that is.
-  const makeRow = !alike && words && (
-    <Button
-      type="button"
-      variant="outline"
-      onClick={() =>
-        void navigate("/rows/new/full?template=ai-agent", {
-          state: { agent_prompt: request, ...(media === "both" ? {} : { media }) },
-        })
-      }
-    >
-      Make an AI row from this
-    </Button>
-  );
   const { named, close } = found;
   // "funny, without Up" is a search for "funny", so that is what the names were matched on.
   const searched = found.understood?.words ?? words;
   const byName = (
     <>
       {named.length > 0 && (
-        <Titles heading={`Titles named “${searched}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
+        <Titles heading={`Titles named “${searched}”`} action={action} titles={named} onMoreLike={onMoreLike} />
       )}
       {close.length > 0 && (
         <Titles
           heading={`Titles spelled like “${searched}”`}
-          action={named.length === 0 && makeRow}
+          action={named.length === 0 && action}
           titles={close}
           onMoreLike={onMoreLike}
         />
@@ -99,7 +81,7 @@ export function Results({
         </p>
         {byName}
         {best.length > 0 && (
-          <Titles heading="Best matches" action={shown.size === 0 && makeRow} titles={best} onMoreLike={onMoreLike} />
+          <Titles heading="Best matches" action={shown.size === 0 && action} titles={best} onMoreLike={onMoreLike} />
         )}
       </div>
     );
@@ -111,7 +93,7 @@ export function Results({
       {alikeTo && likeness.length > 0 && (
         <Titles
           heading={`Titles like ${withYear(alikeTo)}`}
-          action={named.length + close.length === 0 && makeRow}
+          action={named.length + close.length === 0 && action}
           titles={likeness}
           onMoreLike={onMoreLike}
         />
@@ -125,7 +107,7 @@ export function Results({
                 ? "Titles with those words"
                 : "Closest matches"
           }
-          action={named.length + close.length + likeness.length === 0 && makeRow}
+          action={named.length + close.length + likeness.length === 0 && action}
           titles={found.found}
           onMoreLike={onMoreLike}
         >

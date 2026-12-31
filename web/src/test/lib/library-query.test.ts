@@ -127,6 +127,30 @@ describe("readQuery", () => {
       "",
       { genre: "Science Fiction", rating: "7", from: "2024", media: "movie" },
     ],
+    ["recent space movies", "space movies", { from: "2024", media: "movie" }],
+    ["the latest space films", "space films", { from: "2024", media: "movie" }],
+    ["best new true crime shows", "best true crime shows", { from: "2024", media: "show" }],
+    ["recent space movies 2025", "space movies", { from: "2025", to: "2025", media: "movie" }],
+    ["highly rated recent space movies", "space movies", { rating: "7", from: "2024", media: "movie" }],
+    ["show me some good recent space movies", "show me some good space movies", { from: "2024", media: "movie" }],
+    ["no recent space movies", "no recent space movies", {}],
+    ["new and scary space movies", "new and scary space movies", {}],
+    ["orange is the new black movies", "orange is the new black movies", {}],
+    ["new wave space movies", "new wave space movies", {}],
+    ["space movies 2026", "space movies", { from: "2026", to: "2026", media: "movie" }],
+    ["heist movies 1995", "heist movies", { from: "1995", to: "1995", media: "movie" }],
+    ["2026 space movies", "space movies", { from: "2026", to: "2026", media: "movie" }],
+    [
+      "highly rated 2026 space movies",
+      "space movies",
+      { rating: "7", from: "2026", to: "2026", media: "movie" },
+    ],
+    ["space movies 2026, highly rated", "space movies", { rating: "7", from: "2026", to: "2026", media: "movie" }],
+    ["space movies 2001 a space odyssey", "space movies 2001 a space odyssey", {}],
+    ["2012 apocalypse movies", "2012 apocalypse movies", {}],
+    ["movies about london 2012", "movies about london 2012", {}],
+    ["space movies 2049", "space movies 2049", {}],
+    ["space 2026", "space 2026", {}],
     ["new york films", "new york films", {}],
     ["new girl", "new girl", {}],
     ["no new films", "no new films", {}],
@@ -230,19 +254,26 @@ describe("readQuery", () => {
     expect(readQuery(`${typed} since 2010`, OPTIONS, 2026)).toEqual({ words: typed, filters: { from: "2010" } });
     expect(performance.now() - started).toBeLessThan(1000);
   });
+
+  it.each([`${" ".repeat(60_000)}2026`, `new${" ".repeat(60_000)}movies`, `films${" ".repeat(60_000)}2026`])(
+    "reads a long run of spaces without freezing the page",
+    (typed) => {
+      const started = performance.now();
+      readQuery(typed, OPTIONS, 2026);
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
 });
 
 describe("describeSearch", () => {
   it("is the words alone with no filters", () => {
-    expect(describeSearch("heist films", {}, null)).toBe("heist films");
+    expect(describeSearch("heist films", {})).toBe("heist films");
   });
 
   it("adds one filter", () => {
-    expect(describeSearch("heists", { year_from: 2001 }, null)).toBe("heists, released 2001 or later");
-    expect(describeSearch("heists", { year_to: 1999 }, null)).toBe("heists, released 1999 or earlier");
-    expect(describeSearch("heists", { year_from: 1999, year_to: 1999 }, "show")).toBe(
-      "heists, released in 1999, shows only",
-    );
+    expect(describeSearch("heists", { year_from: 2001 })).toBe("heists, released 2001 or later");
+    expect(describeSearch("heists", { year_to: 1999 })).toBe("heists, released 1999 or earlier");
+    expect(describeSearch("heists", { year_from: 1999, year_to: 1999 })).toBe("heists, released in 1999");
   });
 
   it("adds every filter, and leaves out the order", () => {
@@ -257,8 +288,8 @@ describe("describeSearch", () => {
       sort: "imdb" as const,
     };
     const all =
-      "released 1990 to 1999, rated 7 or higher on IMDb, Crime, from France, age rating PG-13, 90 minutes or shorter, films only";
-    expect(describeSearch("heist films", filters, "movie")).toBe(`heist films, ${all}`);
-    expect(describeSearch("", filters, "movie")).toBe(all);
+      "released 1990 to 1999, rated 7 or higher on IMDb, Crime, from France, age rating PG-13, 90 minutes or shorter";
+    expect(describeSearch("heist films", filters)).toBe(`heist films, ${all}`);
+    expect(describeSearch("", filters)).toBe(all);
   });
 });

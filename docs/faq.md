@@ -124,7 +124,7 @@ it for goes to that plan's company.
   a title they watched.
 - [Library search](guides/title-sources.md#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [**Look further**](guides/title-sources.md#look-further) on the Library page: your search, titles from your libraries,
+- [**Look further with AI**](guides/title-sources.md#look-further) on the Library page: your search, titles from your libraries,
   titles two or more people watched in the last 30 days, and how many people have watched a title, when two or more have.
 - [A Library search for one person](guides/title-sources.md#pick-for-someone): your search, titles from your libraries,
   titles two or more people watched in the last 30 days, and what that person watched, the genres they watch most and
@@ -149,7 +149,7 @@ it for goes to that plan's company.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist, **Look further**, a Library search for one person, AI rows with a
+only as the part before the @. Only Ask Shortlist, **Look further with AI**, a Library search for one person, AI rows with a
 new list on a schedule and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?

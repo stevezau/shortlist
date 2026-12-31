@@ -70,8 +70,8 @@ filters.
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-Search your own library by title, person, genre or description, and turn a search into an AI row. See
-[Search your library](title-sources.md#search-your-library).
+Search your own library by title, person, genre or description, or have your AI look further and make a weekly row from
+what it picks. See [Search your library](title-sources.md#search-your-library).
 
 ## Runs
 

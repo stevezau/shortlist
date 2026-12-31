@@ -612,7 +612,7 @@ THRILLERS = {
 
 
 class ThrillerScript:
-    """The AI behind Look further: it checks which thrillers the library holds, then lists those."""
+    """The AI behind Look further with AI: it checks which thrillers the library holds, then lists those."""
 
     name = "anthropic"
     can_complete = True
@@ -653,9 +653,9 @@ def test_capture_library_screenshot(shot_page: Page, app: ShortlistApp, monkeypa
     page.goto("/library?media=movie")
     page.get_by_role("searchbox").fill(LIBRARY_REQUEST)
     page.get_by_role("button", name="Search", exact=True).click()
-    page.get_by_role("button", name="Look further").click()
+    page.get_by_role("button", name="Look further with AI").click()
     expect(page.get_by_role("list", name="Titles").get_by_role("listitem")).to_have_count(len(THRILLERS), timeout=LOAD)
-    # Look further moves the page to its steps.
+    # It moves the page to its steps.
     page.evaluate("window.scrollTo(0, 0)")
     page.wait_for_timeout(1200)
     _fit_viewport(page)

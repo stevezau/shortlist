@@ -42,7 +42,7 @@ export function LongerSearch({
       {startError && <MutationAlert error={startError} fallback="Couldn’t start it. Try again." onRetry={onRetry} />}
       {lost && (
         <p className="text-sm text-muted-foreground">
-          That answer is no longer kept. Press {forPerson ? "Search" : "Look further"} to ask again.
+          That answer is no longer kept. Press {forPerson ? "Search" : "Look further with AI"} to ask again.
         </p>
       )}
       {readError && !lost && <ErrorState error={readError} onRetry={pick.readAgain} />}
@@ -118,9 +118,9 @@ function Answer({ run, heading, onMakeRow }: { run: AgentRun; heading: string; o
           onMakeRow && (
             <div className="space-y-1 sm:text-right">
               <Button type="button" variant="outline" onClick={onMakeRow}>
-                Make an AI row from this
+                Make this a weekly row
               </Button>
-              <p className="text-xs text-muted-foreground">An AI row asks again each week, so its titles change.</p>
+              <p className="text-xs text-muted-foreground">Your AI picks its titles again each week.</p>
             </div>
           )
         }

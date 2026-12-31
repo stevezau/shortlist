@@ -26,7 +26,7 @@ AI is used in these places, each optional:
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [Library search](title-sources.md#search-with-your-ai) has the AI read what you type, once you let it.
 - On the Library page, the AI picks titles you own [for one person](title-sources.md#pick-for-someone), or for anyone with
-  [**Look further**](title-sources.md#look-further).
+  [**Look further with AI**](title-sources.md#look-further).
 
 With no AI connected, these are off, except AI web search through Exa.
 

@@ -38,31 +38,16 @@ export function ForPerson({
 }
 
 /** The way on from results that miss. */
-export function LookFurther({
-  none,
-  onPlan,
-  onLook,
-}: {
-  /** Nothing matched. */
-  none: boolean;
-  onPlan: boolean;
-  onLook: () => void;
-}) {
+export function LookFurther({ onPlan, onLook }: { onPlan: boolean; onLook: () => void }) {
   return (
-    <section
-      aria-label="Look further"
-      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card p-4"
-    >
-      <div className="min-w-0 flex-1 basis-64">
-        <p className="font-medium">{none ? "Your AI can look further" : "Not what you wanted?"}</p>
-        <p className="text-sm text-muted-foreground">
-          {none ? "It" : "Your AI"} searches your library for this and says why it chose each title. Takes a minute or two.
-          {!onPlan && ` ${MAY_COST}`}
-        </p>
-      </div>
+    <div className="space-y-1 sm:max-w-xs lg:max-w-md">
       <Button type="button" variant="outline" onClick={onLook}>
-        Look further
+        Look further with AI
       </Button>
-    </section>
+      <p className="text-xs text-muted-foreground">
+        Shows each step, and a reason for each title. Takes a minute or two.
+        {!onPlan && ` ${MAY_COST}`}
+      </p>
+    </div>
   );
 }

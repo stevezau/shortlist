@@ -38,9 +38,7 @@ export function requestIn(params: URLSearchParams, options: LibraryFilterOptions
   for (const key of Object.keys(read.filters)) picked.delete(key);
   const asTyped =
     read.words === words && Object.entries(read.filters).every(([key, value]) => params.get(key) === value);
-  const request = asTyped
-    ? describeSearch(said, filtersFrom(picked), null)
-    : describeSearch(words, filtersFrom(params), null);
+  const request = asTyped ? describeSearch(said, filtersFrom(picked)) : describeSearch(words, filtersFrom(params));
   // The API refuses a shorter request, and "funny" is enough to go on.
   return (request.length < AGENT_PROMPT_MIN ? `Something to watch: ${request}` : request).slice(0, AGENT_PROMPT_MAX);
 }

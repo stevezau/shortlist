@@ -99,6 +99,7 @@ describe("Library search read by the owner's AI", () => {
 
     expect(await screen.findByText("Your AI is reading this search. These are the quick results.")).toBeInTheDocument();
     expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();
     answer(READ);
 
     expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
@@ -163,7 +164,17 @@ describe("Library search read by the owner's AI", () => {
     expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Titles spelled like “harborside”" })).toBeInTheDocument();
     expect(screen.getAllByText(/Harbourside/)).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "Make an AI row from this" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Look further with AI" })).toHaveLength(1);
+  });
+
+  it("offers to look further once when titles are named and spelled like the search", async () => {
+    api.searchLibraryTitles.mockResolvedValue({ ...QUICK, named: [title(3, "Harbourside")], close: [title(4, "Arbour")] });
+    renderAt("/library?q=harbour");
+
+    expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles named “harbour”" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles spelled like “harbour”" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Look further with AI" })).toHaveLength(1);
   });
 
   it("has no empty list when the AI found only what is named already", async () => {
@@ -236,7 +247,7 @@ describe("Library search read by the owner's AI", () => {
     cleanup();
 
     const { settingsRead } = renderAt(MOOD);
-    expect(await screen.findByRole("button", { name: "Look further" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Look further with AI" })).toBeInTheDocument();
     await settingsRead();
     expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
     expect(api.putSettings).not.toHaveBeenCalled();
@@ -263,7 +274,7 @@ describe("Library search read by the owner's AI", () => {
     expect(await screen.findByText(/The Harbour/)).toBeInTheDocument();
     await settingsRead();
     expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Look further" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();
   });
 
   it("says what an AI adds, and asks and offers nothing, with none connected", async () => {
