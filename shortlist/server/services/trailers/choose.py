@@ -10,7 +10,7 @@ from starlette.datastructures import State
 
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, is_blocked
-from shortlist.engine.requests.offers import Offer
+from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
 from shortlist.server.db.models import (
     Collection,
     CollectionUserOverride,
@@ -80,8 +80,6 @@ def choose(
         leans = {row.id: row_recency(store, row.recency) for row in rows}
         saved = trailer_state.read(session)
         chosen_by, going_before = saved.get("leans") or {}, saved.get("going") or {}
-        # Choosing again without a library that is only out of reach now would take its titles from everyone.
-        all_ready = libraries.keys() >= trailer_state.setup_of(session).libraries.keys()
         sizes = _own_sizes(session, rows)
         unusable = session.query(TrailerFile).filter(TrailerFile.state.in_(_RETRY_AFTER)).all()
         #: Titles whose clip could not be used last time. One may fill a free place later, but makes no title go.
@@ -100,7 +98,7 @@ def choose(
     #: Per row and person, the lean their titles were last chosen by.
     chosen_now: dict[str, dict[str, float]] = {str(row.id): {} for row in rows}
     #: Per row and person, the titles that go once a clip is ready in their place.
-    going_now: dict[str, dict[str, list[Key]]] = {str(row.id): {} for row in rows}
+    going_now: dict[str, dict[str, list[Key]]] = {str(row.id): dict(going_before.get(str(row.id), {})) for row in rows}
     #: Waiting titles a download app has or would not take, so nobody else with a full row asks about them again.
     refused: set[Key] = set()
 
@@ -132,9 +130,11 @@ def choose(
                 usable = access.get(user.id) or set()
                 # Before the lean was recorded, every title was chosen without one.
                 chosen_with = chosen_by.get(str(row.id), {}).get(str(user.id), 0.0)
-                again = all_ready and bool(usable) and leans[row.id] != chosen_with
+                # Titles from a library that is out of reach stay as they are, so choosing again waits for it.
+                in_reach = all(MediaType(media) in libraries for media, _tmdb_id in kept)
+                again = bool(usable) and in_reach and leans[row.id] != chosen_with
                 chosen_now[str(row.id)][str(user.id)] = leans[row.id] if again else chosen_with
-                was_going = {tuple(key) for key in going_before.get(str(row.id), {}).get(str(user.id), ())}
+                was_going = {tuple(key) for key in going_now[str(row.id)].get(str(user.id), ())}
                 going = [] if again else [key for key in kept if key in was_going and key not in waiting]
                 going_now[str(row.id)][str(user.id)] = going
                 held.update(kept)
@@ -150,7 +150,8 @@ def choose(
                     "owned": owned | (failed if has_place else tried),
                     "media": next(iter(usable)) if len(usable) == 1 else None,
                 }
-                new_waiting = set() if has_place else waiting_for(session, person, **scope) - kept.keys() - refused
+                could_wait = set() if has_place else waiting_for(session, person, **scope)
+                new_waiting = could_wait - kept.keys() - refused
                 if not (has_place or new_waiting):
                     continue
                 offers = offers_for(
@@ -165,7 +166,9 @@ def choose(
                     recency=leans[row.id],
                     held=kept.keys() if again else frozenset(),
                 )
-                refused |= new_waiting - {_key(o) for o in offers}
+                # Waiting titles come first, so with another title last none of them was cut off unasked.
+                if len(could_wait) <= MAX_CONSIDERED and not (offers and _key(offers[-1]) in waiting):
+                    refused |= new_waiting - {_key(o) for o in offers}
                 best = [_key(o) for o in offers if again or _key(o) in waiting - tried][:size]
                 make_room = _displaced(may_go, best, len({*stays, *best}) - size)
                 going += make_room
@@ -185,6 +188,8 @@ def choose(
                                 reason=offer.reason[:255],
                             )
                         )
+                if make_room and not dry_run:  # with the titles, so a pass that stops here leaves no row too long
+                    trailer_state.update_in_transaction(session, going=going_now)
                 session.commit()
 
     if not dry_run:
@@ -192,16 +197,22 @@ def choose(
             for pick in session.query(TrailerPick):
                 if (pick.collection_id, pick.user_id) not in seen:
                     session.delete(pick)
+            going_now = {
+                row_id: {user_id: keys for user_id, keys in going.items() if (int(row_id), int(user_id)) in seen}
+                for row_id, going in going_now.items()
+            }
             trailer_state.update_in_transaction(session, leans=chosen_now, going=going_now)
             session.commit()
     return held
 
 
-def let_go(state: State) -> None:
+def let_go(state: State, *, dry_run: bool) -> None:
     """Take away the titles `choose` found better ones for, longest held first, as far as the row stays as full.
 
-    Run after the clips are made. When they could not be made, a row keeps what it had.
+    Run after the clips are made. When they could not be made, a row keeps what it had. Safe mode takes nothing away.
     """
+    if dry_run:
+        return
     with state.sessions() as session:
         going_before = trailer_state.read(session).get("going") or {}
         rows = session.query(Collection).filter(Collection.id.in_([int(row_id) for row_id in going_before])).all()
@@ -219,12 +230,12 @@ def let_go(state: State) -> None:
                 going = {tuple(key) for key in keys}
                 picks = {(p.media, p.tmdb_id): p for p in _picks_of(session, row.id, int(user_id))}
                 in_place = sum(1 for key in picks if key not in going and key in ready)
-                leaving = [key for key in picks if key in going]
-                still_needed = max(0, (sizes.get((row.id, int(user_id))) or row.size) - in_place)
-                gone = leaving[: max(0, len(leaving) - still_needed)]
-                for key in gone:
+                places = max(0, (sizes.get((row.id, int(user_id))) or row.size) - in_place)
+                # One with no clip fills no place, so it never stays instead of one that has.
+                shown = [key for key in picks if key in going and key in ready]
+                left[user_id] = shown[max(0, len(shown) - places) :]
+                for key in going & picks.keys() - set(left[user_id]):
                     session.delete(picks[key])
-                left[user_id] = leaving[len(gone) :]
         trailer_state.update_in_transaction(session, going=going_now)
         session.commit()
 

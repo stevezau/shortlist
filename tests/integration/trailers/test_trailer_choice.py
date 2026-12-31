@@ -18,6 +18,7 @@ from tests.integration.trailers.prepare_support import FILMS, TV, trailer_rows
 
 NEW_YEAR = datetime.now(UTC).year
 OLD, MIDDLE, NEW = 11, 12, 13
+LIBRARIES = {MediaType.MOVIE: str(FILMS), MediaType.SHOW: str(TV)}
 
 
 @pytest.fixture
@@ -70,7 +71,7 @@ def choose_titles(app, *, safe_mode: bool = False, tv: bool = True, unusable: tu
 
     Returns the titles that need one.
     """
-    libraries = {MediaType.MOVIE: str(FILMS), **({MediaType.SHOW: str(TV)} if tv else {})}
+    libraries = {media: key for media, key in LIBRARIES.items() if tv or media is MediaType.MOVIE}
     held = choose.choose(app.state, app.context(), libraries, set(), Outcome(dry_run=safe_mode))
     if not safe_mode:
         with app.state.sessions() as session:
@@ -81,7 +82,7 @@ def choose_titles(app, *, safe_mode: bool = False, tv: bool = True, unusable: tu
                 clip.rating_key = tmdb_id
                 session.add(clip)
             session.commit()
-        choose.let_go(app.state)
+        choose.let_go(app.state, dry_run=False)
     return {tmdb_id for _media, tmdb_id in held}
 
 
@@ -209,6 +210,29 @@ def test_while_the_tv_library_is_out_of_reach_nobodys_shows_make_room(app, peopl
     assert held_by(app, people[0]) == [MIDDLE]
 
 
+def test_someone_who_holds_a_show_is_chosen_for_again_once_the_tv_library_is_back(app, people):
+    with app.state.sessions() as session:
+        want(session, people[0], 31, year=1986, score=99.0, media="show")
+        session.commit()
+    choose_titles(app)
+    app.set("recommendations.recency", 1.0)
+    choose_titles(app, tv=False)
+    assert held_by(app, people[0]) == [31]
+
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [NEW]
+
+
+def test_a_changed_lean_still_reaches_those_who_hold_nothing_from_a_library_that_is_gone(app, people):
+    choose_titles(app)
+    app.set("recommendations.recency", 1.0)
+
+    choose_titles(app, tv=False)
+
+    assert held_by(app, people[0]) == [NEW]
+
+
 def test_safe_mode_says_what_a_changed_lean_would_choose_and_changes_nothing(app, people):
     choose_titles(app)
     app.set("recommendations.recency", 1.0)
@@ -258,6 +282,59 @@ def test_the_old_titles_go_when_a_later_pass_finds_the_clips_plex_was_slow_to_li
     app.prepare()
 
     assert shown_to(app, people[0]) == [NEW]
+
+
+def test_in_safe_mode_a_later_pass_takes_no_title_away(app, people, monkeypatch):
+    app.prepare()
+    app.set("recommendations.recency", 1.0)
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "scan_folder", lambda *_: None)
+        patched.setattr(prepare, "_COLLECT_FOR_S", 0.0)
+        with pytest.raises(JobPostponed):
+            app.prepare()
+    with app.state.sessions() as session:
+        session.query(TrailerFile).update({"state": "ready", "rating_key": TrailerFile.id + 90_000})
+        session.commit()
+
+    app.safe_mode = True
+    app.prepare()
+
+    assert held_by(app, people[0]) == [OLD, NEW]
+
+
+def test_two_changes_before_any_new_clip_is_ready_leave_the_row_as_it_was(app, people):
+    choose_titles(app)
+    for lean in (1.0, 0.05):
+        app.set("recommendations.recency", lean)
+        choose.choose(app.state, app.context(), LIBRARIES, set(), Outcome(dry_run=False))
+        choose.let_go(app.state, dry_run=False)
+        assert shown_to(app, people[0]) == [OLD]
+
+    choose_titles(app)
+
+    assert shown_to(app, people[0]) == [MIDDLE]
+
+
+def test_a_pass_that_stops_part_way_leaves_nobody_a_title_too_many(app, people, monkeypatch):
+    size(app, 2)
+    choose_titles(app)
+    waits(app, NEW)
+    real, asked = choose.offers_for, []
+
+    def stops_at_the_second(session, user, *args, **kwargs):
+        asked.append(user.id)
+        if len(asked) == 2:
+            raise RuntimeError("stopped")
+        return real(session, user, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(choose, "offers_for", stops_at_the_second)
+        with pytest.raises(RuntimeError, match="stopped"):
+            choose_titles(app)
+
+    choose_titles(app)
+
+    assert [held_by(app, user_id) for user_id in people] == [[MIDDLE, NEW]] * len(people)
 
 
 def test_as_many_old_titles_go_as_new_ones_have_a_clip(app, people):
@@ -346,6 +423,22 @@ def test_a_waiting_title_the_download_app_has_is_asked_about_once_a_pass(app, pe
 
     assert len(asked) == 1
     assert [held_by(app, user_id) for user_id in people] == [[OLD]] * len(people)
+
+
+def test_a_waiting_title_there_was_no_room_to_ask_about_is_still_asked_about_for_the_next_person(app, people):
+    choose_titles(app)
+    for tmdb_id in (21, 22, 23):
+        waits(app, tmdb_id)
+        with app.state.sessions() as session:
+            want(session, people[0], tmdb_id, year=NEW_YEAR, score=100.0 - tmdb_id)
+            session.commit()
+    with app.state.sessions() as session:
+        want(session, people[1], 23, year=NEW_YEAR, score=1.0)
+        session.commit()
+
+    choose_titles(app)
+
+    assert [held_by(app, user_id) for user_id in people[:2]] == [[21], [23]]
 
 
 def test_a_row_full_of_waiting_titles_keeps_them_and_asks_no_download_app(app, people, monkeypatch):

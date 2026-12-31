@@ -129,7 +129,7 @@ def _go_on(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> 
         wanted = {key: found for key, found in chosen(session).items() if key in unfinished}
     if ready := _ready_libraries(state, ctx, setup, outcome):
         _make(state, ctx, setup, ready, wanted, outcome)
-        let_go(state)
+    let_go(state, dry_run=outcome.dry_run)
     settle(state, ctx, outcome)
 
 
@@ -165,8 +165,7 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     ready = _ready_libraries(state, ctx, setup, outcome)
     wanted = choose(state, ctx, ready, owned | _others_trailers(ctx, ready), outcome)
     made = _make(state, ctx, setup, ready, wanted, outcome) if ready else None
-    if not outcome.dry_run:
-        let_go(state)
+    let_go(state, dry_run=outcome.dry_run)
     remove_idle(state, ctx, wanted, owned, outcome)
     if made:  # after the removals, so a clip on its way out is not written first
         _reword(state, setup, made, outcome)
