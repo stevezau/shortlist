@@ -46,7 +46,10 @@ class Fake:
         return run
 
     def steer(self, **how) -> None:
-        self._steer.write_text(json.dumps(how))
+        # Put in place whole: the stand-in reads this every 20 ms, and half a file would end it.
+        whole = self._steer.with_name("steer.json.new")
+        whole.write_text(json.dumps(how))
+        whole.replace(self._steer)
 
     def seen(self) -> list[dict]:
         if not self._log.exists():
