@@ -302,6 +302,27 @@ def test_the_starter_uses_the_colours_and_poster_size_of_the_standard_email(styl
     assert look(own)[1] == look(standard)[1]
 
 
+@pytest.mark.parametrize("style", [LIGHT, DARK])
+def test_the_starter_sets_its_text_colour_and_font_on_the_card_too(style):
+    """Proton Mail, Yahoo's phone apps and Outlook for Mac drop the styles of <body>."""
+    design = Design(style)
+    page = render(starter(design), values(design=design))
+
+    card = re.search(r"<body[^>]*>\s*(<div[^>]*>)", page)[1]
+    assert f"background:{design.palette.card};color:{design.palette.text};" in card
+    assert "Arial,Helvetica,sans-serif" in card
+
+
+@pytest.mark.parametrize(
+    ("name", "year", "shown"),
+    [("Bluey (2018)", 2018, "Bluey (2018)"), ("Low Tide", 2022, "Low Tide (2022)"), ("Low Tide", None, "Low Tide")],
+)
+def test_the_starter_says_the_year_once(name, year, shown):
+    title = MailTitle(name, year, "show", "r")
+
+    assert f">{shown}</b>" in render(starter(Design()), values(ready=(title,)))
+
+
 @pytest.mark.parametrize("descriptions", [False, True])
 def test_the_starter_shows_no_broken_picture_year_or_heading_without_them(descriptions):
     page = render(

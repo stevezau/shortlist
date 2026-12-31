@@ -716,7 +716,8 @@ def values_for(
         why = brief_reason(title.reason, title.watched) if words.descriptions else title.reason
         return {
             "title": title.title,
-            "year": title.year or "",
+            # Empty when the title says it, as "Bluey (2018)" does, so it is not printed twice.
+            "year": "" if title.heading == title.title else title.year,
             "poster": poster_src(title),
             "genres": title.kind if words.genres else "",
             "about": title.about if words.descriptions else "",

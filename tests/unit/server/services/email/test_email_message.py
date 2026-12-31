@@ -72,6 +72,18 @@ def sent(title: MailTitle):
     )
 
 
+@pytest.mark.parametrize("kind", ["html", "plain"])
+@pytest.mark.parametrize(
+    ("name", "year", "shown"),
+    [("Bluey (2018)", 2018, "Bluey (2018)"), ("Low Tide", 2022, "Low Tide (2022)"), ("Low Tide", None, "Low Tide")],
+)
+def test_a_title_plex_names_with_its_year_says_it_once(kind, name, year, shown):
+    body = body_of(sent(MailTitle(name, year, "show", "Why.")), kind)
+
+    assert shown in body
+    assert body.count("(20") == shown.count("(20")
+
+
 def test_long_words_wrap_wherever_the_owner_a_title_or_a_reason_is_written():
     title = MailTitle("T" * 70, 2000, "movie", "R" * 70, url="https://watch.plex.tv", genres=("G" * 70,))
     words = words_for("N" * 70, "Den", "wait", [title], note="M" * 70, intro="I" * 70)

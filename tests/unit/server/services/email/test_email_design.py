@@ -85,6 +85,15 @@ def test_every_colour_in_an_email_is_from_its_style(style, parts, stop, position
     assert page.count("<img") == page.count("image.tmdb.org") + (2 if position == "full" else bool(position))
 
 
+@pytest.mark.parametrize("position", [None, *IMAGE_POSITIONS])
+def test_the_font_is_on_the_card_for_mail_apps_that_drop_the_styles_of_the_body(position):
+    design = Design(DARK, image=PICTURE if position else None, image_position=position or "full")
+    page = page_of(sent("both", True, design))
+
+    card = re.search(r"<div [^>]*max-width:560px[^>]*>", page)[0]
+    assert "font-family:Arial,Helvetica,sans-serif" in card
+
+
 @pytest.mark.parametrize("style", STYLES)
 def test_text_is_readable_on_everything_it_sits_on(style):
     c = STYLES[style]

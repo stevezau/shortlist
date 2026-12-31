@@ -70,7 +70,8 @@ _PAGE = Template("""<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 </head>
 <body style="margin:0;padding:16px;background:$page;color:$text;font:15px/1.5 Arial,Helvetica,sans-serif">
-<div style="max-width:560px;margin:0 auto;background:$card;border-radius:14px;overflow:hidden">
+<div style="max-width:560px;margin:0 auto;background:$card;color:$text;font:15px/1.5 Arial,Helvetica,sans-serif;\
+border-radius:14px;overflow:hidden">
 $banner  <div style="padding:24px">
 $logo    <h1 style="margin:0 0 12px;font-size:22px;line-height:1.25">{{ headline }}</h1>
     {{ message }}

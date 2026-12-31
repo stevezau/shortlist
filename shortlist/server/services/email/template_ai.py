@@ -53,6 +53,7 @@ def _system_prompt() -> str:
 What an email can use:
 - Tables or inline-block for layout, 560px wide.
 - Inline styles. A small <style> block for phones is fine.
+- Text colour and font on the outer <div>, not only on <body>: some mail apps drop what <body> says.
 - No scripts and no web fonts.
 - Quotes around every attribute.
 
