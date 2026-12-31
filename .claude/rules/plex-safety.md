@@ -117,9 +117,14 @@ fixtures, history). Before touching any handler that changes who can see what, f
      unusable is treated as foreign: left in place, not dropped. Do not extend this exception by analogy.
    - Trailer clips are ours too, and are items, not collections. A clip's file is deleted or written over only when
      `trailer_files` records it, its folder holds the `.shortlist-trailers` marker, and its content is a clip Shortlist
-     made (`services/trailers/files.py`); any other file there is left alone. On such an item Shortlist writes only the
-     added date and the `trailer-placeholder` label, and marks a play unwatched for the person who played it
-     (`services/trailers/played.py`).
+     made (`services/trailers/files.py`); any other file there is left alone. The one clip deleted without a record is
+     a leftover of an earlier install, when the owner turns the row on: the marker and the content must still match.
+   - On a clip's item Shortlist writes the added date, release date, year, ratings, sort title and the
+     `trailer-placeholder` label (`hold_back`), and marks a play unwatched for the person who played it
+     (`services/trailers/played.py`). When the real title joins that item, `release_item` unlocks those fields and has
+     Plex fill them in again, only on an item that reads as held back.
+   - Clips go in the owner's own libraries. The only library setting written is the folder list: Shortlist adds its
+     own clips folder and takes that one out again, keeping every other folder, and never makes or deletes a library.
    - Every row also carries a constant `shortlist` label, additive and naming nobody, so other tools can exclude all
      of ours with one entry.
    - The group prefix is `shortlistgroup_`, deliberately not `shortlist_`, so no owner lookup reads it as a person.
