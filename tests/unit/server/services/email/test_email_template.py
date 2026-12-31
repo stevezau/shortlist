@@ -323,6 +323,18 @@ def test_the_starter_says_the_year_once(name, year, shown):
     assert f">{shown}</b>" in render(starter(Design()), values(ready=(title,)))
 
 
+def test_a_show_named_with_its_year_can_still_have_its_year_compared():
+    source = "{% for t in ready %}{{ t.title }}{% if t.year > 2000 %} from {{ t.year }}{% endif %}{% endfor %}"
+
+    assert "Bluey from 2018" in render(source, values(ready=(MailTitle("Bluey (2018)", 2018, "show", "r"),)))
+
+
+def test_a_show_named_only_with_its_year_keeps_its_name():
+    assert "(2018)" in render(
+        "{% for t in ready %}{{ t.title }}{% endfor %}", values(ready=(MailTitle("(2018)", 2018, "show", "r"),))
+    )
+
+
 @pytest.mark.parametrize("descriptions", [False, True])
 def test_the_starter_shows_no_broken_picture_year_or_heading_without_them(descriptions):
     page = render(

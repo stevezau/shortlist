@@ -159,7 +159,7 @@ _ENDS_IN_YEAR = re.compile(r"\((?:19|20)\d\d\)$")
 
 
 def title_with_year(title: str, year: int | None) -> str:
-    """``title (year)`` for a prompt line, leaving a title that already ends in its year as it is."""
+    """``title (year)``, leaving a title that already ends in its year as it is."""
     if not year or _ENDS_IN_YEAR.search(title.rstrip()):
         return title
     return f"{title} ({year})"
