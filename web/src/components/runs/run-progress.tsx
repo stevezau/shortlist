@@ -54,15 +54,15 @@ function LiveStrip({ run, entries }: { run: RunDetail; entries: RunLogEntry[] })
           {elapsed !== null && (
             <p className="text-sm text-muted-foreground tabular-nums">
               <span className="font-medium text-foreground">{formatDuration(elapsed)}</span> so far.
-              {lastTook !== null && ` The last run of the same people and rows took ${formatDuration(lastTook)}.`}
+              {lastTook !== null && ` The last successful run of the same people and rows took ${formatDuration(lastTook)}.`}
             </p>
           )}
         </div>
         {detail && <p className="mt-1 text-sm text-muted-foreground">{detail}</p>}
-        {progress && counts && (
+        {counts && (
           <ProgressBar
-            done={progress.done}
-            total={progress.total}
+            done={counts.done + counts.failed + counts.skipped}
+            total={counts.total}
             active={counts.working}
             label="People done"
             className="mt-3 h-1.5 bg-secondary"

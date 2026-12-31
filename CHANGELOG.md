@@ -95,7 +95,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- While a run is going, its page counts the people done, in progress, waiting and failed, times each person's current step and shows their rows as they are built.
+- The page of a run in progress counts the people done, in progress and waiting, and shows each person's rows as they are built.
 - **Who sorts this row** can now be Plex on **From your watchlist** and **Titles to ask for** rows, so they open faster in large libraries. Shortlist stays the default.
 - Every card under Settings → **Connections** says what the service is for, connected or not.
 - On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.

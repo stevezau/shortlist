@@ -13,6 +13,11 @@ import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 
+/** "TV Shows: 6 added", or the library alone when the write changes nothing that is counted. */
+function named(library: string, change: string): string {
+  return change ? `${library}: ${change}` : library;
+}
+
 /** What one row is doing, or what it came to. Nothing for a finished row with no write lines: a dry run sends none,
  *  and a real run can reorder or rename without one. */
 function rowLine(row: PersonRowProgress): string | null {
@@ -22,11 +27,11 @@ function rowLine(row: PersonRowProgress): string | null {
     case "waiting":
       return "Waiting for Plex";
     case "writing":
-      return `Writing to ${row.current!.library}: ${writeChange(row.current!.counts)}`;
+      return `Writing to ${named(row.current!.library, writeChange(row.current!.counts))}`;
     case "done":
       return row.writes.length === 0
         ? null
-        : `${row.writes.map(({ library, counts }) => `${library}: ${writtenChange(counts)}`).join(". ")}.`;
+        : `${row.writes.map(({ library, counts }) => named(library, writtenChange(counts))).join(". ")}.`;
     case "nothing":
       return "Nothing to build";
   }

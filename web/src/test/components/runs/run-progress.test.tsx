@@ -91,14 +91,14 @@ describe("RunProgress", () => {
   it("says how long the last run of the same people and rows took", () => {
     show(asking(), [], [earlier]);
 
-    expect(screen.getByText(/The last run of the same people and rows took 6m 0s\./)).toBeInTheDocument();
+    expect(screen.getByText(/The last successful run of the same people and rows took 6m 0s\./)).toBeInTheDocument();
   });
 
   it("says nothing about a last run when there is none like it", () => {
     show(asking(), [], [{ ...earlier, dry_run: true }]);
 
     expect(screen.getByText(/so far\./)).toBeInTheDocument();
-    expect(screen.queryByText(/last run of the same/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/run of the same people/)).not.toBeInTheDocument();
   });
 
   it("says it is on the shared row once everyone is done", () => {

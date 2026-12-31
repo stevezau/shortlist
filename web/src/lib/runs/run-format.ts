@@ -252,7 +252,9 @@ export function startedLatest(entries: RunLogEntry[], slugs: Set<string>): Map<s
   return latest;
 }
 
-const sameIds = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b);
+/** Null means everyone, or every row. The order the ids were asked in says nothing. */
+const sameIds = (a: number[] | null, b: number[] | null) =>
+  JSON.stringify(a && [...a].sort((x, y) => x - y)) === JSON.stringify(b && [...b].sort((x, y) => x - y));
 
 /** The newest other successful run that was asked for the same thing, started the same way: the one whose
  *  duration says something about this one. */

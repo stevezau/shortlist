@@ -544,6 +544,18 @@ describe("lastRunLikeThis", () => {
     expect(lastRunLikeThis(runs, current)?.id).toBe(2);
   });
 
+  it("counts the same people and rows asked for in another order as the same thing", () => {
+    const asked = (user_ids: number[], collection_ids: number[]) => ({
+      users_ok: 0,
+      users_error: 0,
+      requested: { user_ids, collection_ids, dry_run: false },
+    });
+    const now = makeRun({ id: 10, status: "running", finished_at: null, stats: asked([3, 1, 2], [9, 8]) });
+
+    expect(lastRunLikeThis([earlier(1, 10, { stats: asked([1, 2, 3], [8, 9]) })], now)?.id).toBe(1);
+    expect(lastRunLikeThis([earlier(1, 10, { stats: asked([1, 2], [8, 9]) })], now)).toBeUndefined();
+  });
+
   it("passes over itself, a dry run, another scope, another trigger and an unfinished one", () => {
     const runs = [
       earlier(10, 16),

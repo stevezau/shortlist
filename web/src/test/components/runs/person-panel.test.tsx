@@ -130,6 +130,7 @@ describe("PersonPanel — why there is nothing to show", () => {
   it.each<[string, Record<string, number | string>, string]>([
     ["waiting", { row: "Picked", picks: 10 }, "Waiting for Plex"],
     ["writing", { row: "Picked", library: "Movies", adding: 2 }, "Writing to Movies: adding 2 titles"],
+    ["writing a change that is not counted", { row: "Picked", library: "Movies" }, "Writing to Movies"],
   ])("shows a row that is %s", (_, counts, text) => {
     show({ status: "pending" }, { run: running, started: true, log: [line("delivering", counts)] });
 

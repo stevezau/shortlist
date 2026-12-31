@@ -97,7 +97,7 @@ In the summary strip:
 </div>
 
 While a run is going you can open a person to see each step and their rows so far. The panel at the top counts the
-people done, in progress and waiting, and says how long the last run of the same people and rows took. The **Log**
+people done, in progress and waiting, and says how long the last successful run of the same people and rows took. The **Log**
 tab streams the run; warnings and errors appear there when the run finishes or you reload. Errors have
 copy-for-GitHub buttons.
 
