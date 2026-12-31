@@ -50,7 +50,7 @@ def _names(session: Session) -> re.Pattern[str] | None:
     """Everyone who was ever on this server by any of their names, and by each part of one."""
     whole: set[str] = set()
     for person in session.scalars(select(User)):
-        for name in (person.nickname, person.friendly_name, person.username, person.slug):
+        for name in (person.nickname, person.friendly_name, person.username, person.slug, person.shown_name):
             if name and name.strip():
                 whole |= {name.strip(), hide_address_domains(name.strip()), name.strip().split("@")[0]}
     # Only with their capital, or "Rose" would take the word out of "the count rose".

@@ -8,8 +8,13 @@ export function byName(a: Parameters<typeof personName>[0], b: Parameters<typeof
   return personName(a).localeCompare(personName(b), undefined, { sensitivity: "base" });
 }
 
-/** Turn a Plex username into the name the rest of the app calls that person. */
-export type DisplayNameLookup = (username: string) => string;
+/** What `{user}` is in this person's row titles on Plex. */
+export function rowUserName(user: Parameters<typeof personName>[0] & { called?: { rows: { name: string } } }): string {
+  return user.called?.rows.name || personName(user);
+}
+
+/** Turn a Plex username into the name the rest of the app calls that person, or (`onRows`) their row titles do. */
+export type DisplayNameLookup = ((username: string) => string) & { onRows?: (username: string) => string };
 
 /**
  * A username → display-name resolver, ignoring letter case as Plex does. Takes the users list, or any
@@ -25,13 +30,17 @@ export type DisplayNameLookup = (username: string) => string;
  * before they were synced, must still read as a person rather than as a blank.
  */
 export function displayNameLookup(
-  people: readonly { username: string; display_name?: string | null }[] | undefined,
+  people: readonly Parameters<typeof rowUserName>[0][] | undefined,
 ): DisplayNameLookup {
   const byUsername = new Map<string, string>();
+  const onRows = new Map<string, string>();
   for (const person of people ?? []) {
     if (person.username) {
       byUsername.set(person.username.toLowerCase(), personName(person));
+      onRows.set(person.username.toLowerCase(), rowUserName(person));
     }
   }
-  return (username) => byUsername.get(username.toLowerCase()) || username;
+  return Object.assign((username: string) => byUsername.get(username.toLowerCase()) || username, {
+    onRows: (username: string) => onRows.get(username.toLowerCase()) || username,
+  });
 }

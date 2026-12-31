@@ -24,6 +24,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- Choose whether rows and emails call people by their Plex username or their name in Shortlist, or type the **Name they see** on a person's page. ([#436](https://github.com/stevezau/shortlist/issues/436))
 - Turn on **AI assistants** under Settings → Connections, with no container setting and no restart. **Connect an app** gives you the text to paste for Claude Code, Codex and others, and an app on your home network can connect without `https://`. `SHORTLIST_MCP_URL` still works and takes the place of the address in Settings.
 - **Settings → Requests** has its own menu, one page at a time, and opens with **How it works**. **Don't request these automatically** is now **Always ask me about these**.
 - **Turn new people on automatically**, a switch on the Users page, and a webhook alert when someone joins your Plex server. ([#382](https://github.com/stevezau/shortlist/issues/382))
@@ -44,7 +45,7 @@ All notable changes to this project are documented here. This project follows
 - The picks email settings are four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one person's email. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can be **Light** or **Dark**, with your own button colours and a banner or a logo. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - You can write the picks email's **Headline**, **Inbox line**, **How to watch**, **Closing line**, section titles and button words, or leave the standard words out. **Your message** can be 1500 characters long. ([#404](https://github.com/stevezau/shortlist/issues/404))
-- `{user}` (their Plex username), `{title}`, `{titles}`, `{date}` and `{month}` work in the picks email's subject, inbox line, headline and message boxes. ([#404](https://github.com/stevezau/shortlist/issues/404))
+- `{user}` (their name), `{title}`, `{titles}`, `{date}` and `{month}` work in the picks email's subject, inbox line, headline and message boxes. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - Titles in the picks email show their IMDb and Rotten Tomatoes scores where there are any, each a link. Scores of titles to request need a free MDBList key. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email's message boxes take bold, italic, links, lists, headings and buttons. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can use your own HTML template, which you edit yourself or change by telling your AI what you want. Earlier versions are kept, and a template with a mistake can't be saved. ([#404](https://github.com/stevezau/shortlist/issues/404))

@@ -332,7 +332,7 @@ function verdictFunnel(data: CheckData): Verdict | null {
   const emptyRows = (Array.isArray(data.empty_rows) ? data.empty_rows : []) as { name: string; reason: EmptyReason }[];
   const person = String(data.person ?? "this person");
   const nothing = emptyRows
-    .map((row) => ` ${emptyRowSentence(resolveRowName(row.name, { user: person }), row.reason, person)}`)
+    .map((row) => ` ${emptyRowSentence(resolveRowName(row.name, { user: String(data.row_user ?? person) }), row.reason, person)}`)
     .join("");
   if (!data.run_id) {
     return {

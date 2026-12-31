@@ -296,3 +296,53 @@ def test_sending_now_queues_one_send_to_known_people(client, monkeypatch):
     sent = client.post("/api/email/send", json={"user_ids": [uid, uid]})
     assert sent.status_code == 202 and sent.json() == {"job_id": 7}
     assert queued == [("email.send", [uid], True, True)]
+
+
+def test_a_shown_name_is_saved_trimmed_and_cleared(client):
+    uid = person(client)["id"]
+
+    saved = client.patch(f"/api/users/{uid}", json={"shown_name": " Kate "}).json()
+
+    assert saved["shown_name"] == "Kate"
+    assert person(client)["shown_name"] == "Kate"
+    assert client.patch(f"/api/users/{uid}", json={"shown_name": ""}).json()["shown_name"] == ""
+
+
+@pytest.mark.parametrize("typed", ["Kate\r\nBcc: someone", "Kate\x00", "K" * 61])
+def test_a_name_that_cannot_go_in_a_title_or_a_mail_header_is_refused(client, typed):
+    uid = person(client)["id"]
+
+    assert client.patch(f"/api/users/{uid}", json={"shown_name": typed}).status_code == 422
+    assert person(client)["shown_name"] == ""
+
+
+def test_the_audit_entry_says_a_name_was_set_and_not_which(client):
+    uid = person(client)["id"]
+
+    client.patch(f"/api/users/{uid}", json={"shown_name": "Katherine"})
+
+    entry = next(message for scope, message in events(client) if scope == "users.update")
+    assert (entry["field"], entry["before"], entry["after"]) == ("shown_name", False, True)
+    assert "Katherine" not in str(events(client))
+
+
+def test_removing_a_person_clears_their_shown_name(client):
+    uid = person(client)["id"]
+    change_user(client, uid, shown_name="Kate", departed_at=datetime.now(UTC))
+
+    assert client.delete(f"/api/users/{uid}").status_code == 200
+
+    with client.app.state.sessions() as session:
+        assert session.get(User, uid).shown_name is None
+
+
+def test_the_list_says_what_each_person_is_called_where(client):
+    uid = person(client)["id"]
+    change_user(client, uid, nickname="Sal")
+    client.put("/api/settings", json={"values": {"email.user_name": "shortlist", "row.user_name": "username"}})
+
+    called = person(client)["called"]
+
+    assert (called["screens"]["name"], called["screens"]["source"]) == ("Sal", "nickname")
+    assert (called["rows"]["name"], called["rows"]["order"]) == ("sarah", ["shown_name", "username"])
+    assert (called["emails"]["name"], called["emails"]["source"]) == ("Sal", "nickname")

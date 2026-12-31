@@ -188,12 +188,14 @@ describe("the tab strip", () => {
       "Where picks come from",
       "Refresh & variety",
       "Row defaults",
+      "What people are called",
       "Row placement",
     ]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/settings/defaults#sources",
       "/settings/defaults#refresh",
       "/settings/defaults#row-defaults",
+      "/settings/defaults#names",
       "/settings/defaults#placement",
     ]);
   });

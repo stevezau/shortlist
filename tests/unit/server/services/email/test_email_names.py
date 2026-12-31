@@ -75,3 +75,64 @@ def test_the_owner_still_reads_their_own_name_for_them(sessions, secrets, monkey
     _, said = request_emails.send_test(box.state, noted(box), "asked", {}, {})
 
     assert f"because {NICKNAME} has no request waiting" in said
+
+
+TYPED = "Lexie"
+#: ``email.user_name``, the name typed for them, whether Alex has a nickname, and what they are then called.
+ORDER = [
+    ("username", TYPED, True, TYPED),
+    ("shortlist", TYPED, True, TYPED),
+    ("shortlist", None, True, NICKNAME),
+    ("shortlist", None, False, FRIENDLY),
+    ("username", None, True, "alex"),
+]
+
+
+def called(box, choice: str, typed: str | None, nicknamed: bool) -> int:
+    alex = noted(box)
+    with box.sessions() as session:
+        user = session.get(User, alex)
+        user.shown_name = typed
+        if not nicknamed:
+            user.nickname = ""
+        session.commit()
+    box.set("email.user_name", choice)
+    return alex
+
+
+@pytest.mark.parametrize(("choice", "typed", "nicknamed", "expected"), ORDER)
+def test_what_the_picks_email_and_its_preview_call_them(
+    sessions, secrets, monkeypatch, owner_address, choice, typed, nicknamed, expected
+):
+    box = world(sessions, secrets, monkeypatch)
+    alex = called(box, choice, typed, nicknamed)
+    with box.sessions() as session:
+        session.query(MissingPick).filter_by(user_id=alex).update({"title": "Heat"})
+        session.commit()
+    box.set("email.subject", "Picks for {user}")
+
+    previewed = sender.preview(box.state, alex, {})
+    sender.send_test(box.state, user_id=alex)
+    sender.run_email(box.state)
+
+    sent = [m for m in box.mail.sent if m["To"] in ("owner@example.com", ADDRESSES[ALEX])]
+    assert previewed.words.subject == f"Picks for {expected}"
+    assert [m["Subject"] for m in sent] == [f"Picks for {expected}"] * 2
+
+
+@pytest.mark.parametrize(("kind", "arrival"), [("asked", arrivals.AWAITED), ("arrived", arrivals.ARRIVED)])
+@pytest.mark.parametrize(("choice", "typed", "nicknamed", "expected"), ORDER)
+def test_what_the_two_about_a_request_call_them(
+    sessions, secrets, monkeypatch, tmp_path, owner_address, kind, arrival, choice, typed, nicknamed, expected
+):
+    box = news_world(sessions, secrets, monkeypatch, tmp_path)
+    alex = called(box, choice, typed, nicknamed)
+    lists(box, ALEX, 7, arrival=arrival)
+    box.set(f"email.{kind}_subject", "For {user}")
+
+    previewed = request_emails.preview(box.state, alex, kind, {}, {})
+    request_emails.send_test(box.state, alex, kind, {}, {})
+    news.run_news(box.state)
+
+    assert previewed.words.subject == f"For {expected}"
+    assert [m["Subject"] for m in box.mail.sent] == [f"For {expected}"] * 2

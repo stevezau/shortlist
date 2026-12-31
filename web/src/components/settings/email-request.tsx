@@ -2,7 +2,7 @@ import { ChoiceCard } from "@/components/ai/choice-card";
 import { FormatTextarea } from "@/components/fields/format-textarea";
 import { Field } from "@/components/settings/email-account";
 import { EMAIL_NAMES, type Form, type SetRequestField } from "@/components/settings/email-form";
-import { NameButtons } from "@/components/settings/email-names";
+import { EmailNamesLink, NameButtons } from "@/components/settings/email-names";
 import { PreviewFrame } from "@/components/settings/email-preview";
 import { EmailTemplate } from "@/components/settings/email-template";
 import type { PreviewChoice, useRequestPreview } from "@/components/settings/use-email-preview";
@@ -22,7 +22,7 @@ const TABS: { value: RequestTab; label: string }[] = [
 ];
 
 const NAMES = [
-  ["{user}", "their Plex username"],
+  ["{user}", "their name"],
   ["{title}", "the title"],
   ["{titles}", "all of them"],
   ["{date}", "Jan 1"],
@@ -59,6 +59,7 @@ function Words({
   return (
     <div className="divide-y" onFocus={names.onFocus}>
       <NameButtons names={NAMES} hintId={id("names-hint")} hint="Names you can use" onInsert={names.insert} />
+      <EmailNamesLink />
       <div className="space-y-4 p-4 sm:px-5">
         <Field id={id("subject")} label="Subject">
           <Input

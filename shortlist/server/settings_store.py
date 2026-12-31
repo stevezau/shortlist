@@ -53,6 +53,7 @@ DEFAULTS: dict[str, Any] = {
     "curator.openai_base_url": "",
     "row.name_template": "✨ {library_name} Picked for You",  # {library_name} -> each library's own name
     "row.size": 15,
+    "row.user_name": "shortlist",  # what {user} is in row names: as `email.user_name`
     "row.language": DEFAULT_ROW_LANGUAGE,  # what the seasons are called, and what AI names a row in
     # Requests (Sonarr/Radarr): ask for picks the library doesn't have yet. Off by default and
     # gated so it can never balloon a library — a title must clear BOTH thresholds, and only the
@@ -74,6 +75,7 @@ DEFAULTS: dict[str, Any] = {
     "email.when": "weekly",  # weekly | fortnightly | monthly (the first) | custom (`email.send_cron` alone)
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
+    "email.user_name": "username",  # username | shortlist (`services/people/names`); `users.shown_name` beats both
     "email.count": 3,  # titles the server lacks; 0 leaves them out
     "email.ready_count": 0,  # titles from their own rows, ready to watch; 0 leaves them out
     "email.request_in": "plex",  # plex | overseerr: where the button of a title the server lacks goes

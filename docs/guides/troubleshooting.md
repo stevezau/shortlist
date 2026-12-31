@@ -29,8 +29,8 @@ Kept: library, row and title names, error messages, counts, timings, settings an
 Replace usernames yourself if you'd rather not publish them, including the short form in labels like
 `shortlist_<name>`, which still shows when the username is a masked e-mail address.
 
-Nicknames are not masked in the log files. If a row name uses `{user}`, every delivery line carries the
-nickname:
+Names are not masked in the log files. If a row name uses `{user}`, every delivery line carries the name
+[on their rows](people-and-sharing.md#what-people-are-called), which can be their nickname:
 
 ```
 delivery:deliver - jsmith: delivered 'Picked for Dad' to 'Movies' (20 items, label shortlist_jsmith)

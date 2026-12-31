@@ -6,6 +6,7 @@ returned in full.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from loguru import logger
@@ -17,6 +18,7 @@ from shortlist.engine.models import UserType
 from shortlist.server.db.models import User
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.email import transport
+from shortlist.server.services.people import names
 from shortlist.server.services.setup.probe import plextv_account
 
 #: How long a page waits for plex.tv, with one try.
@@ -29,7 +31,7 @@ class Person:
     account_id: int
     #: What the owner calls them, for the owner's eyes only: it can hold a private note, like "Luke (Eric's mate)".
     name: str
-    #: Their Plex username, which is what an email calls them.
+    #: Their Plex username.
     username: str
     owner: bool
     chosen: bool | None  # None follows `email.audience`, False is never
@@ -37,6 +39,12 @@ class Person:
     #: The address the owner typed for them, "" for none. Kept out of `repr`, so it reaches no log.
     typed_address: str = field(default="", repr=False)
     stopped: bool = False  # off because they pressed the link in an email
+    #: What an email calls them, under each choice of ``email.user_name``.
+    emailed_as: Mapping[str, str] = field(default_factory=dict, repr=False)
+
+    def called(self, choice: str) -> str:
+        """What an email calls them, ``choice`` being ``email.user_name``."""
+        return self.emailed_as[choice]
 
 
 def person_of(user: User) -> Person:
@@ -50,6 +58,7 @@ def person_of(user: User) -> Person:
         bool(user.restriction_profile),
         user.email_address or "",
         user.email_picks is False and user.email_stopped_at is not None,
+        {choice: names.name_for(user, choice) for choice in names.CHOICES},
     )
 
 

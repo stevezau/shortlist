@@ -85,9 +85,35 @@ To hide a row from one person, open **Users**, choose them, and switch the row o
 keeps theirs. A row that is the same for everyone isn't listed there. To leave someone out of it, open it on the
 **Rows** page and change its **Audience**.
 
-The **Settings** tab has **Nickname**, the Overseerr account, **Sonarr and Radarr tags**, **Plex sharing**
-and [**Blocked titles**](title-sources.md#blocking-a-watch). Nickname and tag fields save when you leave
-them. A new nickname renames their rows on Plex and doesn't change privacy.
+The **Settings** tab has [**Names**](#what-people-are-called), the Overseerr account, **Sonarr and Radarr tags**, **Plex sharing**
+and [**Blocked titles**](title-sources.md#blocking-a-watch). Name and tag fields save when you leave
+them.
+
+## What people are called
+
+There are two readers. **You** see each person on Shortlist's screens and alerts. **They** see the name on their rows,
+posters and emails.
+
+You see the first of these that is filled in:
+
+1. **Nickname**, which you type on their page.
+2. Their Tautulli name.
+3. Their Plex username.
+
+They see the first of these:
+
+1. **Name they see**, which you type on their page.
+2. What you chose under **Settings → Defaults → What people are called**: **Plex username**, or **Name in Shortlist**,
+   which is the name you see.
+
+There are two choices there. **On rows and posters** starts as **Name in Shortlist**, and **In emails** starts as
+**Plex username**.
+
+To stop people reading your notes, such as "Luke (Eric's mate)", set both choices to **Plex username**. To give one
+person a proper name and keep your note, type it under **Name they see**.
+
+Changing a name or the rows choice renames the rows on Plex that have `{user}` in their name. It doesn't change
+privacy. A description or poster that names them changes on the next run.
 
 ## Privacy and your watching account
 
@@ -130,7 +156,7 @@ about them:
 
 - pick history, run history and the copy of their watch history
 - their row settings and theme history
-- their nickname, friendly name, avatar and Overseerr link
+- their nickname, friendly name, the name they see, avatar and Overseerr link
 - their name on the Requests page
 
 It keeps:

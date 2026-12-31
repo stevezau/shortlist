@@ -613,6 +613,7 @@ VALIDATORS = {
     # legal row with headroom (a flat number equal to the ceiling would leave none).
     "row.size": _bounded_int(MIN_ROW_SIZE, MAX_ROW_SIZE),
     "row.language": _one_of(*ROW_LANGUAGES),
+    "row.user_name": _one_of("username", "shortlist"),
     "runs.retention": _bounded_int(0, 24),  # months; 0 = keep forever
     "events.retention": _bounded_int(0, 24),  # months; 0 = keep forever (the default)
     "sync.watch_full_days": _bounded_int(1, 90),
@@ -658,6 +659,7 @@ VALIDATORS = {
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
+    "email.user_name": _one_of("username", "shortlist"),
     "email.count": _one_of_ints(*EMAIL_COUNTS),
     "email.ready_count": _one_of_ints(*EMAIL_COUNTS),
     "email.media": _one_of(*EMAIL_KINDS),

@@ -63,7 +63,7 @@ The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `s
 ```
 GET    /api/users
 GET    /api/users/{id}/avatar
-PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, seerr_user_id?, prefs?}
+PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, shown_name?, seerr_user_id?, prefs?}
 DELETE /api/users/{id}
 POST   /api/users/sync
 POST   /api/users/set-enabled {enabled}
@@ -73,6 +73,10 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
+- `shown_name` (string, max 60, one line) is the name they see on rows and in emails, over `row.user_name` and
+  `email.user_name`. `""` clears it. Each user in a response has `called: {screens, rows, emails}`, each
+  `{name, source, order}`, `order` being the sources in use there. See
+  [what people are called](../guides/people-and-sharing.md#what-people-are-called).
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `GET /api/users/{id}/avatar` answers 200 with this person's Plex profile picture (WebP, at most 96x96), or 204 with no body when they have none of their own, are unknown or were removed.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. Their user record and saved share-filter snapshot stay, for uninstall.

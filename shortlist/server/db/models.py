@@ -184,6 +184,9 @@ class User(Base):
     # An address the owner typed, replacing the Plex account's. Only the owner's own screens may read it: never
     # logged, audited or given to the assistant.
     email_address: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # The name they see on their rows and in emails, over `row.user_name` and `email.user_name`. Apart from
+    # `nickname`, which may hold a note they must not read.
+    shown_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     # When they pressed the link that stops the emails. Cleared when the owner changes `email_picks`.
     email_stopped_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
@@ -197,8 +200,8 @@ class User(Base):
     @property
     def display_name(self) -> str:
         """What to call this person in the UI: owner's nickname, else the Tautulli friendly name,
-        else the bare Plex username. Same precedence `{user}` renders in a row title — keep the one
-        source of truth so the Users page, the runs view, and Plex never disagree on someone's name."""
+        else the bare Plex username. For the owner's eyes; what the person sees is `services/people/names`.
+        `names.OWNER_ORDER` states the same order, and a test holds the two together."""
         return self.nickname or self.friendly_name or self.username
 
 

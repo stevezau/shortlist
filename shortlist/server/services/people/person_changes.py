@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from loguru import logger
@@ -13,6 +14,7 @@ from shortlist.server.db.models import User
 from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email.transport import MAX_ADDRESSES, joined_addresses, split_addresses
+from shortlist.server.services.people import names
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -168,6 +170,17 @@ def prepare_person_in_session(
             email_address = kept
         if email_address != (user.email_address or ""):
             values["email_address"] = email_address or None
+    shown_name = getattr(patch, "shown_name", None)
+    if shown_name is not None:
+        shown_name = shown_name.strip()
+        # It goes into a Plex title and a mail header.
+        if not shown_name.isprintable():
+            raise HTTPException(
+                status_code=422,
+                detail="The name has a line break or another hidden character. Type it again on one line.",
+            )
+        if shown_name != (user.shown_name or ""):
+            values["shown_name"] = shown_name or None
     if privacy:
         steps.append(privacy_sync_step("person visibility or sharing preferences changed"))
     if patch.nickname is not None:
@@ -194,16 +207,26 @@ def prepare_person_in_session(
         now_paused = bool(prefs.get("paused"))
         if was_paused != now_paused:
             steps.append(hide_step(user.slug) if now_paused else restore_step(user.slug))
-    if "nickname" in values:
-        steps.append(nickname_rename_step({user.slug: user.display_name}))
+    if "nickname" in values or "shown_name" in values:
+        choice = names.row_choice(session)
+        was = names.name_for(user, choice)
+        after = SimpleNamespace(
+            shown_name=values.get("shown_name", user.shown_name),
+            nickname=values.get("nickname", user.nickname),
+            friendly_name=user.friendly_name,
+            username=user.username,
+        )
+        if names.name_for(after, choice) != was:
+            steps.append(nickname_rename_step({user.slug: was}))
     changed = {
         key: {"before": getattr(user, key), "after": value}
         for key, value in values.items()
         if key != "email_stopped_at"  # follows from the switch, and a datetime is no JSON
     }
-    if "email_address" in changed:
-        # The audit trail says only whether one was set: it is exported with the support report.
-        changed["email_address"] = {side: bool(value) for side, value in changed["email_address"].items()}
+    # The audit trail says only whether one was set: it is exported with the support report.
+    for key in ("email_address", "shown_name"):
+        if key in changed:
+            changed[key] = {side: bool(value) for side, value in changed[key].items()}
     return PersonMutation(
         user_id,
         values,

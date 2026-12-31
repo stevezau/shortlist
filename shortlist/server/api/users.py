@@ -58,6 +58,7 @@ from shortlist.server.services import jobs, report_service
 from shortlist.server.services.agents.records import IDEAS
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.email import sender as email_sender
+from shortlist.server.services.people import names
 from shortlist.server.services.people.avatars import AvatarUnavailable, read_avatar
 from shortlist.server.services.people.user_models import BlockSeedBody, OwnerUserPatch, UserPatch, UserPrefs
 from shortlist.server.services.requests import watchlists
@@ -324,6 +325,8 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
     exposed = _unhidden_row_counts(session)
     pick_watching = _pick_watching(session)
     last_runs = _last_runs(session)
+    store = SettingsStore(session)
+    name_choices = (str(store.get(names.ROWS_KEY)), str(store.get(names.EMAILS_KEY)))
     out = []
     for user in users:
         picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
@@ -336,6 +339,7 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
                 picks_watched_30d,
                 last_pick_watched_at,
                 exposed.get(user.plex_account_id, exposed.get(user.username, 0)),
+                name_choices=name_choices,
             )
         )
     return out
@@ -921,7 +925,7 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     # A "never" outlives removal; a "chosen" is the owner's choice and goes with the rest.
     if user.email_picks:
         user.email_picks = None
-    user.email_address = None
+    user.email_address = user.shown_name = None
     user.seerr_user_id, user.seerr_identity = 0, None
     return deleted
 

@@ -627,9 +627,35 @@ To hide a row from one person, open **Users**, choose them, and switch the row o
 keeps theirs. A row that is the same for everyone isn't listed there. To leave someone out of it, open it on the
 **Rows** page and change its **Audience**.
 
-The **Settings** tab has **Nickname**, the Overseerr account, **Sonarr and Radarr tags**, **Plex sharing**
-and [**Blocked titles**](https://shortlistapp.dev/guides/title-sources/#blocking-a-watch). Nickname and tag fields save when you leave
-them. A new nickname renames their rows on Plex and doesn't change privacy.
+The **Settings** tab has [**Names**](#what-people-are-called), the Overseerr account, **Sonarr and Radarr tags**, **Plex sharing**
+and [**Blocked titles**](https://shortlistapp.dev/guides/title-sources/#blocking-a-watch). Name and tag fields save when you leave
+them.
+
+## What people are called
+
+There are two readers. **You** see each person on Shortlist's screens and alerts. **They** see the name on their rows,
+posters and emails.
+
+You see the first of these that is filled in:
+
+1. **Nickname**, which you type on their page.
+2. Their Tautulli name.
+3. Their Plex username.
+
+They see the first of these:
+
+1. **Name they see**, which you type on their page.
+2. What you chose under **Settings → Defaults → What people are called**: **Plex username**, or **Name in Shortlist**,
+   which is the name you see.
+
+There are two choices there. **On rows and posters** starts as **Name in Shortlist**, and **In emails** starts as
+**Plex username**.
+
+To stop people reading your notes, such as "Luke (Eric's mate)", set both choices to **Plex username**. To give one
+person a proper name and keep your note, type it under **Name they see**.
+
+Changing a name or the rows choice renames the rows on Plex that have `{user}` in their name. It doesn't change
+privacy. A description or poster that names them changes on the next run.
 
 ## Privacy and your watching account
 
@@ -672,7 +698,7 @@ about them:
 
 - pick history, run history and the copy of their watch history
 - their row settings and theme history
-- their nickname, friendly name, avatar and Overseerr link
+- their nickname, friendly name, the name they see, avatar and Overseerr link
 - their name on the Requests page
 
 It keeps:
@@ -899,8 +925,8 @@ A row's name can be plain text ("Hidden Gems") or use a placeholder that fills i
 
 - `{library_name}`: the library the row is built in. The default name, `✨ {library_name} Picked for You`,
   becomes "✨ Movies Picked for You" in your Movies library.
-- `{user}`: the person's **nickname** if you've set one, otherwise the name Tautulli has for them, otherwise
-  their Plex username.
+- `{user}`: the person's name. Their nickname, Tautulli name or Plex username, unless you choose otherwise. See
+  [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called).
 - `{top_seed}`: the title that most drove their recommendations, as in "Because you watched The Bear".
 - `{season}` and `{season_emoji}`: [seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) only, such as "🎃 Halloween".
 - `{theme}` and `{theme_emoji}`: the name and emoji of the list, on [AI rows](https://shortlistapp.dev/guides/ai/#naming-an-ai-row) only.
@@ -2867,7 +2893,7 @@ These names work in the subject, inbox line, headline and every message box:
 
 | You type | Each person sees |
 | --- | --- |
-| `{user}` | their Plex username, never the nickname or Tautulli name you see |
+| `{user}` | [what emails call them](#what-emails-call-people) |
 | `{title}` | their first pick |
 | `{titles}` | their picks, like "Heat, Alien and 3 more" |
 | `{date}` | the day it is sent, like Jan 8 |
@@ -2893,6 +2919,11 @@ You can also type the marks:
 | a line of only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons |
 
 Each line you type is its own paragraph. Anything else stays as you typed it, and nothing you type is read as HTML.
+
+### What emails call people
+
+All three emails use one name for a person. It is their Plex username unless you choose otherwise under **Settings →
+Defaults → What people are called**. See [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called).
 
 ### Change how the email looks
 
@@ -3020,8 +3051,8 @@ Kept: library, row and title names, error messages, counts, timings, settings an
 Replace usernames yourself if you'd rather not publish them, including the short form in labels like
 `shortlist_<name>`, which still shows when the username is a masked e-mail address.
 
-Nicknames are not masked in the log files. If a row name uses `{user}`, every delivery line carries the
-nickname:
+Names are not masked in the log files. If a row name uses `{user}`, every delivery line carries the name
+[on their rows](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called), which can be their nickname:
 
 ```
 delivery:deliver - jsmith: delivered 'Picked for Dad' to 'Movies' (20 items, label shortlist_jsmith)
@@ -4036,6 +4067,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
+| `row.user_name` | `shortlist` | What `{user}` is in row names, descriptions and posters: `username` or `shortlist`, as for `email.user_name`. Changing it renames those rows on Plex. See [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called). |
 | `row.language` | `en` | **Language for row names** under Settings → Defaults: `en`, `da`, `de`, `es`, `fr`, `it`, `nl`, `no`, `pl`, `pt-BR` or `sv`. What rows are named in, whether ready-made or written by AI, and what `{season}` says for built-in and ready-made seasons. Changing it renames the rows and seasons that still have a name Shortlist gave them, `row.name_template` included. Refused with 422 when a season's name in it is already another season's, or would title a row like another row. See [Row names in your language](https://shortlistapp.dev/guides/rows/#row-names-in-your-language). |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
@@ -4134,7 +4166,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.password` | `""` | Stored encrypted. It is cleared if you change the provider, or an `other` account's server, port or encryption, without entering it again. |
 | `email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
-| `email.subject` | `""` | Your own subject, one line of up to 150 characters. `{user}` becomes the person's Plex username, `{title}` their first pick, `{titles}` their picks, `{date}` the day it is sent (Jan 8) and `{month}` its month (January). Empty writes one from the titles. |
+| `email.subject` | `""` | Your own subject, one line of up to 150 characters. `{user}` becomes what the email calls the person, `{title}` their first pick, `{titles}` their picks, `{date}` the day it is sent (Jan 8) and `{month}` its month (January). Empty writes one from the titles. |
 | `email.heading` | `""` | **Headline**: the line at the top, one line of up to 150 characters. Takes the same names in braces as the subject. Empty uses the standard one. |
 | `email.inbox_line` | `""` | **Inbox line**: what an inbox shows after the subject, one line of up to 150 characters. Takes the same names in braces as the subject. Empty shows the start of the email. |
 | `email.note` | `""` | Your own message, up to 1500 characters, at the top. It takes the same names in braces as the subject, and [formatting](https://shortlistapp.dev/guides/requests/#write-your-own-words). |
@@ -4154,6 +4186,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, `monthly` on the first, or `custom`, when `email.send_cron` alone decides, at most once a week. |
 | `email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | `email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
+| `email.user_name` | `username` | What all three emails call people: `username` (their Plex username) or `shortlist` (the name you see in Shortlist). A name typed under **Name they see** comes first. See [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called). |
 | `email.media` | `both` | **Movies or shows**: `both`, `movie` or `show`. |
 | `email.one_of_each` | `false` | **At least one of each**: with `email.media` at `both`, a part of two or more titles that would be all movies or all shows swaps its last one for the other kind, when the person has one. |
 | `email.descriptions` | `false` | **What it's about**: a sentence or two about each title, from your library for a title ready to watch and from TMDB for one to request. |
@@ -4574,7 +4607,7 @@ The `/api/auth/sso` routes are [single sign-on](https://shortlistapp.dev/guides/
 ```
 GET    /api/users
 GET    /api/users/{id}/avatar
-PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, seerr_user_id?, prefs?}
+PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, shown_name?, seerr_user_id?, prefs?}
 DELETE /api/users/{id}
 POST   /api/users/sync
 POST   /api/users/set-enabled {enabled}
@@ -4584,6 +4617,10 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
+- `shown_name` (string, max 60, one line) is the name they see on rows and in emails, over `row.user_name` and
+  `email.user_name`. `""` clears it. Each user in a response has `called: {screens, rows, emails}`, each
+  `{name, source, order}`, `order` being the sources in use there. See
+  [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called).
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `GET /api/users/{id}/avatar` answers 200 with this person's Plex profile picture (WebP, at most 96x96), or 204 with no body when they have none of their own, are unknown or were removed.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. Their user record and saved share-filter snapshot stay, for uninstall.

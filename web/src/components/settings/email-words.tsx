@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 
 import { FormatTextarea } from "@/components/fields/format-textarea";
 import { Field, SwitchRow } from "@/components/settings/email-account";
+import { EmailNamesLink, NameButtons } from "@/components/settings/email-names";
 import type { Form, SetField } from "@/components/settings/email-form";
-import { NameButtons } from "@/components/settings/email-names";
 import { useNameInsert } from "@/components/settings/use-name-insert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import type { EmailPreview } from "@/lib/types";
 
 /** What a box may hold in braces, and what each becomes. */
 const NAMES = [
-  ["{user}", "their Plex username"],
+  ["{user}", "their name"],
   ["{title}", "first pick"],
   ["{titles}", "their picks"],
   ["{date}", "Jan 1"],
@@ -105,6 +105,7 @@ export function EmailWords({
         hint="Put these in the subject, inbox line, headline or any larger box. Each person gets their own."
         onInsert={names.insert}
       />
+      <EmailNamesLink />
       <Group id="email-inbox-group" title="In the inbox">
         <Field id="email-from-name" label="Sender name">
           <Input

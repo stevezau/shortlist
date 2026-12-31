@@ -53,6 +53,7 @@ from shortlist.engine.themes.seasons import Catalogue
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import write_audit
+from shortlist.server.services.people import names
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.rows.title_clashes import row_template
 from shortlist.server.services.runs.context_builder import ContextBuilder
@@ -304,15 +305,21 @@ def _users_data(session) -> list[dict]:
     EVERY user, not just the enabled ones: a disabled user whose cleanup job has not landed yet still
     has collections on the server, and skipping them strands a title no run will write again.
     """
+    choice = names.row_choice(session)
     return [
         {
             "id": u.id,
             "slug": u.slug,
             "plex_account_id": u.plex_account_id,
             "prefs": u.prefs or {},
-            # `nickname` matters: without it a `{user}` row renders to the PLEX username here and to the
-            # nickname at delivery, so every computed title would miss.
-            "profile": user_profile(u, nickname=u.nickname or u.friendly_name, group_code=u.group_code),
+            # `shown_name` matters: without it a `{user}` row renders to another name here than at delivery,
+            # so every computed title would miss.
+            "profile": user_profile(
+                u,
+                nickname=u.nickname or u.friendly_name,
+                shown_name=names.name_for(u, choice),
+                group_code=u.group_code,
+            ),
         }
         for u in session.query(User).all()
     ]
@@ -685,7 +692,7 @@ def reconcile_row_rename_iter(
     for it: renaming whatever their label holds would retitle another row. A shared row has its own label
     and needs the old template only when its name carries ``{season}``, to tell which season it wears.
 
-    ``old_display_names`` ({user slug -> their PREVIOUS display name}) covers the case where the
+    ``old_display_names`` ({user slug -> the PREVIOUS name their row titles used}) covers the case where the
     template did not change but what it renders to did: a nickname edit, or a Tautulli rename picked up
     by a user sync. Without it, ``{user}`` would render the NEW name on both sides, match nothing, and
     leave the old-titled collection on the server for the next run to duplicate.
@@ -880,7 +887,7 @@ def _rename_per_person_rows(
         # The profile the OLD title was rendered from. Identical to `profile` except after a rename of
         # the PERSON rather than the row, where the only thing that moved is what `{user}` renders to.
         was = old_display_names.get(udata["slug"]) if old_display_names else None
-        old_profile = replace(profile, nickname=was) if was else profile
+        old_profile = replace(profile, shown_name=was) if was else profile
         label = f"{LABEL_PREFIX}_{udata['slug']}"
         marker = row_marker(udata["plex_account_id"])
         claimed = _claimed_titles(ctx, udata, other_rows)
@@ -986,7 +993,7 @@ def _renamed_titles(
     title until a run picks the seed, so every title the row may be wearing maps to None.
     """
     seeded = names_a_seed(new_template)
-    if seeded and old_template == new_template and old_profile.display_name == profile.display_name:
+    if seeded and old_template == new_template and old_profile.row_user_name == profile.row_user_name:
         return {}  # renders exactly as before, so nothing is taking a new name
     seasons = catalogue_seasons(catalogue) if uses_season(old_template) else [None]
     pairs: dict[str, str | None] = {}

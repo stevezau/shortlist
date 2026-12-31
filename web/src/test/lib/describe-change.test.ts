@@ -420,7 +420,7 @@ const EXAMPLES: {
       ],
     }),
     who: "Sare",
-    what: "Nickname changed",
+    what: "Name changed",
     change: "“Movies Picked for Sarah” → “Movies Picked for Sare” in Movies",
   },
   {

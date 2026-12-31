@@ -181,6 +181,8 @@ class EmailConfig:
     ask_button: str = ""
     #: ``email.skip_quiet``.
     skip_quiet: bool = False
+    #: ``email.user_name``: what an email calls a person with no name typed for them (`Person.called`).
+    user_name: str = "username"
     #: ``email.template_mode`` and ``email.template``: "own" draws the HTML from the owner's template.
     template_mode: str = "standard"
     template: str = ""
@@ -339,6 +341,7 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         ask_heading=str(get("email.ask_heading") or ""),
         ask_button=str(get("email.ask_button") or ""),
         skip_quiet=bool(get("email.skip_quiet")),
+        user_name=str(get("email.user_name")),
         template_mode=str(get("email.template_mode")),
         template=str(get("email.template") or ""),
         on_request=bool(get("email.on_request")),
@@ -1072,7 +1075,7 @@ def _send_to(
                     state,
                     cfg,
                     name,
-                    _letter(cfg, name, person.username, contents.ask_titles, contents.ready_titles),
+                    _letter(cfg, name, person.called(cfg.user_name), contents.ask_titles, contents.ready_titles),
                     contact.address,
                     design,
                     stop_for=person,
@@ -1297,7 +1300,7 @@ def send_test(
         titles, ready, note = _test_titles(state, token, cfg, person, asks, whose_own=whose_own)
         if cfg.count and not asks:
             note += f" It leaves out titles to request. {cfg.ask_problem}"
-        return _letter(cfg, server, person.username, titles, ready), note
+        return _letter(cfg, server, person.called(cfg.user_name), titles, ready), note
 
     return send_to_owner(state, user_id, lambda saved: replace(saved, **(draft or {})), letter_for, refusal)
 
@@ -1477,7 +1480,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         user = session.get(User, user_id)
         if user is None:
             return None
-        name = user.username
+        name = person_of(user).called(cfg.user_name)
         found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg)
     # A page asks MDBList nothing, so a title it never answered for shows no score here.
     scores = listed_scores(state, cfg, cached_only=True)

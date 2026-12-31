@@ -624,8 +624,8 @@ export function usePatchUser() {
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
     onSettled: (_data, _error, { patch }) => {
-      // The Email page shows whose address is whose.
-      if (patch.email_address !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+      // The Email page shows whose address is whose, and its previews what each person is called.
+      if ([patch.email_address, patch.shown_name, patch.nickname].some((value) => value !== undefined)) void queryClient.invalidateQueries({ queryKey: queryKeys.email });
       return refetchAfterSwitching(queryClient);
     },
   });
@@ -707,6 +707,9 @@ function useSettingsChanged() {
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
     queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    // Each person's `called` is worked out from these two.
+    if (keys.includes("row.user_name") || keys.includes("email.user_name"))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.users });
     if (keys.includes("row.language")) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.seasons });
       void queryClient.invalidateQueries({ queryKey: queryKeys.seasonPresets });

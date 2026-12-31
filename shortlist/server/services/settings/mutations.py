@@ -16,12 +16,13 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from shortlist.server.catalogs.templates import name_in_language
-from shortlist.server.db.models import DEFAULT_SLUG, Collection
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, User
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, providers
 from shortlist.server.services.email.template import WRITE_FIRST
+from shortlist.server.services.people import names
 from shortlist.server.services.plans.plan import chosen_id
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import language as row_language
@@ -107,6 +108,20 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
     raise HTTPException(status_code=422, detail=detail)
 
 
+def _row_names_moved(session: Session, old: str, new: str) -> dict[str, str]:
+    """{slug -> the name in their row titles now} for everyone a new ``row.user_name`` renames.
+
+    Everyone, as the rename reads them: a disabled or departed person can still have a row on Plex.
+    """
+    if old == new:
+        return {}
+    return {
+        user.slug: names.name_for(user, old)
+        for user in session.query(User)
+        if names.name_for(user, old) != names.name_for(user, new)
+    }
+
+
 def prepare_settings_in_session(
     session: Session, secrets, values: dict, *, resets: tuple[str, ...] = ()
 ) -> SettingsMutation:
@@ -126,6 +141,7 @@ def plan_settings_in_session(
     from shortlist.server.services.convergence import (
         cache_invalidate_step,
         log_configure_step,
+        nickname_rename_step,
         privacy_sync_step,
         row_rename_step,
         schedule_rebuild_step,
@@ -229,6 +245,7 @@ def plan_settings_in_session(
                 status_code=422, detail="The proposed row name conflicts with another row in the same library."
             )
 
+    was_called = _row_names_moved(session, str(store.get(names.ROWS_KEY)), str(proposed(names.ROWS_KEY)))
     steps = []
     if bool(proposed("privacy.hide_shared_from_disabled")) != bool(store.get("privacy.hide_shared_from_disabled")):
         steps.append(privacy_sync_step("the shared-row privacy setting changed"))
@@ -243,6 +260,7 @@ def plan_settings_in_session(
                 old_template=old_name,
                 # A name nobody sent changed with the language.
                 scope="settings.rename" if name_sent else "settings.language",
+                old_display_names=was_called,
             )
         )
     steps.extend(
@@ -252,10 +270,14 @@ def plan_settings_in_session(
             new_template=rename.new,
             old_template=rename.old,
             scope="settings.language",
+            old_display_names=was_called,
         )
         for rename in row_renames
         if rename.slug != DEFAULT_SLUG
     )
+    # After the row renames, which look for the old names themselves when both change at once.
+    if was_called:
+        steps.append(nickname_rename_step(was_called))
     if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())
     if "log.level" in changed:

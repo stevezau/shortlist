@@ -289,7 +289,7 @@ describe("Settings, Email: the switch's line, the tabs and the save bar", () => 
     const message = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Your message" });
     await userEvent.type(message, "Hi !");
     message.setSelectionRange(3, 3);
-    await chip("{user} their Plex username");
+    await chip("{user} their name");
 
     expect(message).toHaveValue("Hi {user}!");
     expect(message).toHaveFocus();

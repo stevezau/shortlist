@@ -160,6 +160,8 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "email.media": (["both", "movie", "show"], ["film", ""]),
     "email.day": ([0, 6], [7]),
     "email.audience": (["nobody", "chosen", "everyone"], ["all"]),
+    "row.user_name": (["username", "shortlist"], ["nickname", ""]),
+    "email.user_name": (["username", "shortlist"], ["nickname", ""]),
     "email.count": ([0, 1, 2, 3, 5, 8], [4, -1, "3"]),
     "email.ready_count": ([0, 1, 2, 3, 5, 8], [4, -1, "3"]),
     "email.request_in": (["plex", "overseerr"], ["seerr", ""]),

@@ -60,7 +60,7 @@ _STEP_WORDS = {
     "user.cleanup": "Removes {who}'s rows from Plex.",
     "user.hide": "Hides {who}'s rows on Plex.",
     "user.restore": "Shows {who}'s rows on Plex again.",
-    "user.nickname_rename": "Renames rows on Plex to use the new nickname.",
+    "user.nickname_rename": "Renames rows on Plex to use the new name.",
     "rows.visibility": "Shows or hides rows on Plex to match their schedules.",
     "row.rename": "Renames {row} on Plex.",
     "row.reconcile": "Adds or removes the Plex collections of {row} to match.",
