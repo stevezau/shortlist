@@ -15,6 +15,9 @@ Run these once, before pushing. The full suite runs on GitHub, never locally.
 4. Web: `pnpm -C web test <part of a test file's path>` (no `--`, which runs every test), `pnpm -C web lint`,
    `pnpm -C web exec tsc -b` (`tsc --noEmit` skips the test files).
 5. User-facing text: `python scripts/check_prose.py`.
+6. A test file or a `*_support.py` changed: `tests/unit/repo/test_shared_helpers_live_in_support_modules.py`. A new
+   file in `tests/fixtures/`: `tests/unit/repo/test_fixture_index.py`. They read the whole tree, so steps 2 and 3
+   never find them.
 
 Then `pytest <files> -q` and `ruff check . && ruff format --check .`. Add `-m e2e` only for the wizard or a flow it
 covers, after `pnpm -C web build` (or it tests a stale app).
