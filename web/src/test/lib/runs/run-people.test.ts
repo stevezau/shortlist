@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupPeople, missedRows, personRows } from "@/lib/runs/run-people";
+import { groupPeople, liveCounts, livePeople, missedRows, personRows } from "@/lib/runs/run-people";
 import { groupRunByRow } from "@/lib/runs/run-rows";
 import type { RunLogEntry, RunUserResult } from "@/lib/types";
 import { makeEntry, makeRun, person } from "@/test/support/run-fixtures";
@@ -124,5 +124,45 @@ describe("missedRows", () => {
     );
 
     expect(text).toBe("");
+  });
+});
+
+describe("liveCounts", () => {
+  const slugs = ["sarah", "mike", "jess", "amy", "zoe"];
+  const run = makeRun({
+    finished_at: null,
+    stats: { users_ok: 0, users_error: 0, expected_users: slugs.map((slug) => ({ slug })) } as never,
+    users: [
+      person("sarah", { breakdown: [makeEntry({ added: ["Heat", "Dune"] })] }),
+      person("mike", { status: "error", error: "Write failed" }),
+      person("jess", { status: "pending" }),
+      person("amy", { status: "pending" }),
+      person("zoe", { status: "skipped" }),
+    ],
+  });
+  const started = (user: string) => ({ user, stage: "history", counts: {} }) as RunLogEntry;
+
+  it("counts people as the list's headings do, and the new titles", () => {
+    expect(liveCounts(run, [started("jess")])).toEqual({
+      done: 1,
+      working: 1,
+      waiting: 1,
+      failed: 1,
+      skipped: 1,
+      total: 5,
+      added: 2,
+    });
+  });
+
+  it("matches the headings the list shows", () => {
+    const headings = groupPeople(run.users, livePeople(run, [started("jess")]));
+
+    expect(headings.find((group) => group.label === "Done")?.people).toHaveLength(
+      liveCounts(run, [started("jess")])!.done,
+    );
+  });
+
+  it("is null without a roster", () => {
+    expect(liveCounts(makeRun(), [started("jess")])).toBeNull();
   });
 });

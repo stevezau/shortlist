@@ -842,6 +842,32 @@ class TestPerRowOverrides:
         writes = [(slug, counts) for slug, stage, counts in emitted if stage == "delivering" and "library" in counts]
         assert writes == [("sarah", {"row": "Picked", "library": "Movies", "creating": 5})]
 
+    def test_the_run_log_closes_each_of_a_persons_rows_with_how_many_are_left(self, ctx: EngineContext, mock_plextv):
+        """Without a `delivered` line a person's newest one says "writing" until their next row starts."""
+        movies = MagicMock(type="movie", key="1", title="Movies")
+        _serve_libraries(ctx, movies)
+        ctx.plex.build_library_index.return_value = {900: 999, **{i: 1000 + i for i in range(10, 16)}}
+        pool = [{"id": i, "title": f"T{i}", "genre_ids": [], "vote_average": 8.0} for i in range(10, 16)]
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
+        ctx.history_source.fetch.return_value = [make_watched("Fargo", days_ago=1, rating_key=999)]
+        ctx.config.rows = [
+            RowSpec(slug="picked", name_template="Picked", size=5, media="movie"),
+            RowSpec(slug="more", name_template="More", size=5, media="movie"),
+        ]
+        ctx.config.min_history = 1
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        emitted: list[tuple[str, str, dict]] = []
+        ctx.progress = lambda slug, stage, counts, reason=None: emitted.append((slug, stage, counts))
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        lines = [(stage, counts) for slug, stage, counts in emitted if stage in ("delivering", "delivered")]
+        closes = [i for i, (stage, _) in enumerate(lines) if stage == "delivered"]
+        assert [lines[i][1] for i in closes] == [{"row": "Picked", "left": 1}, {"row": "More", "left": 0}]
+        assert lines[closes[0] - 1][1]["row"] == "Picked"
+        assert lines[closes[1] - 1][1]["row"] == "More"
+        assert closes[1] == len(lines) - 1
+
 
 class TestSharedRowsAndRunControl:
     """Shared rows, cancellation, the watched cap, and muting or disabling an already-delivered row."""

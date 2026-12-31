@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   currentPhase,
   inFlight,
+  lastRunLikeThis,
   startedLatest,
   errorBucket,
   friendlyError,
@@ -11,6 +12,7 @@ import {
   tokenSteps,
 } from "@/lib/runs/run-format";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
+import { makeRun } from "@/test/support/run-fixtures";
 
 describe("friendlyError", () => {
   it("recognises a 500, a timeout and a 429 with their own sentence", () => {
@@ -566,5 +568,39 @@ describe("friendlyError when AI names similar titles fails", () => {
     expect(
       friendlyError("RuntimeError: every candidate source failed, so no candidates were gathered (ai_similar: ReadTimeout: x)"),
     ).toContain("from your AI provider,");
+  });
+});
+
+describe("lastRunLikeThis", () => {
+  const requested = { user_ids: null, collection_ids: null, dry_run: false };
+  const stats = { users_ok: 0, users_error: 0, requested };
+  const current = makeRun({ id: 10, status: "running", finished_at: null, stats });
+  const earlier = (id: number, day: number, patch: Partial<RunDetail> = {}) =>
+    makeRun({
+      id,
+      began_at: `2026-08-${day}T04:00:00Z`,
+      finished_at: `2026-08-${day}T04:06:00Z`,
+      stats,
+      ...patch,
+    });
+
+  it("picks the newest one asked for the same thing", () => {
+    const runs = [earlier(1, 10), earlier(2, 12), earlier(10, 17)];
+
+    expect(lastRunLikeThis(runs, current)?.id).toBe(2);
+  });
+
+  it("passes over itself, a dry run, another scope, another trigger and an unfinished one", () => {
+    const runs = [
+      earlier(10, 16),
+      earlier(2, 15, { dry_run: true }),
+      earlier(3, 14, { stats: { ...stats, requested: { ...requested, user_ids: [1] } } }),
+      earlier(4, 13, { finished_at: null }),
+      earlier(5, 12, { trigger: "schedule" }),
+      earlier(6, 11, { status: "error" }),
+      earlier(7, 10, { stats: { ...stats, requested: { ...requested, collection_ids: [3] } } }),
+    ];
+
+    expect(lastRunLikeThis(runs, current)).toBeUndefined();
   });
 });

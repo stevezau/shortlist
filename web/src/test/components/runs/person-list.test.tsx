@@ -136,4 +136,21 @@ describe("PersonList", () => {
     expect(tab(/sarah/)).toHaveTextContent("Choosing titles");
     expect(tab(/mike/)).toHaveTextContent(/^mike$/);
   });
+
+  it.each<[number, string]>([
+    [22_000, "22s"],
+    [108_000, "1m 48s"],
+    [400, ""],
+  ])("times the step of someone being worked on in whole seconds, %ims in", (ago, timer) => {
+    vi.useFakeTimers({ now: new Date("2026-08-18T04:20:00Z") });
+    const started = (user: string) =>
+      [user, { user, stage: "curating", counts: {}, ts: new Date(Date.now() - ago).toISOString() }] as const;
+    const live = new Map([started("sarah"), started("mike")] as unknown as [string, RunLogEntry][]);
+    // Mike is done: he has a log line, and no timer.
+    show([person("sarah", { status: "pending" }), person("mike")], "sarah", live);
+
+    expect(tab(/sarah/).textContent).toBe(`sarahChoosing titles${timer}`);
+    expect(tab(/mike/).textContent).toBe("mike");
+    vi.useRealTimers();
+  });
 });

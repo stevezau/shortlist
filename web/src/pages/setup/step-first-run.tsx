@@ -22,10 +22,11 @@ import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
 import { api } from "@/lib/api";
+import { StepMeter } from "@/components/runs/step-meter";
 import { describeCron } from "@/lib/cron";
 import { blankInput } from "@/lib/rows/collections";
 import { useRun, useUsers } from "@/lib/queries";
-import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/runs/run-stages";
+import { describeCounts, isTerminalStage, STAGE_LABELS } from "@/lib/runs/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
 import { useSSE } from "@/lib/sse";
 import type { Pick, RunUserStageEvent, User } from "@/lib/types";
@@ -63,29 +64,6 @@ interface UserProgress {
   stage: string;
   counts: Record<string, number | string>;
   reason?: string | null;
-}
-
-function StageTrail({ stage }: { stage: string }) {
-  const activeIndex = RUN_STAGES.indexOf(stage as (typeof RUN_STAGES)[number]);
-  const done = stage === "done";
-  return (
-    <div className="flex items-center gap-1" aria-hidden="true">
-      {RUN_STAGES.map((name, i) => (
-        <span
-          key={name}
-          title={STAGE_LABELS[name]}
-          className={cn(
-            "h-1.5 w-6 rounded-full transition-colors",
-            done || i < activeIndex
-              ? "bg-foreground/40"
-              : i === activeIndex
-                ? "animate-pulse bg-foreground"
-                : "bg-muted",
-          )}
-        />
-      ))}
-    </div>
-  );
 }
 
 function ProgressCard({
@@ -139,7 +117,7 @@ function ProgressCard({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <p className="font-medium">{personName(user)}</p>
-            {active && <StageTrail stage={stage ?? ""} />}
+            {active && <StepMeter stage={stage ?? ""} size="md" />}
           </div>
           <p
             title={detail}

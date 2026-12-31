@@ -1,4 +1,4 @@
-import type { RunDetail, RunLogEntry } from "@/lib/types";
+import type { Run, RunDetail, RunLogEntry } from "@/lib/types";
 import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
 import {
@@ -270,6 +270,31 @@ export function inFlight(run: RunDetail, entries: RunLogEntry[]): InFlightPerson
       entry: latest.get(user.slug)!,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const sameIds = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The newest other successful run that was asked for the same thing, started the same way: the one whose
+ *  duration says something about this one. */
+export function lastRunLikeThis(runs: Run[] | undefined, run: RunDetail): Run | undefined {
+  const asked = run.stats?.requested;
+  if (!asked) return undefined;
+  const alike = (runs ?? []).filter((other) => {
+    const theirs = other.stats?.requested;
+    return (
+      other.id !== run.id &&
+      other.status === "ok" &&
+      other.began_at !== null &&
+      other.finished_at !== null &&
+      other.dry_run === run.dry_run &&
+      other.trigger === run.trigger &&
+      theirs !== undefined &&
+      theirs.dry_run === asked.dry_run &&
+      sameIds(theirs.user_ids, asked.user_ids) &&
+      sameIds(theirs.collection_ids, asked.collection_ids)
+    );
+  });
+  return alike.sort((a, b) => Date.parse(b.began_at!) - Date.parse(a.began_at!))[0];
 }
 
 /** The stage the run is in RIGHT NOW, phrased for the header.

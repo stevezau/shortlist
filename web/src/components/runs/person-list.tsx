@@ -1,6 +1,9 @@
 import { AlertCircle, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { StepMeter } from "@/components/runs/step-meter";
+import { formatTimer } from "@/lib/format";
+import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { personName } from "@/lib/people/user-names";
 import { groupPeople } from "@/lib/runs/run-people";
 import { newTitles } from "@/lib/runs/run-rows";
@@ -59,6 +62,7 @@ export function PersonList({
 }) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const now = useLiveClock(live !== undefined);
   const wanted = query.trim().toLowerCase();
   const groups = groupPeople(wanted ? users.filter((user) => matches(user, wanted)) : users, live);
   const shown = groups.flatMap((group) => group.people);
@@ -111,6 +115,8 @@ export function PersonList({
           ...people.map((person) => {
             const entry = label === "Working now" ? live?.get(person.slug) : undefined;
             const added = newTitles(person.breakdown);
+            const since = entry?.ts ? Date.parse(entry.ts) : NaN;
+            const timer = Number.isFinite(since) ? formatTimer(now - since) : "";
             const isSelected = person.slug === selected;
             return (
               <button
@@ -129,10 +135,14 @@ export function PersonList({
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words">{personName(person)}</span>
+                  <span className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1 break-words">{personName(person)}</span>
+                    {entry && <StepMeter stage={entry.stage} />}
+                  </span>
                   {entry && (
-                    <span className="block truncate text-[13px] text-muted-foreground">
-                      {personStatus(entry.stage, entry.counts ?? {})}
+                    <span className="flex items-baseline gap-3 text-[13px] text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate">{personStatus(entry.stage, entry.counts ?? {})}</span>
+                      {timer && <span className="shrink-0 whitespace-nowrap tabular-nums">{timer}</span>}
                     </span>
                   )}
                 </span>

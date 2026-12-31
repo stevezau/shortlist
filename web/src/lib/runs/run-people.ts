@@ -1,7 +1,7 @@
 import { joinList } from "@/lib/format";
 import { byName } from "@/lib/people/user-names";
-import { startedLatest } from "@/lib/runs/run-format";
-import { DECISION_TEXT, deliveredRowName, type RowDecision, type RunRowGroup } from "@/lib/runs/run-rows";
+import { peopleProgress, startedLatest } from "@/lib/runs/run-format";
+import { DECISION_TEXT, deliveredRowName, newTitles, type RowDecision, type RunRowGroup } from "@/lib/runs/run-rows";
 import type { RunDetail, RunLibraryBreakdown, RunLogEntry, RunUserResult } from "@/lib/types";
 
 /** One heading in a run's people list, and who is under it. */
@@ -41,6 +41,23 @@ export function groupPeople(
 /** Each started person's newest log line, or undefined once the run has finished. */
 export function livePeople(run: RunDetail, entries: RunLogEntry[]): Map<string, RunLogEntry> | undefined {
   return run.finished_at ? undefined : startedLatest(entries, new Set(run.users.map((user) => user.slug)));
+}
+
+/** The run's people under the list's own headings, counted, and the titles added so far. Null when
+ *  `peopleProgress` is. */
+export function liveCounts(run: RunDetail, entries: RunLogEntry[]) {
+  if (!peopleProgress(run, entries)) return null;
+  const groups = groupPeople(run.users, livePeople(run, entries));
+  const count = (label: string) => groups.find((group) => group.label === label)?.people.length ?? 0;
+  return {
+    done: count("Done"),
+    working: count("Working now"),
+    waiting: count("Waiting"),
+    failed: count("Failed"),
+    skipped: count("Skipped"),
+    total: groups.reduce((sum, group) => sum + group.people.length, 0),
+    added: run.users.reduce((sum, user) => sum + newTitles(user.breakdown), 0),
+  };
 }
 
 /** One row a run built for one person: a part for each library it covers. */

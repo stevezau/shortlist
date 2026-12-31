@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { RunProgress } from "@/components/runs/run-progress";
-import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { makeRun, person } from "@/test/support/run-fixtures";
+import { queryKeys } from "@/lib/queries";
+import type { Run, RunDetail, RunLogEntry } from "@/lib/types";
+import { renderWithProviders, testClient } from "@/test/support/render-app";
+import { makeEntry, makeRun, person } from "@/test/support/run-fixtures";
 
 const ROSTER = ["sarah", "mike", "jess", "amy", "zoe"];
 const at = (slug: string, status: string) => person(slug, { status });
@@ -16,16 +18,87 @@ const running = (patch: Partial<RunDetail> = {}) =>
     ...patch,
   });
 const line = (user: string, stage: string) => ({ user, stage, counts: {} }) as RunLogEntry;
-const show = (run: RunDetail, entries: RunLogEntry[] = []) => render(<RunProgress run={run} entries={entries} />);
+const show = (run: RunDetail, entries: RunLogEntry[] = [], runs: Run[] = []) => {
+  const client = testClient();
+  // Seeded and never stale, so no test reaches the network.
+  client.setQueryDefaults(queryKeys.runs, { staleTime: Infinity });
+  client.setQueryData(queryKeys.runs, runs);
+  return renderWithProviders(<RunProgress run={run} entries={entries} />, { client });
+};
+const fact = (name: string) => screen.getByTestId(`live-${name}`);
 
 describe("RunProgress", () => {
-  it("says how far it has got and names who it is on, counting the rest", () => {
+  it("says how far it has got and how its people stand", () => {
     show(running(), ROSTER.map((slug) => line(slug, "curating")));
 
     expect(screen.getByRole("heading", { name: "Building rows" })).toBeInTheDocument();
-    expect(screen.getByText("1 of 5 people")).toBeInTheDocument();
+    expect(fact("done")).toHaveTextContent("1 of 5 people");
+    expect(fact("working")).toHaveTextContent("Working now4");
+    expect(fact("waiting")).toHaveTextContent("Waiting0");
+    expect(fact("added")).toHaveTextContent("New titles so far0");
+    expect(screen.queryByTestId("live-failed")).not.toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "20");
-    expect(screen.getByText("Working on amy, jess, mike and 1 more person")).toBeInTheDocument();
+    expect(screen.queryByText(/Working on/)).not.toBeInTheDocument();
+  });
+
+  it("counts the failed and the new titles once there are any", () => {
+    show(
+      running({
+        users: [
+          person("sarah", { breakdown: [makeEntry({ added: ["Heat", "Dune"] })] }),
+          person("mike", { status: "error", error: "Write failed" }),
+          ...ROSTER.slice(2).map((slug) => at(slug, "pending")),
+        ],
+      }),
+      [line("sarah", "done")],
+    );
+
+    expect(fact("failed")).toHaveTextContent("Failed1");
+    expect(fact("added")).toHaveTextContent("New titles so far2");
+    expect(fact("waiting")).toHaveTextContent("Waiting3");
+  });
+
+  it("leaves the failed and the skipped out of Done, as the list does, and counts them on their own", () => {
+    show(
+      running({
+        users: [
+          person("sarah"),
+          person("mike", { status: "error", error: "Write failed" }),
+          person("jess", { status: "skipped" }),
+          at("amy", "pending"),
+          at("zoe", "pending"),
+        ],
+      }),
+      [line("amy", "history")],
+    );
+
+    expect(fact("done")).toHaveTextContent("1 of 5 people");
+    expect(fact("failed")).toHaveTextContent("Failed1");
+    expect(fact("skipped")).toHaveTextContent("Skipped1");
+    // The bar counts everyone finished, however it went.
+    expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "60");
+  });
+
+  const requested = { user_ids: null, collection_ids: null, dry_run: false };
+  const earlier = makeRun({
+    id: 7,
+    began_at: "2026-08-17T04:00:00Z",
+    finished_at: "2026-08-17T04:06:00Z",
+    stats: { users_ok: 5, users_error: 0, requested },
+  });
+  const asking = () => running({ id: 8, stats: { users_ok: 0, users_error: 0, requested } });
+
+  it("says how long the last run like this took", () => {
+    show(asking(), [], [earlier]);
+
+    expect(screen.getByText(/The last run like this took 6m 0s\./)).toBeInTheDocument();
+  });
+
+  it("says nothing about a last run when there is none like it", () => {
+    show(asking(), [], [{ ...earlier, dry_run: true }]);
+
+    expect(screen.getByText(/so far\./)).toBeInTheDocument();
+    expect(screen.queryByText(/last run like this/)).not.toBeInTheDocument();
   });
 
   it("says it is on the shared row once everyone is done", () => {

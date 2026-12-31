@@ -26,6 +26,7 @@ export const STAGE_LABELS: Record<string, string> = {
   candidates: "gathering candidates",
   curating: "choosing titles",
   delivering: "writing the row to Plex",
+  delivered: "row finished",
   // The tail phases, which run once for the whole server rather than per person. Without these
   // the activity pill froze on the last user's last stage for the duration — minutes of a
   // healthy run looking wedged.
@@ -78,6 +79,7 @@ export function isTailStage(stage: string): boolean {
  *  "what did this run actually change on the server?" is a different question from "what did it do". */
 const PLEX_WRITE_STAGES = new Set([
   "delivering",
+  "delivered",
   "filters",
   "promoting",
   "converging",
@@ -135,6 +137,9 @@ function countLabel(key: string, value: number | string): string {
   const noun = COUNTED_NOUNS[key];
   if (noun) return plural(Number(value), noun);
   switch (key) {
+    case "left":
+      // The rows still to go for one person, on the `delivered` line. Zero is left out (countLabels).
+      return plural(Number(value), "row") + " to go";
     case "position":
       return `#${value} in line`;
     case "seeds":
@@ -180,7 +185,7 @@ export function describeCounts(
  *  "adding 0 titles". */
 function countLabels(counts: Record<string, number | string>, skip: string[] = []): string[] {
   return Object.entries(counts)
-    .filter(([key, value]) => !skip.includes(key) && !(UPDATE_KEYS.has(key) && value === 0))
+    .filter(([key, value]) => !skip.includes(key) && !((UPDATE_KEYS.has(key) || key === "left") && value === 0))
     .map(([key, value]) => countLabel(key, value));
 }
 
@@ -248,6 +253,7 @@ type StageCounts = Record<string, number | string>;
 
 /** Where one person's build is right now, in the few words that fit under their name. */
 export function personStatus(stage: string, counts: StageCounts = {}): string {
+  if (stage === "delivered") return Number(counts.left) > 0 ? "Moving to the next row" : "All rows built";
   const delivery = deliveryPhase(stage, counts);
   if (delivery === "writing") return `Writing to ${String(counts.library)}`;
   return sentenceCase(delivery === "waiting" ? WAITING_FOR_PLEX : (STAGE_LABELS[stage] ?? stage));
@@ -261,7 +267,7 @@ interface PersonStep {
   state: PersonStepState;
   /** When the step last reported; absent for a step not reached yet. */
   ts?: string;
-  /** What the active step is working on: the row, and for a write what it changes. */
+  /** Where the write has got on an active write step, or what a done step found. The row is named beside the steps. */
   detail?: string;
 }
 
@@ -274,17 +280,17 @@ const STEP_LABELS: Record<(typeof RUN_STAGES)[number], string> = {
 };
 const PERSON_STEPS = RUN_STAGES.map((stage) => ({ stage, label: STEP_LABELS[stage] }));
 
-/** The step list has no row column, so the active step names the row, and for a write its library. */
-function activeDetail(stage: string, counts: StageCounts): string | undefined {
-  const row = rowName(counts.row);
-  const delivery = deliveryPhase(stage, counts);
-  if (delivery === "writing") {
-    const change = writeChange(counts);
-    const where = row ? `${row} in ${String(counts.library)}` : String(counts.library);
-    return change ? `${where}: ${change}` : where;
-  }
-  if (delivery === "waiting") return sentenceCase(describeStage(stage, counts));
-  return row || undefined;
+/** The step a per-person stage belongs to, as its index in RUN_STAGES; -1 for any other stage. */
+export function stepPosition(stage: string): number {
+  // `delivered` closes a row's write. The person stays on that step until their next row starts.
+  const step = stage === "delivered" ? "delivering" : stage;
+  return (RUN_STAGES as readonly string[]).indexOf(step);
+}
+
+/** Only the candidate search's tallies say something once its step is over. */
+function doneDetail(entry: RunLogEntry | undefined): string | undefined {
+  if (entry?.stage !== "candidates") return undefined;
+  return describeCounts(entry.counts ?? {}) || undefined;
 }
 
 /**
@@ -294,23 +300,81 @@ function activeDetail(stage: string, counts: StageCounts): string | undefined {
  * Watchlist, skip it.
  */
 export function personSteps(entries: RunLogEntry[]): PersonStep[] {
-  const order: string[] = PERSON_STEPS.map((step) => step.stage);
-  const seen = entries.filter((entry) => order.includes(entry.stage));
+  const seen = entries.filter((entry) => stepPosition(entry.stage) >= 0);
   const latest = seen.at(-1);
-  const activeIndex = latest ? order.indexOf(latest.stage) : -1;
+  const activeIndex = latest ? stepPosition(latest.stage) : -1;
   const chose = seen.some((entry) => entry.stage === "curating");
   return PERSON_STEPS.filter((step) => step.stage !== "curating" || chose).map((step) => {
-    const index = order.indexOf(step.stage);
+    const index = stepPosition(step.stage);
     const state: PersonStepState =
       index < activeIndex ? "done" : index === activeIndex ? "active" : "todo";
-    const last = [...seen].reverse().find((entry) => entry.stage === step.stage);
+    const last = [...seen].reverse().find((entry) => stepPosition(entry.stage) === index);
     return {
       stage: step.stage,
       label: step.label,
       state,
       ts: state === "todo" ? undefined : (last?.ts ?? undefined),
       detail:
-        state === "active" && latest ? activeDetail(latest.stage, latest.counts ?? {}) : undefined,
+        state === "active" && latest && step.stage === "delivering"
+          ? personStatus(latest.stage, latest.counts ?? {})
+          : state === "done"
+            ? doneDetail(last)
+            : undefined,
     };
   });
+}
+
+export interface PersonRowProgress {
+  name: string;
+  state: "choosing" | "waiting" | "writing" | "done" | "nothing";
+  candidates?: number;
+  /** What each library was first told it would get. A retried write repeats the line, with less left to do. */
+  writes: LibraryWrite[];
+  /** The newest write line, until the row is finished. */
+  current?: LibraryWrite;
+}
+
+type LibraryWrite = { library: string; counts: StageCounts };
+
+/** One person's rows as the run works through them, in the order it started them, from their own log lines. */
+export function personRowsSoFar(entries: RunLogEntry[]): PersonRowProgress[] {
+  const rows: (PersonRowProgress & { key: unknown })[] = [];
+  for (const { stage, counts = {} } of entries) {
+    if (stage !== "curating" && stage !== "delivering" && stage !== "delivered") continue;
+    const writing = deliveryPhase(stage, counts) === "writing";
+    let row = rows.at(-1);
+    // A write line names the row as Plex shows it (`plex/delivery.py`), the others by its template, so a write
+    // always belongs to the row being built.
+    if (!row || row.state === "done" || (!writing && counts.row !== row.key)) {
+      if (row && row.state !== "done") row.state = "nothing";
+      row = { key: counts.row, name: rowName(counts.row), state: "choosing", writes: [] };
+      rows.push(row);
+    }
+    if (stage === "curating") {
+      row.state = "choosing";
+      if (typeof counts.candidates === "number") row.candidates = counts.candidates;
+    } else if (stage === "delivered") {
+      row.state = "done";
+      delete row.current;
+    } else if (writing) {
+      const write = { library: String(counts.library), counts };
+      row.state = "writing";
+      row.current = write;
+      if (!row.writes.some(({ library }) => library === write.library)) row.writes.push(write);
+    } else {
+      row.state = "waiting";
+    }
+  }
+  return rows.map(({ key: _key, ...row }) => row);
+}
+
+/** What a finished write changed: "new row, 10 titles", or "6 added, 3 removed". */
+export function writtenChange(counts: StageCounts): string {
+  if (Number(counts.creating) > 0) return countLabel("creating", Number(counts.creating));
+  return [
+    Number(counts.adding) > 0 ? `${Number(counts.adding).toLocaleString()} added` : "",
+    Number(counts.removing) > 0 ? `${Number(counts.removing).toLocaleString()} removed` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
