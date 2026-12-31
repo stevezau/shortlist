@@ -249,7 +249,7 @@ Back up the database), before every upgrade and before any restore. It keeps the
 you choose there. The copy made before the latest upgrade is also kept for at least 7 days.
 
 A backup holds settings and connections, rows and their audiences, the people Shortlist tracks, run
-history, the request inbox, and the copies of each person's original Plex share filters that Uninstall
+history, the Requests page, and the copies of each person's original Plex share filters that Uninstall
 reads. Those copies are the only record of your sharing before Shortlist.
 
 - A restore takes effect when you restart the container. Until then, **Back up the database** shows that

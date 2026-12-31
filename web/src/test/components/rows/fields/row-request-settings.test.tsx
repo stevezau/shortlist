@@ -657,7 +657,7 @@ describe("RowRequestSettings", () => {
     const MOVIES = { key: "1", title: "Movies", type: "movie" } as PlexLibrary;
     const KIDS = { key: "2", title: "Kids Movies", type: "movie" } as PlexLibrary;
     const SHOWS = { key: "3", title: "TV Shows", type: "show" } as PlexLibrary;
-    const NOTE_PARTIAL = /Titles already waiting in your inbox stay there/;
+    const NOTE_PARTIAL = /Titles already on the Requests page stay there/;
     const NOTE_ALL = /With every library off, this row asks for nothing/;
 
     it("shows every library switched on by default, each with its own label", () => {

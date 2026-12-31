@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
 import { emailsRequests } from "@/lib/request-emails";
-import { WATCHLIST_MODES } from "@/lib/requests/watchlist-modes";
+import { asWatchlistMode } from "@/lib/requests/watchlist-modes";
 import type { Settings } from "@/lib/types";
 
 function Step({ number, title, last = false, children }: { number: number; title: string; last?: boolean; children: ReactNode }) {
@@ -64,9 +64,8 @@ export function IntroPage({
 }) {
   const { search } = useLocation();
   const navigate = useNavigate();
-  const mode =
-    WATCHLIST_MODES.find((entry) => entry.value === settings["requests.watchlist_mode"]) ?? WATCHLIST_MODES[0]!;
-  const watching = findOn && mode.value !== "off";
+  // Nothing is read while Find missing titles is off, and its switch is hidden until then.
+  const watching = findOn && asWatchlistMode(settings["requests.watchlist_mode"]) !== "off";
   const emailOn = settings["email.enabled"] === true || emailsRequests(settings);
   const onOff = (on: boolean) => (on ? "On" : "Off");
   const features: Feature[] = [
@@ -79,8 +78,7 @@ export function IntroPage({
     },
     {
       name: "Watchlist requests",
-      // Nothing is read while Find missing titles is off, and its question is hidden until then.
-      state: watching ? mode.label : "Off",
+      state: onOff(watching),
       line: "People ask by adding a title to their Plex Watchlist.",
       anchor: findOn ? "watchlist-requests" : "requests",
       on: watching,

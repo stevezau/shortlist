@@ -21,8 +21,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-const WEEKLY = "Most titles requested for one person per week";
-
 function Question({ settings }: { settings: Settings }) {
   return <WatchlistSection watchlist={useWatchlistForm(settings)} />;
 }
@@ -56,26 +54,18 @@ beforeEach(() => {
 });
 
 describe("Settings, Requests, Watchlist requests", () => {
-  it("does nothing until the owner chooses, and saves the choice and the weekly limit", async () => {
-    show();
-    expect(screen.getByRole("radio", { name: "Do nothing" })).toBeChecked();
+  it.each([
+    ["off", "wait"],
+    ["wait", "off"],
+    ["send_all", "off"],
+  ])("switches from %s to %s", async (before, after) => {
+    show({ "requests.watchlist_mode": before });
+    const toggle = screen.getByRole("switch", { name: "Watchlist requests" });
+    expect(toggle).toHaveAttribute("aria-checked", String(before !== "off"));
 
-    await userEvent.click(screen.getByRole("radio", { name: "Request everything they add" }));
-    const weekly = screen.getByLabelText(WEEKLY);
-    await userEvent.clear(weekly);
-    await userEvent.type(weekly, "8");
-    await userEvent.tab();
+    await userEvent.click(toggle);
 
-    await waitFor(() => {
-      const saved = Object.assign({}, ...putSettings.mock.calls.map((call) => call[0]));
-      expect(saved).toMatchObject({ "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 8 });
-    });
-  });
-
-  it("asks for a weekly limit only when Shortlist requests titles by itself", () => {
-    show({ "requests.watchlist_mode": "wait" });
-    expect(screen.getByRole("radio", { name: "Ask me first" })).toBeChecked();
-    expect(screen.queryByLabelText(WEEKLY)).not.toBeInTheDocument();
+    await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "requests.watchlist_mode": after }));
   });
 
   it("says nothing while every title is noticed within seconds", async () => {

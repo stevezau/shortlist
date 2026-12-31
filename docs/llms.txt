@@ -22,7 +22,7 @@ In the stable release:
 - Seasonal rows for Christmas, Halloween, Valentine's Day, twenty other holidays and film days, and your own
   dates, shown for the season and hidden afterwards.
 - A row from a sentence, with an AI connected.
-- Requests for missing titles to Radarr, Sonarr or Overseerr (Jellyseerr, Seerr), with an approval inbox.
+- Requests for missing titles to Radarr, Sonarr or Overseerr (Jellyseerr, Seerr), with a page to approve them on.
 - A dashboard of what people watched from their rows.
 - Access for an AI assistant over MCP.
 
@@ -101,7 +101,7 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [Where a row shows]({{ '/guides/rows/placement' | absolute_url }}): Home and the Recommended shelf, placement next to other collections, posters, descriptions and sort titles
 - [Where picks come from, refresh and blocking]({{ '/guides/title-sources' | absolute_url }}): candidate sources, refresh cadence, per-row and per-person overrides
 - [Schedules]({{ '/guides/schedules' | absolute_url }}): per-row schedules, custom cron, the background jobs
-- [Requests: Radarr and Sonarr]({{ '/guides/requests' | absolute_url }}): asking Radarr, Sonarr or Overseerr for titles the library lacks, and the approval inbox; Plex Watchlist requests, the picks email, the Your requests row and per-row request settings
+- [Requests: Radarr and Sonarr]({{ '/guides/requests' | absolute_url }}): asking Radarr, Sonarr or Overseerr for titles the library lacks, and the page to approve them on; Plex Watchlist requests, the picks email, the Your requests row and per-row request settings
 - [AI and cost]({{ '/guides/ai' | absolute_url }}): what AI adds, which search backend to pick, keeping the bill small
 - [Single sign-on]({{ '/guides/single-sign-on' | absolute_url }}): signing in with Authentik, Authelia or another OpenID Connect provider
 - [Exposing Shortlist to the internet]({{ '/guides/security' | absolute_url }}): TLS, proxies, the API token

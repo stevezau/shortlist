@@ -174,7 +174,7 @@ def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
 def app_check(state: State, now: Standing) -> AppCheck | None:
     """The check of the download apps one pass shares, or None when nothing can be asked for."""
     cfg, tmdb = state.run_service.build_requests_context()
-    return AppCheck(cfg, tmdb, now.mode) if cfg else None
+    return AppCheck(cfg, tmdb) if cfg else None
 
 
 def picked_by_ai(choice: TrailerChoice | None, lean: float) -> dict[Key, str]:

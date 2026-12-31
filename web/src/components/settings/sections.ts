@@ -213,6 +213,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "What people are called", keywords: "tautulli nickname username display friendly notes", to: at("defaults", "names"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
   { label: "Find missing titles", keywords: "fill in the gaps automatically requests radarr sonarr overseerr", to: at("requests", "requests"), where: "Requests" },
+  { label: "What downloads without asking you", keywords: "approve approval automatic automatically auto send ok requests", to: at("requests", "requests"), where: "Requests" },
   { label: "Quality and folder", keywords: "quality profile root folder radarr sonarr 4k resolution", to: at("requests", "request-filing"), where: "Requests" },
   { label: "Language", keywords: "original language english foreign anime requests", to: at("requests", "request-language"), where: "Requests" },
   { label: "Minimum rating", keywords: "score votes imdb tmdb rules requests", to: at("requests", "request-min-rating"), where: "Requests" },

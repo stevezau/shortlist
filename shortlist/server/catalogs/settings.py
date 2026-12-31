@@ -861,10 +861,10 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         options=_options(
             WATCHLIST_MODES,
             {
-                "off": "Do nothing",
-                "wait": "Ask me first",
-                "send_suggested": "Request it if Shortlist suggested it",
-                "send_all": "Request everything they add",
+                "off": "Off",
+                "wait": "Wait for the owner",
+                "send_suggested": "Send it if Shortlist suggested it",
+                "send_all": "Send anything they add",
             },
         ),
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
@@ -1341,20 +1341,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.hold_genres",
         "Movie genres never requested automatically",
-        "TMDB movie genre ids. A movie in any of them waits in the request inbox instead of being sent "
-        "automatically; the owner can still send it from there.",
+        "TMDB movie genre ids. A movie in any of them waits on the Requests page instead of being sent "
+        "automatically, and is not shown to anyone in the row or the email. The owner can still send it.",
         SettingGroup.REQUESTS,
         value_type=ValueType.INTEGER_LIST,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
         "requests.hold_tags",
         "TMDB tags whose movies are never requested automatically",
         'TMDB tag (keyword) ids mapped to their names, e.g. {"156205": "concert film"}. A movie carrying any '
-        "of them waits in the request inbox instead of being sent automatically.",
+        "of them waits on the Requests page instead of being sent automatically, and is not shown to anyone.",
         SettingGroup.REQUESTS,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -1363,7 +1363,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         'TMDB company ids mapped to their names, e.g. {"41077": "A24"}. A movie the hold genres or tags match '
         "is still sent automatically when one of these is among its TMDB production companies.",
         SettingGroup.REQUESTS,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -1376,26 +1376,26 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=10, unit="rating", exclusive_minimum=True),
         nullable=True,
         reset_behavior=ResetBehavior.LITERAL_NULL,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
         "requests.hold_show_genres",
         "Show genres never requested automatically",
-        "TMDB TV genre ids, for example 10764 for Reality. A show in any of them waits in the request "
-        "inbox instead of being sent automatically; the owner can still send it from there.",
+        "TMDB TV genre ids, for example 10764 for Reality. A show in any of them waits on the Requests "
+        "page instead of being sent automatically, and is not shown to anyone. The owner can still send it.",
         SettingGroup.REQUESTS,
         value_type=ValueType.INTEGER_LIST,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
         "requests.hold_show_tags",
         "TMDB tags whose shows are never requested automatically",
         'TMDB tag (keyword) ids mapped to their names, e.g. {"210024": "anime"}. A show carrying any of them '
-        "waits in the request inbox instead of being sent automatically.",
+        "waits on the Requests page instead of being sent automatically, and is not shown to anyone.",
         SettingGroup.REQUESTS,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -1404,7 +1404,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "TMDB company ids mapped to their names. A show the hold genres or tags match is still sent "
         "automatically when one of these is among its TMDB production companies.",
         SettingGroup.REQUESTS,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -1417,7 +1417,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=10, unit="rating", exclusive_minimum=True),
         nullable=True,
         reset_behavior=ResetBehavior.LITERAL_NULL,
-        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(

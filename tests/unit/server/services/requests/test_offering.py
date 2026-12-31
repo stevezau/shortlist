@@ -108,7 +108,7 @@ def test_a_pass_reads_each_download_app_once_and_looks_up_only_the_shows_it_is_a
     shows_read = respx.get(f"{SONARR.url}/api/v3/series").respond(json=[{"tvdbId": 1007}])
     shows_refused = respx.get(f"{SONARR.url}/api/v3/importlistexclusion").respond(json=[{"tvdbId": 1008}])
     tmdb = FakeTmdb()
-    allow = AppCheck(RequestConfig(radarr=RADARR, sonarr=SONARR), tmdb, "wait")
+    allow = AppCheck(RequestConfig(radarr=RADARR, sonarr=SONARR), tmdb)
 
     assert [t.tmdb_id for t in allow([*films(OLD, NEW, 5), *shows(7, 8, 9)])] == [NEW, 9]
     assert [t.tmdb_id for t in allow(films(OLD, 3))] == [3]
@@ -122,7 +122,7 @@ def test_a_download_app_that_could_not_be_read_for_one_person_is_read_again_for_
     respx.get(f"{RADARR.url}/api/v3/movie").mock(
         side_effect=[httpx.Response(401), httpx.Response(200, json=[{"tmdbId": OLD}])]
     )
-    allow = AppCheck(RequestConfig(radarr=RADARR), None, "wait")
+    allow = AppCheck(RequestConfig(radarr=RADARR), None)
 
     assert [t.tmdb_id for t in allow(films(OLD))] == [OLD]
     assert allow(films(OLD)) == []
@@ -132,7 +132,7 @@ def test_a_download_app_that_could_not_be_read_for_one_person_is_read_again_for_
 def test_overseerr_is_read_again_for_the_next_person_until_five_reads_have_failed():
     library = respx.get(f"{SEERR.url}/api/v1/media").respond(401)
     respx.get(url__regex=r".*/api/v1/bl(oc|ac)klist").respond(404)
-    allow = AppCheck(RequestConfig(target="overseerr", overseerr=SEERR), None, "wait")
+    allow = AppCheck(RequestConfig(target="overseerr", overseerr=SEERR), None)
 
     for _person in range(8):
         assert [t.tmdb_id for t in allow(films(OLD))] == [OLD]
@@ -149,14 +149,13 @@ def test_once_tmdb_stops_answering_the_rest_are_held_without_asking(monkeypatch)
             asked.append(tmdb_id)
             raise RuntimeError("TMDB API error HTTP 503")
 
-    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), Down(), "send_all")
+    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), Down())
 
     assert allow(films(*range(1, 20))) == []
     assert asked == [1, 2, 3, 4, 5]
 
 
-@pytest.mark.parametrize(("mode", "kept"), [("send_suggested", [NEW]), ("send_all", [NEW]), ("wait", [OLD, NEW])])
-def test_a_held_title_is_left_out_only_when_adding_it_would_send_it(monkeypatch, mode, kept):
+def test_a_title_the_owner_always_wants_to_be_asked_about_is_not_shown_to_anyone(monkeypatch):
     monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: titles)
     looked_up = []
 
@@ -165,8 +164,8 @@ def test_a_held_title_is_left_out_only_when_adding_it_would_send_it(monkeypatch,
         return "tag" if title.tmdb_id == OLD else ""
 
     monkeypatch.setattr(offering, "hold_reason", held)
-    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), None, mode)
+    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), None)
 
-    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == kept
-    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == kept
-    assert looked_up == ([] if mode == "wait" else [OLD, NEW])
+    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == [NEW]
+    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == [NEW]
+    assert looked_up == [OLD, NEW]

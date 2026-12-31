@@ -174,7 +174,7 @@ describe("Settings, Requests, Email, the three emails", () => {
     await choose("We got your request");
 
     expect(asked()).toBeDisabled();
-    expect(screen.getByRole("link", { name: "First choose what happens under Watchlist requests" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Turn on Watchlist requests first" })).toBeVisible();
   });
 
   it("cannot be switched on without an account, which is connected at the top whichever email is chosen", async () => {

@@ -5,6 +5,7 @@ import { NumberPresets } from "@/components/fields/number-presets";
 import { RequestHoldsField } from "@/components/fields/request-holds-field";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
+import { RequestLanguage } from "@/components/settings/requests/request-language";
 import { RequestRules } from "@/components/settings/requests/request-rules";
 import {
   ANCHOR,
@@ -19,7 +20,6 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { holdsSummary } from "@/lib/requests/request-holds";
 import { DISPLAY_LANGUAGES, displayLanguageLabel } from "@/lib/requests/request-language";
-import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
 const MAX_PER_RUN_LABEL = "Most in one run";
@@ -30,13 +30,12 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
   const autoDemandId = useId();
   const autoRatingId = useId();
 
-  // Search and links for "Always ask me about these" land here while it has nothing to do, so the note names it.
   if (!form.autoSend)
     return (
-      <div id="request-genres" className={cn(ANCHOR, "space-y-1 p-4 sm:px-5")}>
+      <div className="space-y-1 p-4 sm:px-5">
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          This and “Always ask me about these” aren&rsquo;t used while everything waits for your OK.{" "}
+          Not used while titles Shortlist finds on its own wait for you.{" "}
           <PageLink to="requests">Change that under Basics</PageLink>
         </p>
       </div>
@@ -46,7 +45,9 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
     <div className="space-y-4 p-4 sm:px-5">
       <div className="space-y-1">
         <h3 className="font-medium">What counts as strongest</h3>
-        <p className="text-sm text-muted-foreground">These are requested without asking you.</p>
+        <p className="text-sm text-muted-foreground">
+          Titles Shortlist finds on its own go without asking you when they reach both numbers.
+        </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
@@ -88,7 +89,7 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
           </div>
         </div>
         <p className="text-sm text-muted-foreground sm:col-span-2">
-          Below either number, titles wait for your approval.
+          Below either number, titles wait for you.
         </p>
         {/* Weaker than "everything will be sent", on purpose: this fires when EITHER bar
             is below its guardrail, and one low bar only means that bar never holds a
@@ -128,9 +129,42 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
   );
 }
 
-/** Which titles: the rules every request clears, what counts as strongest, what always waits, and the card language. */
-export function TitlesPage({ requests }: { requests: RequestsFormState }) {
+/** The limits that hold whoever wants the title: its language, and the genres and tags the owner decides on. */
+function EveryTitle({ requests }: { requests: RequestsFormState }) {
   const { form, set, ratingLabel } = requests;
+  return (
+    <div>
+      <div className="space-y-4 p-4 sm:px-5">
+        <div className="space-y-1">
+          <h3 className="font-medium">Limits for every title</h3>
+          <p className="text-sm text-muted-foreground">
+            Shortlist never shows people a title outside these, or sends one without asking you.
+          </p>
+        </div>
+        <RequestLanguage requests={requests} />
+      </div>
+      <SettingDisclosure
+        title="Always ask me about these"
+        description={holdsSummary(form.movieHolds, form.showHolds)}
+        value="Change"
+      >
+        <div id="request-genres" className={ANCHOR}>
+          <RequestHoldsField
+            movies={form.movieHolds}
+            shows={form.showHolds}
+            ratingLabel={ratingLabel}
+            onMovies={(movieHolds) => set({ movieHolds: capExceptionRating(movieHolds) })}
+            onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
+          />
+        </div>
+      </SettingDisclosure>
+    </div>
+  );
+}
+
+/** Which titles: limits for every title, rules for the ones nobody asked for, and the card language. */
+export function TitlesPage({ requests }: { requests: RequestsFormState }) {
+  const { form, set } = requests;
   const displayLanguageId = useId();
 
   return (
@@ -139,27 +173,9 @@ export function TitlesPage({ requests }: { requests: RequestsFormState }) {
         <TurnOnFirst />
       ) : (
         <SettingsPanel>
+          <EveryTitle requests={requests} />
           <RequestRules requests={requests} />
           <Strongest requests={requests} />
-          {/* Only while something can go out on its own: with auto-send off every title already
-              waits in the inbox, so there is nothing for these picks to hold. */}
-          {form.autoSend && (
-            <SettingDisclosure
-              title="Always ask me about these"
-              description={holdsSummary(form.movieHolds, form.showHolds)}
-              value="Change"
-            >
-              <div id="request-genres" className={ANCHOR}>
-                <RequestHoldsField
-                  movies={form.movieHolds}
-                  shows={form.showHolds}
-                  ratingLabel={ratingLabel}
-                  onMovies={(movieHolds) => set({ movieHolds: capExceptionRating(movieHolds) })}
-                  onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
-                />
-              </div>
-            </SettingDisclosure>
-          )}
           <div className="space-y-4 p-4 sm:px-5">
             <h3 className="font-medium">Requests page</h3>
             <div className="space-y-2">

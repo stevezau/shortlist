@@ -177,7 +177,7 @@ describe("Settings, Requests, Email", () => {
 
   it.each([
     [{ "requests.enabled": false, "requests.watchlist_mode": "wait" }, "Turn on Find missing titles first", "/settings/requests#requests"],
-    [{ "requests.enabled": true, "requests.watchlist_mode": "off" }, "First choose what happens under Watchlist requests", "/settings/requests#watchlist-requests"],
+    [{ "requests.enabled": true, "requests.watchlist_mode": "off" }, "Turn on Watchlist requests first", "/settings/requests#watchlist-requests"],
   ])("names the one thing to switch on before the email can be", async (settings, words, to) => {
     show("requests#email", "chosen", settings);
     expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", to);

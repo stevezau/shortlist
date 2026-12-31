@@ -17,7 +17,7 @@ from tests.e2e.e2e_support import open_row_requests
 pytestmark = pytest.mark.e2e
 
 LOAD = 15_000
-PARTIAL_NOTE = re.compile("Titles already waiting in your inbox stay there")
+PARTIAL_NOTE = re.compile("Titles already on the Requests page stay there")
 NOTHING_NOTE = re.compile("With every library off, this row asks for nothing")
 
 

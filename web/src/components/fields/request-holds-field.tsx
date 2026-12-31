@@ -63,9 +63,9 @@ const PANELS: Record<
 };
 
 /**
- * "Always ask me about these": TMDB genres and tags whose titles wait in the inbox instead of
- * being sent on their own, picked for movies and shows apart. A title with ANY pick in its own panel is
- * held, unless it meets one of that panel's exceptions; the inbox's Send still sends it.
+ * "Always ask me about these": TMDB genres and tags whose titles wait on the Requests page
+ * instead of being sent on their own, picked for movies and shows apart. A title with ANY pick in its own panel is
+ * held, unless it meets one of that panel's exceptions; Send on that page still sends it.
  */
 export function RequestHoldsField({
   movies,
@@ -86,7 +86,7 @@ export function RequestHoldsField({
       <legend className="sr-only">Always ask me about these</legend>
       <p className="text-sm text-muted-foreground">
         A movie or show with <strong className="font-medium text-foreground">any</strong> genre or tag picked in its
-        panel waits in your Requests inbox instead of being sent. You can still send it from there.
+        panel counts. You can still send it yourself from the Requests page.
       </p>
       {/* Side by side only where each panel still fits its tag rows two across; stacked below that. */}
       <div className="grid gap-y-6 xl:grid-cols-2 xl:gap-x-8">
@@ -411,7 +411,7 @@ function HoldExceptions({
   );
 }
 
-/** What the picks would hold among the titles of this kind waiting in the inbox right now, so a pick that
+/** What the picks would hold among the titles of this kind waiting on the Requests page right now, so a pick that
  *  is broader than it looks (a tag on musicals too) shows itself before a run acts on it. */
 function HoldPreviewPanel({
   media,
@@ -454,7 +454,7 @@ function HoldPreviewPanel({
   } else if (preview.isPending) {
     content = (
       <div className="space-y-1.5">
-        <p className="sr-only">Checking your inbox…</p>
+        <p className="sr-only">Checking the titles that wait for you…</p>
         <Skeleton aria-hidden="true" className="h-5 w-2/3" />
         <Skeleton aria-hidden="true" className="h-5 w-1/2" />
       </div>
@@ -462,7 +462,7 @@ function HoldPreviewPanel({
   } else if (preview.isError) {
     content = (
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <p>{apiErrorMessage(preview.error, "Couldn’t check your inbox just now.")}</p>
+        <p>{apiErrorMessage(preview.error, "Couldn’t check the titles that wait for you just now.")}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>
           Try again
         </Button>
@@ -470,7 +470,7 @@ function HoldPreviewPanel({
     );
   } else {
     const { checked, waiting, held, unread } = preview.data;
-    // The server reads a capped number of titles, so say so when the inbox holds more than it read.
+    // The server reads a capped number of titles, so say so when more wait than it read.
     const ofThe = waiting > checked ? "of the first" : "of the";
     const excepted = preview.data.excepted ?? [];
     const stories = held.filter((h) => h.story);
@@ -478,10 +478,10 @@ function HoldPreviewPanel({
       <div className={cn("space-y-2", preview.isFetching && "opacity-70")}>
         <p className="text-sm font-medium">
           {checked === 0
-            ? `No ${panel.many} are waiting in your inbox to check against.`
+            ? `No ${panel.many} are waiting for you to check against.`
             : held.length === 0
-              ? `Holds none ${ofThe} ${checked} ${panel.many} waiting in your inbox.`
-              : `Would hold ${held.length} ${ofThe} ${checked} ${panel.many} waiting in your inbox:`}
+              ? `Holds none ${ofThe} ${checked} ${panel.many} waiting for you.`
+              : `Would hold ${held.length} ${ofThe} ${checked} ${panel.many} waiting for you:`}
         </p>
         {stories.length > 0 && (
           <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm text-warning">

@@ -137,7 +137,7 @@ describe("RequestHoldsField", () => {
     expect(previewHolds).not.toHaveBeenCalled();
   });
 
-  it("toggles a movie genre and previews it against the movies in the inbox", async () => {
+  it("toggles a movie genre and previews it against the movies that wait", async () => {
     renderField();
     const music = panel("Movies").getByRole("button", { name: "Music" });
     expect(music).toHaveAttribute("aria-pressed", "false");
@@ -152,7 +152,7 @@ describe("RequestHoldsField", () => {
         except_min_rating: null,
       }),
     );
-    expect(await screen.findByText(/Would hold 2 of the 14 movies waiting in your inbox/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Would hold 2 of the 14 movies waiting for you/i)).toBeInTheDocument();
     expect(asked("show")).toEqual([]);
   });
 
@@ -168,7 +168,7 @@ describe("RequestHoldsField", () => {
     await waitFor(() => expect(asked("show").at(-1)).toMatchObject({ genres: [10764], tags: [] }));
     expect(latest.movies).toEqual(EMPTY_HOLDS);
     expect(latest.shows.genres).toEqual([10764]);
-    expect(await panel("Shows").findByText(/Holds none of the 6 shows waiting in your inbox/i)).toBeInTheDocument();
+    expect(await panel("Shows").findByText(/Holds none of the 6 shows waiting for you/i)).toBeInTheDocument();
     expect(asked("movie")).toEqual([]);
   });
 
@@ -210,13 +210,13 @@ describe("RequestHoldsField", () => {
   it("says plainly when the picks hold nothing waiting", async () => {
     previewHolds.mockResolvedValue({ checked: 14, waiting: 14, held: [], unread: 0, excepted: [] });
     renderField({ movies: { genres: [37] } });
-    expect(await screen.findByText(/Holds none of the 14 movies waiting in your inbox/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Holds none of the 14 movies waiting for you/i)).toBeInTheDocument();
   });
 
   it("offers a retry when the preview fails", async () => {
     previewHolds.mockRejectedValue(new Error("boom"));
     renderField({ movies: { genres: [37] } });
-    expect(await screen.findByText(/Couldn.t check your inbox just now/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn.t check the titles that wait for you just now/i)).toBeInTheDocument();
     previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [], unread: 0, excepted: [] });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Holds none of the 3 movies/i)).toBeInTheDocument();
@@ -365,10 +365,10 @@ describe("RequestHoldsField", () => {
     expect(screen.getByRole("button", { name: "Let Walt Disney Pictures through" })).toBeInTheDocument();
   });
 
-  it("says so when it read only the first of a longer inbox", async () => {
+  it("says so when it read only the first of a longer list", async () => {
     previewHolds.mockResolvedValue({ ...PREVIEW, checked: 100, waiting: 240 });
     renderField({ movies: { tags: [{ id: 1, name: "concert" }] } });
-    expect(await screen.findByText(/Would hold 2 of the first 100 movies waiting in your inbox/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Would hold 2 of the first 100 movies waiting for you/i)).toBeInTheDocument();
   });
 
   describe("exceptions", () => {

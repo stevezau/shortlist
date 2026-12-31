@@ -345,8 +345,8 @@ def test_a_request_button_opens_the_title_in_overseerr(mailing):
     assert "Watchlist" not in text
 
 
-@pytest.mark.parametrize(("request_in", "offered"), [("plex", False), ("overseerr", True)])
-def test_what_shortlist_would_hold_can_still_be_asked_for_in_overseerr(mailing, monkeypatch, request_in, offered):
+@pytest.mark.parametrize("request_in", ["plex", "overseerr"])
+def test_a_title_the_owner_always_wants_to_be_asked_about_is_in_nobodys_email(mailing, monkeypatch, request_in):
     mailing.set("email.ready_count", 0)
     mailing.set("email.count", 2)
     mailing.set("email.request_in", request_in)
@@ -359,7 +359,7 @@ def test_what_shortlist_would_hold_can_still_be_asked_for_in_overseerr(mailing, 
 
     sender.run_email(mailing.state)
 
-    assert bool(mailing.mail.sent) is offered
+    assert mailing.mail.sent == []
 
 
 def test_overseerr_with_no_address_sends_nothing_and_says_why(mailing):
