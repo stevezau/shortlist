@@ -483,7 +483,8 @@ class TestLabelsForMoviesAndShows:
         alex = person_id(box, ALEX)
 
         assert ">Movie</span>" not in sender.preview(box.state, alex, {}).html
-        assert sender.preview(box.state, alex, {"kind_labels": True}).html.count("</span>") == 3
+        labelled = sender.preview(box.state, alex, {"kind_labels": True}).html
+        assert labelled.count(">Movie</span>") + labelled.count(">Show</span>") == 3
         box.set("email.kind_labels", True)
         sender.run_email(box.state)
 

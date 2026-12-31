@@ -1079,8 +1079,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "email.imdb_links",
-        "Link to IMDb",
-        "Each title in the email links to its page on IMDb.",
+        "Email scores and links",
+        "Each title in the email shows its IMDb and Rotten Tomatoes scores, and links to them.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),

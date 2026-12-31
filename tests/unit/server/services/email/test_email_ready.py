@@ -215,12 +215,17 @@ def test_both_kinds_go_in_two_parts_with_their_own_buttons(mailing):
     assert message["Subject"] == "5 films you might like"
     assert "Picked for you. Three are ready to play on Den, and two you can request." in text
     order = ["READY TO WATCH", "Press play any time.", "Held 1", "Held 3", "REQUEST THESE"]
-    order += ["Tap Open in Plex, then Add to Watchlist.", "alex film 1", "alex film 2"]
+    order += [
+        "Based on what you watch, you might like these.",
+        "1. Tap Open in Plex.",
+        "tap Add to Watchlist.",
+        "alex film 1",
+        "alex film 2",
+    ]
     assert [text.index(words) for words in order] == sorted(text.index(words) for words in order)
     assert text.count("Watch on Plex: ") == 3 and text.count("Open in Plex: ") == 2
-    assert "not on Den yet" not in text
     # Sam has no row, so theirs is the email with one part.
-    assert "Picked for you, and not on Den yet." in body(mailing, SAM)
+    assert "Based on what you watch, you might like these. They're not on Den yet." in body(mailing, SAM)
     assert "REQUEST" not in body(mailing, SAM)
 
 
@@ -333,7 +338,8 @@ def test_a_request_button_opens_the_title_in_overseerr(mailing):
     text = body(mailing, ALEX)
     assert f"Request it: https://requests.example.com/base/movie/{ALEX * 100 + 1}" in text
     assert f"Request it: https://requests.example.com/base/tv/{ALEX * 100 + 2}" in text
-    assert "Tap Request it, then Request on the page that opens. If it asks you to sign in, use your Plex" in text
+    assert "1. Tap Request it.\n2. On the page that opens, tap Request.\n" in text
+    assert "If it asks you to sign in, use your Plex account, " in text
     assert "then come back and tap Request it again." in text
     assert "Watchlist" not in text
 

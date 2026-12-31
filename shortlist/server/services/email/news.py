@@ -34,6 +34,7 @@ from shortlist.server.services.email.sender import (
     addresses,
     design_of,
     linked_machine_id,
+    listed_scores,
     people,
     ready_mail_title,
     saved_config,
@@ -239,6 +240,7 @@ class _Post:
         self._server = server_name(state)
         self._design = design_of(state, cfg)
         self._facts = TmdbFacts(state.run_service.build_tmdb_only())
+        self._scores = listed_scores(state, cfg)
         self._mail: transport.Connection | None = None
         with state.sessions() as session:
             self._machine_id = linked_machine_id(session)
@@ -270,7 +272,7 @@ class _Post:
         """``words`` with what the owner chose for every title in an email."""
         return replace(
             words,
-            more=words.more if self._cfg.imdb_links else "",
+            scores=self._cfg.imdb_links,
             genres=self._cfg.genres,
             watch_button=self._cfg.ready_button or words.watch_button,
         )
@@ -284,6 +286,7 @@ class _Post:
             _SENT if title.key in self._sent else _WAITING,
             self._facts.poster_path(tmdb_id, MediaType(media)),
             imdb_id=self._facts.imdb_id(tmdb_id, MediaType(media)),
+            scores=self._scores.of(tmdb_id, MediaType(media)),
         )
 
     def _in_their_libraries(self, person: Person, titles: list[_Title]) -> list[tuple[_Title, ReadyTitle]]:

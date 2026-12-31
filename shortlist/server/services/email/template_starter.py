@@ -25,8 +25,13 @@ font-size:12px;font-weight:bold">{{ t.kind }}</span>{% endif %}
               <p style="margin:12px 0 0">
                 <a href="{{ t.link }}" style="display:inline-block;background:$button;color:$button_text;\
 border-radius:8px;padding:9px 15px;margin:0 12px 6px 0;font-weight:bold;text-decoration:none">{{ t.button }}</a>
-                {% if t.imdb %}<a href="{{ t.imdb }}" style="color:$muted;\
-font-size:$small;white-space:nowrap">More on IMDb</a>{% endif %}
+                <span style="display:inline-block;white-space:nowrap">
+                  {% if t.imdb %}<a href="{{ t.imdb }}" style="color:$text;font-weight:bold;text-decoration:none;\
+margin:0 10px 0 0"><span style="background:$imdb;color:$imdb_text;font-size:12px;border-radius:4px;padding:3px 6px">\
+IMDb</span> {{ t.imdb_score }}</a>{% endif %}
+                  {% if t.tomatoes %}<a href="{{ t.tomatoes }}" title="Rotten Tomatoes" style="color:$text;\
+font-weight:bold;text-decoration:none">&#127813; {{ t.tomatoes_score }}</a>{% endif %}
+                </span>
               </p>
             </td>
           </tr>
@@ -101,6 +106,7 @@ def starter(design: Design, *, descriptions: bool = False) -> str:
     """
     c = design.palette
     colours = {"page": c.page, "card": c.card, "text": c.text, "muted": c.muted, "chip_text": c.chip_text}
+    colours |= {"imdb": c.imdb, "imdb_text": c.imdb_text}
 
     def part(name: str, button: str, button_text: str) -> str:
         on_panel = descriptions or name == "ask"

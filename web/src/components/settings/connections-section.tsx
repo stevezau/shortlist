@@ -390,8 +390,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="mdblist"
           title="MDBList"
-          // Two settings use these: `requests.rating_source` and `recommendations.rating_source` ("Highest rated").
-          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores."
+          // `requests.rating_source`, `recommendations.rating_source` ("Highest rated") and `email.imdb_links` use these.
+          purpose="Lets you sort rows and judge requests by IMDb, Rotten Tomatoes, Metacritic or Trakt scores, and adds scores to titles to request in emails."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("requests.mdblist.apikey"))}

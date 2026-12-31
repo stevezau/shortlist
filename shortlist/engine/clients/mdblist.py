@@ -74,11 +74,14 @@ class MdbListClient:
         # Sources already warned about for scoring above 10, so a run says it once rather than per title.
         self._off_scale: set[str] = set()
 
-    def rating(self, tmdb_id: int, media_type: MediaType, source: str) -> tuple[float, int] | None:
+    def rating(
+        self, tmdb_id: int, media_type: MediaType, source: str, *, cached_only: bool = False
+    ) -> tuple[float, int] | None:
         """(rating 0..10, votes) for ``source`` on this title, or None if that source has no score.
 
         Every source is fetched and cached together, so this is one API call per title regardless of
-        which source is asked for, and zero calls once cached.
+        which source is asked for, and zero calls once cached. With ``cached_only`` it makes none: a title
+        not in the cache has no score.
 
         Raises:
             MdbListRateLimitError: The daily quota is spent (so the caller can alert).
@@ -92,6 +95,8 @@ class MdbListClient:
         cached = self._cache.get(key)
         if cached is not None:
             by_source = json.loads(cached)
+        elif cached_only:
+            return None
         elif self._breaker.open:  # no request is made, so nothing is counted
             raise MdbListUnavailableError("MDBList has stopped answering")
         else:

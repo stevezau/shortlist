@@ -19,7 +19,7 @@ All notable changes to this project are documented here. This project follows
   5. Only then start the old version.
 - A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you.
 - If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies.
-- In the picks email, a line of **Your message** or **How to ask** that starts with `- ` or `# ` is now a list item or a heading, and `**words**`, `*words*` and `[words](https://example.com)` are bold, italic and a link. Reword such a line to keep it as it was. ([#404](https://github.com/stevezau/shortlist/issues/404))
+- In the picks email, a line of **Your message** or **How to ask** that starts with `- `, `1. ` or `# ` is now a list item or a heading, and `**words**`, `*words*` and `[words](https://example.com)` are bold, italic and a link. Reword such a line to keep it as it was. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned, and the report's `avg_days_to_watch` is now `median_days_to_watch`, and `avg_days_to_watch_delta` is gone. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
@@ -45,11 +45,12 @@ All notable changes to this project are documented here. This project follows
 - The picks email can be **Light** or **Dark**, with your own button colours and a banner or a logo. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - You can write the picks email's **Headline**, **Inbox line**, **How to watch**, **Closing line**, section titles and button words, or leave the standard words out. **Your message** can be 1500 characters long. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - `{user}`, `{title}`, `{titles}`, `{date}` and `{month}` work in the picks email's subject, inbox line, headline and message boxes. ([#404](https://github.com/stevezau/shortlist/issues/404))
+- Titles in the picks email show their IMDb and Rotten Tomatoes scores where there are any, each a link. Scores of titles to request need a free MDBList key. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email's message boxes take bold, italic, links, lists, headings and buttons. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can use your own HTML template, which you edit yourself or change by telling your AI what you want. Earlier versions are kept, and a template with a mistake can't be saved. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - **Send this to me**, under the picks email's preview, sends you what is on screen for the person chosen, before you save. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can hold only movies or only shows. With both, **At least one of each** swaps the last title of a part that would be all movies or all shows (off by default). ([#404](https://github.com/stevezau/shortlist/issues/404))
-- Each title in the picks email can say what it is about and whether it is a movie or a show, and you can leave out why it was picked, its genres and the IMDb link. ([#404](https://github.com/stevezau/shortlist/issues/404))
+- Each title in the picks email can say what it is about and whether it is a movie or a show, and you can leave out why it was picked, its genres and its scores. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email has a **Time**, and a **Custom** schedule that takes plain words or a cron, at most once a week. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - **Send now…** sends the picks email to the people you tick. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - **Skip people who have gone quiet** leaves people out of the scheduled picks email when they have watched nothing since their last one. Off by default. ([#404](https://github.com/stevezau/shortlist/issues/404))

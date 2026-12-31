@@ -1,8 +1,8 @@
 """The simple formatting an owner may type in their message boxes.
 
 Inside a line: `**bold**`, `*italic*` and `[words](https://example.com)`. A whole line: `- ` starts a list item,
-`# ` a heading, and a line of nothing but links is a row of buttons. Every other line is a paragraph, and an empty
-line is nothing.
+`1. `, then `2. ` and so on, a numbered one, `# ` a heading, and a line of nothing but links is a row of buttons.
+Every other line is a paragraph, and an empty line is nothing.
 
 This module says what was typed, as `Block`s, and writes the inside of a line. Everything typed is escaped, and the
 only tags it writes are `<strong>`, `<em>` and `<a>`, so nothing typed can become markup of its own. A star with a
@@ -32,13 +32,13 @@ _TOKEN = re.compile(
 _ONE_LINK = re.compile(_LINK, re.IGNORECASE)
 _HEADING = re.compile(r"#{1,6} +(?P<words>.*\S)")
 
-PARAGRAPH, LIST, HEADING, BUTTONS = "paragraph", "list", "heading", "buttons"
+PARAGRAPH, LIST, STEPS, HEADING, BUTTONS = "paragraph", "list", "steps", "heading", "buttons"
 _ITEM = "- "
 
 
 @dataclass(frozen=True)
 class Block:
-    """One paragraph or heading, the items of one list, or one row of buttons."""
+    """One paragraph or heading, the items of one list, numbered or not, or one row of buttons."""
 
     kind: str = PARAGRAPH
     #: What was typed, without the mark that made it this kind.
@@ -53,6 +53,16 @@ def only_links(line: str) -> tuple[tuple[str, str], ...]:
     return links if links and not _ONE_LINK.sub("", line).strip() else ()
 
 
+def _next_step(line: str, before: Block | None) -> tuple[int, str] | None:
+    """The number and the words of a line that starts a numbered list, or is next in the one ``before`` it. Any other
+    line that starts with a number, such as "24. December", is a paragraph."""
+    due = len(before.lines) + 1 if before and before.kind == STEPS else 1
+    for number in {due, 1}:
+        if line.startswith(mark := f"{number}. ") and (words := line[len(mark) :].strip()):
+            return number, words
+    return None
+
+
 def blocks(text: str) -> list[Block]:
     """``text`` as what the owner meant by each line. Items of a list in a row are one block, and empty lines are
     left out."""
@@ -63,6 +73,11 @@ def blocks(text: str) -> list[Block]:
                 found[-1] = Block(LIST, (*found[-1].lines, item))
             else:
                 found.append(Block(LIST, (item,)))
+        elif step := _next_step(line, found[-1] if found else None):
+            if step[0] == 1:
+                found.append(Block(STEPS, (step[1],)))
+            else:
+                found[-1] = Block(STEPS, (*found[-1].lines, step[1]))
         elif heading := _HEADING.fullmatch(line):
             found.append(Block(HEADING, (heading["words"],)))
         elif links := only_links(line):

@@ -407,8 +407,8 @@ one with a **Watch on Plex** button when the title is in your libraries.
    - If the row is on, switch on **Email people when we get their request**, **Email them when it's ready to watch**,
      or both.
 
-- They don't need the picks email to be on. They have its colours, image, genres and IMDb links, and never use your own
-  template.
+- They don't need the picks email to be on. They have its colours, image, genres, scores and links, and never use your
+  own template.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
@@ -530,7 +530,8 @@ one out:
 - **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
   their Watchlist, or opens it in Overseerr.
 
-Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
+Most titles also show their IMDb and Rotten Tomatoes scores, each a link. The email is off until you set it up, and
+starts with three titles to request.
 
 The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
 person's email.
@@ -563,7 +564,7 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1443" loading="lazy"
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1650" loading="lazy"
        alt="The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.">
   <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
@@ -619,7 +620,9 @@ On the **What's in it** tab:
   buttons, and each of its two parts in a panel.
 - **Why it was picked** and **Genres** show under each title. Both are on until you turn them off.
 - **Movie or Show label** marks each title, in an email that holds both.
-- **Link to IMDb** shows or leaves out **More on IMDb**.
+- **Scores and links** shows each title's IMDb score and its Rotten Tomatoes critics' score. Each opens that site. Titles
+  ready to watch show the scores Plex has. Scores of titles to request come from MDBList, so add its free API key under
+  **Settings → Connections**. Without it, those titles have the IMDb link and no scores.
 
 ### Write your own words
 
@@ -653,6 +656,7 @@ You can also type the marks:
 | `*slowly*` | italic |
 | `[our page](https://example.com)` | a link that says "our page" |
 | `- ` at the start of a line | a list item |
+| `1. ` at the start of a line, then `2. ` on the next | a numbered list |
 | `# ` at the start of a line | a heading |
 | a line of only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons |
 

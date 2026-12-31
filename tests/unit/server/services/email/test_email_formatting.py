@@ -155,9 +155,25 @@ def test_each_line_is_read_for_what_it_starts_with_or_holds():
     ]
 
 
+def test_numbers_that_follow_on_make_one_numbered_list():
+    typed = "1. One\n\n2. **Two**\n1. Again\n2. And on\n4. Four\nBye\n3. Three"
+
+    assert blocks(typed) == [
+        Block(formatting.STEPS, ("One", "**Two**")),
+        Block(formatting.STEPS, ("Again", "And on")),
+        Block(lines=("4. Four",)),
+        Block(lines=("Bye",)),
+        Block(lines=("3. Three",)),
+    ]
+
+
 @pytest.mark.parametrize(
     "typed",
     [
+        "24. December",
+        "2. Second",
+        "1.5 hours",
+        "1.",
         "> Look here",
         "---",
         "| a | b |",
@@ -192,6 +208,14 @@ class TestAnEmailWithFormattedWords:
             r'<a href="https://example.com" style="color:#[0-9a-f]{6};font-weight:600;[^"]*">here</a>\.', page
         )
         assert "\nNew films\n\n- One\n- Two\n\nAsk here (https://example.com).\n" in text_of(message)
+
+    def test_a_numbered_list_shows_in_both_parts_close_under_the_line_before_it(self):
+        message = sent(note="**Do this:**\n1. Tap *here*\n2. Then <there>\nBye")
+
+        page = page_of(message)
+        assert re.search(r"<ol[^>]*><li[^>]*>Tap <em>here</em></li><li[^>]*>Then &lt;there&gt;</li></ol>", page)
+        assert re.search(r'margin:0 0 6px;[^"]*"><strong>Do this:</strong></p><ol', page)
+        assert "\nDo this:\n\n1. Tap here\n2. Then <there>\n\nBye\n" in text_of(message)
 
     def test_a_heading_is_the_size_and_colour_of_the_emails_own_and_only_a_later_one_has_room_above(self):
         page = page_of(sent("both", note="## First\nWords\n## Second **part**"))
@@ -293,7 +317,7 @@ class TestWhatIsNamedInBraces:
         assert ">{title}</p>" in page_of(message)
 
     def test_the_standard_words_are_left_as_they_are(self):
-        assert "Picked for you, and not on {user} yet." in words_for("Alex", "{user}", "wait", [TITLE]).intro
+        assert "It's not on {user} yet." in words_for("Alex", "{user}", "wait", [TITLE]).intro
         words = words_for("Alex", "{user}", "wait", [TITLE])
         message = build_message(words, [TITLE], to="a@example.com", from_name="Den", from_address="f@example.org")
 
@@ -359,6 +383,7 @@ _ALLOWED = {
     "p": {"style"},
     "h2": {"style"},
     "ul": {"style"},
+    "ol": {"style"},
     "li": {"style"},
     "div": {"style"},
     "strong": set(),

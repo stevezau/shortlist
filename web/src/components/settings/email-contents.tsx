@@ -99,7 +99,13 @@ export function EmailContents({ form, set }: { form: Form; set: SetField }) {
           checked={form.kindLabels}
           onChange={(on) => set("kindLabels", on)}
         />
-        <SwitchRow id="email-imdb-links" label="Link to IMDb" checked={form.imdbLinks} onChange={(on) => set("imdbLinks", on)} />
+        <SwitchRow
+          id="email-imdb-links"
+          label="Scores and links"
+          hint="IMDb and Rotten Tomatoes. Titles to request need MDBList for a score."
+          checked={form.imdbLinks}
+          onChange={(on) => set("imdbLinks", on)}
+        />
       </section>
     </div>
   );
