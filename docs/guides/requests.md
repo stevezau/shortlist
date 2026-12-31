@@ -509,8 +509,8 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   Otherwise the Requests page shows whose Watchlist it is on. In a full row, a waiting title takes the place of
   the one that person has had longest.
 - A title that **Always ask me about these** holds isn't offered while titles from Watchlists are sent for you.
-- Other titles need only those 300 votes and the language rule. The rest of **Rules for every request** doesn't
-  apply, because the person asks for each title themselves.
+- Of **Rules for every request**, only the language rule applies to the other titles, because the person asks for each
+  one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](title-sources.md#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
   After a change, everyone's titles are chosen again the next time clips are made, at 02:00 by default. To do it

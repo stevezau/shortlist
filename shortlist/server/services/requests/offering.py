@@ -54,6 +54,19 @@ def _not_to_offer(session: Session, user_id: int, pool: list[PoolTitle], held: A
     return out | {(m, t) for m, t in listed} | ({(m, t) for m, t in offered} - held)
 
 
+def _limits(
+    session: Session, user: User, pool: list[PoolTitle], owned: AbstractSet[Key], held: AbstractSet[Key] = frozenset()
+) -> dict:
+    """What keeps a title of ``pool`` from ``user``, as `choose` and `offerable` take it."""
+    prefs = dict(user.prefs or {})
+    skip = _not_to_offer(session, user.id, pool, held) | owned
+    return {
+        "skip": {(tmdb_id, MediaType(kind)) for kind, tmdb_id in skip},
+        "blocked": blocked_keys(prefs),
+        "excluded_genres": set(prefs.get("excluded_genres") or []),
+    }
+
+
 def waiting_for(session: Session, user: User, *, owned: set[Key], media: MediaType | None = None) -> set[Key]:
     """The titles waiting on the Requests page that `offers_for` would offer this person, as far as the database can
     tell: a download app is not asked."""
@@ -61,16 +74,9 @@ def waiting_for(session: Session, user: User, *, owned: set[Key], media: MediaTy
     pool = [t for t in pool_of(session, user.id) if (t.media_type.value, t.tmdb_id) in waiting]
     if not pool:
         return set()
-    skip = _not_to_offer(session, user.id, pool, frozenset()) | owned
-    prefs = dict(user.prefs or {})
-    found = offerable(
-        pool,
-        skip={(tmdb_id, MediaType(kind)) for kind, tmdb_id in skip},
-        blocked=blocked_keys(prefs),
-        excluded_genres=set(prefs.get("excluded_genres") or []),
-        media=media,
-    )
-    return {(t.media_type.value, t.tmdb_id) for t in found}
+    return {
+        (t.media_type.value, t.tmdb_id) for t in offerable(pool, **_limits(session, user, pool, owned), media=media)
+    }
 
 
 def _app_check(cfg: RequestConfig, tmdb, mode: str) -> Callable[[list[PoolTitle]], list[PoolTitle]]:
@@ -139,26 +145,23 @@ def offers_for(
     pool = pool_of(session, user.id)
     if not pool:
         return []
-    skip = _not_to_offer(session, user.id, pool, held) | owned
-    waiting = waiting_titles(session)
+    limits = _limits(session, user, pool, owned, held)
+    first = {(tmdb_id, MediaType(kind)) for kind, tmdb_id in waiting_titles(session)}
     lean = row_recency(SettingsStore(session), recency)
-    prefs = dict(user.prefs or {})
     watched = _recently_watched(session, user.id)
     session.commit()
 
     return choose(
         pool,
         count,
-        skip={(tmdb_id, MediaType(media)) for media, tmdb_id in skip},
-        blocked=blocked_keys(prefs),
-        excluded_genres=set(prefs.get("excluded_genres") or []),
+        **limits,
         restricted=bool(user.restriction_profile),
         watched=watched,
         curator=curator,
         allow=_app_check(cfg, tmdb, mode) if cfg is not None else None,
         media=media,
         ask_for=ask_for,
-        first={(tmdb_id, MediaType(media)) for media, tmdb_id in waiting},
+        first=first,
         recency=lean,
         year_now=datetime.now(UTC).year,
     )
