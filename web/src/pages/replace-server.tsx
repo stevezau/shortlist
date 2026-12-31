@@ -32,20 +32,18 @@ function Preview({ result }: { result: ReplaceResult }) {
   const missing = result.libraries_missing;
   const switchedOff = result.rows_switched_off;
   const people = result.people_without_access;
+  const goingOff = switchedOff.length > 0 && `These rows will be switched off: ${switchedOff.join(", ")}.`;
   return (
     <div className="space-y-2 border-y py-3 text-sm [overflow-wrap:anywhere]">
       {missing.length === 0 ? (
         <p>Every library your rows use is on this server.</p>
       ) : (
         <p className="text-warning">
-          Not on this server: {missing.join(", ")}.
-          {switchedOff.length > 0 && ` These rows will be switched off: ${switchedOff.join(", ")}.`}
+          Not on this server: {missing.join(", ")}. {goingOff}
         </p>
       )}
       {/* A trailer row goes off even with every library there. */}
-      {missing.length === 0 && switchedOff.length > 0 && (
-        <p className="text-warning">These rows will be switched off: {switchedOff.join(", ")}.</p>
-      )}
+      {missing.length === 0 && goingOff && <p className="text-warning">{goingOff}</p>}
       {people.length > 0 && (
         <p className="text-warning">
           {plural(people.length, "person", "people")} can&rsquo;t open this server yet: {people.join(", ")}. Share it

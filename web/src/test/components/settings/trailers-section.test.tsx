@@ -14,7 +14,6 @@ const getTrailerSetup = vi.fn();
 const turnTrailersOn = vi.fn();
 const turnTrailersOff = vi.fn();
 const putSettings = vi.fn();
-const getWatchlistStatus = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof Api>();
@@ -26,7 +25,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
       turnTrailersOn: (body: unknown) => turnTrailersOn(body),
       turnTrailersOff: () => turnTrailersOff(),
       putSettings: (values: unknown) => putSettings(values),
-      getWatchlistStatus: () => getWatchlistStatus(),
       trailerClipUrl: (heading: string, line: string) => `/clip.png?${heading}|${line}`,
     },
   };
@@ -88,13 +86,6 @@ beforeEach(() => {
   turnTrailersOn.mockReset().mockResolvedValue(status(ON));
   turnTrailersOff.mockReset().mockResolvedValue(status({ removing: true }));
   putSettings.mockReset().mockResolvedValue({});
-  getWatchlistStatus.mockReset().mockResolvedValue({
-    active: true,
-    read_at: null,
-    unread: [],
-    feed_checked_at: new Date().toISOString(),
-    on_schedule_only: ["Sam"],
-  });
 });
 
 describe("Row in Plex, off", () => {
@@ -302,22 +293,6 @@ describe("the trailer row’s note", () => {
     );
     expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", "/settings/requests#trailers");
     expect(screen.getAllByRole("link")).toHaveLength(1);
-  });
-});
-
-describe("Row in Plex and the Watchlist checks", () => {
-  it("says when the Watchlists were checked under the clip count while the row is on", async () => {
-    getTrailerStatus.mockResolvedValue(status({ ...ON, films: 2 }));
-    show();
-    expect(await screen.findByText(/^Watchlists checked \d+ seconds? ago\.$/)).toBeInTheDocument();
-    expect(screen.getByText("Sam is only checked at each scheduled read.")).toBeInTheDocument();
-    expect(screen.getByText("2 clips in Plex")).toBeInTheDocument();
-  });
-
-  it("asks nothing about Watchlists while the row is off", async () => {
-    show();
-    expect(await findButton("Turn on")).toBeInTheDocument();
-    expect(getWatchlistStatus).not.toHaveBeenCalled();
   });
 });
 

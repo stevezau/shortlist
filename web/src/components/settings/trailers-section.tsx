@@ -8,7 +8,6 @@ import { RequestEmails, RequestEmailsChoice } from "@/components/settings/reques
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { useReportUnsaved } from "@/components/settings/unsaved";
-import { WatchlistFeedStatus } from "@/components/settings/watchlist-feed-status";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -439,7 +438,6 @@ export function TrailersSection({ settings }: { settings: Settings }) {
           <>
             <div className="space-y-3 p-4 sm:px-5">
               <ClipCount status={data} />
-              <WatchlistFeedStatus />
               <OnLibraries status={data} active={active} />
               {data.no_access > 0 && (
                 <p className="text-sm text-warning">
