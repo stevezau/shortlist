@@ -47,12 +47,8 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.suggestions import (
-    needs_the_owner,
-    on_a_watchlist,
-    shown_titles,
-    watchlisted,
-)
+from shortlist.server.services.requests.suggestions import needs_the_owner, shown_titles
+from shortlist.server.services.requests.title_state import asked_for, watchlisted
 from shortlist.server.services.requests.watchlists import effective_mode, read_for, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -246,11 +242,10 @@ def _wanters_exist(condition: Callable[[ColumnElement], ColumnElement]) -> Colum
 
 
 def _in_tab(status: InboxStatus) -> ColumnElement:
-    waiting = RequestCandidate.status == "pending"
     if status == "asked":
-        return and_(waiting, on_a_watchlist())
+        return asked_for()
     if status == "suggested":
-        return or_(RequestCandidate.status == "suggested", and_(waiting, ~on_a_watchlist()))
+        return RequestCandidate.status.in_(UNDECIDED) & ~asked_for()
     return RequestCandidate.status == status
 
 

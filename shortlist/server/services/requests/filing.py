@@ -11,7 +11,12 @@ from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import MediaType, MissingTitle, RequestWhy
 from shortlist.engine.requests.missing import drop_what_apps_have
 from shortlist.server.db.models import Collection, RequestCandidate, User
-from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
+from shortlist.server.services.requests.title_state import (
+    handled_titles,
+    once_held,
+    owned_titles,
+    past_suggesting,
+)
 from shortlist.server.settings_store import SettingsStore
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
@@ -47,11 +52,12 @@ def missing_title(tmdb, key: Key, year: int | None, wanted_by: dict) -> MissingT
     )
 
 
-def _why(w: RequestWhy) -> dict:
+def why_json(w: RequestWhy) -> dict:
+    """One reason as a request keeps it."""
     return {
         "user": w.user,
         "row": w.row,
-        "seed": "",
+        "seed": w.seed,
         "source": w.source,
         "row_slug": w.row_slug,
         "account_id": w.account_id,
@@ -77,21 +83,28 @@ def on_file(session: Session) -> dict[Key, RequestCandidate]:
     return {(row.media_type, row.tmdb_id): row for row in session.query(RequestCandidate)}
 
 
-def past_suggesting(session: Session) -> set[Key]:
-    """The titles on file that are more than a suggestion: waiting, sent or rejected."""
-    return {key for key, row in on_file(session).items() if row.status != "suggested"}
-
-
 def put_on_file(
-    session: Session, title: MissingTitle, *, status: str, held: RequestCandidate | None
-) -> RequestCandidate:
-    """File a title with this status, as a new row or over ``held``, the suggestion it was until now."""
+    session: Session, title: MissingTitle, *, status: str, rows: dict[Key, RequestCandidate]
+) -> RequestCandidate | None:
+    """File a title with this status, over the suggestion it was until now. None, with nothing changed, for one that
+    waits, was sent or was rejected.
+
+    Args:
+        session: The caller's write transaction.
+        title: The title, with who wants it and why.
+        status: "pending" or "suggested".
+        rows: `on_file`, read in the same transaction.
+    """
+    key = (title.media_type.value, title.tmdb_id)
+    held = rows.get(key)
+    if held is not None and held.status != "suggested":
+        return None
     row = held or RequestCandidate(tmdb_id=title.tmdb_id, media_type=title.media_type.value)
     row.title, row.year, row.imdb_id = title.title, title.year, title.imdb_id
     row.poster_path, row.overview, row.language = title.poster_path, title.overview, title.language
     row.rating, row.vote_count, row.demand = title.rating, title.vote_count, title.demand
     row.tags, row.wanters = sorted(title.tags), sorted(title.wanters)
-    row.why = [_why(w) for w in title.why]
+    row.why = [why_json(w) for w in title.why]
     row.status = status
     if held is None:
         session.add(row)
@@ -171,13 +184,11 @@ def file_waiting(state: State, *, collection_id: int, user_id: int | None, title
         held = on_file(session)
         for key in asked:
             if key in held and held[key].status == "pending":
-                _join(held[key], _why(why), wanted_by)
+                _join(held[key], why_json(why), wanted_by)
         for title in wanted:
-            suggested = held.get((title.media_type.value, title.tmdb_id))
-            if title.excluded or (suggested and suggested.status != "suggested"):
-                continue
-            put_on_file(session, title, status="pending", held=suggested).row_slug = slug
-            added += 1
+            if not title.excluded and (filed := put_on_file(session, title, status="pending", rows=held)):
+                filed.row_slug = slug
+                added += 1
         session.commit()
     logger.info("agent row {}: added {} of {} titles to Requests", collection_id, added, len(titles))
     return added

@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import (
@@ -98,6 +100,35 @@ class TestARealFailureOutlivesAThresholdReason:
 
         with sessions() as session:
             assert session.query(RequestCandidate).one().detail == kept
+
+
+def test_nothing_else_writes_between_a_reports_first_read_and_its_commit(threaded_sessions):
+    """A title rejected in between was put back on the list, and one filed in between lost the whole report."""
+    with threaded_sessions() as session:
+        session.add(RequestCandidate(tmdb_id=1, media_type="movie", title="Film", status="suggested"))
+        run = Run(trigger="manual", status="running", stats={})
+        session.add(run)
+        session.commit()
+        run_id = run.id
+    refused: list[bool] = []
+
+    class _Users(list):
+        """The report's people, read after the first query: where the owner presses Reject."""
+
+        def __iter__(self):
+            with threaded_sessions() as session:
+                session.execute(text("PRAGMA busy_timeout=0"))
+                try:
+                    session.query(RequestCandidate).update({"status": "rejected"})
+                    session.commit()
+                    refused.append(False)
+                except OperationalError:
+                    refused.append(True)
+            return super().__iter__()
+
+    persist_report(threaded_sessions, run_id, RunReport(started_at=datetime.now(UTC), users=_Users()))
+
+    assert refused and all(refused)
 
 
 def _persist(sessions, report: RunReport, *, scope: str | None = None) -> tuple[int, list]:

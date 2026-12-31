@@ -42,17 +42,19 @@ function renderPage({
   suggested = [],
   mode = "wait",
   entry = "/requests",
+  sent = 1,
 }: {
   asked?: RequestCandidate[];
   suggested?: RequestCandidate[];
   mode?: string;
   entry?: string;
+  sent?: number;
 } = {}) {
   const counts = requestCounts({
     pending: asked.length,
     asked: asked.length,
     suggested: suggested.length,
-    sent: 1,
+    sent,
     needs_you: asked.length,
   });
   const list = vi.spyOn(api, "listRequestsPage").mockImplementation((params) => {
@@ -121,6 +123,25 @@ describe("Requests page while people can ask on their Watchlists", () => {
     expect(screen.queryByRole("button", { name: /Dismiss/ })).not.toBeInTheDocument();
   });
 
+  it("can dismiss a title a run found, alone or with others ticked", async () => {
+    const remove = vi.spyOn(api, "deleteRequests").mockResolvedValue({ deleted: 1 });
+    const found = { ...TITLE, id: 2, title: "Alien", status: "pending", in_rows: [] };
+    renderPage({ suggested: [TITLE, found], entry: "/requests?tab=suggested" });
+
+    await userEvent.click(await screen.findByLabelText("More actions for Alien"));
+    expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2); // the bar's and this menu's
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Alien" }));
+    const actions = screen.getByRole("group", { name: "Actions for the selected titles" });
+    await userEvent.click(within(actions).getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => expect(remove).toHaveBeenCalledWith([2]));
+  });
+
+  it("says when there is nothing to suggest", async () => {
+    renderPage({ asked: [{ ...TITLE, status: "pending" }], entry: "/requests?tab=suggested" });
+    expect(await screen.findByText("No suggestions")).toBeInTheDocument();
+  });
+
   it("names who a run found a title for beside who is shown it", async () => {
     const found = { ...TITLE, status: "pending", wanters: ["Sarah"], in_rows: [], emailed: ["Mike"] };
     renderPage({ suggested: [found], entry: "/requests?tab=suggested" });
@@ -137,5 +158,11 @@ describe("Requests page while Watchlist requests are off", () => {
     expect(await screen.findByText("Heat")).toBeInTheDocument();
     await waitFor(() => expect(lastAsked()).toMatchObject({ status: "pending", sort: "recent" }));
     expect(tabs()).toEqual(["Waiting (1)", "Sent (1)", "Who asked"]);
+  });
+
+  it("says nothing is waiting when only suggestions from before are on file", async () => {
+    const { lastAsked } = renderPage({ mode: "off", sent: 0, suggested: [TITLE] });
+    await waitFor(() => expect(lastAsked()).toMatchObject({ status: "pending" }));
+    expect(await screen.findByText("Nothing waiting")).toBeInTheDocument();
   });
 });

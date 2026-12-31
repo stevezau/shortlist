@@ -90,7 +90,7 @@ function tabsOf(view: RequestView, peopleAsk: boolean, counts: RequestPage["coun
   if ((counts?.rejected ?? 0) > 0 || view === "rejected") {
     tabs.push({ value: "rejected", label: "Rejected", count: counts?.rejected ?? 0 });
   }
-  return [...tabs, { value: "asked" as const, label: "Who asked", count: 0 }];
+  return [...tabs, { value: "who-asked" as const, label: "Who asked", count: 0 }];
 }
 
 export function RequestsPage() {
@@ -121,9 +121,11 @@ export function RequestsPage() {
       ? "sent"
       : initialTab === "rejected" || initialTab === "dismissed"
         ? "rejected"
-        : initialTab === "asked" || initialTab === "suggested"
-          ? initialTab
-          : "waiting",
+        : initialTab === "asked"
+          ? "who-asked"
+          : initialTab === "suggested"
+            ? "suggested"
+            : "waiting",
   );
   const [media, setMedia] = useState<MediaFilter>("all");
   const [chosenSort, setSort] = useState<RequestSort | null>(null);
@@ -416,9 +418,11 @@ export function RequestsPage() {
               query={requestsQuery}
               skeleton={<RequestsSkeleton />}
               isEmpty={(page) =>
-                active !== "asked" &&
+                active !== "who-asked" &&
                 !filtered &&
-                page.counts.pending + page.counts.suggested + page.counts.sent + page.counts.rejected === 0
+                // A suggestion left from when people could ask has no tab once they can't.
+                page.counts.pending + (peopleAsk ? page.counts.suggested : 0) + page.counts.sent + page.counts.rejected ===
+                  0
               }
               // An empty inbox still has Who asked: what people added need not be in it.
               empty={
@@ -438,7 +442,7 @@ export function RequestsPage() {
             >
               {() => (
                   <div className="space-y-6">
-                    {!requestsEnabled && active !== "asked" && <RequestsOffBanner />}
+                    {!requestsEnabled && active !== "who-asked" && <RequestsOffBanner />}
 
                     {/* Three layers, top to bottom: WHICH list (tabs), how to narrow it (one toolbar), and
                         what is narrowing it right now (removable chips). It used to be six stacked rows
@@ -457,7 +461,7 @@ export function RequestsPage() {
                         onChange={changeTab}
                       />
                       <TabPanel id={tabsId} value={active} className="space-y-3">
-                      {active === "asked" ? (
+                      {active === "who-asked" ? (
                         <WhoAsked watchlistsOff={!peopleAsk} />
                       ) : (
                         <>

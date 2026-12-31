@@ -13,7 +13,7 @@ import threading
 from collections import Counter
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.http_retry import redact
@@ -240,6 +240,8 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
     """Persist a run's outcome. `status` overrides the report's own (a cancelled run is stored as
     `aborted`)."""
     with sessions() as session:
+        # From the first read: a request rejected, sent or filed before the commit would be overwritten, or clash.
+        session.execute(text("BEGIN IMMEDIATE"))
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
         # Whoever the live per-user persist already wrote.

@@ -29,9 +29,11 @@ class _Tmdb:
     def __init__(self) -> None:
         self.down = False
         self.asked: list[tuple[int, str]] = []
+        self.meanwhile = lambda: None  # what somebody else does while TMDB answers
 
     def card_text(self, tmdb_id, media_type, language):
         self.asked.append((tmdb_id, language))
+        self.meanwhile()
         if self.down:
             raise RuntimeError("no answer")
         return CardText(f"Titel {tmdb_id}", "Ein Film.", "/de.jpg")
@@ -48,8 +50,9 @@ class _Tmdb:
 
 
 @pytest.fixture
-def world(sessions, secrets, monkeypatch):
+def world(threaded_sessions, secrets, monkeypatch):
     """Alex and Sam, each with one row that holds clips, and a library that holds nothing."""
+    sessions = threaded_sessions  # TMDB is asked from worker threads, where `meanwhile` writes
     with sessions() as session:
         for account, name in ((101, "alex"), (102, "sam")):
             session.add(User(plex_account_id=account, username=name, slug=name, enabled=True))
@@ -65,24 +68,42 @@ def world(sessions, secrets, monkeypatch):
     state = SimpleNamespace(
         sessions=sessions,
         secrets=secrets,
-        run_service=SimpleNamespace(build_requests_context=lambda: (built.cfg, tmdb)),
+        run_service=SimpleNamespace(
+            build_requests_context=lambda: (built.cfg, tmdb), build_context=lambda **_: SimpleNamespace()
+        ),
     )
+    only_clips, excluded, put_right = set(), set(), []
     monkeypatch.setattr(suggestions, "owned_titles", lambda _state, keys, *, refresh: owned & set(keys))
-    monkeypatch.setattr(
-        suggestions,
-        "drop_what_apps_have",
-        lambda _cfg, _tmdb, titles: [title for title in titles if title.tmdb_id not in in_apps],
+    monkeypatch.setattr(suggestions, "confirm_owned", lambda _state, _ctx, titles: titles - only_clips)
+
+    def drop_what_apps_have(_cfg, _tmdb, titles):
+        for title in titles:
+            title.excluded = title.tmdb_id in excluded
+        # Overseerr reads a clip as the film until it is put right.
+        return [t for t in titles if t.tmdb_id not in in_apps and (t.media_type.value, t.tmdb_id) in put_right]
+
+    monkeypatch.setattr(suggestions, "drop_what_apps_have", drop_what_apps_have)
+    monkeypatch.setattr(suggestions.overseerr, "put_right", lambda _state, only: put_right.extend(only))
+    return SimpleNamespace(
+        state=state,
+        sessions=sessions,
+        tmdb=tmdb,
+        owned=owned,
+        only_clips=only_clips,
+        in_apps=in_apps,
+        excluded=excluded,
+        built=built,
     )
-    return SimpleNamespace(state=state, sessions=sessions, tmdb=tmdb, owned=owned, in_apps=in_apps, built=built)
 
 
-def put_in_row(world, name: str, tmdb_id: int = 7, *, clip: str = "ready") -> None:
+def put_in_row(world, name: str, tmdb_id: int = 7, *, clip: str = "ready", in_plex: int | None = 1) -> None:
     with world.sessions() as session:
         user = session.query(User).filter_by(username=name).one()
         row = session.query(Collection).filter_by(slug="get_more").one()
         session.add(TrailerPick(collection_id=row.id, user_id=user.id, tmdb_id=tmdb_id, media="movie"))
         if session.query(TrailerFile).filter_by(tmdb_id=tmdb_id).first() is None:
-            session.add(TrailerFile(tmdb_id=tmdb_id, media="movie", section_key="1", folder="f", state=clip))
+            place = {"section_key": "1", "folder": "f", "rating_key": in_plex}
+            session.add(TrailerFile(tmdb_id=tmdb_id, media="movie", state=clip, **place))
         session.commit()
 
 
@@ -154,10 +175,66 @@ def test_only_what_people_see_now_is_listed(world):
     world.owned.add(("movie", 3))
     put_in_row(world, "alex", 4)
     world.in_apps.add(4)
+    put_in_row(world, "alex", 5)
+    world.excluded.add(5)
+    put_in_row(world, "alex", 6, in_plex=None)
 
     suggestions.sync(world.state)
 
     assert listed(world) == {}
+
+
+def test_a_clip_the_library_copy_holds_is_not_the_title(world):
+    put_in_row(world, "alex")
+    world.owned.add(("movie", 7))
+    world.only_clips.add(("movie", 7))
+
+    suggestions.sync(world.state)
+
+    assert set(listed(world)) == {7}
+
+
+@pytest.mark.parametrize("status", ["pending", "sent", "rejected"])
+def test_a_title_filed_during_the_lookups_keeps_its_place(world, status):
+    put_in_row(world, "alex")
+    filed = RequestCandidate(tmdb_id=7, media_type="movie", title="Film 7", status=status)
+    world.tmdb.meanwhile = lambda: add(world, filed)
+
+    suggestions.sync(world.state)
+
+    assert listed(world)[7].status == status
+
+
+def test_nothing_is_suggested_when_watchlist_requests_go_off_during_the_lookups(world):
+    put_in_row(world, "alex")
+
+    def switch_off():
+        with world.sessions() as session:
+            SettingsStore(session, world.state.secrets).set("requests.watchlist_mode", "off")
+
+    world.tmdb.meanwhile = switch_off
+
+    suggestions.sync(world.state)
+
+    assert world.tmdb.asked
+    assert listed(world) == {}
+
+
+def test_somebody_switched_off_during_the_lookups_is_not_written_down(world):
+    put_in_row(world, "alex", 7)
+    put_in_row(world, "alex", 8)
+    email(world, "sam", 8)
+
+    def switch_off():
+        with world.sessions() as session:
+            session.query(User).filter_by(username="alex").update({"enabled": False})
+            session.commit()
+
+    world.tmdb.meanwhile = switch_off
+
+    suggestions.sync(world.state)
+
+    assert {tmdb_id: row.wanters for tmdb_id, row in listed(world).items()} == {8: ["sam"]}
 
 
 @pytest.mark.parametrize(

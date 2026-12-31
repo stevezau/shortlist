@@ -265,8 +265,8 @@ export function WaitingSection({
       />
     ) : (
       <EmptyState
-        title="Inbox clear"
-        hint="Titles your library lacks show up here after the next run."
+        title={list === "suggested" ? "No suggestions" : "Nothing waiting"}
+        hint="Titles your library doesn’t have show up here after the next run."
       />
     );
   }
@@ -363,8 +363,8 @@ export function WaitingSection({
             <X aria-hidden="true" />
             Reject
           </Button>
-          {/* A suggested title is listed for as long as people are shown it. */}
-          {list !== "suggested" && (
+          {/* A title people are shown stays listed until they no longer are; only one a run found can go. */}
+          {items.some((item) => item.status !== "suggested") && (
             <Button
               variant="ghost"
               size="sm"

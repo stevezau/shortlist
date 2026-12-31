@@ -971,9 +971,18 @@ class RunService:
         except Exception as e:  # defensive: drain_now already swallows, this is the belt
             log_failure(f"run {run_id}: could not drain the job queue", e, "WARNING")
         try:
-            await asyncio.to_thread(suggestions.sync, self.state)
+            await asyncio.to_thread(self._update_suggestions, run_id)
         except Exception as e:
             log_failure(f"run {run_id}: could not update the suggestions on the Requests page", e, "WARNING")
+
+    def _update_suggestions(self, run_id: int) -> None:
+        """Bring the suggestions on the Requests page up to date, unless this run was a dry run or a refresh after
+        somebody watched something: neither changes what people are shown."""
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            if run is None or run.dry_run or run.trigger == watch_refresh.TRIGGER:
+                return
+        suggestions.sync(self.state)
 
     def is_running(self) -> bool:
         """Is an engine run executing in THIS process right now?

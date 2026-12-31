@@ -284,8 +284,8 @@ def _record_dry_run(state: State, outcome: Outcome) -> None:
 
 
 def run_remove(state: State, payload: dict) -> dict:
-    """The ``trailers.remove`` job: take away the clips of titles ``asked`` for, and of those that ``arrived`` once
-    Plex confirms it has them."""
+    """The ``trailers.remove`` job: take away the clips of titles ``asked`` for or rejected, and of those that
+    ``arrived`` once Plex confirms it has them."""
     arrived, asked = (
         {(str(media), int(tmdb_id)) for media, tmdb_id in payload.get(name) or ()} for name in ("arrived", "asked")
     )

@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -1249,6 +1250,25 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
         run = run_to_completion(service, sessions)
 
         assert (synced, run.status) == ([(service.state, [False])], "ok")
+
+    @pytest.mark.parametrize(
+        ("trigger", "dry_run", "updated"), [("manual", False, 1), ("manual", True, 0), ("watch", False, 0)]
+    )
+    def test_the_suggestions_are_left_alone_by_a_run_that_changes_nobodys_titles(
+        self, sessions, tmp_path, monkeypatch, trigger, dry_run, updated
+    ):
+        service, _drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
+        sync = MagicMock()
+        monkeypatch.setattr(run_service_mod.suggestions, "sync", sync)
+        with sessions() as session:
+            run = Run(trigger=trigger, status="ok", dry_run=dry_run, stats={})
+            session.add(run)
+            session.commit()
+            run_id = run.id
+
+        asyncio.run(service._drain_jobs_after_run(run_id))
+
+        assert sync.call_count == updated
 
     @pytest.mark.parametrize(("dry_run", "steps"), [(False, ["overseerr", "engine"]), (True, ["engine"])])
     def test_overseerr_is_put_right_before_a_run_asks_it_what_the_server_has(

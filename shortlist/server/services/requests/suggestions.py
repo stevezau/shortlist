@@ -12,12 +12,12 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from loguru import logger
-from sqlalchemy import ColumnElement, Select, select, text
+from sqlalchemy import ColumnElement, text
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.tmdb import TmdbClient
-from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
+from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, RequestWhy
 from shortlist.engine.picking.limits import DETAILS_WORKERS, LookupGuard
 from shortlist.engine.requests.missing import drop_what_apps_have
 from shortlist.engine.threads import map_in_context
@@ -29,14 +29,16 @@ from shortlist.server.db.models import (
     TrailerFile,
     TrailerPick,
     User,
-    WatchlistTitle,
 )
 from shortlist.server.db.scopes import BUILT_FOR
-from shortlist.server.services.requests.filing import as_missing, missing_title, on_file, put_on_file
+from shortlist.server.services.requests.filing import as_missing, missing_title, on_file, put_on_file, why_json
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.services.requests.pool import finding_rows, row_for
-from shortlist.server.services.requests.title_state import Key, handled_titles, owned_titles
+from shortlist.server.services.requests.title_state import Key, asked_for, handled_titles, owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
+from shortlist.server.services.trailers import overseerr
+from shortlist.server.services.trailers.ledger import IN_PLEX
+from shortlist.server.services.trailers.removal import confirm_owned
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -65,7 +67,7 @@ def shown_titles(session: Session, tmdb_ids: AbstractCollection[int] | None = No
         .join(Collection, Collection.id == TrailerPick.collection_id)
         .join(User, User.id == TrailerPick.user_id)
         .join(TrailerFile, (TrailerFile.tmdb_id == TrailerPick.tmdb_id) & (TrailerFile.media == TrailerPick.media))
-        .filter(Collection.enabled, Collection.trailer_row, TrailerFile.state == "ready", *BUILT_FOR)
+        .filter(Collection.enabled, Collection.trailer_row, *IN_PLEX, *BUILT_FOR)
     )
     emails = (
         session.query(PickOffer)
@@ -83,30 +85,11 @@ def shown_titles(session: Session, tmdb_ids: AbstractCollection[int] | None = No
     return shown
 
 
-def watchlisted() -> Select:
-    """Watchlist entries that count: still listed, by someone switched on and on the server."""
-    return (
-        select(WatchlistTitle)
-        .join(User, User.id == WatchlistTitle.user_id)
-        .where(WatchlistTitle.gone_at.is_(None), *BUILT_FOR)
-    )
-
-
-def on_a_watchlist() -> ColumnElement[bool]:
-    """True for a request that is on somebody's Watchlist now."""
-    return (
-        watchlisted()
-        .where(WatchlistTitle.tmdb_id == RequestCandidate.tmdb_id, WatchlistTitle.media == RequestCandidate.media_type)
-        .correlate(RequestCandidate)
-        .exists()
-    )
-
-
 def needs_the_owner(session: Session) -> ColumnElement[bool]:
     """True for a request the owner is told about: while people can ask on their Watchlists, the ones they asked for,
     else every title that waits."""
-    waiting = RequestCandidate.status == "pending"
-    return waiting if effective_mode(SettingsStore(session).get) == "off" else waiting & on_a_watchlist()
+    people_ask = effective_mode(SettingsStore(session).get) != "off"
+    return asked_for() if people_ask else RequestCandidate.status == "pending"
 
 
 def sync(state: State) -> None:
@@ -122,10 +105,11 @@ def sync(state: State) -> None:
         held = on_file(session)
         titles = {key: as_missing(row) for key, row in held.items() if row.status == "suggested" and key in shown}
     if cfg and shown:
-        owned = owned_titles(state, shown, refresh=False)
+        owned = _owned(state, shown)
         if owned is None:
             logger.info("suggestions: the libraries could not be read, so the list on the Requests page stays as it is")
             return
+        overseerr.put_right(state, only=shown)  # or a clip Overseerr took for the film would count as the film
         titles |= _look_up(tmdb, cfg, {key: shown[key].year for key in shown.keys() - held.keys() - owned})
         missing = [title for key, title in titles.items() if key not in owned]
         wanted = {title.key for title in drop_what_apps_have(cfg, tmdb, missing) if not title.excluded}
@@ -133,6 +117,14 @@ def sync(state: State) -> None:
     added, gone = _store(state, cfg, shown, titles)
     if added or gone:
         logger.info("suggestions: {} titles shown to people, {} new, {} gone", len(titles), added, gone)
+
+
+def _owned(state: State, shown: dict[Key, Shown]) -> set[Key] | None:
+    """Which of these titles a library holds, or None when that can't be told. A clip of ours is not the title."""
+    owned = owned_titles(state, shown, refresh=False)
+    if not owned:
+        return owned
+    return confirm_owned(state, state.run_service.build_context(dry_run=False, plex_only=True), owned)
 
 
 def _look_up(tmdb: TmdbClient, cfg: RequestConfig, years: dict[Key, int | None]) -> dict[Key, MissingTitle]:
@@ -167,11 +159,12 @@ def _store(
             titles = {}
         # Read again: the lookups take time, and a title may have been sent or asked for meanwhile.
         rows, handled = on_file(session), handled_titles(session)
+        people = {user.id: user for user in session.query(User).filter(*BUILT_FOR)}
+        titles = {key: title for key, title in titles.items() if not people.keys().isdisjoint(shown[key].people)}
         for key, row in rows.items():
             if row.status == "suggested" and key not in titles and key not in handled:
                 session.delete(row)
                 gone += 1
-        people = {user.id: user for user in session.query(User)}
         ids = [tmdb_id for _media, tmdb_id in titles]
         found = finding_rows(session, ids)
         picks = session.query(MissingPick).filter(MissingPick.tmdb_id.in_(ids))
@@ -181,7 +174,7 @@ def _store(
             if key in handled or (row is not None and row.status != "suggested"):
                 continue
             if row is None:
-                row = put_on_file(session, title, status="suggested", held=None)
+                row = put_on_file(session, title, status="suggested", rows=rows)
                 added += 1
             who = [people[user_id] for user_id in shown[key].people if user_id in people]
             row.wanters = sorted(user.username for user in who)
@@ -196,11 +189,5 @@ def _store(
 def _reason(user: User, shown: Shown, seed: str) -> dict:
     """Why one person is shown the title, as a request keeps its reasons."""
     slug, name = shown.in_rows.get(user.id, ("", "their email"))
-    return {
-        "user": user.username,
-        "row": name,
-        "seed": seed,
-        "source": "suggested",
-        "row_slug": slug,
-        "account_id": user.plex_account_id,
-    }
+    why = RequestWhy(user.username, name, seed=seed, source="suggested", row_slug=slug, account_id=user.plex_account_id)
+    return why_json(why)

@@ -63,12 +63,11 @@ from shortlist.server.services.requests.filing import (
     as_missing,
     missing_title,
     on_file,
-    past_suggesting,
     put_on_file,
 )
 from shortlist.server.services.requests.pool import finding_rows, row_for
 from shortlist.server.services.requests.send import send_inbox_requests
-from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
+from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles, past_suggesting
 from shortlist.server.services.trailers import overseerr
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
@@ -557,11 +556,11 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         for title in wanted:
             key = (title.media_type.value, title.tmdb_id)
             wanting = [entry for entry in listed[key] if entry[0].id in eligible]
-            suggested = rows.get(key)
-            if title.excluded or not wanting or (suggested and suggested.status != "suggested"):
+            if title.excluded or not wanting:
                 continue
-            title = replace(title, **_wanted_by(cfg, wanting))
-            row = put_on_file(session, title, status="pending", held=suggested)
+            row = put_on_file(session, replace(title, **_wanted_by(cfg, wanting)), status="pending", rows=rows)
+            if row is None:
+                continue
             row.row_slug = row_for(found.get(key, {}), [person.id for person, _ in wanting])
             filed.add(key)
             added += 1

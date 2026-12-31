@@ -19,6 +19,7 @@ from shortlist.engine.requests.missing import STANDING_REFUSALS, Refusal, SendSe
 from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.trailers.records import queue_removal
 
 MAX_ASSISTANT_REQUESTS = 25
 
@@ -118,6 +119,7 @@ def apply_inbox_action(
             row.hidden = True
         else:
             row.status = outcome
+    queue_removal(session, [(row.media_type, row.tmdb_id) for row, outcome in outcomes if outcome == "rejected"])
     return changed
 
 

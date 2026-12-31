@@ -13,6 +13,8 @@ from shortlist.server.db.models import Collection, PickOffer, TrailerFile, Trail
 from shortlist.server.services.trailers import state as trailer_state
 
 CHANNEL = "trailer"
+#: A clip a row can hold: finished, and listed by Plex.
+IN_PLEX = (TrailerFile.state == "ready", TrailerFile.rating_key.is_not(None))
 #: One offer is recorded per title in this time: when the person was first shown it.
 _ONCE_IN = timedelta(days=60)
 
@@ -28,7 +30,7 @@ def load(session: Session) -> dict[int, list[TrailerTitle]] | None:
         .join(TrailerPick, TrailerPick.user_id == User.id)
         .join(Collection, Collection.id == TrailerPick.collection_id)
         .join(TrailerFile, (TrailerFile.tmdb_id == TrailerPick.tmdb_id) & (TrailerFile.media == TrailerPick.media))
-        .filter(TrailerFile.state == "ready", TrailerFile.rating_key.is_not(None))
+        .filter(*IN_PLEX)
         .order_by(TrailerPick.chosen_at, TrailerPick.id)
     )
     ledger: dict[int, list[TrailerTitle]] = {}
