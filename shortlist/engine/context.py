@@ -307,6 +307,8 @@ class EngineContext:
     watchlist_ledger: WatchlistLedger | None = None
     # Reads Watchlists from plex.tv with the owner's token; None leaves a watchlist row to Seerr alone.
     watchlist_client: PlexWatchlistClient | None = None
+    # Everyone this run is for has a title on their Watchlist, so a list that reads as empty is one that failed.
+    watchlists_listed: bool = False
     #: Everyone who could own a tag — enabled or not — whatever `users` this run is scoped to. The
     #: request ledger resolves tags against THIS list: a tag two roster people render to is ambiguous
     #: whoever is in tonight's run, and resolving it against the run's own users would credit the one

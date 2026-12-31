@@ -79,8 +79,16 @@ def _mail_destination(get: Callable[[str], object]) -> tuple[str, ...]:
     return str(get("email.server") or "").strip().lower(), str(get("email.port")), str(get("email.security"))
 
 
+_NO_EMAIL_ACCOUNT = "Connect your email account first, under Settings, Requests, Email."
 #: What an email holds. Changed while it is on, they are held to what switching it on needs.
 _EMAIL_CONTENT = ("email.count", "email.ready_count", "email.request_in", "email.overseerr_url")
+
+
+def _require_email_account(proposed: Callable[[str], object], store: SettingsStore) -> None:
+    from shortlist.server.services.email.sender import account_connected
+
+    if not account_connected(proposed, store):
+        raise HTTPException(status_code=422, detail=_NO_EMAIL_ACCOUNT)
 
 
 def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore) -> None:
@@ -93,7 +101,7 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
     elif cfg.count and cfg.ask_problem:
         detail = cfg.ask_problem
     elif cfg.connected_as is None:
-        detail = "Connect your email account first, under Settings, Requests, Email."
+        detail = _NO_EMAIL_ACCOUNT
     else:
         return
     raise HTTPException(status_code=422, detail=detail)
@@ -155,6 +163,9 @@ def plan_settings_in_session(
         and _mail_destination(store.get) != _mail_destination(proposed)
     ):
         normalized["email.password"] = ""
+    news = ("email.on_request", "email.on_ready")
+    if any(proposed(key) and not store.get(key) for key in news):
+        _require_email_account(proposed, store)
     if proposed("email.enabled") and (
         not store.get("email.enabled") or any(proposed(key) != store.get(key) for key in _EMAIL_CONTENT)
     ):

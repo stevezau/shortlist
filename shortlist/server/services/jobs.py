@@ -142,8 +142,13 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
 LIBRARY_READS = frozenset({"library.index", "library.update"})
 
 #: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
-#: plex.tv for every list twice, and two email sends would pick the same titles for one person.
-_ONE_AT_A_TIME = (LIBRARY_READS, frozenset({"watchlists.read"}), frozenset({"email.send"}))
+#: plex.tv for every list twice, and two passes of either email job could tell one person the same thing twice.
+_ONE_AT_A_TIME = (
+    LIBRARY_READS,
+    frozenset({"watchlists.read"}),
+    frozenset({"email.send"}),
+    frozenset({"email.requests"}),
+)
 
 
 async def drain_now(state, reason: str) -> None:
@@ -458,7 +463,8 @@ def _backoff_for(kind: str) -> tuple[int, ...]:
 # Read-only kinds that still wait for a run to finish. `sync.history`: the run refreshes history itself and both
 # saturate the same PMS endpoints, so running them together is pure waste. `requests.card_text`: a run started before
 # the language changed files its titles in the old one when it ends, so the rewrite has to come after it.
-_WAITS_FOR_A_RUN = {"sync.history", "requests.card_text"}
+# `rows.watchlist` starts a run of its own.
+_WAITS_FOR_A_RUN = {"sync.history", "requests.card_text", "rows.watchlist"}
 
 
 def _claimable(kind: str, *, allow_writers: bool, allow_deferred: bool) -> bool:
@@ -1335,11 +1341,13 @@ def _index_library(state, payload: dict) -> dict:
 def _update_library(state, payload: dict) -> dict:
     """Read again the titles Plex said were added, changed or removed. Writes nothing to Plex."""
     from shortlist.server.services.library import index
+    from shortlist.server.services.requests import arrivals
     from shortlist.server.services.trailers.prepare import queue_arrivals
 
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
     result = index.run_update(state, ctx, payload.get("sections") or {})
     queue_arrivals(state)
+    arrivals.note(state)
     return result
 
 
@@ -1407,6 +1415,23 @@ def _send_email(state, payload: dict) -> dict:
 
     by_hand = ByHand(payload["send"], frozenset(payload["user_ids"])) if payload.get("send") else None
     return _heard_if_asked_for(payload, run_email(state, dry_run=bool(payload.get("dry_run", False)), by_hand=by_hand))
+
+
+@handler("email.requests")
+def _email_requests(state, payload: dict) -> dict:
+    """Tell people their request came in, or that a title they asked for arrived. Writes nothing to Plex."""
+    from shortlist.server.services.email.news import run_news
+
+    return run_news(state)
+
+
+@handler("rows.watchlist")
+async def _build_watchlist_rows(state, payload: dict) -> dict:
+    """Start one run of the From your watchlist rows. That run does the writing."""
+    # Imported here: `arrivals` queues this job, so it imports this module.
+    from shortlist.server.services.requests.arrivals import build_rows
+
+    return await build_rows(state, payload)
 
 
 @handler("backup.take")

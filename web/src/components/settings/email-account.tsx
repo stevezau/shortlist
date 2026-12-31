@@ -638,7 +638,7 @@ export function EmailAccount({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Disconnect this account?</DialogTitle>
-            <DialogDescription>The email is switched off. To send again, connect an account and switch it on.</DialogDescription>
+            <DialogDescription>All emails are switched off. To send again, connect an account and switch them on.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>

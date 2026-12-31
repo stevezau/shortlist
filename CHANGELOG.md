@@ -57,6 +57,8 @@ All notable changes to this project are documented here. This project follows
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you press **Turn on** under Settings → Requests → Row in Plex, which also switches on **Find missing titles** and **Watchlist requests**. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - With Plex Pass, a title you or a Plex friend adds to a Watchlist is noticed within seconds. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can email someone when it gets the request they made on their Plex Watchlist, and again when the title is ready to watch. Two switches under Settings → Requests → Row in Plex, off until you turn them on. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **From your watchlist** row is built again within minutes when a title on that person's Watchlist arrives. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI row**: say what the row should be, then keep the same list or have the AI look things up and make a new one every 1 to 90 days from titles your libraries hold. It can also name titles to ask for. The AI settings are the first section when you open the row. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - An AI row can take the name the AI picks for its list, or keep a name you type. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Add a row** scrolls to what to fill in next when you pick a kind of row.

@@ -168,6 +168,9 @@ class EmailConfig:
     #: ``email.template_mode`` and ``email.template``: "own" draws the HTML from the owner's template.
     template_mode: str = "standard"
     template: str = ""
+    #: Tell someone their request came in, and that it arrived (`news`). Neither needs ``enabled``.
+    on_request: bool = False
+    on_ready: bool = False
 
     @property
     def only(self) -> MediaType | None:
@@ -320,11 +323,18 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         skip_quiet=bool(get("email.skip_quiet")),
         template_mode=str(get("email.template_mode")),
         template=str(get("email.template") or ""),
+        on_request=bool(get("email.on_request")),
+        on_ready=bool(get("email.on_ready")),
     )
 
 
 def saved_config(store: SettingsStore) -> EmailConfig:
     return read_config(store.get, signed_in=store.has_secret(account.MICROSOFT_KEY))
+
+
+def account_connected(get: Callable[[str], Any], store: SettingsStore) -> bool:
+    """Whether email can be sent with the settings ``get`` answers, saved or proposed."""
+    return read_config(get, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is not None
 
 
 def _person(user: User) -> Person:
@@ -668,7 +678,7 @@ def _curator(state: State):
             return None
 
 
-class _TmdbFacts(LookupGuard):
+class TmdbFacts(LookupGuard):
     """IMDb ids and posters from TMDB, for one pass. A title TMDB does not answer for goes without them."""
 
     def __init__(self, tmdb: TmdbClient | None) -> None:
@@ -696,7 +706,7 @@ class _TmdbFacts(LookupGuard):
 
 
 def _with_links(
-    cfg: EmailConfig, plextv: PlexTvClient, offers: list[Offer], count: int, facts: _TmdbFacts
+    cfg: EmailConfig, plextv: PlexTvClient, offers: list[Offer], count: int, facts: TmdbFacts
 ) -> list[tuple[Offer, MailTitle]]:
     """At most ``count`` of the offers, each with the page its button opens. One with no page is left out."""
 
@@ -737,7 +747,7 @@ def _mail_title(offer: Offer, url: str, imdb_id: str = "") -> MailTitle:
     )
 
 
-def _ready_mail_title(ready: ReadyTitle, machine_id: str, facts: _TmdbFacts) -> MailTitle:
+def ready_mail_title(ready: ReadyTitle, machine_id: str, facts: TmdbFacts) -> MailTitle:
     t = ready.title
     return MailTitle(
         t.title,
@@ -1002,7 +1012,7 @@ def _ready_next(
     return ready_for(session, state.run_service.library_table, user, count, sent=sent, media=cfg.only, mixed=cfg.mixes)
 
 
-def _machine_id(session: Session) -> str:
+def linked_machine_id(session: Session) -> str:
     server = linked_server(session)
     return server.machine_id if server else ""
 
@@ -1021,7 +1031,7 @@ def _send_to(
     address = addresses(state, token, wanted)
     with state.sessions() as session:
         keys = _pool_keys(session, [p.id for p in wanted]) if cfg.ask_count else set()
-        machine_id = _machine_id(session)
+        machine_id = linked_machine_id(session)
     # This also brings the copy of the libraries up to date, which titles ready to watch are read from.
     owned = owned_titles(state, keys) if keys or cfg.ready_count else set()
     if owned is None:
@@ -1031,7 +1041,7 @@ def _send_to(
     )
     plextv = PlexTvClient(token, "")
     curator = None if dry_run or not cfg.ask_count else _curator(state)
-    facts = _TmdbFacts(None if dry_run else tmdb)
+    facts = TmdbFacts(None if dry_run else tmdb)
     name = server_name(state)
     design = design_of(state, cfg)
 
@@ -1060,7 +1070,7 @@ def _send_to(
             )
         return _Contents(
             _with_links(cfg, plextv, offers, cfg.ask_count, facts),
-            [(title, _ready_mail_title(title, machine_id, facts)) for title in ready],
+            [(title, ready_mail_title(title, machine_id, facts)) for title in ready],
         )
 
     mail: transport.Connection | None = None
@@ -1337,15 +1347,15 @@ def _test_titles(
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
     try:
-        facts = _TmdbFacts(state.run_service.build_tmdb_only())
+        facts = TmdbFacts(state.run_service.build_tmdb_only())
         offers = _local_offers(state, person.id, asks, cfg)
         with state.sessions() as session:
-            machine_id = _machine_id(session)
+            machine_id = linked_machine_id(session)
             user = session.get(User, person.id)
             table = state.run_service.library_table
             found = ready_for(session, table, user, cfg.ready_count, media=cfg.only, mixed=cfg.mixes) if user else []
         titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts)]
-        ready = [_ready_mail_title(title, machine_id, facts) for title in found]
+        ready = [ready_mail_title(title, machine_id, facts) for title in found]
         facts.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
@@ -1410,7 +1420,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         usable=lambda offer: _mail_title(offer, ""),
         mix=cfg.mixes,
     )
-    ready = [_ready_mail_title(title, "", _TmdbFacts(None)) for title in found]
+    ready = [ready_mail_title(title, "", TmdbFacts(None)) for title in found]
     shown = (titles, ready) if titles or ready else _samples(cfg.count, cfg.ready_count, cfg.media)
     server = server_name(state, for_page=True)
     words = _words(cfg, server, name, *shown)

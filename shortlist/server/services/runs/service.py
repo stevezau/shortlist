@@ -44,6 +44,7 @@ from shortlist.server.services import jobs, notify, write_audit
 from shortlist.server.services.agents.lists import deps_from
 from shortlist.server.services.agents.rotation import make_missing_lists
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.requests import arrivals
 from shortlist.server.services.rows.poster_service import PosterStudio
 from shortlist.server.services.rows.title_clashes import row_template
 from shortlist.server.services.runs import persistence as run_persistence
@@ -857,6 +858,7 @@ class RunService:
                 refresh = watch_refresh.plan(session, run.stats.get("refresh_ids") or [])
                 # A shared row reads everyone's history; only the people with a row of their own are built.
                 expected = [p for p in profiles if p.slug in {slug for slug, _row in refresh.targets}]
+            for_an_arrival = run.trigger == arrivals.TRIGGER
             run.stats = {**(run.stats or {}), "expected_users": _expected_users(expected)}
             run.stats = {**run.stats, "scope": _scope_of(run.stats)}
             session.commit()
@@ -902,6 +904,7 @@ class RunService:
             run.stats = {**run.stats, "scope": _scope_of(run.stats)}
             session.commit()
         ctx.agent_list_notes = list_notes or {}
+        ctx.watchlists_listed = for_an_arrival
         # Cooperative cancel: the engine checks this before each user and skips the rest. An
         # in-flight user still finishes (per-user transactional), and the privacy merge +
         # promote still run for who was delivered, so a cancel leaves a consistent server.

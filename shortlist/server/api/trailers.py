@@ -16,6 +16,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of
+from shortlist.server.services.email.sender import account_connected
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.trailers import card, setup
 from shortlist.server.services.trailers import state as trailer_state
@@ -45,6 +46,7 @@ class TrailerStatusOut(PassthroughModel):
     paused: bool = Field(description="Shortlist is paused, so no clip is added or removed until it is resumed.")
     preparing: bool = Field(description="A preparation is waiting or running.")
     last: TrailerLastOut | None
+    email_account: bool = Field(description="An email account is connected, so people can be emailed.")
 
 
 class TrailerLibraryOut(PassthroughModel):
@@ -66,16 +68,24 @@ class TrailerOnIn(StrictRequestModel):
     film_library: str | None = Field(default=None, max_length=64, description="By key. None leaves films out.")
     show_library: str | None = Field(default=None, max_length=64, description="By key. None leaves TV out.")
     folder: str = Field(default="", max_length=500, description="The shared folder as Shortlist sees it, if typed.")
+    emails: bool = Field(
+        default=False,
+        description="Also switch on the emails that say a request came in, and that it is ready to watch.",
+    )
 
 
 @router.get("", response_model=TrailerStatusOut)
 def trailer_status(request: Request) -> dict:
     """What Row in Plex has on file. Reads Shortlist's own database only."""
-    with request.app.state.sessions() as session:
-        return _status(session)
+    return _status(request.app.state)
 
 
-def _status(session) -> dict:
+def _status(state) -> dict:
+    with state.sessions() as session:
+        return _status_from(session, SettingsStore(session, state.secrets))
+
+
+def _status_from(session, store: SettingsStore) -> dict:
     saved, found = trailer_state.read(session), trailer_state.setup_of(session)
     held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
     names = saved.get("names") or {}
@@ -91,9 +101,10 @@ def _status(session) -> dict:
         "missing_on_file": session.query(MissingPick.user_id).first() is not None,
         "no_access": int(saved.get("no_access") or 0),
         "safe_mode": force_dry_run(),
-        "paused": bool(SettingsStore(session).get("paused_all")),
+        "paused": bool(store.get("paused_all")),
         "preparing": preparing.first() is not None,
         "last": saved.get("last"),
+        "email_account": account_connected(store.get, store),
     }
 
 
@@ -132,7 +143,9 @@ async def turn_trailers_on(body: TrailerOnIn, request: Request, auth: Annotated[
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
         libraries = {media: key for media, key in chosen.items() if key}
         try:
-            return setup.turn_on(state, ctx, libraries=libraries, given=body.folder, actor=actor_of(auth, request))
+            return setup.turn_on(
+                state, ctx, libraries=libraries, given=body.folder, emails=body.emails, actor=actor_of(auth, request)
+            )
         except setup.NotReady as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -152,8 +165,7 @@ async def turn_trailers_off(request: Request, auth: Annotated[dict, Depends(requ
 
 async def _after(state, reason: str) -> dict:
     jobs.drain_in_background(state, reason)
-    with state.sessions() as session:
-        return _status(session)
+    return _status(state)
 
 
 @router.get("/clip.png", response_class=Response, responses={200: {"content": {"image/png": {}}}})

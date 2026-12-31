@@ -301,6 +301,15 @@ class TestTheLedgerLoad:
         assert ctx.watchlist_ledger is not None
         assert ctx.watchlist_ledger.read == set()
 
+    def test_a_list_known_to_hold_a_title_that_reads_empty_removes_no_row(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
+        """A run made because a title arrived: only one person had a row, so the two-people guard says nothing."""
+        ctx.watchlists_listed = True
+        self._blank_night(ctx, mock_plextv, monkeypatch, holders=["sarah"])
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+
     def test_one_person_emptying_their_watchlist_still_loses_their_row(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):

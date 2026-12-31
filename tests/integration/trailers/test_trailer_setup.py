@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import HTTPException
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Collection, Event, Job
@@ -381,3 +382,29 @@ def test_plex_keeping_deleted_clips_holds_the_folder_back_until_it_lets_go(app):
 
     assert {r.state for r in app.records().values()} == {"gone"}
     assert app.folders(FILMS) == ["/plexmedia/Movies"] and not (app.media / folder.NAME).exists()
+
+
+def test_turning_on_can_switch_on_the_emails_about_requests_and_never_switches_them_off(server_app):
+    app = server_app
+    for key, value in {"email.server": "127.0.0.1", "email.from_address": "films@example.org"}.items():
+        app.set(key, value)
+
+    app.turn_on(emails=True)
+    assert app.get("email.on_request") and app.get("email.on_ready") and not app.get("email.enabled")
+
+    app.turn_on({MediaType.MOVIE: str(FILMS)})
+    assert app.get("email.on_request") and app.get("email.on_ready")
+
+
+def test_asking_for_the_emails_without_an_email_account_turns_nothing_on(server_app):
+    app = server_app
+
+    with pytest.raises(HTTPException, match="Connect your email account first") as refused:
+        app.turn_on(emails=True)
+
+    assert refused.value.status_code == 422
+    assert not app.saved().get("on") and not app.get("email.on_request") and not app.get("email.on_ready")
+    assert not app.get("requests.enabled") and _jobs(app) == []
+
+    app.turn_on()
+    assert app.saved()["on"] is True

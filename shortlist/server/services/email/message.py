@@ -1,4 +1,5 @@
-"""The words and markup of the picks email: titles ready to watch, titles to request, or both.
+"""The words and markup of the emails: the picks email, with titles ready to watch, titles to request or both, and the
+two about a title someone asked for.
 
 Every value that is not written here (names, titles, reasons) is escaped in the HTML, and no header value can
 carry a new line.
@@ -562,11 +563,69 @@ def words_for(
         watch_button=_line(ready_button) or STANDARD_WATCH_BUTTON,
         button=_line(ask_button) or standard_button(overseerr),
         more="More on IMDb" if imdb_links else "",
-        footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
+        footer=_footer(stop_link),
         ready_heading=(typed_ready or (standard_ready if both else "")) if ready else "",
         ready_text=(watch or (STANDARD_READY_TEXT if standard_words else "")) if both else "",
         ask_heading=(typed_ask or (standard_ask if both else "")) if titles else "",
         ask_text=ask if both else "",
+    )
+
+
+def _footer(stop_link: bool) -> str:
+    return "Stop these emails" if stop_link else "To stop these emails, reply and ask."
+
+
+def _rest(titles: Sequence[MailTitle], total: int) -> str:
+    """The line about the titles an email does not show, or ""."""
+    left = total - len(titles)
+    return f"\nThere {'is' if left == 1 else 'are'} {left} more, not listed here." if left else ""
+
+
+def asked_words(
+    name: str, server_name: str, titles: Sequence[MailTitle], *, total: int, again: bool, stop_link: bool
+) -> Words:
+    """The email that says their request came in. It promises a try, never a title (`standard_intro`).
+
+    Args:
+        name: The person.
+        server_name: What the Plex server calls itself, or "".
+        titles: The ones the email shows.
+        total: How many they asked for.
+        again: Another email follows when a title is ready.
+        stop_link: The footer is a link.
+    """
+    one = total == 1
+    server = _line(server_name) or "your Plex server"
+    intro = (
+        f"You added {'this' if one else 'these'} to your Plex Watchlist, so {server} will try to get "
+        f"{'it' if one else 'them'}."
+    )
+    if again:
+        intro += f"\nYou'll get another email {"when it's" if one else 'as each one is'} ready to watch."
+    return Words(
+        subject=f"We got your request: {_line(titles[0].title)}" if one else f"We got your {total} requests",
+        heading=f"{_line(name)}, we got your request{'' if one else 's'}",
+        intro=intro + _rest(titles, total),
+        button="",
+        more="More on IMDb",
+        footer=_footer(stop_link),
+    )
+
+
+def arrived_words(name: str, server_name: str, titles: Sequence[MailTitle], *, total: int, stop_link: bool) -> Words:
+    """The email that says a title they asked for is ready to watch. The arguments are those of `asked_words`."""
+    one = total == 1
+    what = f"{_line(titles[0].title)} is" if one else f"{total} titles you wanted are"
+    return Words(
+        subject=f"{what} ready to watch",
+        heading=f"{_line(name)}, {what} ready to watch",
+        intro=(
+            f"{'It was' if one else 'They were'} on your Plex Watchlist, and {'is' if one else 'are'} now on "
+            f"{_line(server_name) or 'your Plex server'}.{_rest(titles, total)}"
+        ),
+        button="",
+        more="More on IMDb",
+        footer=_footer(stop_link),
     )
 
 
@@ -581,7 +640,7 @@ def _text_titles(words: Words, titles: Sequence[MailTitle], button: str) -> list
             said.append(title.about)
         if words.reasons:
             said.append(brief_reason(title.reason, title.watched) if words.descriptions else title.reason)
-        parts += [title.heading, *filter(None, said), f"{button}: {title.url}"]
+        parts += [title.heading, *filter(None, said), *([f"{button}: {title.url}"] if button else [])]
         parts += [f"{words.more}: {title.imdb_url}", ""] if title.imdb_url and words.more else [""]
     return parts
 
@@ -630,7 +689,10 @@ _BUTTON_SIZE = "font-size:15px;text-decoration:none;padding:10px 16px"
 
 
 def _html_button(title: MailTitle, words: str, colour: str, close: bool = False) -> str:
-    """A title's button. ``close`` is the smaller one of an email set closer, 32 pixels high."""
+    """A title's button, "" when it has no words. ``close`` is the smaller one of an email set closer, 32 pixels
+    high."""
+    if not words:
+        return ""
     e = html.escape
     size = "font-size:14px;line-height:16px;text-decoration:none;padding:8px 14px" if close else _BUTTON_SIZE
     look = f"{colour};font-weight:600;{size};border-radius:8px;margin-right:14px"

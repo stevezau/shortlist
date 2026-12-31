@@ -597,9 +597,10 @@ class CollectionUserOverride(Base):
 
 
 #: What started a run. `schedule` is the APScheduler tick, `manual` is POST /runs, `resume` is a run started
-#: again after a restart, `assistant` the durable MCP queue, `request_landed` a landed request and `watch` a
-#: contents-only refresh after someone finished something. `wizard` remains for legacy rows.
-RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed", "watch"]
+#: again after a restart, `assistant` the durable MCP queue, `request_landed` a landed request, `arrival` a title on
+#: someone's Watchlist that came into a library and `watch` a contents-only refresh after someone finished something.
+#: `wizard` remains for legacy rows.
+RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed", "arrival", "watch"]
 
 
 class Run(Base):
@@ -1491,6 +1492,14 @@ class WatchlistTitle(Base):
     before_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Already listed the first time this person's list was read, so `first_seen_at` is not when they added it.
     already_listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Whether a library has it (`services/requests/arrivals.py`): "" until looked up, "awaited", "arrived" until the
+    # person is told, then "done". One a library had from the start goes straight to "done".
+    arrival: Mapped[str] = mapped_column(String(8), default="", server_default=text("''"))
+    # When it turned "arrived", and when the email about that was sent. None when none was.
+    arrived_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    arrived_told_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # When the email that says their request came in was sent, or was not needed.
+    asked_told_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class MissingPick(Base):

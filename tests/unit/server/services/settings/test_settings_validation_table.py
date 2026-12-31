@@ -99,6 +99,8 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "requests.watchlist_mode": (["off", "wait", "send_suggested", "send_all"], ["on", ""]),
     "requests.watchlist_weekly": ([1, 50], [0, 51]),
     "email.enabled": ([True, False], ["yes"]),
+    "email.on_request": ([True, False], ["yes"]),
+    "email.on_ready": ([True, False], ["yes"]),
     "email.server": (["", "smtp.example.com", "192.168.1.5"], ["http://smtp.example.com", "smtp.example.com:25"]),
     "email.port": ([25, 65535], [0, 65536]),
     "email.security": (["starttls", "tls", "none"], ["ssl"]),

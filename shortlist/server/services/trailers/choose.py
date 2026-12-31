@@ -8,9 +8,8 @@ from loguru import logger
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import MediaType, UserType, is_blocked
+from shortlist.engine.models import MediaType, is_blocked
 from shortlist.server.db.models import (
     Collection,
     CollectionUserOverride,
@@ -22,8 +21,8 @@ from shortlist.server.db.models import (
     WatchlistTitle,
 )
 from shortlist.server.prefs import blocked_keys
+from shortlist.server.services.people.library_access import library_keys
 from shortlist.server.services.people.person_row_overrides import usable_override_values
-from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import handled_titles
 from shortlist.server.services.requests.watchlists import effective_mode
@@ -43,21 +42,8 @@ _ASK_AI_FOR_S = 300.0
 
 def _accessible(ctx: EngineContext, user: User, libraries: dict[MediaType, str]) -> set[MediaType] | None:
     """Which of the libraries that hold clips this person can open, or None when Plex could not say."""
-    if user.user_type == UserType.OWNER.value:
-        return set(libraries)
-    try:
-        token = ctx.history_source.server_token_for(user_profile(user))
-        if token is None:
-            return None
-        reader = ctx.plex.as_account(token)
-        try:
-            listed = {str(section.key) for section in reader.sections()}
-        finally:
-            reader.close()
-    except Exception as e:
-        logger.warning("trailers: person {}'s libraries could not be read ({})", user.id, describe_error(e))
-        return None
-    return {media for media, key in libraries.items() if key in listed}
+    listed = library_keys(ctx, user)
+    return None if listed is None else {media for media, key in libraries.items() if key in listed}
 
 
 def choose(

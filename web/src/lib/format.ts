@@ -137,6 +137,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   resume: "Resumed after a restart",
   // A requests row refreshed soon after a request landed on Plex (#191), not on the nightly schedule.
   request_landed: "A request landed",
+  // From your watchlist rows, built again once a title on someone's Watchlist came into a library.
+  arrival: "A Watchlist title arrived",
   // A row set to refresh when someone watches.
   watch: "Someone finished a title",
 };

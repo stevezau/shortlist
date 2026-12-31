@@ -60,7 +60,9 @@ on automatically** on the **Users** page.
 - A Plex friend you haven't shared this server with is listed too, and stays off when you share it.
 - [Accounts Plex restricts](#accounts-plex-restricts) stay off.
 - Their rows appear after the next run.
-- If **Who gets it** for the picks email is **Everyone**, they get it too.
+- If **Who gets it** for the picks email is **Everyone**, they get it too. If the
+  [emails about requests](requests.md#email-people-about-their-requests) are on, they get those too. With **Choose
+  people**, they get neither until you tick them.
 - If Watchlist requests are on, titles they add to their Watchlist count as requests.
 
 ## Turning people on and off

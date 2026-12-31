@@ -652,7 +652,7 @@ POST /api/email/stop?t=<token>
 - `POST /api/email/send {user_ids}` -> `202 {job_id}`. Sends the email now to those people, even while it is off or not due. Someone who stopped the emails or has an age limit gets nothing, and nobody does while `paused_all` is on. It answers `409` while another send is queued or running, without a connected email account, or if one of those people is switched off, paused or not on the server. The job says how it went.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
-- `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
+- `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns every email off.
 - `POST /api/email/microsoft/start` and `/check` answer 404: Outlook sign-in is not offered yet.
 
 ## Row in Plex
@@ -667,9 +667,9 @@ POST /api/trailers/off
 GET  /api/trailers/clip.png?heading=&line=
 ```
 
-- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last, email_account}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null. `email_account` is true once an email account is connected.
 - `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
-- `POST /api/trailers/on` with `{film_library, show_library, folder}` turns the row on, or changes its libraries. A null library leaves that kind out. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
+- `POST /api/trailers/on` with `{film_library, show_library, folder, emails}` turns the row on, or changes its libraries. A null library leaves that kind out. `emails: true` also switches on `email.on_request` and `email.on_ready`, and answers 422 without a connected email account. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
 - `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.
 

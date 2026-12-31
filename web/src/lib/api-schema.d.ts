@@ -10063,7 +10063,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "arrival" | "watch";
             /** Users */
             users: components["schemas"]["RunUserOut"][];
             web_share?: components["schemas"]["WebShareOut"] | null;
@@ -10257,7 +10257,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "arrival" | "watch";
         } & {
             [key: string]: unknown;
         };
@@ -11661,6 +11661,12 @@ export interface components {
         /** TrailerOnIn */
         TrailerOnIn: {
             /**
+             * Emails
+             * @description Also switch on the emails that say a request came in, and that it is ready to watch.
+             * @default false
+             */
+            emails: boolean;
+            /**
              * Film Library
              * @description By key. None leaves films out.
              */
@@ -11679,6 +11685,11 @@ export interface components {
         };
         /** TrailerStatusOut */
         TrailerStatusOut: {
+            /**
+             * Email Account
+             * @description An email account is connected, so people can be emailed.
+             */
+            email_account: boolean;
             /**
              * Films
              * @description Film clips on disk.

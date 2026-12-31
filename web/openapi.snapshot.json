@@ -13035,6 +13035,7 @@
               "resume",
               "assistant",
               "request_landed",
+              "arrival",
               "watch"
             ],
             "title": "Trigger",
@@ -13562,6 +13563,7 @@
               "resume",
               "assistant",
               "request_landed",
+              "arrival",
               "watch"
             ],
             "title": "Trigger",
@@ -17072,6 +17074,12 @@
       "TrailerOnIn": {
         "additionalProperties": false,
         "properties": {
+          "emails": {
+            "default": false,
+            "description": "Also switch on the emails that say a request came in, and that it is ready to watch.",
+            "title": "Emails",
+            "type": "boolean"
+          },
           "film_library": {
             "anyOf": [
               {
@@ -17112,6 +17120,11 @@
       "TrailerStatusOut": {
         "additionalProperties": true,
         "properties": {
+          "email_account": {
+            "description": "An email account is connected, so people can be emailed.",
+            "title": "Email Account",
+            "type": "boolean"
+          },
           "films": {
             "description": "Film clips on disk.",
             "title": "Films",
@@ -17197,7 +17210,8 @@
           "safe_mode",
           "paused",
           "preparing",
-          "last"
+          "last",
+          "email_account"
         ],
         "title": "TrailerStatusOut",
         "type": "object"

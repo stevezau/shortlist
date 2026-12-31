@@ -196,3 +196,12 @@ def test_the_preview_takes_the_choices_that_are_not_saved_yet(client):
     typed = preview(count=0, ready_count=2, ready_heading="New here", ready_button="Play").json()["html"]
     assert ">New here</h2>" in typed and ">Play</a>" in typed
     assert preview(ready_count=9).status_code == preview(request_in="else").status_code == 422
+
+
+@pytest.mark.parametrize("key", ["email.on_request", "email.on_ready"])
+def test_an_email_about_requests_needs_an_account_and_not_the_picks_email(client, key):
+    refused = save(client, **{key: True})
+    assert refused.status_code == 422 and "Connect your email account first" in refused.json()["detail"]
+
+    assert save(client, **{**_CONNECTED, key: True}).status_code == 200
+    assert stored(client, key) is True and stored(client, "email.enabled") is False
