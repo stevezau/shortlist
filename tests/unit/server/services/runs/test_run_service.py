@@ -1217,6 +1217,25 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
         assert (asked, drained, run.status) == ([True], [False], "ok")
 
+    @pytest.mark.parametrize(("dry_run", "steps"), [(False, ["overseerr", "engine"]), (True, ["engine"])])
+    def test_overseerr_is_put_right_before_a_run_asks_it_what_the_server_has(
+        self, sessions, tmp_path, monkeypatch, dry_run, steps
+    ):
+        """It takes a film's stand-in clip for the film, and the run would then never ask for the film."""
+        service, _drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
+        done: list[str] = []
+        monkeypatch.setattr(run_service_mod.overseerr, "put_right", lambda state: done.append("overseerr"))
+
+        def engine(ctx, profiles, **_):
+            done.append("engine")
+            return healthy_report()
+
+        monkeypatch.setattr(run_service_mod, "engine_run", engine)
+
+        run_to_completion(service, sessions, dry_run=dry_run)
+
+        assert done == steps
+
     def test_a_broken_queue_never_fails_an_otherwise_good_run(self, sessions, service, monkeypatch):
         """The drain is opportunistic: the queue is durable and the worker re-ticks regardless."""
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())

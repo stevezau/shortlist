@@ -21,7 +21,7 @@ describe("WatchlistsUnread", () => {
   it("names who couldn't be read, and why, once asked", async () => {
     vi.spyOn(api, "getWatchlistStatus").mockResolvedValue({
       active: true,
-      read_at: null,
+      read_at: null, feed_checked_at: null, on_schedule_only: [],
       unread: [{ user_id: 1, name: "Alex", why: "not_friend" }],
     });
     renderNote();
@@ -35,7 +35,7 @@ describe("WatchlistsUnread", () => {
   it("talks about Plex Privacy only when someone's list is hidden", async () => {
     vi.spyOn(api, "getWatchlistStatus").mockResolvedValue({
       active: true,
-      read_at: null,
+      read_at: null, feed_checked_at: null, on_schedule_only: [],
       unread: [{ user_id: 1, name: "Alex", why: "not_friend" }],
     });
     renderNote();

@@ -204,6 +204,40 @@ def test_a_clips_folder_deleted_by_hand_still_leaves_the_libraries(app):
     assert {record.state for record in app.records().values()} == {"gone"}
 
 
+@pytest.mark.parametrize("turned_off", [False, True])
+def test_clips_whose_folder_was_taken_out_of_plex_by_hand_come_back_or_go(app, turned_off):
+    app.server.scans_by_itself = False
+    app.prepare()
+    keys = {record.rating_key for record in app.records().values()}
+    for section in (FILMS, TV):
+        app.context().plex.remove_library_folder(section, app.folders(section)[-1])
+    assert app.server.sections[FILMS].trashed and app.server.sections[TV].trashed
+    if turned_off:
+        app.turn_off()
+
+    app.prepare()
+
+    assert not app.server.sections[FILMS].trashed and not app.server.sections[TV].trashed
+    listed = {key for key in keys if any(key in section.items for section in app.server.sections.values())}
+    assert listed == (set() if turned_off else keys)
+    assert {record.state for record in app.records().values()} == {"gone" if turned_off else "ready"}
+
+
+def test_a_clip_nobody_wants_now_is_no_title_once_its_folder_is_back(app, monkeypatch):
+    app.prepare()
+    for section in (FILMS, TV):  # Plex scans by itself, so it forgets both clips
+        app.context().plex.remove_library_folder(section, app.folders(section)[-1])
+        app.context().plex.scan_library(section)
+    choose = prepare.choose
+    monkeypatch.setattr(prepare, "choose", lambda *a, **k: {x: t for x, t in choose(*a, **k).items() if x[1] != FILM})
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone" and app.records()[SHOW].state == "ready"
+    assert FILM not in {item.tmdb_id for item in app.server.sections[FILMS].items.values()}
+    assert app.records()[SHOW].rating_key in app.context().plex.clips()
+
+
 def test_a_show_plex_drops_between_two_reads_is_gone_in_the_same_pass(app, monkeypatch):
     """Real Plex 1.43.6 did this: the show was in the first read, and its episodes answered 404."""
     app.prepare()
@@ -338,11 +372,14 @@ def test_a_show_whose_edit_stopped_part_way_is_finished_next_time(app, monkeypat
     assert app.server.item(stopped).labels == [plex_clips.PLACEHOLDER_LABEL]
 
 
+@pytest.mark.parametrize("release_date", [None, "2024-05-01"])
 @pytest.mark.parametrize("refresh_lost", [False, True])
-def test_a_clip_whose_sort_title_was_changed_still_gives_the_real_film_its_fields_back(app, monkeypatch, refresh_lost):
+def test_a_clip_somebody_edited_still_gives_the_real_film_its_fields_back(app, monkeypatch, refresh_lost, release_date):
     app.prepare()
     key = app.records()[FILM].rating_key
     app.server.item_edits[key]["titleSort.value"] = "Far Away, The"
+    if release_date:
+        app.server.item_edits[key]["originallyAvailableAt.value"] = release_date
     app.arrives(FILMS, "Far Away", FILM)
 
     if refresh_lost:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,6 +62,29 @@ def test_the_status_names_only_people_switched_on(client: TestClient):
 
     assert status["active"] is False
     assert [(p["name"], p["why"]) for p in status["unread"]] == [("sarah", "private")]
+
+
+def test_nothing_is_said_about_the_feeds_while_they_are_not_watched(client: TestClient):
+    status = client.get("/api/requests/watchlists").json()
+
+    assert (status["feed_checked_at"], status["on_schedule_only"]) == (None, [])
+
+
+def test_the_status_says_when_the_feeds_answered_and_who_is_on_neither(client: TestClient):
+    """Nobody covered, paused or switched off is named."""
+    with client.app.state.sessions() as session:
+        session.query(User).filter_by(username="sarah").one().nickname = "Sarah"
+        session.add(User(plex_account_id=9001, username="zed", slug="zed", enabled=True))
+        session.add(User(plex_account_id=9002, username="amy", slug="amy", enabled=True, prefs={"paused": True}))
+        session.add(User(plex_account_id=9003, username="Bo", slug="bo", enabled=True))
+        session.commit()
+    checked = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    client.app.state.watchlist_feed = SimpleNamespace(checked_at=checked, covers=lambda account: account == 9001)
+
+    status = client.get("/api/requests/watchlists").json()
+
+    assert status["feed_checked_at"].startswith("2026-01-02T03:04:05")
+    assert status["on_schedule_only"] == ["Bo", "Sarah"]
 
 
 def _weekly(client: TestClient, *, mode: str, sent: int, unread: dict | None = None) -> None:

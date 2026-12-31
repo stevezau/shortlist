@@ -39,6 +39,7 @@ from tests.integration.trailers.prepare_support import (
     TV,
     trailer_rows,
 )
+from tests.integration.trailers.trailer_support import plays
 
 FILM_CLIP = "Far Away (2024) {tmdb-555001} {edition-Trailer}.mp4"
 SHOW_CLIP = "Long Gone (2024) - S00E00.Trailer.mp4"
@@ -677,13 +678,25 @@ def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
     result = app.prepare()
 
     video = card.clip(card.card_from("Not here yet", ""))
-    assert [path.read_bytes() == video for path in _videos(app)] == [True, True]
+    assert [plays(path, video) for path in _videos(app)] == [True, True]
     assert result["detail"].startswith("Added 0 and removed 0 clips. Changed the words on 2")
     assert not result["quiet"]
     assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in app.records().items()} == before
     assert len(app.server.scans) == scans + 2
     assert _rewordings(app) == [("Far Away", False), ("Long Gone", False)]
     assert app.prepare()["quiet"]
+
+
+def test_safe_mode_keeps_the_first_rows_for_when_it_is_off(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        trailer_state.update_in_transaction(session, first=True)
+        session.commit()
+    app.safe_mode = True
+
+    result = app.prepare()
+
+    assert "start_rows" not in result and app.saved()["first"] is True
 
 
 def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
@@ -695,7 +708,7 @@ def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
 
     assert "Would change the words on 2" in result["detail"]
     assert _rewordings(app) == [("Far Away", True), ("Long Gone", True)]
-    assert {path.read_bytes() for path in _videos(app)} == {files.CLIP.read_bytes()}
+    assert [plays(path, files.CLIP.read_bytes()) for path in _videos(app)] == [True, True]
 
 
 def test_a_clip_nobody_was_offered_this_time_gets_the_new_words_too(app):
@@ -709,7 +722,7 @@ def test_a_clip_nobody_was_offered_this_time_gets_the_new_words_too(app):
     app.prepare()
 
     video = card.clip(card.card_from("Not here yet", ""))
-    assert [path.read_bytes() == video for path in _videos(app)] == [True, True]
+    assert [plays(path, video) for path in _videos(app)] == [True, True]
 
 
 def test_a_clip_that_cannot_be_made_leaves_the_ones_in_place_alone(app, monkeypatch):
@@ -722,7 +735,7 @@ def test_a_clip_that_cannot_be_made_leaves_the_ones_in_place_alone(app, monkeypa
     result = app.prepare()
 
     assert "could not be made" in result["detail"]
-    assert len(before) == 2 and files.CLIP.read_bytes() not in before.values()
+    assert [plays(path, files.CLIP.read_bytes()) for path in before] == [False, False]
     assert {path: path.read_bytes() for path in before} == before
 
 
@@ -734,7 +747,7 @@ def test_words_that_cannot_be_made_into_a_clip_use_the_standard_one_and_say_so(a
     result = app.prepare()
 
     assert "could not be made" in result["detail"]
-    assert {path.read_bytes() for path in _videos(app)} == {files.CLIP.read_bytes()}
+    assert [plays(path, files.CLIP.read_bytes()) for path in _videos(app)] == [True, True]
 
 
 @pytest.mark.parametrize("safe_mode", [False, True])

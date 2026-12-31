@@ -587,7 +587,7 @@ GET  /api/requests/row-sources?pattern=&row_id=
 
 - `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`. An item's `waiting_reason` is set when a Watchlist title waits only for someone's weekly limit.
   - `watchlist=true` keeps only titles on someone's Plex Watchlist now, and `on_watchlist` counts them with every filter except that one. Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`. `since` is null for a title that was already on the list the first time Shortlist read it.
-- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}]}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one.
+- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}], feed_checked_at, on_schedule_only}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one. `feed_checked_at` is when Plex's Watchlist feeds last answered, or null while they are not watched. `on_schedule_only` names the people the feeds don't show, who are only checked at each scheduled read.
   - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
@@ -661,14 +661,14 @@ The clip's words are `trailers.*` keys, saved with `PUT /api/settings`.
 
 ```text
 GET  /api/trailers
-GET  /api/trailers/setup?folder=&films=&shows=
+GET  /api/trailers/setup?folder=
 POST /api/trailers/on
 POST /api/trailers/off
 GET  /api/trailers/clip.png?heading=&line=
 ```
 
 - `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
-- `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it. `?films=` and `?shows=` are the libraries to check, by key; without either it checks the ones in use, or the largest.
+- `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
 - `POST /api/trailers/on` with `{film_library, show_library, folder}` turns the row on, or changes its libraries. A null library leaves that kind out. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
 - `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.

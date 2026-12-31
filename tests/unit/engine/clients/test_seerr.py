@@ -112,6 +112,43 @@ class TestPing:
 
 
 class TestMediaState:
+    def test_only_an_available_film_has_an_id_to_put_back(self):
+        films = [r for r in _media_page()["results"] if r["mediaType"] == "movie" and not r["downloadStatus"]]
+        with respx.mock:
+            route = respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
+            client = _client()
+            counted = {r["status"]: client.on_the_server(TitleKey(r["tmdbId"], MediaType.MOVIE)) for r in films}
+            client.media_state()
+        assert len(counted) > 1 and [status for status, found in counted.items() if found] == [5]
+        assert route.call_count == 1
+
+    @pytest.mark.parametrize(
+        ("media", "request_status", "is4k", "posted"),
+        [
+            (4, 2, False, "processing"),
+            (4, 1, False, "pending"),
+            (4, 5, False, "unknown"),  # finished when Overseerr took the clip for the title
+            (5, 2, True, "unknown"),
+            (3, 2, False, ""),  # put back or synced since the list was read
+        ],
+    )
+    def test_a_title_is_put_back_to_what_its_open_request_makes_it(self, media, request_status, is4k, posted):
+        title = json.loads((FIXTURES / "overseerr_title.json").read_text())
+        title["mediaInfo"]["status"] = media
+        title["mediaInfo"]["requests"][0] |= {"status": request_status, "is4k": is4k}
+        with respx.mock:
+            respx.get(f"{BASE}/tv/57243").mock(return_value=httpx.Response(200, json=title))
+            record = _media_page()["results"][0]  # the reply is the media record itself
+            route = respx.post(url__startswith=f"{BASE}/media/14/").mock(return_value=httpx.Response(200, json=record))
+            assert _client().put_back(TitleKey(57243, MediaType.SHOW)) == posted
+        assert [call.request.url.path.rsplit("/", 1)[-1] for call in route.calls] == ([posted] if posted else [])
+        assert all(json.loads(call.request.content) == {"is4k": False} for call in route.calls)
+
+    def test_a_title_this_instance_has_no_record_of_is_left(self):
+        with respx.mock:
+            respx.get(f"{BASE}/movie/949").mock(return_value=httpx.Response(200, json={"id": 949, "title": "Heat"}))
+            assert _client().put_back(TitleKey(949, MediaType.MOVIE)) == ""
+
     def test_maps_overseerr_status_codes_to_the_inbox_vocabulary(self):
         with respx.mock:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
@@ -860,23 +897,6 @@ class TestRequestReads:
             got = _client().arr_settings()
         assert [s["tagRequests"] for s in got["radarr"]] == [True]
         assert [s["tagRequests"] for s in got["sonarr"]] == [True]
-
-    def test_scanned_libraries_uses_the_address_that_only_reads(self):
-        """`GET /settings/plex/library` saves in released versions, switching every library off. respx refuses any
-        address not mocked here."""
-        with respx.mock:
-            respx.get(f"{BASE}/settings/plex").mock(
-                return_value=httpx.Response(200, json=_fixture("overseerr_plex_settings.json"))
-            )
-            got = _client().scanned_libraries()
-        assert [(entry["id"], entry["enabled"]) for entry in got] == [("1", True), ("2", True)]
-
-    @pytest.mark.parametrize("body", [[], {}, {"libraries": None}])
-    def test_scanned_libraries_in_another_shape_is_an_error_not_an_empty_list(self, body):
-        with respx.mock:
-            respx.get(f"{BASE}/settings/plex").mock(return_value=httpx.Response(200, json=body))
-            with pytest.raises(SeerrError):
-                _client().scanned_libraries()
 
     def test_media_dates_keys_by_media_type_and_tmdb_id(self):
         page = _fixture("overseerr_media_page.json")

@@ -163,7 +163,8 @@ class ClipReads:
         return None
 
     def add_library_folder(self, section_key: str | int, folder: str) -> bool:
-        """Add a folder to a library, keeping every one it has. Plex then scans the library by itself.
+        """Add a folder to a library, keeping every one it has. Plex then scans the library by itself, unless
+        the owner has switched "Scan my library automatically" off.
 
         Returns:
             Whether it had to be added.
@@ -333,9 +334,11 @@ class ClipReads:
                 episodes=int(element.get("leafCount") or 0),
                 plays=int(element.get("viewCount") or 0),
                 last_played=int(element.get("lastViewedAt") or 0),
-                # Either will do: the owner or Kometa may have changed the sort title, and the release date is the last
-                # thing Plex puts back.
-                held_back=sorted_last or element.get("originallyAvailableAt") == _RELEASED,
+                # Any will do: the owner or Kometa may have changed some, and the release date is the last thing Plex
+                # puts back.
+                held_back=sorted_last
+                or element.get("originallyAvailableAt") == _RELEASED
+                or element.get("addedAt") == str(_ADDED_AT),
                 sorted_last=sorted_last,
             )
         return found

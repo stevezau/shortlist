@@ -581,9 +581,8 @@ export const api = {
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
-  /** `libraries` are the ones to check, by key with "" for none. Null asks about the suggested ones. */
-  getTrailerSetup: (folder: string, libraries: { films: string; shows: string } | null): Promise<TrailerLook> =>
-    request(`/api/trailers/setup?${new URLSearchParams({ folder, ...libraries })}`),
+  getTrailerSetup: (folder: string): Promise<TrailerLook> =>
+    request(`/api/trailers/setup?${new URLSearchParams({ folder })}`),
   turnTrailersOn: (body: TrailerOn): Promise<TrailerStatus> =>
     request("/api/trailers/on", { method: "POST", body: JSON.stringify(body) }),
   turnTrailersOff: (): Promise<TrailerStatus> => request("/api/trailers/off", { method: "POST" }),

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from shortlist.engine.models import MediaType
@@ -62,12 +60,6 @@ def _keeps_trash(app, monkeypatch):
     app.server.empties_trash = False
 
 
-def _seerr_scans_films(app, monkeypatch, enabled=True):
-    app.seerr = SimpleNamespace(overseerr=object())
-    listed = [{"id": str(FILMS), "enabled": enabled}]
-    monkeypatch.setattr(setup, "SeerrClient", lambda _config: SimpleNamespace(scanned_libraries=lambda: listed))
-
-
 def _safe_mode(app, monkeypatch):
     app.safe_mode = True
 
@@ -77,7 +69,6 @@ def _safe_mode(app, monkeypatch):
     [
         (_no_shared_folder, "no folder they can both open"),
         (_keeps_trash, "Empty trash"),
-        (_seerr_scans_films, "Overseerr scans Movies"),
         (_safe_mode, "Safe mode"),
     ],
 )
@@ -95,27 +86,6 @@ def test_turning_on_is_refused_with_the_reason_and_nothing_changes(server_app, m
         assert trailer_rows(session) == []
     assert not (app.media / folder.NAME).exists()
     assert app.server.writes == []
-
-
-def test_a_film_library_overseerr_does_not_scan_can_be_used(server_app, monkeypatch):
-    _seerr_scans_films(server_app, monkeypatch, enabled=False)
-
-    server_app.turn_on()
-
-    assert server_app.saved()["on"] is True
-
-
-def test_what_stands_in_the_way_is_worked_out_for_the_libraries_picked(server_app, monkeypatch):
-    app = server_app
-    _seerr_scans_films(app, monkeypatch)
-    app.server.add_section(7, "movie", "Kids").locations = ["/plexmedia/Kids"]
-
-    suggested = setup.look(app.state, app.context())
-    picked = setup.look(app.state, app.context(), chosen={MediaType.MOVIE: "7"})
-
-    assert suggested.chosen == {MediaType.MOVIE: str(FILMS), MediaType.SHOW: str(TV)}
-    assert "Overseerr scans Movies" in suggested.needs[0]
-    assert (picked.chosen, picked.needs) == ({MediaType.MOVIE: "7"}, [])
 
 
 def test_a_folder_that_cannot_be_made_is_said_and_nothing_is_turned_on(server_app, monkeypatch):
@@ -398,9 +368,11 @@ def test_plex_keeping_deleted_clips_holds_the_folder_back_until_it_lets_go(app):
     app.server.empties_trash = False
     app.turn_off()
 
+    app.waited.clear()
     result = app.prepare()
 
-    assert "Plex still lists its clip" in result["detail"]
+    assert "switch on Empty trash automatically after every scan" in result["detail"]
+    assert sum(app.waited) < 10
     assert {r.state for r in app.records().values()} == {"leaving"}
     assert app.folders(FILMS)[-1] == f"{CLIPS}/films" and app.films.is_dir()
 

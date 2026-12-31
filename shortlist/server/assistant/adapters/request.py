@@ -38,6 +38,7 @@ from shortlist.server.services.requests.actions import (
 from shortlist.server.services.requests.send import send_entry
 from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.setup.linked_server import linked_server
+from shortlist.server.services.trailers import overseerr
 from shortlist.server.settings_store import SettingsStore
 
 #: What the plan shows as a title's "after" for each inbox outcome.
@@ -326,6 +327,11 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
             session.commit()
         return status
 
+    keys = {
+        entry["candidate_id"]: (entry["title"]["media_type"], entry["title"]["tmdb_id"])
+        for entry in payload.get("entries", [])
+    }
+    await asyncio.to_thread(overseerr.put_right, state, keys.values())
     outcomes = []
     try:
         for entry in payload.get("entries", []):
@@ -336,6 +342,8 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
         await asyncio.to_thread(release_unreached)
         raise
     status = await asyncio.to_thread(record_outcomes, outcomes)
+    sent = [keys[item["candidate_id"]] for item in outcomes if item["status"] == "succeeded"]
+    await asyncio.to_thread(overseerr.drop_clips, state, sent)
     return {"status": status, "outcomes": outcomes, "detail": f"Processed {len(outcomes)} explicit acquisitions."}
 
 

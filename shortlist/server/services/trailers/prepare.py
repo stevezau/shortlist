@@ -99,7 +99,7 @@ def run_prepare(state: State) -> dict:
     if outcome.waiting:
         raise jobs.JobPostponed(f"Plex has not listed {count_of(outcome.waiting, 'clip')} yet")
     result = {"detail": outcome.detail(), "quiet": not outcome.changed}
-    if setup.on and saved.get("first") and (rows := _first_rows(state)):
+    if setup.on and not outcome.dry_run and saved.get("first") and (rows := _first_rows(state)):
         result["start_rows"] = rows
     return result
 
@@ -162,6 +162,7 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     # Before a new library gets the folder: the clips still in it would become titles there that nobody has on record.
     leave_old_places(state, ctx, setup, outcome)
     leave_libraries(state, ctx, setup, outcome, keep=dict(setup.libraries))
+    _lose_track(state, ctx)
     ready = _ready_libraries(state, ctx, setup, outcome)
     wanted = choose(state, ctx, ready, owned | _others_trailers(ctx, ready), outcome)
     made = _make(state, ctx, setup, ready, wanted, outcome) if ready else None
@@ -169,6 +170,20 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     if made:  # after the removals, so a clip on its way out is not written first
         _reword(state, setup, made, outcome)
     settle(state, ctx, outcome)
+
+
+def _lose_track(state: State, ctx: EngineContext) -> None:
+    """Have each finished clip Plex no longer lists start again. Its folder may be put back next, and Plex then lists
+    the clip as a new title: one still wanted is held back again, and the others go."""
+    if ctx.config.dry_run:
+        return
+    with state.sessions() as session:
+        clips = session.query(TrailerFile).filter_by(state="ready").all()
+        listed = ctx.plex.clip_items([clip.rating_key for clip in clips if clip.rating_key])
+        for clip in clips:
+            if clip.rating_key not in listed:
+                clip.state, clip.rating_key = "new", None
+        session.commit()
 
 
 def _others_trailers(ctx: EngineContext, ready: dict[MediaType, str]) -> set[Key]:
@@ -187,7 +202,8 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
     """The libraries clips can go into now, each with the clips folder added to it if it was not there."""
     ready = {}
     libraries = {str(section.key): section for section in ctx.plex.sections()}
-    stuck = set() if outcome.dry_run else {record.media for record in on_disk(state) if not in_place(record, setup)}
+    clips = on_disk(state)
+    stuck = set() if outcome.dry_run else {record.media for record in clips if not in_place(record, setup)}
     for media, key in setup.libraries.items():
         section, folder = libraries.get(key), setup.plex_root(media)
         if media.value in stuck:
@@ -209,6 +225,8 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
             else:
                 add = functools.partial(ctx.plex.add_library_folder, key, folder)
                 on_record(state, "trailers.folder", add, **details)
+                if any(record.media == media.value for record in clips):  # taken out by hand: a scan brings them back
+                    outcome.unscanned.add((key, folder))
         except LibraryFoldersError as e:
             outcome.problems.append(f"{section.title}: {str(e).rstrip('.')}")
             continue
@@ -246,13 +264,20 @@ def _record_dry_run(state: State, outcome: Outcome) -> None:
 
 
 def run_remove(state: State, payload: dict) -> dict:
-    """The ``trailers.remove`` job: take away the clips of ``payload["arrived"]``, once Plex confirms it has them."""
+    """The ``trailers.remove`` job: take away the clips of titles ``asked`` for, and of those that ``arrived`` once
+    Plex confirms it has them."""
+    arrived, asked = (
+        {(str(media), int(tmdb_id)) for media, tmdb_id in payload.get(name) or ()} for name in ("arrived", "asked")
+    )
     with state.sessions() as session:
+        for pick in session.query(TrailerPick):  # or the next preparation would make the clip again
+            if (pick.media, pick.tmdb_id) in asked:
+                session.delete(pick)
+        session.commit()
         if SettingsStore(session, state.secrets).get("paused_all"):
             return {"detail": "Shortlist is paused, so no clip was removed", "quiet": True}
-    arrived = {(str(media), int(tmdb_id)) for media, tmdb_id in payload["arrived"]}
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-    outcome = remove_titles(state, ctx, confirm_owned(state, ctx, arrived))
+    outcome = remove_titles(state, ctx, asked | confirm_owned(state, ctx, arrived))
     if outcome.dry_run:
         _record_dry_run(state, outcome)
     return {"detail": outcome.detail(), "quiet": not outcome.changed}

@@ -834,14 +834,13 @@ export function useTrailerStatus(enabled: boolean) {
   });
 }
 
-/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or ""; `libraries` the ones
- *  they picked, or null. */
-export function useTrailerLook(folder: string, libraries: { films: string; shows: string } | null, enabled: boolean) {
+/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or "". */
+export function useTrailerLook(folder: string, enabled: boolean) {
   return useQuery({
-    queryKey: [...queryKeys.trailerLook, folder, libraries] as const,
-    queryFn: () => api.getTrailerSetup(folder, libraries),
+    queryKey: [...queryKeys.trailerLook, folder] as const,
+    queryFn: () => api.getTrailerSetup(folder),
     enabled,
-    // The last answer stays while another folder or library is looked at.
+    // The last answer stays while another folder is looked at.
     placeholderData: (previous) => previous,
   });
 }
@@ -1415,9 +1414,13 @@ export function useRequestsPage(params: RequestListParams) {
   });
 }
 
-export function useWatchlistStatus() {
+export function useWatchlistStatus(options: { enabled?: boolean; refetchInterval?: number | false } = {}) {
   // Under the inbox's key, so an action there reads it again.
-  return useQuery({ queryKey: [...queryKeys.requests, "watchlists"] as const, queryFn: api.getWatchlistStatus });
+  return useQuery({
+    queryKey: [...queryKeys.requests, "watchlists"] as const,
+    queryFn: api.getWatchlistStatus,
+    ...options,
+  });
 }
 
 /** The "Who asked" figures, over the last `days` days or all time. */

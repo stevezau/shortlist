@@ -594,6 +594,15 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
           : `Clips folder ${done}: ${folder}`;
       return { who: str(m.library), what: "Library", change };
     }
+    case "trailers.overseerr":
+      // services/trailers/overseerr.py `put_right`.
+      return {
+        who: str(m.title),
+        what: "Overseerr",
+        change: dry
+          ? "Would be put back to not available: Overseerr counted its clip as a film you have"
+          : "Overseerr counted its clip as a film you have, so it was put back to not available",
+      };
     case "trailers.release":
       // trailers/removal.py `settle`: Plex merged the clip into the real title, which gets its details back.
       return {

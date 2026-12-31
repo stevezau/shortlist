@@ -6,13 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from loguru import logger
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_clips import folder_below
 from shortlist.engine.clients.plex_pms import section_kind
-from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType
 from shortlist.server.catalogs.templates import get_template_definition
@@ -27,13 +25,10 @@ from shortlist.server.services.settings.mutations import save_settings_in_sessio
 from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.folder import NAME, SharedFolder, find, places, prove
+from shortlist.server.services.trailers.removal import KEEPS_TRASH
 from shortlist.server.settings_store import SettingsStore
 
 SAFE_MODE = "Safe mode is on, so nothing can change in Plex. Remove SHORTLIST_DRY_RUN and restart Shortlist."
-_KEEPS_TRASH = (
-    "Plex keeps deleted titles in your libraries. In Plex, open Settings, Library, and switch on Empty trash "
-    "automatically after every scan."
-)
 
 
 class NotReady(RuntimeError):
@@ -83,34 +78,13 @@ def look(state: State, ctx: EngineContext, *, chosen: Mapping[MediaType, str] | 
         shared = find(ctx.plex, candidates, given=given.strip())
     needs = [SAFE_MODE] if ctx.config.dry_run else []
     if not ctx.plex.empties_trash():
-        needs.append(_KEEPS_TRASH)
-    if problem := _seerr_problem(state, chosen, libraries):
-        needs.append(problem)
+        needs.append(KEEPS_TRASH)
     return Look(libraries, dict(chosen), shared, next(iter(candidates), ""), needs)
 
 
 def _largest(sections: list) -> dict[MediaType, str]:
     by_size = sorted(sections, key=lambda s: (-int(s.totalSize or 0), int(s.key)))
     return {section_kind(s): str(s.key) for s in reversed(by_size)}
-
-
-def _seerr_problem(
-    state: State, chosen: Mapping[MediaType, str], libraries: dict[MediaType, list[tuple[str, str]]]
-) -> str:
-    """Seerr takes a film's clip for the film, so a request for it would never be sent."""
-    key = chosen.get(MediaType.MOVIE)
-    sources = state.run_service.build_request_sources_only()[0]
-    if key is None or not (sources and sources.overseerr):
-        return ""
-    try:
-        listed = SeerrClient(sources.overseerr).scanned_libraries()
-    except Exception as e:
-        logger.warning("trailers: Overseerr's libraries could not be read ({})", describe_error(e))
-        return "Overseerr didn't answer, so Shortlist can't tell which libraries it scans. Check its connection."
-    if not any(str(found.get("id")) == key and found.get("enabled") for found in listed):
-        return ""
-    title = dict(libraries[MediaType.MOVIE])[key]
-    return f"Overseerr scans {title}, so it would take every clip for a film you have. Use a library it doesn't scan."
 
 
 def turn_on(

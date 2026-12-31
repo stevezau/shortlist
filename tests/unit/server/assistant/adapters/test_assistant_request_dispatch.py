@@ -240,6 +240,16 @@ def test_a_send_records_each_titles_outcome(
         assert [event.message["status"] for event in events] == claims
 
 
+def test_a_sent_titles_stand_in_clip_goes_and_overseerr_is_put_right_first(request_env, monkeypatch):
+    done = []
+    monkeypatch.setattr(request_adapter.overseerr, "put_right", lambda _state, only: done.append(("right", set(only))))
+    monkeypatch.setattr(request_adapter.overseerr, "drop_clips", lambda _state, asked: done.append(("drop", asked)))
+
+    _send_to_fake_radarr(request_env, monkeypatch, [1, 2], skip_present={102})
+
+    assert done == [("right", {("movie", 101), ("movie", 102)}), ("drop", [("movie", 101)])]
+
+
 def test_a_sent_title_keeps_its_arr_link(request_env, monkeypatch):
     _send_to_fake_radarr(request_env, monkeypatch, [1])
 

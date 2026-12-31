@@ -28,6 +28,8 @@ _BACKGROUND, _WHITE, _AMBER = (13, 13, 15), (242, 242, 245), (249, 177, 37)
 _TAG = b"shortlist-clip-1"
 _BOX_SIZE = 8 + len(_TAG) + 32
 _BOX_HEAD = _BOX_SIZE.to_bytes(4, "big") + b"free" + _TAG
+#: The box before it, holding the hash of the title's folder name.
+_TITLE_HEAD = _BOX_SIZE.to_bytes(4, "big") + b"free" + b"shortlist-title1"
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,13 @@ def is_signed(data: bytes) -> bool:
     """Whether ``data`` is a clip Shortlist made, unchanged since."""
     video, box = data[:-_BOX_SIZE], data[-_BOX_SIZE:]
     return bool(video) and box == _BOX_HEAD + hashlib.sha256(video).digest()
+
+
+def for_title(video: bytes, folder: str) -> bytes:
+    """``video`` as one title's own file. Plex takes a new file for an old one it still has in its trash when their
+    contents are the same, and the new title then starts with the old one's locked date (PMS 1.43.6)."""
+    unsigned = video[:-_BOX_SIZE] if is_signed(video) else video
+    return signed(unsigned + _TITLE_HEAD + hashlib.sha256(folder.encode()).digest())
 
 
 @lru_cache(maxsize=4)

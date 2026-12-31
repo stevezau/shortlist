@@ -57,6 +57,9 @@ _STATUS_BY_CODE = {
     4: "queued",  # PARTIALLY_AVAILABLE — some of a show has landed; the rest is still wanted
     5: "downloaded",  # AVAILABLE
 }
+_ON_THE_SERVER = (4, 5)
+#: ``MediaRequestStatus`` of a request still open, and the media status its title then has.
+_OPEN_REQUEST = {1: "pending", 2: "processing"}
 
 #: What "downloading" is actually decided by. ``PROCESSING`` is not it: on a real server 76 rows were
 #: PROCESSING and exactly ONE was downloading — the rest are approved-but-unreleased films and airing
@@ -166,6 +169,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     # send, and every one of those walks fails for the same reason.
     _media_state: dict[TitleKey, str] | None = None
     _media_error: SeerrError | None = None
+    _available: set[TitleKey]
     _blocklist: set[TitleKey] | None = None
     #: Why the blocklist could not be read, for the run to report; None when it was, or the app has none.
     blocklist_error: str | None = None
@@ -330,19 +334,6 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         # A row with no usable date cannot be placed, so it cannot be shown to be recent.
         return [r for r in rows if isinstance(r, dict) and parse_iso_utc(r.get("updatedAt")) is not None]
 
-    def scanned_libraries(self) -> list[dict]:
-        """The Plex libraries this app knows, each ``{"id": <section key>, "name", "enabled"}``. It scans the
-        enabled ones, and marks any film it finds there as available.
-
-        Never ``GET /settings/plex/library``: in every release up to Seerr 3.4 that GET saves, switching off each
-        library its ``enable`` parameter leaves out (``server/routes/settings/index.ts``).
-        """
-        body = self._get("/settings/plex", permission="Admin")
-        libraries = body.get("libraries") if isinstance(body, dict) else None
-        if not isinstance(libraries, list):
-            raise SeerrError(f"{self.app_name} answered its Plex libraries in a shape Shortlist can't read")
-        return libraries
-
     def user_identities(self) -> dict[int, dict]:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
 
@@ -428,8 +419,32 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                 raise
         return self._media_state
 
+    def on_the_server(self, title: TitleKey) -> bool:
+        """Whether this instance counts a title as on the server, in whole or in part. From the same read as
+        `media_state`."""
+        self.media_state()
+        return title in self._available
+
+    def put_back(self, title: TitleKey) -> str:
+        """Take a title off this instance's list of what the server has. It is read again first, so a title whose status
+        has moved on is left. Its requests and history stay, which deleting the title would take along.
+
+        Returns:
+            The status it has now: "unknown", which leaves it open to ask for, or "pending" or "processing" for a title
+            with an open request. "" when there was nothing to put back.
+        """
+        found = self._get(f"/{SEERR_MEDIA_KIND[title.media_type]}/{title.tmdb_id}")
+        media = found.get("mediaInfo") if isinstance(found, dict) else None
+        if not isinstance(media, dict) or media.get("status") not in _ON_THE_SERVER:
+            return ""
+        requests = [r for r in media.get("requests") or [] if isinstance(r, dict) and not r.get("is4k")]
+        status = next((_OPEN_REQUEST[r["status"]] for r in requests if r.get("status") in _OPEN_REQUEST), "unknown")
+        self._post(f"/media/{media['id']}/{status}", {"is4k": False})
+        return status
+
     def _fetch_media_state(self) -> dict[TitleKey, str]:
         state: dict[TitleKey, str] = {}
+        self._available = set()
         rows = 0
         typed = 0
         for row in self._paged("/media"):
@@ -444,9 +459,12 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             if row.get("downloadStatus"):
                 state[TitleKey(tmdb_id, media_type)] = _DOWNLOADING
                 continue
-            status = _STATUS_BY_CODE.get(int_or_none(row.get("status")) or 0)
+            code = int_or_none(row.get("status")) or 0
+            status = _STATUS_BY_CODE.get(code)
             if status is not None:
                 state[TitleKey(tmdb_id, media_type)] = status
+            if code in _ON_THE_SERVER:
+                self._available.add(TitleKey(tmdb_id, media_type))
         if typed < rows:
             # `mediaType` is on the live response but NOT in the published `MediaInfo` schema, so a
             # fork or a future version dropping it lands exactly here — and an unusable row is

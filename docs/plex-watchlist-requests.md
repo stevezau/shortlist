@@ -78,13 +78,13 @@ Home screen picked from what they've watched. It can also show people titles you
 email, and treat adding one to their Watchlist as asking for it.
 
 Turn on **Find missing titles**, then choose what happens under **Settings → Requests → Basics**.
-A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes.
+A new title can wait for your approval, or be sent to Radarr, Sonarr or Overseerr. Each person has a weekly limit, 5 by default. Shortlist checks every 30 minutes by default, and with Plex Pass it notices a new title from you or a Plex friend within seconds.
 [Titles from Plex Watchlists](guides/requests.md#titles-from-plex-watchlists) has the details.
 
 Watchlist requests come with the next release. Until then they are in the
 [`:dev` image](getting-started.md#release-channels).
 
-If you only want Watchlists turned into requests, use Pulsarr or Seerr. They check far more often.
+If you only want Watchlists turned into requests, use Pulsarr or Seerr.
 
 <figure class="shot">
   <img src="{{ '/images/email-request.webp' | relative_url }}" width="394" height="916" loading="lazy"
