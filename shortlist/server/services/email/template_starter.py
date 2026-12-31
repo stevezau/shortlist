@@ -7,13 +7,14 @@ from string import Template
 from shortlist.server.services.email.message import FULL, IMAGE_POSITIONS, Design
 
 _TITLES = Template("""        {% for t in $part %}
-        <table width="100%" cellpadding="0" cellspacing="0" style="$over">
+        $over
+        <table width="100%" cellpadding="0" cellspacing="0">
           <tr>
-            <td width="$poster" valign="top" style="padding:16px 14px 16px 0">
+            <td width="$poster" valign="top" style="padding:0 14px 16px 0">
               {% if t.poster %}<img src="{{ t.poster }}" width="$poster" alt="" style="display:block;\
 border-radius:6px">{% endif %}
             </td>
-            <td valign="top" style="padding:16px 0">
+            <td valign="top" style="padding:0 0 16px">
               <b style="color:$text;font-size:$size">{{ t.title }}{% if t.year %} ({{ t.year }}){% endif\
  %}</b><br>
               {% if t.kind %}<span style="background:$chip;color:$chip_text;border-radius:5px;padding:2px 7px;\
@@ -103,7 +104,7 @@ def starter(design: Design, *, descriptions: bool = False) -> str:
     def part(name: str, button: str, button_text: str) -> str:
         on_panel = descriptions or name == "ask"
         rule = c.panel_rule if on_panel else c.rule
-        line = f"border-top:1px solid {rule}"
+        line = f'<div style="border-top:1px solid {rule};padding:0 0 16px"></div>'
         titles = _TITLES.substitute(
             colours,
             part=name,

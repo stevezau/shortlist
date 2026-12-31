@@ -1165,7 +1165,7 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.restricted, "limited by age rating on Plex, who get nothing"),
         (counts.already, "already emailed lately"),
         (counts.refused_earlier, "refused earlier, to be tried again later"),
-        (counts.unsure, "that may not have arrived, because the connection broke while sending"),
+        (counts.unsure, "that may not have arrived because the connection broke while sending"),
         (counts.opted_out, "who stopped the emails themselves"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),

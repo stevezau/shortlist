@@ -37,15 +37,17 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
   const typed = useRef(false);
   const wantsStarter = useRef(false);
 
-  const starter = info.data?.starter;
-  // The last starter the box has held. The server's own moves with the colours.
+  // While another look loads, the last answer is still shown, and its starter is for the look before.
+  const starter = info.isPlaceholderData ? undefined : info.data?.starter;
+  // The last starter the box has held. The server's own moves with the look.
   const [filled, setFilled] = useState<string | null>(null);
   if (starter !== undefined && form.template === starter && filled !== starter) setFilled(starter);
-  const untouched = !form.template || form.template === filled;
   useEffect(() => {
-    if (!wantsStarter.current || starter === undefined) return;
+    if (form.templateMode !== "own" || starter === undefined || ask.isPending) return;
+    // A box nobody has typed in follows the look. One the owner emptied stays empty.
+    const unedited = wantsStarter.current ? !form.template : form.template === filled;
     wantsStarter.current = false;
-    if (untouched) set("template", starter);
+    if (unedited && form.template !== starter) set("template", starter);
   });
 
   /** Keeps `template` to go back to, and says which entry holds it. */
@@ -72,7 +74,7 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
     snapshots,
     filled,
     choose: (mode: Form["templateMode"]) => {
-      wantsStarter.current = mode === "own" && untouched;
+      wantsStarter.current = mode === "own" && !form.template;
       set("templateMode", mode);
     },
     /** A change the owner makes by hand. */

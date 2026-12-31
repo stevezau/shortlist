@@ -181,6 +181,50 @@ describe("Settings, Email, own template", () => {
     expect(editor()).toHaveValue("<p>light #00aa66</p>x");
   });
 
+  it("lays an unedited starter out again when the titles say what they are about, and leaves an emptied box alone", async () => {
+    getEmailTemplate.mockImplementation((look: EmailLook) =>
+      Promise.resolve({ starter: look.descriptions ? "<p>big</p>" : "<p>small</p>", values: [], title_values: [], versions: [] }),
+    );
+    show();
+    await openTab("Look");
+    await choose("Own template");
+    await waitFor(() => expect(editor()).toHaveValue("<p>small</p>"));
+
+    const about = async () => {
+      await openTab("What’s in it");
+      await userEvent.click(screen.getByRole("switch", { name: "What it’s about" }));
+      await openTab("Look");
+    };
+    await about();
+    await waitFor(() => expect(editor()).toHaveValue("<p>big</p>"));
+
+    await userEvent.clear(editor());
+    await about();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start from Standard" })).toBeEnabled());
+    expect(editor()).toHaveValue("");
+  });
+
+  it.each(["arrives late", "fails first"])("keeps what was typed before a starter that %s", async (how) => {
+    let answer: (value: unknown) => void = () => {};
+    const late = new Promise((resolve) => (answer = resolve));
+    const starter = { starter: STARTER, values: [], title_values: [], versions: [] };
+    if (how === "fails first") getEmailTemplate.mockRejectedValueOnce(new ApiError(500, "Not now."));
+    else getEmailTemplate.mockReturnValue(late);
+    show();
+    await openTab("Look");
+    await choose("Own template");
+    if (how === "fails first") await screen.findByRole("button", { name: "Try again" });
+    await typeInto("<p>typed</p>");
+
+    if (how === "fails first") {
+      getEmailTemplate.mockResolvedValue(starter);
+      await press("Try again");
+    } else await act(async () => answer(starter));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start from Standard" })).toBeEnabled());
+    expect(editor()).toHaveValue("<p>typed</p>");
+  });
+
   it("changes the template with AI, holds the box still meanwhile, and undoes it", async () => {
     let answer: (value: unknown) => void = () => {};
     askEmailTemplate.mockReturnValue(new Promise((resolve) => (answer = resolve)));

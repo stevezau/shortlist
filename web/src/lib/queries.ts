@@ -805,7 +805,13 @@ export function useSendEmailDraft() {
 
 /** Read again after a save, which may have added an earlier version. */
 export function useEmailTemplateInfo(look: EmailLook, enabled: boolean) {
-  return useQuery({ queryKey: queryKeys.emailTemplate(look), queryFn: () => api.getEmailTemplate(look), enabled });
+  return useQuery({
+    queryKey: queryKeys.emailTemplate(look),
+    queryFn: () => api.getEmailTemplate(look),
+    enabled,
+    // The values and versions do not change with the look.
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useAskEmailTemplate() {
