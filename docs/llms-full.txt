@@ -462,7 +462,7 @@ restart, and reaches the notification bell if it gives up.
 ### Log
 
 Shortlist's own log. **Download .zip** to attach it to a bug report. Tokens, API keys and passwords are
-stripped, but nicknames are not: see [what leaves your server](https://shortlistapp.dev/guides/troubleshooting/#start-here-have-an-issue).
+stripped, but people's names are not: see [what leaves your server](https://shortlistapp.dev/guides/troubleshooting/#start-here-have-an-issue).
 The log file always records full detail, whatever level you set in Settings → System.
 
 ### Changes on Plex
@@ -2925,8 +2925,8 @@ Each line you type is its own paragraph. Anything else stays as you typed it, an
 
 ### What emails call people
 
-All three emails use one name for a person: **Name they see** if you’ve typed one. Otherwise it is their Plex
-username, unless you choose **Name in Shortlist** under **Settings → Defaults → What people are called**. See [what people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called).
+All three emails use the same name for a person. [What people are called](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called)
+says which one, and how to choose it.
 
 ### Change how the email looks
 
@@ -3054,7 +3054,7 @@ Kept: library, row and title names, error messages, counts, timings, settings an
 Replace usernames yourself if you'd rather not publish them, including the short form in labels like
 `shortlist_<name>`, which still shows when the username is a masked e-mail address.
 
-Names are not masked in the log files. If a row name uses `{user}`, every delivery line carries the name
+Names are not masked in the log files. If a row name uses `{user}`, the lines that name the row carry the name
 [on their rows](https://shortlistapp.dev/guides/people-and-sharing/#what-people-are-called), which can be their nickname:
 
 ```
@@ -5373,7 +5373,7 @@ GET  /api/support/surfaces -> {rows[{library, title, label, marked, rating_key, 
 GET  /api/support/drift -> {ledger_count, plex_count, marked_count, missing_on_plex[], orphans_on_plex[], error, text}
 GET  /api/support/pick?user=&title= -> {picks[{row, rank, seed_title, sources, affinity, reason}], past[{title, row, until}], text}
 GET  /api/support/missing?user=&title= -> {verdict, in_row, hits[], run_id, text}
-GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, text}
+GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, row_user, text}
 GET  /api/support/ai?user= -> {provider, model, llm_tokens, by_step{}, error, text}
 GET  /api/support/timeline?user= -> {entries[{at_utc, at_local, kind, what}], text}
 GET  /api/support/settings-history -> {changes[], last_build_at, change_after_last_build, text}

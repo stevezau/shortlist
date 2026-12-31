@@ -163,7 +163,7 @@ restart, and reaches the notification bell if it gives up.
 ### Log
 
 Shortlist's own log. **Download .zip** to attach it to a bug report. Tokens, API keys and passwords are
-stripped, but nicknames are not: see [what leaves your server](troubleshooting.md#start-here-have-an-issue).
+stripped, but people's names are not: see [what leaves your server](troubleshooting.md#start-here-have-an-issue).
 The log file always records full detail, whatever level you set in Settings → System.
 
 ### Changes on Plex

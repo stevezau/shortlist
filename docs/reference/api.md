@@ -828,7 +828,7 @@ GET  /api/support/surfaces -> {rows[{library, title, label, marked, rating_key, 
 GET  /api/support/drift -> {ledger_count, plex_count, marked_count, missing_on_plex[], orphans_on_plex[], error, text}
 GET  /api/support/pick?user=&title= -> {picks[{row, rank, seed_title, sources, affinity, reason}], past[{title, row, until}], text}
 GET  /api/support/missing?user=&title= -> {verdict, in_row, hits[], run_id, text}
-GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, text}
+GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, row_user, text}
 GET  /api/support/ai?user= -> {provider, model, llm_tokens, by_step{}, error, text}
 GET  /api/support/timeline?user= -> {entries[{at_utc, at_local, kind, what}], text}
 GET  /api/support/settings-history -> {changes[], last_build_at, change_after_last_build, text}

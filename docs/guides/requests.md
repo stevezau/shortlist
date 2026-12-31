@@ -701,8 +701,8 @@ Each line you type is its own paragraph. Anything else stays as you typed it, an
 
 ### What emails call people
 
-All three emails use one name for a person: **Name they see** if you’ve typed one. Otherwise it is their Plex
-username, unless you choose **Name in Shortlist** under **Settings → Defaults → What people are called**. See [what people are called](people-and-sharing.md#what-people-are-called).
+All three emails use the same name for a person. [What people are called](people-and-sharing.md#what-people-are-called)
+says which one, and how to choose it.
 
 ### Change how the email looks
 
