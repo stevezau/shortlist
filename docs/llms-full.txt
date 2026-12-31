@@ -2791,7 +2791,7 @@ What to know:
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
 - Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
-- Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. With **Only these** under **Language**, titles in other languages are left out. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.
