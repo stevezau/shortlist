@@ -113,6 +113,7 @@ _WRITERS = {
     "add_event": 1,
     "_WriteAudit": 1,
     "_audit": 1,
+    "audit": 1,
     "_audited_writes": 1,
     "on_record": 1,
 }

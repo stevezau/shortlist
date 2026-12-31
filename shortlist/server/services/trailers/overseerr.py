@@ -25,7 +25,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.library import index as library_index
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers.removal import on_record
+from shortlist.server.services.trailers.records import on_record
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of

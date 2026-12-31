@@ -5,8 +5,8 @@ from __future__ import annotations
 import contextlib
 import functools
 import threading
-from collections.abc import Callable, Mapping
 from collections.abc import Collection as Keys
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -19,9 +19,9 @@ from shortlist.engine.clients.plex_clips import ClipItem, LibraryFoldersError
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick
-from shortlist.server.services.audit import add_audit
 from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.trailers.records import audit, in_place, on_disk, on_record
 from shortlist.server.services.trailers.state import Key, Outcome, Setup
 
 #: How long a clip nobody holds is kept, and a title stays in a row after it was first offered.
@@ -37,34 +37,6 @@ KEEPS_TRASH = (
 )
 #: Plex skips a folder whose changed time, in whole seconds, is the one it saw last.
 NEXT_SECOND_S = 1.1
-
-
-def on_record(state: State, scope: str, write: Callable[[], object], **details) -> None:
-    """Make one Plex write and audit it, also when it fails: Plex may have made the change and its answer been lost.
-    A ``write`` that returns False had nothing to change."""
-    try:
-        changed = write() is not False
-    except Exception as e:
-        if getattr(e, "sent", True):
-            _audit(state, scope, level="warning", **details, verified=False, dry_run=False)
-        raise
-    if changed:
-        _audit(state, scope, **details, dry_run=False)
-
-
-def in_place(record: TrailerFile, setup: Setup) -> bool:
-    """Whether a clip is in the folder and the library it belongs in now."""
-    media = MediaType(record.media)
-    return (record.root, record.plex_root, record.section_key) == (
-        setup.root(media),
-        setup.plex_root(media),
-        setup.libraries.get(media),
-    )
-
-
-def on_disk(state: State) -> list[TrailerFile]:
-    with state.sessions() as session:
-        return session.query(TrailerFile).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
 
 
 def leave_old_places(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> None:
@@ -207,7 +179,7 @@ def leave_libraries(
                 continue
             details = {"removed": folder, "section": str(section.key), "library": section.title}
             if outcome.dry_run:
-                _audit(state, "trailers.folder", **details, dry_run=True)
+                audit(state, "trailers.folder", **details, dry_run=True)
                 continue
             try:
                 take_out = functools.partial(ctx.plex.remove_library_folder, section.key, folder)
@@ -241,7 +213,7 @@ def take_away(
     with state.sessions() as session:
         session.get(TrailerFile, record.id).state = "leaving"
         session.commit()
-    _audit(
+    audit(
         state, "trailers.remove", title=record.title, tmdb_id=record.tmdb_id, section=record.section_key, dry_run=False
     )
     outcome.removed.append(record.title)
@@ -368,9 +340,3 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             row = session.get(TrailerFile, record.id)
             row.state, row.rating_key, row.last_used_at = "gone", None, datetime.now(UTC)
             session.commit()
-
-
-def _audit(state: State, scope: str, *, level: str = "info", **details) -> None:
-    with state.sessions() as session:
-        add_audit(session, scope, level, **details)
-        session.commit()
