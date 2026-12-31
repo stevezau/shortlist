@@ -92,6 +92,8 @@ Never compare or add with t.year.
 Rules:
 - Keep the link that stops the emails: {{% if stop_link %}}<a href="{{{{ stop_link }}}}">{{{{ stop_text }}}}</a>\
 {{% else %}}{{{{ stop_text }}}}{{% endif %}}
+- Where a title has two buttons, t.link with class "computer" and t.phone_link with class "phone", keep both, keep them
+  alike, and keep the <style> that shows one of them.
 - Keep both parts, ready and ask, unless the request says otherwise.
 - Never write a film, show or person's name into the template, real or made up. Use the values.
 - Change only what the request asks for. Keep the rest exactly as it is.
