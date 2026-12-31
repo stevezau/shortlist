@@ -171,7 +171,7 @@ def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
     return next(iter(usable)) if len(usable) == 1 else None
 
 
-def app_check(state: State, now: Standing) -> AppCheck | None:
+def app_check(state: State) -> AppCheck | None:
     """The check of the download apps one pass shares, or None when nothing can be asked for."""
     cfg, tmdb = state.run_service.build_requests_context()
     return AppCheck(cfg, tmdb) if cfg else None
@@ -215,7 +215,7 @@ def choose(
     #: Waiting titles a download app has or would not take, so nobody else with a full row asks about them again.
     refused: set[Key] = set()
 
-    allow, dry_run = app_check(state, now), outcome.dry_run
+    allow, dry_run = app_check(state), outcome.dry_run
     access = access_of(ctx, now, libraries)
     outcome.no_access = sum(1 for found in access.values() if found is not None and not found)
 

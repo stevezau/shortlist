@@ -4164,7 +4164,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits on the Requests page and is not shown to anyone in the row or the email. Sending it yourself still works. |
-| `requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits on the Requests page and is not shown to anyone. |
+| `requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits on the Requests page and is not shown to anyone. If TMDB can't say which tags a movie has, it can be shown, and it is checked again before it is sent. |
 | `requests.hold_except_companies` | `{}` | TMDB company ids mapped to their names, for example `{"41077": "A24"}`. A movie the hold genres or tags match is still sent automatically when one of these is among its production companies. |
 | `requests.hold_except_min_rating` | `null` | A movie the hold genres or tags match is still sent automatically when rated at least this on `requests.rating_source`. `null` is off. |
 | `requests.hold_show_genres` | `[]` | TMDB TV genre ids (for example `10764`, Reality) never requested automatically. A show in any of them waits on the Requests page and is not shown to anyone. |
@@ -5190,7 +5190,7 @@ GET  /api/requests/acquisition-claims?limit=100&offset=0 -> {items, next_offset}
 POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected_status: "outcome_unknown"|"succeeded", checked_destination: true} -> {id, status: "released"}
 ```
 
-The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
+The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and it keeps waiting on the Requests page for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
 
 ## Email
 

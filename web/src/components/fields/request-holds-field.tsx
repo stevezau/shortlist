@@ -86,7 +86,7 @@ export function RequestHoldsField({
       <legend className="sr-only">Always ask me about these</legend>
       <p className="text-sm text-muted-foreground">
         A movie or show with <strong className="font-medium text-foreground">any</strong> genre or tag picked in its
-        panel counts. You can still send it yourself from the Requests page.
+        panel waits for you. You can still send it yourself from the Requests page.
       </p>
       {/* Side by side only where each panel still fits its tag rows two across; stacked below that. */}
       <div className="grid gap-y-6 xl:grid-cols-2 xl:gap-x-8">

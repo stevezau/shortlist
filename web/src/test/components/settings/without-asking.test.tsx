@@ -60,7 +60,9 @@ describe("What downloads without asking you?", () => {
     ["wait", false, false, NOTHING],
     ["wait", true, false, REST],
     ["send_suggested", false, true, REST],
+    ["send_suggested", true, true, REST],
     ["send_all", false, true, REST],
+    ["send_all", true, true, REST],
   ])("reads %s with auto-send %s", (mode, autoSend, ticked, line) => {
     show(mode, autoSend);
     if (ticked === null) expect(asked()).toBeNull();
@@ -96,22 +98,19 @@ describe("What downloads without asking you?", () => {
     expect(asked()).not.toBeChecked();
   });
 
-  it.each([
-    [false, "1 row has its own setting and sends titles without asking you.", REST],
-    [true, null, REST],
-  ])("counts the rows that send on their own while auto-send is %s", async (autoSend, line, rest) => {
+  it("counts the rows that send on their own, until every row does", async () => {
     listCollections.mockResolvedValue([
       { enabled: true, req_auto_send: true },
       { enabled: false, req_auto_send: true },
       { enabled: true, req_auto_send: false },
       { enabled: true, req_auto_send: null },
     ]);
-    show("off", autoSend);
-    if (line) expect(await screen.findByText(line)).toBeVisible();
-    else {
-      await waitFor(() => expect(listCollections).toHaveBeenCalled());
-      expect(screen.queryByText(/own setting/)).toBeNull();
-    }
-    expect(screen.getByText(rest)).toBeVisible();
+    show("off");
+    expect(await screen.findByText("1 row has its own setting and sends titles without asking you.")).toBeVisible();
+    expect(screen.getByText(REST)).toBeVisible();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }));
+    expect(screen.queryByText(/own setting/)).toBeNull();
+    expect(screen.getByText(REST)).toBeVisible();
   });
 });
