@@ -99,6 +99,7 @@ describe("Library search read by the owner's AI", () => {
 
     expect(await screen.findByText("Your AI is reading this search. These are the quick results.")).toBeInTheDocument();
     expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();
     answer(READ);
 
     expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
@@ -163,6 +164,16 @@ describe("Library search read by the owner's AI", () => {
     expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Titles spelled like “harborside”" })).toBeInTheDocument();
     expect(screen.getAllByText(/Harbourside/)).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Look further with AI" })).toHaveLength(1);
+  });
+
+  it("offers to look further once when titles are named and spelled like the search", async () => {
+    api.searchLibraryTitles.mockResolvedValue({ ...QUICK, named: [title(3, "Harbourside")], close: [title(4, "Arbour")] });
+    renderAt("/library?q=harbour");
+
+    expect(await screen.findByRole("heading", { name: "Best matches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles named “harbour”" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Titles spelled like “harbour”" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Look further with AI" })).toHaveLength(1);
   });
 

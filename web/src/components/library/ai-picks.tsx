@@ -40,7 +40,7 @@ export function ForPerson({
 /** The way on from results that miss. */
 export function LookFurther({ onPlan, onLook }: { onPlan: boolean; onLook: () => void }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-1 sm:max-w-xs lg:max-w-md">
       <Button type="button" variant="outline" onClick={onLook}>
         Look further with AI
       </Button>

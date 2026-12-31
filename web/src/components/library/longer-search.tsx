@@ -120,7 +120,7 @@ function Answer({ run, heading, onMakeRow }: { run: AgentRun; heading: string; o
               <Button type="button" variant="outline" onClick={onMakeRow}>
                 Make this a weekly row
               </Button>
-              <p className="text-xs text-muted-foreground">Your AI picks new titles for it each week.</p>
+              <p className="text-xs text-muted-foreground">Your AI picks its titles again each week.</p>
             </div>
           )
         }

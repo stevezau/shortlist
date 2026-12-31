@@ -319,9 +319,15 @@ describe("Look further", () => {
     expect(screen.queryByRole("button", { name: "Make this a weekly row" })).not.toBeInTheDocument();
   });
 
-  it("isn't offered for a search that is only filters", async () => {
-    renderAt("/library?genre=Crime");
-    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+  it.each([
+    ["a search that is only filters", "/library?genre=Crime"],
+    ["More like this", "/library?q=clever+thrillers&like=movie-1&of=Rainy+Harbour+(2020)"],
+  ])("isn't offered when nothing matches %s", async (_what, at) => {
+    const nothing = { named: [], close: [], found: [], how: "description" };
+    api.searchLibraryTitles.mockResolvedValue(nothing);
+    api.getAlikeTitles.mockResolvedValue(nothing);
+    renderAt(at);
+    expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
     // The AI is known to be connected once For is there.
     expect(await screen.findByRole("combobox", { name: "For" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();

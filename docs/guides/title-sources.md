@@ -163,7 +163,8 @@ With a [connected AI](ai.md#connect-an-ai) you can search by mood, by what a sto
 spelling mistakes included.
 
 The first time you search like that, Shortlist asks **Let your AI help with searches?** Until you click **Turn on**, your
-AI gets a search only when you [pick for someone](#pick-for-someone) or [look further](#look-further). You can change your
+AI gets a search only when you [pick for someone](#pick-for-someone) or press
+[**Look further with AI**](#look-further). You can change your
 answer under **Settings → Connections**, in **AI**.
 
 The usual results show first. Your AI's list replaces them a few seconds later, with a tag for each filter it
@@ -171,8 +172,8 @@ understood, such as **110 minutes or shorter**. These skip the AI: a title's nam
 that is only filters, "like" or "without".
 
 Your AI is sent the words you type, the filters you set, and the names of your genres and countries. It isn't sent your
-titles or anything about people. Each new search is one small request to your AI. Picking for someone and looking
-further do send titles.
+titles or anything about people. Each new search is one small request to your AI. Picking for someone and
+**Look further with AI** do send titles.
 
 ### Pick for someone
 

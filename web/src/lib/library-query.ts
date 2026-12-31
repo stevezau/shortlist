@@ -115,7 +115,7 @@ const ABOUT_TITLES = String.raw`${TOPIC}(?:films|movies|shows|releases)(?![\p{L}
 const NEW_ABOUT = pattern(
   String.raw`(?:the\s+(?=latest|newest|most))?${NEW}(?=\s+(?!${NEW_IN_A_NAME}\s)${ABOUT_TITLES})`,
 );
-const AT_THE_FRONT = /^\W*(?:(?:any|some|good|great|(?:the\s+)?best)\s+)?$/iu;
+const AT_THE_FRONT = /^\W*(?:(?:(?:show|find)\s+me|find|any|some|good|great|(?:the\s+)?best)\s+)*$/iu;
 /** "space movies 2026". Not "movies about london 2012", where the year goes with the place. */
 const TITLES_BEFORE = /(?<![\p{L}\p{N}'’-])(?:films|movies|shows|releases)[\s,]+$/iu;
 /** "2026 space movies". */
@@ -493,14 +493,22 @@ function readLoose(
     if (year) Object.assign(filters, { from: String(year), to: String(year) });
   } else {
     // Other words are left, so each counts only right beside "films" or what they are about.
-    const newAbout = find(NEW_ABOUT, sure).filter(({ start }) => AT_THE_FRONT.test(text.slice(0, start)));
+    // What was read already is no word: "highly rated recent space movies".
+    const left = (from: number, to: number) =>
+      without(
+        text.slice(from, to),
+        sure
+          .filter((part) => part.start >= from && part.end <= to)
+          .map((part) => ({ start: part.start - from, end: part.end - from })),
+      );
+    const newAbout = find(NEW_ABOUT, sure).filter(({ start }) => AT_THE_FRONT.test(left(0, start)));
     parts.push(...newAbout);
     isNew ||= newAbout.length > 0;
     if (year && yearAt[0] && year <= thisYear + 1) {
-      const before = text.slice(0, yearAt[0].start);
-      const after = text.slice(yearAt[0].end);
-      const last = TITLES_BEFORE.test(before) && /^[\s.!?]*$/u.test(after);
-      const first = year >= thisYear - RECENT_YEARS && /^\W*$/u.test(before) && TITLES_AFTER.test(after);
+      const before = left(0, yearAt[0].start);
+      const after = left(yearAt[0].end, text.length);
+      const last = TITLES_BEFORE.test(before) && /^[\s.,!?]*$/u.test(after);
+      const first = year >= thisYear - RECENT_YEARS && AT_THE_FRONT.test(before) && TITLES_AFTER.test(after);
       if (last || first) {
         parts.push(...yearAt);
         Object.assign(filters, { from: String(year), to: String(year) });

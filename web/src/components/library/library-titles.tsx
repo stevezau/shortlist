@@ -60,7 +60,7 @@ export function Titles({
               {heading}
             </h2>
           )}
-          {action}
+          {action && <div className="sm:ml-auto">{action}</div>}
         </div>
       )}
       {children}
