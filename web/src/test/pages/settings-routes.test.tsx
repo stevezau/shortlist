@@ -31,6 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
       getTrailerStatus: () => Promise.resolve({ on: false, films: 0, shows: 0, preparing: false, removing: false }),
       getTrailerSetup: () => new Promise(() => {}),
+      listCollections: () => Promise.resolve([]),
     },
   };
 });
