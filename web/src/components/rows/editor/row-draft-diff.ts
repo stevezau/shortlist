@@ -136,7 +136,12 @@ export function draftChanges(
     if (!hasUnsavedChanges({ ...before, [key]: input[key] }, saved)) continue;
     // An agent row's scope is its build, so one line says both.
     if (key === "build" && input.theme_mode === "agent" && input.agent_scope !== before.agent_scope) continue;
-    const label = key === "theme_days" && input.theme_mode === "agent" ? "New list" : labelFor(key);
+    const label =
+      key === "theme_days" && input.theme_mode === "agent"
+        ? "New list"
+        : key === "agent_prompt" && input.trailer_row
+          ? "What the AI looks for"
+          : labelFor(key);
     if (changes.has(label)) continue;
     const from = describe(key, before);
     const to = describe(key, input);

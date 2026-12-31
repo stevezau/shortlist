@@ -410,10 +410,10 @@ describe("visibleSettings", () => {
     expect([plex.has("sorted_by"), plex.has("pick_order")]).toEqual([true, ordered]);
   });
 
-  it("shows a Titles to ask for row Recent releases, and none of the settings its job never reads", () => {
+  it("shows a Titles to ask for row Recent releases and limits, and none of the settings its job never reads", () => {
     const shown = visibleSettings(row({ trailer_row: true }), CTX);
-    expect(shown.has("recency")).toBe(true);
-    for (const unread of ["candidate_sources", "watched_pct", "refresh_days", "limits"] as const) {
+    expect([shown.has("recency"), shown.has("limits")]).toEqual([true, true]);
+    for (const unread of ["candidate_sources", "watched_pct", "refresh_days"] as const) {
       expect(shown.has(unread)).toBe(false);
     }
   });

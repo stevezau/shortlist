@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from shortlist.engine.models import MediaType, PoolTitle
-from shortlist.engine.requests.offers import MAX_CONSIDERED, choose
+from shortlist.engine.models import MediaType, PoolTitle, RowLimits
+from shortlist.engine.requests.offers import MAX_CONSIDERED, MAX_LOOKED_THROUGH, choose
 
 
 def title(tmdb_id: int, **kwargs) -> PoolTitle:
@@ -210,3 +210,47 @@ class TestPickedEarlierByTheAi:
         offers = choose([title(1), title(2)], 2, curator=_Curator([{"id": "movie:2", "reason": "Loud."}]))
 
         assert [(o.title.tmdb_id, o.by_ai) for o in offers] == [(2, True), (1, False)]
+
+
+class TestTheRowsOwnLimits:
+    POOL = (title(1, year=1999), title(2, year=2015, rating=6.4), title(3, year=2024, rating=7.96), title(4, year=None))
+
+    @pytest.mark.parametrize(
+        ("limits", "kept"),
+        [
+            (RowLimits(), [1, 2, 3, 4]),
+            (RowLimits(min_year=2015), [2, 3, 4]),
+            (RowLimits(max_year=2015), [1, 2, 4]),
+            (RowLimits(min_year=2000, max_year=2020), [2, 4]),
+            (RowLimits(min_rating=7.0), [1, 3, 4]),
+            (RowLimits(min_rating=8.0), [3]),
+            (RowLimits(min_rating=0), [1, 2, 3, 4]),
+        ],
+        ids=["none", "from", "to", "between", "rated", "rated as shown", "rated 0 is no limit"],
+    )
+    def test_a_title_outside_them_is_not_offered(self, limits, kept):
+        assert ids(choose(self.POOL, 4, limits=limits)) == kept
+
+    def test_they_hold_for_a_title_that_waits_and_for_one_the_ai_picked_before(self):
+        waiting, picked = (1, MediaType.MOVIE), (2, MediaType.MOVIE)
+        offers = choose(self.POOL, 4, limits=RowLimits(min_year=2016), first={waiting}, chosen={picked: "A quiet one."})
+        assert ids(offers) == [3, 4]
+
+    def test_the_ai_is_told_of_none_it_could_not_use(self):
+        curator = _Curator([])
+        choose(self.POOL, 4, limits=RowLimits(min_year=2016), curator=curator)
+        assert [t["id"] for t in json.loads(curator.prompts[0])["titles"]] == ["movie:3", "movie:4"]
+
+
+class TestWhatTheOwnerSaysToLookFor:
+    def test_the_ai_is_told_in_the_owners_words_and_shown_more_titles(self):
+        curator, plain = _Curator([]), _Curator([])
+        pool = [title(n) for n in range(1, 101)]
+
+        choose(pool, 2, look_for="Nothing scary.", curator=curator)
+        choose(pool, 2, curator=plain)
+
+        assert "\nNothing scary.\n" in curator.systems[0]
+        assert "what to look for" not in plain.systems[0]
+        shown = [len(json.loads(asked.prompts[0])["titles"]) for asked in (curator, plain)]
+        assert shown == [MAX_LOOKED_THROUGH, MAX_CONSIDERED]

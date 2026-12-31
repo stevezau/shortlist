@@ -37,10 +37,19 @@ def people(app) -> list[int]:
     return everyone
 
 
-def want(session, user_id: int, tmdb_id: int, *, year: int, score: float, media: str = "movie") -> None:
+def want(
+    session, user_id: int, tmdb_id: int, *, year: int, score: float, media: str = "movie", rating: float = 7.0
+) -> None:
     session.add(
         MissingPick(
-            user_id=user_id, tmdb_id=tmdb_id, media=media, title=f"Title {tmdb_id}", year=year, votes=900, score=score
+            user_id=user_id,
+            tmdb_id=tmdb_id,
+            media=media,
+            title=f"Title {tmdb_id}",
+            year=year,
+            votes=900,
+            score=score,
+            rating=rating,
         )
     )
 
@@ -160,6 +169,51 @@ def test_while_the_lean_stays_the_same_a_better_title_waits_for_a_free_place(app
         session.commit()
 
     choose_titles(app)
+
+    assert held_by(app, people[0]) == [OLD]
+
+
+def rated(app, tmdb_id: int, rating: float) -> None:
+    with app.state.sessions() as session:
+        session.query(MissingPick).filter_by(tmdb_id=tmdb_id).update({"rating": rating})
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("limits", "left"),
+    [
+        ({"min_year": NEW_YEAR - 10}, [MIDDLE, NEW]),
+        ({"max_year": NEW_YEAR - 1}, [OLD, MIDDLE]),
+        ({"min_rating": 7.0}, [OLD, NEW]),
+    ],
+    ids=["from a year", "up to a year", "rated"],
+)
+def test_a_title_outside_the_rows_new_limits_leaves_and_one_inside_them_takes_its_place(app, people, limits, left):
+    rated(app, MIDDLE, 6.0)
+    size(app, 2)
+    choose_titles(app)
+    assert held_by(app, people[0]) == [OLD, MIDDLE]
+
+    size(app, 2, **limits)
+    choose_titles(app)
+
+    assert [sorted(held_by(app, user_id)) for user_id in people] == [left] * len(people)
+
+
+def test_nothing_outside_the_limits_fills_a_place_that_stays_empty(app, people):
+    size(app, 3, min_year=NEW_YEAR)
+    waits(app, OLD)
+
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [NEW]
+
+
+def test_safe_mode_leaves_a_title_outside_the_limits_where_it_is(app, people):
+    choose_titles(app)
+    size(app, 1, min_year=NEW_YEAR)
+
+    choose_titles(app, safe_mode=True)
 
     assert held_by(app, people[0]) == [OLD]
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
-from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
+from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig, RowLimits
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.holds import UNREADABLE, hold_reason
 from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
@@ -24,6 +24,7 @@ from shortlist.server.settings_store import SettingsStore, row_recency
 #: A title is not offered to the same person again inside this.
 OFFER_AGAIN_AFTER = timedelta(days=60)
 _WATCHED_FOR_THE_AI = 20
+_NO_LIMITS = RowLimits()
 
 
 def _recently_watched(session: Session, user_id: int) -> list[str]:
@@ -55,7 +56,7 @@ def _not_to_offer(session: Session, user_id: int, pool: list[PoolTitle], held: A
     return out | {(m, t) for m, t in listed} | ({(m, t) for m, t in offered} - held)
 
 
-def _limits(
+def _barred(
     session: Session, user: User, pool: list[PoolTitle], owned: AbstractSet[Key], held: AbstractSet[Key] = frozenset()
 ) -> dict:
     """What keeps a title of ``pool`` from ``user``, as `choose` and `offerable` take it."""
@@ -68,10 +69,17 @@ def _limits(
     }
 
 
-def waiting_for(session: Session, user: User, *, owned: set[Key], media: MediaType | None = None) -> set[Key]:
+def waiting_for(
+    session: Session,
+    user: User,
+    *,
+    owned: set[Key],
+    media: MediaType | None = None,
+    limits: RowLimits = _NO_LIMITS,
+) -> set[Key]:
     """The titles waiting on the Requests page that `offers_for` would offer this person, as far as the database can
     tell: a download app is not asked."""
-    return can_offer(session, user, owned=owned, media=media, only=waiting_titles(session))
+    return can_offer(session, user, owned=owned, media=media, only=waiting_titles(session), limits=limits)
 
 
 def can_offer(
@@ -82,14 +90,15 @@ def can_offer(
     media: MediaType | None = None,
     held: AbstractSet[Key] = frozenset(),
     only: AbstractSet[Key] | None = None,
+    limits: RowLimits = _NO_LIMITS,
 ) -> set[Key]:
     """The titles, of ``only`` when given, that `offers_for` would offer this person, as far as the database can
     tell. Arguments as there."""
     pool = [t for t in pool_of(session, user.id) if only is None or (t.media_type.value, t.tmdb_id) in only]
     if not pool:
         return set()
-    limits = _limits(session, user, pool, owned, held)
-    return {(t.media_type.value, t.tmdb_id) for t in offerable(pool, **limits, media=media)}
+    barred = _barred(session, user, pool, owned, held)
+    return {(t.media_type.value, t.tmdb_id) for t in offerable(pool, **barred, media=media, limits=limits)}
 
 
 class AppCheck:
@@ -152,6 +161,8 @@ def offers_for(
     recency: float | None = None,
     held: AbstractSet[Key] = frozenset(),
     chosen: Mapping[Key, str] | None = None,
+    limits: RowLimits = _NO_LIMITS,
+    look_for: str = "",
 ) -> list[Offer]:
     """Up to ``count`` titles to put in front of ``user``. Writes nothing.
 
@@ -172,11 +183,13 @@ def offers_for(
         recency: How much release date counts, -1.0 (older) to 1.0 (newer); None is the server's setting.
         held: Titles in front of them now, which may be chosen again.
         chosen: What the AI picked for them earlier, best first, each with its reason.
+        limits: The years and the lowest rating to keep to.
+        look_for: What the owner asks the AI to pick, in their own words.
     """
     pool = pool_of(session, user.id)
     if not pool:
         return []
-    limits = _limits(session, user, pool, owned, held)
+    barred = _barred(session, user, pool, owned, held)
     first = {(tmdb_id, MediaType(kind)) for kind, tmdb_id in waiting_titles(session)}
     lean = row_recency(SettingsStore(session), recency)
     watched = _recently_watched(session, user.id)
@@ -185,7 +198,7 @@ def offers_for(
     return choose(
         pool,
         count,
-        **limits,
+        **barred,
         restricted=bool(user.restriction_profile),
         watched=watched,
         curator=curator,
@@ -196,4 +209,6 @@ def offers_for(
         chosen={(tmdb_id, MediaType(kind)): reason for (kind, tmdb_id), reason in (chosen or {}).items()},
         recency=lean,
         year_now=datetime.now(UTC).year,
+        limits=limits,
+        look_for=look_for,
     )

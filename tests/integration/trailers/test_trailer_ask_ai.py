@@ -11,6 +11,8 @@ from shortlist.engine.models import RequestConfig
 from shortlist.server.db.models import Collection, Job, MissingPick, RequestCandidate, TrailerChoice, TrailerPick, User
 from shortlist.server.services.jobs import JobPostponed
 from shortlist.server.services.requests import offering
+from shortlist.server.services.rows.editing import apply_row_patch
+from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.runs import context_builder
 from shortlist.server.services.trailers import ask_ai
 from shortlist.server.services.trailers import state as trailer_state
@@ -28,11 +30,15 @@ class FakeAI:
 
     def __init__(self) -> None:
         self.asked: list[dict] = []
+        self.told: list[str] = []
+        self.while_answering = lambda: None
         self.fails = False
         self.within_s = 0.0
 
-    def complete(self, _system, user, *, max_tokens=None):
+    def complete(self, system, user, *, max_tokens=None):
         self.asked.append(json.loads(user))
+        self.told.append(system)
+        self.while_answering()
         if self.fails:
             raise RuntimeError("no answer")
         ids = [title["id"] for title in self.asked[-1]["titles"]][::-1][: self.asked[-1]["pick"]]
@@ -204,6 +210,69 @@ def test_a_changed_lean_has_the_ai_choose_again(app, people, ai):
 
     assert len(ai.asked) == len(people)
     assert held_by(app, people[0]) == [16, 21]
+
+
+def look_for(app, words: str) -> None:
+    """Save the row with ``words`` for the AI, as its editor does."""
+    with app.state.sessions() as session:
+        [row] = trailer_rows(session)
+        body = CollectionIn(name=row.name, trailer_row=True, agent_prompt=words)
+        apply_row_patch(session, None, row, body, {"agent_prompt"}, is_default=False, default_rename_to="")
+        session.commit()
+
+
+def test_new_words_for_the_ai_have_it_choose_everyones_titles_again(app, people, ai):
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert held_by(app, people[0]) == [16, 15]
+    with app.state.sessions() as session:
+        want(session, people[0], 21, score=0.1)
+        session.commit()
+    ai.asked.clear()
+    ai.told.clear()
+
+    look_for(app, "  Nothing scary. ")
+    ask_ai.run_choose(app.state)
+    app.prepare()
+
+    assert len(ai.asked) == len(people)
+    assert all("\nNothing scary.\n" in told for told in ai.told)
+    assert held_by(app, people[0]) == [16, 21]
+
+    look_for(app, "Nothing scary.")
+    ask_ai.run_choose(app.state)
+    assert len(ai.asked) == len(people), "the same words ask for nothing new"
+
+
+def test_an_answer_to_the_old_words_is_not_kept(app, people, ai):
+    ai.while_answering = lambda: look_for(app, "Nothing scary.")
+
+    ask_ai.run_choose(app.state)
+
+    with app.state.sessions() as session:
+        assert session.query(TrailerChoice).count() == 0
+
+
+def test_a_new_limit_asks_the_ai_only_for_whom_its_last_picks_no_longer_fill_the_row(app, people, ai):
+    with app.state.sessions() as session:
+        theirs = session.query(MissingPick).filter_by(user_id=people[0])
+        theirs.filter(MissingPick.tmdb_id != 11).update({"year": 1999})
+        session.commit()
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert held_by(app, people[0]) == [16, 15]
+    ai.asked.clear()
+
+    with app.state.sessions() as session:
+        [row] = trailer_rows(session)
+        row.min_year = THIS_YEAR
+        session.commit()
+    ask_ai.run_choose(app.state)
+    app.prepare()
+
+    assert [[title["id"] for title in asked["titles"]] for asked in ai.asked] == [["movie:11"]]
+    assert held_by(app, people[0]) == [11]
+    assert [held_by(app, user_id) for user_id in people[1:]] == [[16, 15]] * (len(people) - 1)
 
 
 def test_a_changed_lean_the_ai_did_not_answer_for_is_put_to_it_again(app, people, ai):

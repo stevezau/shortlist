@@ -1523,6 +1523,22 @@ describe("RowEditor — who sorts the row", () => {
     expect(updateCollection.mock.calls.at(0)?.[1]).toMatchObject({ recency: 0.8 });
   });
 
+  it("limits the years and rating of a Titles to ask for row, and never how long its titles run", async () => {
+    updateCollection.mockResolvedValue({ id: 1 });
+    renderEditor(row({ trailer_row: true }));
+    expect(screen.queryByLabelText("Longest it can run (minutes)")).not.toBeInTheDocument();
+    expect(screen.getByText(/These apply the next time titles are chosen/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Released from year"), { target: { value: "2015" } });
+    fireEvent.blur(screen.getByLabelText("Released from year"));
+    fireEvent.change(screen.getByLabelText("Lowest rating (out of 10)"), { target: { value: "7" } });
+    fireEvent.blur(screen.getByLabelText("Lowest rating (out of 10)"));
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect(updateCollection.mock.calls.at(0)?.[1]).toMatchObject({ min_year: 2015, min_rating: 7 });
+  });
+
   it("leaves every order available when Shortlist sorts", () => {
     renderEditor(row());
     for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {
