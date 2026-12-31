@@ -383,11 +383,14 @@ class TestSchedulerLateness:
         monkeypatch.setattr(jobs, "drain_kind", narrow)
         scheduler = build_scheduler(app)
 
+        ran = {}
         for job_id in ("jobs.drain", "library.drain", "trailers.drain"):
+            narrow.reset_mock()
             asyncio.run(scheduler.get_job(job_id).func())
+            ran[job_id] = {call.args[1] for call in narrow.await_args_list}
 
         whole.assert_awaited_once_with(app.state, leave=jobs.SLOW_READS)
-        assert {call.args[1] for call in narrow.await_args_list} == jobs.SLOW_READS
+        assert ran == {"jobs.drain": set(), "library.drain": jobs.LIBRARY_READS, "trailers.drain": {"trailers.choose"}}
 
     @pytest.mark.parametrize(
         "job_id", ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings"]

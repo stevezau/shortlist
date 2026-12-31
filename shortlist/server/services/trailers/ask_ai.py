@@ -70,14 +70,24 @@ def run_choose(state: State, *, scheduled: bool = False) -> dict:
         return {"detail": reason, "quiet": True}
     with state.sessions() as session:
         setup = trailer_state.setup_of(session)
-    asked, detail = (0, "Row in Plex is off, so nobody needed titles") if not setup.on else _choose(state, setup)
+    try:
+        asked, detail = (0, "Row in Plex is off, so nobody needed titles") if not setup.on else _choose(state, setup)
+    except jobs.JobPostponed:
+        raise
+    except Exception:
+        _queue_clips(state, scheduled=scheduled)  # the rows are filled with best matches, whatever stopped the AI
+        raise
+    _queue_clips(state, scheduled=scheduled)
+    return {"detail": detail, "quiet": not asked}
+
+
+def _queue_clips(state: State, *, scheduled: bool) -> None:
     with state.sessions() as session:
         # One that is still finishing the last clips puts nobody's new titles in place, so it needs another behind it.
         finishing = 1 if trailer_state.read(session).get("waiting") else 0
         if session.query(Job.id).filter_by(kind="trailers.prepare", status="queued").count() <= finishing:
             jobs.enqueue_in_session(session, "trailers.prepare", {"scheduled": True} if scheduled else {})
             session.commit()
-    return {"detail": detail, "quiet": not asked}
 
 
 def _choose(state: State, setup: Setup) -> tuple[int, str]:
@@ -99,7 +109,7 @@ def _choose(state: State, setup: Setup) -> tuple[int, str]:
     if chosen_for:
         said.append(f"The AI chose titles for {count_of(chosen_for, 'person', 'people')}")
     if left:
-        said.append(f"Best matches instead for {count_of(left, 'person', 'people')}, as the AI didn't answer in time")
+        said.append(f"Best matches for {count_of(left, 'person', 'people')} the AI didn't get to")
     return chosen_for + left, ". ".join(said) or "Nobody needed new titles"
 
 
@@ -188,7 +198,7 @@ def _needs(
                 # Filled by score: the AI never picked for them, or not since the row's lean changed.
                 without_ai = place.choice is None or place.choice.recency != lean
                 whole_row = place.again or (place.in_reach and without_ai)
-                places = size if whole_row else size - len(place.stays)
+                places = size if whole_row else place.free(size)
                 if places <= 0:
                     continue
                 kept, last = frozenset(place.kept), place.choice.chosen_at if place.choice else _NEVER
