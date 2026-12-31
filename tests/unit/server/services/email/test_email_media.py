@@ -8,14 +8,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.library.table import LibraryTable, TitleRow
-from shortlist.engine.models import MediaType
+from shortlist.engine.library.table import LibraryTable
 from shortlist.server.db.models import Collection, MissingPick, PickOffer, Server, User, WatchedTitle
 from shortlist.server.services.email import mix, sender
 from shortlist.server.services.email.message import STYLES, Design, MailTitle, build_message, contrast, words_for
 from shortlist.server.settings_store import EMAIL_STATE_KEY, SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, world
-from tests.unit.server.services.email.ready_support import deliver, film, person_id
+from tests.unit.server.services.email.ready_support import deliver, film, person_id, show
 
 FILM, SHOW = "movie", "show"
 
@@ -269,10 +268,6 @@ class TestTitlesToRequestWithAnAi:
 
         mine = next(a for a in mailing.ai.asked if any(t["title"].startswith("alex") for t in a["titles"]))
         assert {t["id"].split(":")[0] for t in mine["titles"]} == kinds
-
-
-def show(n: int) -> TitleRow:
-    return TitleRow("2", 2000 + n, n, MediaType.SHOW, f"Series {n}", slug=f"series-{n}", genres="Drama", year=2020)
 
 
 class TestTitlesReadyToWatch:
