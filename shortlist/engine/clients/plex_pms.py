@@ -1477,7 +1477,15 @@ class PlexClient(ClipReads):
         media_type = _smart_rule_params(content).get("type", "1")
         uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort, hide_watched)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
-        retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title), attempts=attempts)
+        try:
+            retry_idempotent(
+                lambda: self._smart_write(key, "put"), label=log_title(collection.title), attempts=attempts
+            )
+        except Exception as exc:
+            if plex_status(exc) != 400:
+                raise
+            # Plex refuses new ids on a smart row that holds nothing, which only a rebuild fixes.
+            raise CollectionRejectedItems(str(exc)) from exc
         # A filtered row's members are read from this (`row_members`), and the object is the run's cached one.
         collection.content = uri
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)

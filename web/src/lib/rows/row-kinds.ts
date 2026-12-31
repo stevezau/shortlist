@@ -743,12 +743,13 @@ export function agentRowSettings(scope: CollectionInput["agent_scope"]): Readonl
 }
 
 /** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */
-export function trailerRowSettings(sortedBy: CollectionInput["sorted_by"]): ReadonlySet<RowSettingKey> {
-  const unused = new Set<RowSettingKey>(["kind", "libraries", ...(sortedBy === "plex" ? [] : (["pick_order"] as const))]);
+export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
+  // Plex can only shuffle clips: they all have the same release date and no rating.
+  const unused = new Set<RowSettingKey>(["kind", "libraries", "pick_order"]);
   return new Set(ALWAYS_VISIBLE.filter((key) => !unused.has(key)));
 }
 
-/** A row Shortlist keeps in one order of its own, so an order can be chosen only once Plex sorts it. */
+/** A row Shortlist keeps in one order of its own, so it offers none to choose while Shortlist sorts it. */
 export function hasOwnOrder(input: Pick<CollectionInput, "watchlist_row" | "trailer_row">): boolean {
   return input.watchlist_row || input.trailer_row;
 }
@@ -782,7 +783,7 @@ export function visibleSettings(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
-  if (input.trailer_row) return trailerRowSettings(input.sorted_by);
+  if (input.trailer_row) return trailerRowSettings();
   if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
   if (isFinishedRow(input)) return finishedRowSettings();
   if (isAiRow(input)) return aiRowSettings();

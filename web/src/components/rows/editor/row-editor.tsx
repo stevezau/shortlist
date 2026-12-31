@@ -808,13 +808,17 @@ export function RowEditor({
             value={input.sorted_by}
             onChange={(sorted_by) =>
               // Only Plex can hide watched titles, and the API refuses the two together.
-              set({ sorted_by, ...(sorted_by === "plex" ? {} : { hide_watched: false }) })
+              set({
+                sorted_by,
+                ...(sorted_by === "plex" ? {} : { hide_watched: false }),
+                ...(trailerRow ? { pick_order: sorted_by === "plex" ? "shuffle" : "best" } : {}),
+              })
             }
             options={SORTED_BY_OPTIONS}
           />
           <p className="text-sm text-muted-foreground">
             {input.sorted_by === "plex"
-              ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
+              ? `Plex builds this row faster. It can only ${trailerRow ? "shuffle it" : "sort by its own rating, by release date, or shuffle"}.`
               : `${ownOrder ? "Shortlist’s own order." : "Any order below."} Plex opens these rows more slowly, most of all in large libraries.`}
           </p>
           {input.sorted_by === "plex" && !input.rewatch && !trailerRow && (

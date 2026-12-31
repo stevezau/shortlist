@@ -125,8 +125,8 @@ A row Plex sorts can also turn on **Hide titles each person has watched**. Plex 
 their row once they've watched it, and a series once they've watched every episode. **Watch it again** and
 **Titles to ask for** rows don't offer it.
 
-A **From your watchlist** or **Titles to ask for** row keeps its own order, so you can choose an order for one only
-when Plex sorts it. A **Your requests** row is always sorted by Shortlist.
+A **From your watchlist** row has one order of its own, so you can choose another only when Plex sorts it. Plex
+can only shuffle a **Titles to ask for** row. A **Your requests** row is always sorted by Shortlist.
 
 ## How far back a Popular row looks
 

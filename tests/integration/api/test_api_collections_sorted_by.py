@@ -83,9 +83,18 @@ class TestSortedBy:
             f"/api/collections/{created['id']}", json={"name": "n", "sorted_by": "plex", "pick_order": "shuffle"}
         )
 
-        assert (no_order.status_code, no_order.json()["detail"]) == (422, REFUSAL)
+        assert no_order.status_code == 422
         assert saved.status_code == 200, saved.json()
         assert plex_sort(row_spec(client, created["slug"])) == "random"
+
+    @pytest.mark.parametrize("order", ["rating", "newest"])
+    def test_plex_can_only_shuffle_a_trailer_row(self, client: TestClient, order: str):
+        body = {"name": "n", "build": "per_person", "trailer_row": True, "sorted_by": "plex", "pick_order": order}
+
+        refused = client.post("/api/collections", json=body)
+
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == "Plex can only shuffle a Titles to ask for row. Set its order to shuffle."
 
     def test_a_trailer_row_cannot_hide_watched_titles(self, client: TestClient):
         body = {"name": "n", "build": "per_person", "trailer_row": True, "sorted_by": "plex", "pick_order": "shuffle"}

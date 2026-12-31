@@ -662,9 +662,12 @@ def _update_contents(
                 and smart_row_hides_watched(collection) == hide_watched
             )
             if not unchanged:
-                plex.set_smart_items(
-                    collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS, **_filter_args(hide_watched)
-                )
+                try:
+                    plex.set_smart_items(
+                        collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS, **_filter_args(hide_watched)
+                    )
+                except CollectionRejectedItems:
+                    return f"Plex refused new titles for the row in {library}. The next run rebuilds it."
         else:
             if add_items or any(item.ratingKey not in wanted_set for item in existing):
                 try:

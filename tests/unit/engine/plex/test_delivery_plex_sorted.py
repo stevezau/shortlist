@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from shortlist.engine.clients.plex_pms import CollectionRejectedItems
 from shortlist.engine.models import EngineConfig, RowSpec, plex_sort
 from shortlist.engine.plex import delivery
 from shortlist.engine.plex.delivery import row_marker
@@ -513,6 +514,20 @@ class TestAKeptRowIsRecordedUnderTheNameItHas:
 
 
 class TestAnEmptyRuleIsNeverWritten:
+    def test_a_row_whose_titles_all_left_plex_is_rebuilt_when_plex_refuses_new_ones(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, keys=())
+        row.childCount = 0
+        _with_existing(plex, row, movies)
+        plex.set_smart_items.side_effect = CollectionRejectedItems("(400) bad_request")
+
+        breakdown: list[dict] = []
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+
+        plex.delete_owned_collection.assert_called_once_with(row)
+        assert plex.create_smart_collection.call_args.args == (movies, row.title, [1001, 1002], RATING)
+        assert breakdown[0]["rating_key"] == 7001
+
     def test_a_row_whose_every_pick_vanished_is_left_as_it_is(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
         row = _existing(profile, smart=True, keys=(1003,))

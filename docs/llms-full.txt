@@ -1059,8 +1059,8 @@ A row Plex sorts can also turn on **Hide titles each person has watched**. Plex 
 their row once they've watched it, and a series once they've watched every episode. **Watch it again** and
 **Titles to ask for** rows don't offer it.
 
-A **From your watchlist** or **Titles to ask for** row keeps its own order, so you can choose an order for one only
-when Plex sorts it. A **Your requests** row is always sorted by Shortlist.
+A **From your watchlist** row has one order of its own, so you can choose another only when Plex sorts it. Plex
+can only shuffle a **Titles to ask for** row. A **Your requests** row is always sorted by Shortlist.
 
 ## How far back a Popular row looks
 
@@ -4695,7 +4695,7 @@ Selection:
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per day (1-20, default 1 = always their most recent; no global to inherit).
-- `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. A requests row takes only `shortlist`; `plex` is a 422 for it. A watchlist or trailer row reads `pick_order` only with `plex`.
+- `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. A requests row takes only `shortlist`; `plex` is a 422 for it. A watchlist or trailer row reads `pick_order` only with `plex`, and a trailer row then takes only `shuffle`.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex`, with `rewatch` and `trailer_row` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, genre_rule, libraries, any_library, in_row}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_season`, `finished_show`). `genre_rule` is `only` (default) or `except`. An empty `libraries` is the row's own libraries; `any_library: true` counts every library. `in_row: true` counts only titles that were in the row. The refresh changes only the titles, order and name of rows that already exist.
 - `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI row with a new list on a schedule). Under 60 on a shared row is a 422.

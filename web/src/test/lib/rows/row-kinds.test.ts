@@ -400,14 +400,14 @@ describe("visibleSettings", () => {
   });
 
   it.each([
-    ["watchlist", FIXTURES.watchlist],
-    ["Titles to ask for", row({ trailer_row: true })],
-  ])("offers a %s row an order only once Plex sorts it", (_name, input) => {
+    ["a watchlist row, which Plex can order", FIXTURES.watchlist, true],
+    ["a Titles to ask for row, which Plex only shuffles", row({ trailer_row: true }), false],
+  ])("offers no order while Shortlist sorts %s", (_name, input, ordered) => {
     const own = visibleSettings(input, CTX);
     const plex = visibleSettings({ ...input, sorted_by: "plex" }, CTX);
 
     expect([own.has("sorted_by"), own.has("pick_order")]).toEqual([true, false]);
-    expect([plex.has("sorted_by"), plex.has("pick_order")]).toEqual([true, true]);
+    expect([plex.has("sorted_by"), plex.has("pick_order")]).toEqual([true, ordered]);
   });
 
   it("offers no Rated by when Plex sorts, because Plex uses its own rating", () => {
