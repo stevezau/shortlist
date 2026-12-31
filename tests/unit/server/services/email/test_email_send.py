@@ -13,6 +13,7 @@ from loguru import logger
 from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import Event, MissingPick, PickOffer, User
+from shortlist.server.services.email import recipients as email_recipients
 from shortlist.server.services.email import sender
 from shortlist.server.services.email.message import standard_intro
 from shortlist.server.settings_store import SettingsStore
@@ -238,9 +239,9 @@ def test_the_page_counts_the_people_the_schedule_sends_to(mailing, why):
         alex.email_stopped_at = datetime.now(UTC) if why == "stopped it" else None
         session.commit()
         store = SettingsStore(session, mailing.state.secrets)
-        cfg, everyone = sender.saved_config(store), sender.people(session)
+        cfg, everyone = sender.saved_config(store), email_recipients.people(session)
         accounts = {user.id: user.plex_account_id for user in session.query(User)}
-    contacts = sender.addresses(mailing.state, "token", everyone)
+    contacts = email_recipients.addresses(mailing.state, "token", everyone)
 
     counted = sender.on_the_schedule(cfg, everyone, contacts)
     sender.run_email(mailing.state)
@@ -375,7 +376,7 @@ def test_the_test_goes_to_the_address_the_owner_typed(mailing):
 
 
 def test_the_test_says_so_when_the_owner_has_no_address(mailing, monkeypatch):
-    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id, **_: {"email": ""})
+    monkeypatch.setattr(email_recipients, "plextv_account", lambda token, client_id, **_: {"email": ""})
 
     ok, message = sender.send_test(mailing.state)
 
@@ -446,9 +447,9 @@ def test_the_preview_promises_no_automatic_request_while_watchlist_requests_are_
 def test_an_age_limit_is_known_without_an_address(monkeypatch):
     """Otherwise the owner is asked for an address that would then be sent nothing."""
     listed = {7: MailContact("", rated=True), 8: MailContact("not an address")}
-    monkeypatch.setattr(sender.PlexTvClient, "mail_contacts", lambda self, **_: dict(listed))
+    monkeypatch.setattr(email_recipients.PlexTvClient, "mail_contacts", lambda self, **_: dict(listed))
 
-    found = sender.addresses(SimpleNamespace(client_id="c"), "token", [])
+    found = email_recipients.addresses(SimpleNamespace(client_id="c"), "token", [])
 
     assert found == {7: MailContact("", rated=True), 8: MailContact("")}
 

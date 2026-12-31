@@ -13,7 +13,7 @@ from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Event, User
-from shortlist.server.services.email import sender, stop
+from shortlist.server.services.email import recipients, sender, stop
 from tests.unit.server.assistant.assistant_discovery_support import principal  # noqa: F401
 
 ADDRESS = "sarah.typed@example.net"
@@ -80,7 +80,7 @@ def test_several_addresses_are_saved_as_one_tidy_list_and_masked_on_the_email_pa
     assert saved.json()["email_address"] == "joe@example.com; debra@example.com"
     assert person(client)["email_address"] == "joe@example.com; debra@example.com"
     monkeypatch.setattr(
-        sender,
+        recipients,
         "PlexTvClient",
         lambda *args, **kwargs: SimpleNamespace(mail_contacts=lambda **_: {555000100: MailContact("")}),
     )

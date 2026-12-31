@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import MissingPick, User
-from shortlist.server.services.email import sender, transport
+from shortlist.server.services.email import recipients, sender, transport
 from shortlist.server.settings_store import SettingsStore
 
 #: A Friday, which the default `email.day` is.
@@ -148,7 +148,8 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
     )
     monkeypatch.setattr(transport.smtplib, "SMTP", fake_smtp(mail))
     monkeypatch.setattr(sender, "PlexTvClient", _PlexTv)
-    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id, **_: {"email": "owner@example.com"})
+    monkeypatch.setattr(recipients, "PlexTvClient", _PlexTv)
+    monkeypatch.setattr(recipients, "plextv_account", lambda token, client_id, **_: {"email": "owner@example.com"})
     monkeypatch.setattr(sender, "owned_titles", lambda _state, keys: set())
     monkeypatch.setattr(sender, "local_now", lambda: FRIDAY)
 
