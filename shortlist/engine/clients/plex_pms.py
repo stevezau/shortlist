@@ -1484,8 +1484,8 @@ class PlexClient(ClipReads):
         except Exception as exc:
             if plex_status(exc) != 400:
                 raise
-            # Plex refuses new ids on a smart row that holds nothing, which only a rebuild fixes. The caller
-            # rebuilds only a row it found empty: a 400 on any other row stays an error.
+            # Plex refuses new ids on a smart row that holds nothing, which only a rebuild fixes. A full
+            # run rebuilds only a row it found empty and raises on any other. A refresh leaves the row for that run.
             raise CollectionRejectedItems(str(exc)) from exc
         # A filtered row's members are read from this (`row_members`), and the object is the run's cached one.
         collection.content = uri

@@ -339,7 +339,7 @@ Sonarr is down, every row stays as it was.
 
 Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
 person gets a private row of the titles on their own Plex watchlist that are in your library and
-unwatched, in watchlist order. A person with nothing to show has no row. It can
+unwatched, in watchlist order unless [Plex sorts the row](rows/how-a-row-is-filled.md#who-sorts-this-row). A person with nothing to show has no row. It can
 [hold up to 200 titles](#how-many-titles-it-holds) in each library.
 
 Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
