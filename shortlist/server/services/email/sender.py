@@ -221,7 +221,7 @@ class EmailConfig:
             where = "Enter the web address of Overseerr first, under Settings, Requests, Email."
             return "" if self.overseerr_url else where
         if self.mode == "off":
-            return "First choose what happens under Watchlist requests, in Settings, Requests, Basics."
+            return "Turn on Watchlist requests first, under Settings, Requests, Basics."
         return ""
 
     @property
@@ -1018,8 +1018,7 @@ def _send_to(
     requests_cfg, tmdb = (
         state.run_service.build_requests_context() if cfg.ask_count else (None, state.run_service.build_tmdb_only())
     )
-    # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
-    allow = AppCheck(requests_cfg, tmdb, "" if cfg.overseerr else cfg.mode) if requests_cfg else None
+    allow = AppCheck(requests_cfg, tmdb) if requests_cfg else None
     plextv = PlexTvClient(token, "")
     curator = None if dry_run or not cfg.ask_count else _curator(state)
     facts = TmdbFacts(None if dry_run else tmdb)

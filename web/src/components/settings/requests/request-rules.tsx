@@ -12,27 +12,16 @@ import {
 import type { RequestsFormState } from "@/components/settings/requests/use-requests-form";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import { RATING_LABELS } from "@/lib/requests/rating-sources";
-import {
-  COMMON_LANGUAGES,
-  LANGUAGE_MODE_HINTS,
-  LANGUAGE_MODE_LABELS,
-  LANGUAGE_MODES,
-  OTHER_LANGUAGE_BAR_GAP,
-  languageName,
-  otherLanguageBar,
-} from "@/lib/requests/request-language";
-import { selectedClass } from "@/lib/selected";
+import { OTHER_LANGUAGE_BAR_GAP, otherLanguageBar } from "@/lib/requests/request-language";
 import { cn } from "@/lib/utils";
 
-/** Rules for every request: the floor a title must clear to be requested at all. */
+/** The least a run needs before it lists a title nobody asked for. */
 export function RequestRules({ requests }: { requests: RequestsFormState }) {
   const { form, set, mdblistConnected, ratingLabel, countsVotes, goToConnections } = requests;
   const headingId = useId();
   const ratingId = useId();
   const ratingOtherId = useId();
-  const addLanguageId = useId();
   const votesId = useId();
   const demandId = useId();
   const yearId = useId();
@@ -41,10 +30,10 @@ export function RequestRules({ requests }: { requests: RequestsFormState }) {
   return (
     <section aria-labelledby={headingId} className="space-y-4 p-4 sm:px-5">
       <h3 id={headingId} className="font-medium">
-        Rules for every request
+        Rules for titles your rows find
       </h3>
       <p className="text-sm text-muted-foreground">
-        The minimum a title must clear to be requested at all.
+        A run lists a title on the Requests page only when it passes these. Titles people ask for don’t have to.
       </p>
 
       <div className="space-y-2">
@@ -98,88 +87,6 @@ export function RequestRules({ requests }: { requests: RequestsFormState }) {
           ))}
       </div>
 
-      <div id="request-language" className={cn("space-y-2", ANCHOR)}>
-        <Segmented
-          legend="Language"
-          value={form.languageMode}
-          options={LANGUAGE_MODES.map((mode) => ({
-            value: mode,
-            label: LANGUAGE_MODE_LABELS[mode],
-          }))}
-          onChange={(languageMode) => set({ languageMode })}
-        />
-        <p className="text-sm text-muted-foreground">
-          {LANGUAGE_MODE_HINTS[form.languageMode]}
-        </p>
-        {form.languageMode !== "any" && (
-          <div className="space-y-2 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {form.preferredLanguages.map((code) => (
-                <span
-                  key={code}
-                  className={cn("inline-flex items-center gap-1.5 rounded-full border py-1 pl-3 pr-1 text-sm", selectedClass)}
-                >
-                  {languageName(code)}
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {code}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 w-6 rounded-full p-0"
-                    aria-label={`Remove ${languageName(code)}`}
-                    onClick={() =>
-                      set({
-                        preferredLanguages:
-                          form.preferredLanguages.filter(
-                            (c) => c !== code,
-                          ),
-                      })
-                    }
-                  >
-                    &times;
-                  </Button>
-                </span>
-              ))}
-              <Select
-                compact
-                id={addLanguageId}
-                aria-label="Add a language"
-                className="text-sm"
-                value=""
-                onChange={(e) => {
-                  const code = e.target.value;
-                  if (!code) return;
-                  set({
-                    preferredLanguages: [
-                      ...form.preferredLanguages,
-                      code,
-                    ],
-                  });
-                }}
-              >
-                <option value="">Add a language…</option>
-                {COMMON_LANGUAGES.filter(
-                  (c) => !form.preferredLanguages.includes(c),
-                ).map((c) => (
-                  <option key={c} value={c}>
-                    {languageName(c)} ({c})
-                  </option>
-                ))}
-              </Select>
-            </div>
-            {form.preferredLanguages.length === 0 && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {form.languageMode === "only"
-                  ? "With no languages listed, Shortlist will never ask for anything. Add at least one."
-                  : "With no languages listed, every title Shortlist can identify a language for counts as another language and has to clear the higher rating."}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
       <div className="grid gap-4 sm:grid-cols-2">
         <div id="request-min-rating" className={cn("space-y-2", ANCHOR)}>
           <Label htmlFor={ratingId}>Minimum {ratingLabel} rating</Label>
@@ -218,7 +125,7 @@ export function RequestRules({ requests }: { requests: RequestsFormState }) {
             <p className="text-sm text-muted-foreground">
               {form.minRatingOther === null
                 ? `Minimum rating plus ${OTHER_LANGUAGE_BAR_GAP}. Edit to override.`
-                : "Minimum score for other-language titles to be sent automatically. Below it they wait in your inbox."}
+                : "Minimum score for other-language titles to be sent automatically. Below it they wait on the Requests page."}
             </p>
             {form.minRatingOther !== null && (
               <Button

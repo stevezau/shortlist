@@ -127,8 +127,10 @@ def turn_on(
             raise NotReady(f"Shortlist couldn't set up the clips folder {setup.local} ({describe_error(e)}).") from e
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         store = SettingsStore(session, state.secrets)
-        needed = {} if store.get("requests.enabled") else {"requests.enabled": True}
-        if store.get(MODE_KEY) == "off":
+        needed = {}
+        if not store.get("requests.enabled"):  # the owner has not said what may go without them, so nothing does
+            needed = {"requests.enabled": True, "requests.auto_send": False, MODE_KEY: "wait"}
+        elif store.get(MODE_KEY) == "off":
             needed[MODE_KEY] = "wait"
         if emails:
             needed |= {"email.on_request": True, "email.on_ready": True}

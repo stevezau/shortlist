@@ -114,7 +114,7 @@ describe("Settings, Requests", () => {
   it.each([
     [false, "wait", "Off", "Set up", "#requests"],
     [true, "off", "Off", "Set up", "#watchlist-requests"],
-    [true, "wait", "Ask me first", "Change", "#watchlist-requests"],
+    [true, "wait", "On", "Change", "#watchlist-requests"],
   ])("says how Watchlist requests stand with Find missing titles %s and %s", async (findOn, mode, state, action, hash) => {
     show({ "requests.enabled": findOn, "requests.watchlist_mode": mode });
     const button = screen.getByRole("button", { name: `${action} Watchlist requests` });
@@ -128,7 +128,7 @@ describe("Settings, Requests", () => {
   it("keeps a failed Watchlist save and its retry on screen after a move to another page", async () => {
     putSettings.mockRejectedValue(new Error("nope"));
     show({ "requests.enabled": true }, "/settings/requests#requests");
-    await userEvent.click(screen.getByRole("radio", { name: "Request everything they add" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Watchlist requests" }));
     await screen.findByRole("button", { name: /try again|retry/i }, { timeout: 5000 });
 
     await userEvent.click(menu().getByRole("link", { name: "Which titles" }));
@@ -141,11 +141,11 @@ describe("Settings, Requests", () => {
     ["off", 0],
   ])("asks to switch on with a saved Watchlist mode of %s on screen: %i", async (mode, count) => {
     show({ "requests.watchlist_mode": mode }, "/settings/requests#requests");
-    expect(screen.queryByRole("radio", { name: "Request everything they add" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Anything they add" })).toBeNull();
 
     await userEvent.click(screen.getByRole("switch", { name: "Find missing titles" }));
 
-    expect(screen.queryAllByRole("radio", { name: "Request everything they add" })).toHaveLength(count);
+    expect(screen.queryAllByRole("radio", { name: "Anything they add" })).toHaveLength(count);
   });
 
   it("shows On or Off beside Email and Row in Plex, and nothing while the rows are unknown", async () => {
@@ -174,13 +174,12 @@ describe("Settings, Requests", () => {
     const landing = document.querySelectorAll("#request-genres");
     expect(landing).toHaveLength(1);
     expect(landing[0]).toBeVisible();
-    if (!autoSend) expect(landing[0]).toHaveTextContent("“Always ask me about these” aren’t used");
   });
 
   it("lists what can be turned on, with its state, and marks the intro read on Set up", async () => {
     show({ "requests.enabled": true, "requests.watchlist_mode": "wait" });
     const intro = within(screen.getByRole("region", { name: "How requests work" }));
-    expect(intro.getByText("Ask me first")).toBeVisible();
+    expect(intro.getAllByText("On", { exact: true })).toHaveLength(2);
     expect(screen.queryByText(/Turn this on first/)).toBeNull();
     expect(screen.getByRole("button", { name: "Change Watchlist requests" })).toBeVisible();
 

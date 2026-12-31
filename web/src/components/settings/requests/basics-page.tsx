@@ -6,16 +6,11 @@ import { ConnectBox, PageLink } from "@/components/settings/requests/shared";
 import type { RequestsFormState, RequestTarget } from "@/components/settings/requests/use-requests-form";
 import type { WatchlistFormState } from "@/components/settings/requests/use-watchlist-form";
 import { WatchlistSection } from "@/components/settings/watchlist-section";
-import { SwitchOnRequests } from "@/components/switch-on-requests";
+import { WithoutAsking } from "@/components/settings/requests/without-asking";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { Settings } from "@/lib/types";
 
-const APPROVAL = [
-  { autoSend: false, label: "Wait for my OK" },
-  { autoSend: true, label: "Request the strongest ones, and ask me about the rest" },
-];
-
-/** Question 1: the route, how to connect it, and whether it can send yet. */
+/** The route, how to connect it, and whether it can send yet. */
 function RouteQuestion({ requests }: { requests: RequestsFormState }) {
   const { form, set, viaSeerr, radarrConnected, sonarrConnected, overseerrConnected } = requests;
   const connected = viaSeerr ? overseerrConnected : radarrConnected || sonarrConnected;
@@ -64,61 +59,14 @@ function RouteQuestion({ requests }: { requests: RequestsFormState }) {
   );
 }
 
-/** Question 2: whether the strongest titles go out without asking. */
-function Approval({ requests }: { requests: RequestsFormState }) {
-  const { form, set, flow } = requests;
-  return (
-    <div className="space-y-3 p-4 sm:px-5">
-      <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-medium">When Shortlist finds a title</legend>
-        {APPROVAL.map((choice) => (
-          <label
-            key={choice.label}
-            className="flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 text-sm has-[:checked]:border-primary"
-          >
-            <input
-              type="radio"
-              name="requests-auto-send"
-              checked={form.autoSend === choice.autoSend}
-              onChange={() => set({ autoSend: choice.autoSend })}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-            />
-            <span className="font-medium">{choice.label}</span>
-          </label>
-        ))}
-      </fieldset>
-      {/* The live answer to "what happens tonight?", instead of three settings the reader has to combine in
-          their head: see lib/request-flow.ts. */}
-      <p className="text-sm text-muted-foreground">{flow.summary}</p>
-      {/* Named, never blocked: approving twice is a legitimate choice, just almost never a deliberate one. */}
-      {flow.doubleApproval && (
-        <p className="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm text-muted-foreground">
-          {flow.doubleApproval}
-        </p>
-      )}
-      {form.autoSend && (
-        <p className="text-sm">
-          <PageLink to="request-titles">Change what counts as strongest</PageLink>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** Basics: the switch, then where requests go, what happens to a find, and what a Watchlist add does. */
-export function BasicsPage({
-  settings,
-  requests,
-  watchlist,
-}: {
-  settings: Settings;
-  requests: RequestsFormState;
-  watchlist: WatchlistFormState;
-}) {
-  const { form, set, viaSeerr } = requests;
-  // Turning requests on asks first who approves, and saves nothing until they answer.
-  // A saved Watchlist choice starts working again with the switch, so it is on screen while the question is asked.
-  const [asking, setAsking] = useState<{ watchlist: boolean } | null>(null);
+/** Basics: the switch, where requests go, whether people can ask, and what goes without the owner. */
+export function BasicsPage({ requests, watchlist }: { requests: RequestsFormState; watchlist: WatchlistFormState }) {
+  const { form, set } = requests;
+  // Turning requests on asks first what may go out alone, and saves nothing until the owner answers.
+  const [asking, setAsking] = useState(false);
+  const [autoSend, setAutoSend] = useState(false);
+  const [asks, setAsks] = useState<Partial<WatchlistFormState["form"]>>({});
+  const deciding = asking && !form.enabled;
 
   return (
     <SettingsSection id="requests" title="Basics">
@@ -133,35 +81,57 @@ export function BasicsPage({
               </p>
             </div>
             <Switch
-              checked={form.enabled || asking !== null}
+              checked={form.enabled || asking}
               onCheckedChange={(on) => {
-                const saved = String(settings["requests.watchlist_mode"] ?? "off") !== "off";
-                setAsking(on && !form.enabled ? { watchlist: saved } : null);
+                setAsking(on && !form.enabled);
+                setAutoSend(false);
+                setAsks({});
                 if (!on && form.enabled) set({ enabled: false });
               }}
               aria-label="Find missing titles"
             />
           </div>
-          {asking && !form.enabled && (
-            <SwitchOnRequests
-              viaSeerr={viaSeerr}
-              maxPerRun={form.maxPerRun}
-              wantedBy={form.autoMinDemand}
-              onCancel={() => setAsking(null)}
-              onSwitchOn={(autoSend) => {
-                setAsking(null);
-                set({ enabled: true, autoSend });
-              }}
-            />
+          {deciding && (
+            <div className="space-y-4 border-t pt-4">
+              <WithoutAsking
+                requests={requests}
+                watchlist={{ form: { ...watchlist.form, ...asks }, set: (next) => setAsks({ ...asks, ...next }) }}
+                autoSend={autoSend}
+                onAutoSend={setAutoSend}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setAsking(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    setAsking(false);
+                    if (Object.keys(asks).length > 0) watchlist.set(asks);
+                    set({ enabled: true, autoSend });
+                  }}
+                >
+                  Switch on requests
+                </Button>
+              </div>
+            </div>
           )}
         </div>
         {form.enabled && (
           <>
             <RouteQuestion requests={requests} />
-            <Approval requests={requests} />
+            <WatchlistSection watchlist={watchlist} />
+            <div className="p-4 sm:px-5">
+              <WithoutAsking
+                requests={requests}
+                watchlist={watchlist}
+                autoSend={form.autoSend}
+                onAutoSend={(next) => set({ autoSend: next })}
+              >
+                {form.autoSend && <PageLink to="request-titles">Change what counts as strongest</PageLink>}
+              </WithoutAsking>
+            </div>
           </>
         )}
-        {(form.enabled || asking?.watchlist) && <WatchlistSection watchlist={watchlist} />}
       </SettingsPanel>
     </SettingsSection>
   );

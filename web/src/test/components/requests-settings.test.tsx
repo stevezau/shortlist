@@ -60,6 +60,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getTmdbTags: () => Promise.resolve([]),
     getTmdbCompanies: () => Promise.resolve([]),
     getTrailerStatus: () => Promise.resolve({ on: false }),
+    listCollections: () => Promise.resolve([]),
   },
 }));
 
@@ -80,7 +81,7 @@ function FormPages({ settings }: { settings: Settings }) {
   const watchlist = useWatchlistForm(settings);
   return (
     <>
-      <BasicsPage settings={settings} requests={requests} watchlist={watchlist} />
+      <BasicsPage requests={requests} watchlist={watchlist} />
       <TitlesPage requests={requests} />
       <DownloadsPage requests={requests} />
     </>
@@ -124,7 +125,7 @@ describe("RequestsSettings", () => {
     expect(screen.queryByText("Radarr")).toBeNull();
     // The legend, exactly — the auto-send copy now says "guardrails" too, so a loose regex
     // matches three nodes.
-    expect(screen.getByText("Rules for every request")).toBeTruthy();
+    expect(screen.getByText("Rules for titles your rows find")).toBeTruthy();
   });
 
   it("points to Connections when neither app is connected", async () => {
@@ -205,10 +206,11 @@ describe("RequestsSettings", () => {
     }
   });
 
-  it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
-    renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    await screen.findByText("When Shortlist finds a title");
-    expect(screen.queryByText("Always ask me about these")).toBeNull();
+  it.each([true, false])("keeps the limits for every title on screen with auto-send %s", async (autoSend) => {
+    renderPanel({ "requests.enabled": true, "requests.auto_send": autoSend });
+    expect(await screen.findByText("Limits for every title")).toBeVisible();
+    expect(screen.getByText("Always ask me about these", { selector: "summary *" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Language" })).toBeVisible();
   });
 
   it("saves the tag-by-person switch, off unless the owner turns it on", async () => {
@@ -296,7 +298,7 @@ describe("RequestsSettings", () => {
     // TMDB needs no external ratings service, so neither the connected note nor the warning belongs
     // here — a regression dropping the `!== "tmdb"` guard would wrongly show one of them.
     renderPanel({ "requests.enabled": true, "requests.rating_source": "tmdb" });
-    expect(await screen.findByText("Rules for every request")).toBeTruthy();
+    expect(await screen.findByText("Rules for titles your rows find")).toBeTruthy();
     expect(screen.queryByText(/Uses the MDBList key/i)).toBeNull();
     expect(screen.queryByText(/MDBList isn.t connected/i)).toBeNull();
   });
@@ -460,8 +462,8 @@ describe("RequestsSettings", () => {
 
   it("teaches the auto-send choice before the guardrails it sits on top of", async () => {
     renderPanel({ "requests.enabled": true });
-    const autoSend = await screen.findByText("When Shortlist finds a title");
-    const guardrails = screen.getByText("Rules for every request");
+    const autoSend = await screen.findByText("What downloads without asking you?");
+    const guardrails = screen.getByText("Rules for titles your rows find");
     // DOCUMENT_POSITION_FOLLOWING (4): guardrails come AFTER the auto-send fieldset. Read the other
     // way round, "Minimum rating 7" looked like the bar for requesting at all.
     expect(
@@ -493,13 +495,13 @@ describe("RequestsSettings", () => {
     // `max_per_run` is only ever checked after the auto-send bars (`request_missing`), so with
     // automatic sending off it can never be reached — and must not read as a limit on the inbox.
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    expect(await screen.findByText("Rules for every request")).toBeTruthy();
+    expect(await screen.findByText("Rules for titles your rows find")).toBeTruthy();
     expect(
       screen.queryByText("Most in one run"),
     ).toBeNull();
 
     await userEvent.click(
-      screen.getByRole("radio", { name: /Request the strongest ones/ }),
+      screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }),
     );
     expect(
       screen.getByText("Most in one run"),
@@ -511,7 +513,7 @@ describe("RequestsSettings", () => {
 
     it("ships on 'Any language', so an upgrade changes nobody's requests", async () => {
       renderPanel(ON);
-      await screen.findByText("Rules for every request");
+      await screen.findByText("Rules for titles your rows find");
       expect(
         screen.getByRole("button", { name: "Any language", pressed: true }),
       ).toBeTruthy();
@@ -521,7 +523,7 @@ describe("RequestsSettings", () => {
       // On "any" neither is read at all, and a number on screen that nothing applies is worse than
       // no number: it reads as a bar that is in force.
       renderPanel(ON);
-      await screen.findByText("Rules for every request");
+      await screen.findByText("Rules for titles your rows find");
       expect(screen.queryByLabelText("Add a language")).toBeNull();
       expect(
         screen.queryByLabelText(/Minimum TMDB rating, other languages/i),
@@ -591,7 +593,7 @@ describe("RequestsSettings", () => {
 
     it("hides the second bar in 'Only these', where no rating can rescue a title", async () => {
       renderPanel({ ...ON, "requests.language_mode": "only" });
-      await screen.findByText("Rules for every request");
+      await screen.findByText("Rules for titles your rows find");
       expect(
         screen.queryByLabelText(/Minimum TMDB rating, other languages/i),
       ).toBeNull();
@@ -692,7 +694,7 @@ describe("RequestsSettings", () => {
 
     it("keeps the guardrails on both routes — they are Shortlist's, not the app's", async () => {
       renderPanel(VIA_SEERR);
-      expect(await screen.findByText("Rules for every request")).toBeTruthy();
+      expect(await screen.findByText("Rules for titles your rows find")).toBeTruthy();
     });
 
     it("offers the way to a review queue, without restating what the dropdown said", async () => {
@@ -820,74 +822,26 @@ describe("RequestsSettings", () => {
     });
 
     it("resolves Server default to the account the API key actually is", async () => {
-      // The commonest setting. Without `default_user_id` it would be an unknown, and the summary
-      // would go vague on the very path most people are on.
+      // The commonest setting. Without `default_user_id` nothing could be said about approval.
       renderPanel(VIA_SEERR);
-      expect(
-        await screen.findByText(
-          /approved automatically and start downloading/,
-        ),
-      ).toBeTruthy();
+      expect(await screen.findByText("Overseerr approves each request on its own.")).toBeVisible();
     });
 
-    it("changes what it says when a non-approving account is picked", async () => {
+    it("says a title is approved twice when the account picked can't approve, and how to escape it", async () => {
       renderPanel(VIA_SEERR);
-      const picker = (await screen.findByLabelText(
-        "Request as",
-      )) as HTMLSelectElement;
+      const picker = await screen.findByLabelText("Request as");
       await screen.findByRole("option", { name: /Shortlist: requests wait/ });
+      expect(screen.queryByText(/asks for your OK as well/)).toBeNull();
+
       await userEvent.selectOptions(picker, "4");
-      expect(
-        await screen.findByText(/filed in Overseerr for you to approve there/),
-      ).toBeTruthy();
+
+      expect(await screen.findByText(/asks for your OK as well.*pick another account under Download options/)).toBeVisible();
     });
 
-    it("names the double-approval trap and says how to escape it", async () => {
-      // Auto-send off AND an account that cannot approve = every title approved twice. Legitimate,
-      // almost never deliberate, and previously silent.
-      renderPanel({
-        ...VIA_SEERR,
-        "requests.auto_send": false,
-        "requests.overseerr.request_as_user_id": 4,
-      });
-      expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/Choose to request the strongest ones and match those numbers to your rules/)).toBeTruthy();
-    });
-
-    it("stays quiet about the trap when there is only one gate", async () => {
-      renderPanel({ ...VIA_SEERR, "requests.auto_send": false });
-      // Anchored on something positive first: an absence assertion that renders before the account
-      // list resolves would pass against a broken screen.
-      expect(
-        await screen.findByText(
-          /Nothing reaches Overseerr until you approve it/,
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText(/approve each title twice/)).toBeNull();
-    });
-
-    it("spells out the setup that used to be undiscoverable", async () => {
-      // Bars at the guardrails: Shortlist stops deciding and Overseerr becomes the only gate. You
-      // could always do this; nothing ever said so.
-      renderPanel({
-        ...VIA_SEERR,
-        "requests.min_demand": 2,
-        "requests.min_rating": 7,
-        "requests.auto_min_demand": 2,
-        "requests.auto_min_rating": 7,
-      });
-      // Not "Nothing waits here" — max_per_run still queues the overflow, whatever the bars say.
-      expect(await screen.findByText(/up to 5 per run/)).toBeTruthy();
-    });
-
-    it("still describes the Arr route in its own terms", async () => {
+    it("says nothing about Overseerr when requests go to Radarr and Sonarr", async () => {
       renderPanel({ "requests.enabled": true });
-      const summary = await screen.findByText(
-        /go to Radarr or Sonarr as soon as a run finds them/,
-      );
-      // Scoped to the sentence, not the page: "Overseerr" legitimately appears elsewhere on the
-      // Arr route — it is the other half of the chooser.
-      expect(summary.textContent).not.toMatch(/Overseerr/);
+      expect(await screen.findByText("Everything else waits for you on the Requests page.")).toBeVisible();
+      expect(screen.queryByText(/^Overseerr (approves|asks)/)).toBeNull();
     });
   });
 
@@ -989,15 +943,37 @@ describe("turning requests on", () => {
 
   const flip = () => userEvent.click(screen.getByLabelText("Find missing titles"));
 
-  it("asks who approves first, and saves nothing until that is answered", async () => {
+  it("asks what may go without the owner first, and saves nothing until that is answered", async () => {
     renderPanel({ "requests.max_per_run": 3 });
     const user = onFakeTimers();
     await user.click(screen.getByLabelText("Find missing titles"));
 
-    expect(screen.getByRole("radio", { name: /Ask me first/ })).toBeChecked();
-    expect(screen.getByText(/that 3 people want go to Radarr or Sonarr by themselves, up to 3 a run/)).toBeInTheDocument();
+    const alone = screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" });
+    expect(alone).not.toBeChecked();
+    expect(alone).toHaveAccessibleDescription(
+      "Only the strongest: wanted by 3 people or more and rated 8 or higher on TMDB. Up to 3 a run.",
+    );
+    expect(screen.getByText("Nothing downloads until you press Send on the Requests page.")).toBeVisible();
     await pastTheAutosave();
     expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("holds what people may ask for too until that is answered", async () => {
+    renderPanel({ "requests.watchlist_mode": "wait" });
+    const user = onFakeTimers();
+    await user.click(screen.getByLabelText("Find missing titles"));
+    await user.click(screen.getByRole("checkbox", { name: "Titles someone asks for" }));
+    expect(screen.getByRole("radio", { name: "Only if Shortlist suggested it" })).toBeChecked();
+    await pastTheAutosave();
+    expect(putSettings).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Switch on requests" }));
+    await pastTheAutosave();
+    expect(Object.assign({}, ...putSettings.mock.calls.map((call) => call[0]))).toMatchObject({
+      "requests.enabled": true,
+      "requests.auto_send": false,
+      "requests.watchlist_mode": "send_suggested",
+    });
   });
 
   it("can be backed out of with nothing saved", async () => {
@@ -1015,7 +991,7 @@ describe("turning requests on", () => {
   it("sends titles by itself only when the owner picks that", async () => {
     renderPanel({ "requests.auto_send": false });
     await flip();
-    await userEvent.click(screen.getByRole("radio", { name: /Send them for me/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }));
     await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());

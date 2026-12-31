@@ -933,7 +933,7 @@ def _requests_found_nothing(session: Session) -> dict | None:
             body = (
                 f"{opening} found {wanted} titles people wanted that you don't have, and "
                 "your Language setting ruled out every one of them. Allow another language, or switch "
-                "to 'Prefer these' so the rest wait in your inbox instead."
+                "to 'Prefer these' so the rest wait on the Requests page instead."
             )
         elif dropped_by_language:
             body = (

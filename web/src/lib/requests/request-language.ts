@@ -26,10 +26,10 @@ export const LANGUAGE_MODE_LABELS: Record<LanguageMode, string> = {
 
 /** What each mode actually does — a label names the setting, a hint names the consequence. */
 export const LANGUAGE_MODE_HINTS: Record<LanguageMode, string> = {
-  any: "Same numbers for every language.",
+  any: "No language is held back.",
   prefer:
-    "Other-language titles need a higher rating. Below it they wait in your inbox.",
-  only: "Never requests other-language titles.",
+    "Titles Shortlist finds in other languages need a higher rating to go without asking you.",
+  only: "Titles in other languages are left out.",
 };
 
 /**

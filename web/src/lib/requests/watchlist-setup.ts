@@ -21,7 +21,7 @@ export function watchlistSetup(settings: Settings | undefined): Required<SetupSt
   const find = findMissingSetup(settings);
   if (find) return find;
   if (String(settings?.["requests.watchlist_mode"] ?? "off") === "off")
-    return { text: "First choose what happens under Watchlist requests", to: "/settings/requests#watchlist-requests" };
+    return { text: "Turn on Watchlist requests first", to: "/settings/requests#watchlist-requests" };
   return null;
 }
 

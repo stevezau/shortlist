@@ -557,7 +557,7 @@ Every run carries a `stats` object, written when it finishes. The keys most wort
 - `shared_ok`, `shared_error`, `shared_skipped`: the same for shared rows, which the three counts above leave out.
 - `titles_added`, `titles_removed`: titles that entered or left everyone's rows this run.
 - `rows_swept`, `shares_updated`: rows removed because Plex could not hide them, and share filters written.
-- `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really sits in the Requests inbox now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
+- `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really waits on the Requests page now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
 - `llm_tokens`, `llm_output_tokens`, `llm_tokens_by_step`, `exa_searches`, `exa_cache_hits`: AI and web-search spend.
 - `ai_posters_made`, `ai_posters_failed`: AI poster images drawn, and asked for and not got. A cached poster counts as neither.
 - `promotion_blockers`, `error`, `dry_run`: why nothing was promoted, the run-level error, and whether it was a dry run.
@@ -591,9 +591,9 @@ GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=&row_id=
 ```
 
-- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media}`. An item's `waiting_reason` is set when a Watchlist title waits only for someone's weekly limit.
+- `GET /api/requests` returns one page of one tab of the Requests page: `{items, total, counts, languages, people, media}`. An item's `waiting_reason` is set when a Watchlist title waits only for someone's weekly limit.
   - Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`: who has it on their Plex Watchlist now. `since` is null for a title that was already on the list the first time Shortlist read it. `in_rows` and `emailed` name the people who have the title in their **Titles to ask for** row now, and those who were emailed it in the last 60 days. Both are empty for a title already sent or rejected, and while Watchlist requests are off.
-  - `status` is `pending` (the default), `asked`, `suggested`, `sent` or `rejected`. `pending` is every waiting title. `asked` is the waiting titles on someone's Plex Watchlist now. `suggested` is the other waiting titles, with the ones people are shown in Plex or by email. An item's own `status` is `suggested` when it is only shown to people, and `pending` when a run found it or someone asked. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
+  - `status` is `pending` (the default), `asked`, `suggested`, `sent` or `rejected`. `pending` is every title a run found or someone asked for. `asked` is the ones of those on someone's Plex Watchlist now. `suggested` is the rest of them, with the titles people are only shown in Plex or by email. An item's own `status` is `suggested` when it is only shown to people, and `pending` when a run found it or someone asked. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, asked, suggested, sent, rejected, needs_you}` with every filter except `status`. `needs_you` is `asked` while Watchlist requests are on, and `pending` while they are off. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
   - Titles cleared from the Sent log are left out of everything.
@@ -616,14 +616,14 @@ GET  /api/requests/row-sources?pattern=&row_id=
 
 A request candidate carries the Arr's `titleSlug` once sent (`arr_slug` on `GET /api/requests`), which the Sent log deep-links to. `sent_via` (`radarr`, `sonarr` or `overseerr`) names the app the newest successful send of a sent title went to, and is null when no send was recorded. It also carries TMDB's `poster_path` (such as `"/abc.jpg"`, or `""` when TMDB has no artwork) and `overview` (`""` when TMDB has none). Both backfill on the next run that re-surfaces the title. A title on an Arr import-exclusion list is flagged `excluded` and never auto-sent. `clear` sets a `hidden` flag on a sent entry and keeps the record that stops a still-downloading title being re-requested.
 
-Manual, scheduled and assistant sends share one reservation per title. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can list the claims whose outcome is unknown and release one after checking the destination service:
+Manual, scheduled and assistant sends share one reservation per title. A reserved or uncertain title cannot be sent again through a different path or by dismissing it. Conflicting manual sends return `409`. The owner can list the claims whose outcome is unknown and release one after checking the destination service:
 
 ```
 GET  /api/requests/acquisition-claims?limit=100&offset=0 -> {items, next_offset}
 POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected_status: "outcome_unknown"|"succeeded", checked_destination: true} -> {id, status: "released"}
 ```
 
-The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
+The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and it keeps waiting on the Requests page for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
 
 ## Email
 

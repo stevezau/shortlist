@@ -38,6 +38,18 @@ def test_turning_on_finds_the_folder_switches_on_what_the_row_needs_and_queues_t
     assert app.server.writes == []
 
 
+@pytest.mark.parametrize("before", ["off", "send_all"])
+def test_nothing_is_sent_without_the_owner_when_turning_on_also_starts_requests(server_app, before):
+    app = server_app
+    app.set("requests.auto_send", True)
+    app.set("requests.watchlist_mode", before)
+
+    app.turn_on()
+
+    assert app.get("requests.enabled") is True
+    assert (app.get("requests.auto_send"), app.get("requests.watchlist_mode")) == (False, "wait")
+
+
 def test_turning_on_keeps_a_watchlist_mode_already_chosen_and_switches_the_row_back_on(server_app):
     app = server_app
     app.set("requests.enabled", True)

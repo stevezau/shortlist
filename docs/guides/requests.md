@@ -13,8 +13,8 @@ doesn't have, then requests the best few.
 Set it up under **Settings → Requests**. The tab has its own menu. **How it works** opens first, until you press
 **Got it, start with Basics** or one of its **Set up** buttons.
 
-1. On **Basics**, turn on **Find missing titles**, choose **Ask me first** or **Send them for me**, then press
-   **Switch on requests**.
+1. On **Basics**, turn on **Find missing titles** and press **Switch on requests**. Nothing downloads without your OK
+   unless you tick it there.
 2. Under **Where do requests go?**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -23,15 +23,17 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
    must be reachable from the Shortlist container.
 4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
    sent to an app until both are chosen.
-5. On **Basics**, **When Shortlist finds a title** sets what needs you. With **Wait for my OK** you approve everything
-   yourself. With **Request the strongest ones, and ask me about the rest**, titles that clear both numbers under
-   **Which titles → What counts as strongest** are sent, and the rest wait in your **Requests** inbox. **Most in one
-   run**, beside those numbers, caps both apps together.
-6. Under **Which titles**, set **Rules for every request**, the minimum a title must clear to be requested at all: the
+5. On **Basics**, **What downloads without asking you?** sets what needs your OK. With nothing ticked, every title waits
+   for you on the **Requests** page. **Titles Shortlist finds on its own** sends the ones that clear both numbers under
+   **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps together.
+   **Titles someone asks for** needs [Watchlist requests](#titles-from-plex-watchlists).
+6. Under **Which titles**, **Limits for every title** hold whoever wants the title: its language, and the genres and
+   tags you always want to be asked about.
+7. **Rules for titles your rows find** are the minimum a title nobody asked for must clear to be listed at all: the
    rating source, minimum rating, minimum votes, **Wanted by at least**, and an optional release-year range (a show is
    judged by its first-air year). IMDb, Rotten Tomatoes, Metacritic and Trakt scores come from
    **MDBList**, so add its free API key under Settings → Connections. Without it, TMDB scores are used.
-7. Optionally change **Tag added items** under **Download options** (default `shortlist`), the Radarr/Sonarr tag put
+8. Optionally change **Tag added items** under **Download options** (default `shortlist`), the Radarr/Sonarr tag put
    on every title Shortlist requests. Leave it blank for no tag.
 
 A requested title carries every tag that applies:
@@ -80,24 +82,24 @@ notifies them. A local account avoids all three.
 
 _First seasons_ and _Last seasons_ work here too. Seasons that air later follow Overseerr's own
 **Monitor New Seasons** option on its Sonarr server (_All_ by default). **Pilot episode** and **Add
-unmonitored** can't go through Overseerr: a show set to one of them waits in the Requests inbox until
+unmonitored** can't go through Overseerr: a show set to one of them waits on the Requests page until
 you pick first or last seasons. If TMDB can't be read for a show, it waits for the next run.
 
-Your rules, the auto-send minimums and the inbox work the same on this route. Two things differ:
+Your rules, the auto-send minimums and the Requests page work the same on this route. Two things differ:
 
 - Tags don't travel, because Overseerr's requests have none. The tag settings disappear, and the
   **Request as** account shows who asked.
-- Shortlist never sends a blocklisted title on its own. It waits in your Requests inbox, flagged. Older
-  builds of Overseerr serve no blocklist, so turn those titles down in the inbox.
+- Shortlist never sends a blocklisted title on its own. It waits on the Requests page, flagged. Older
+  builds of Overseerr serve no blocklist, so reject those titles yourself.
 
 ### A row of what they asked for
 
 A [Your requests row](#your-requests-rows) shows each person what they asked for once it is on Plex.
 It works whether or not Shortlist sends its own requests.
 
-### The Requests inbox
+### The Requests page
 
-The **Requests** tab (in the sidebar) lists the titles your library doesn't have that wait for you. With
+**Requests**, in the sidebar, lists the titles your library doesn't have that wait for you. With
 [Watchlist requests](#titles-from-plex-watchlists) on, it has two lists:
 
 - **Asked for**: titles on somebody's Plex Watchlist. The number in the sidebar and the alerts count only these.
@@ -157,7 +159,7 @@ by twenty people still waits. A title from a Plex Watchlist has
 - Sonarr or Radarr couldn't find it, TMDB lists no seasons yet, or the app refused it (a missing root
   folder, a permission, a spent quota). Auto-send leaves it alone for a week. Changing where requests
   go, the quality profile, root folder, **Request as** account or how much of a show to grab lifts the
-  wait. You can send it from the inbox at any time.
+  wait. You can send it yourself at any time.
 - The app couldn't be reached, rejected the API key, or asked Shortlist to slow down. The next run
   tries again.
 - Radarr or Sonarr already tracks it. The card shows **Downloaded**, **Downloading**, **Searching** or
@@ -168,19 +170,19 @@ by twenty people still waits. A title from a Plex Watchlist has
 Judge this on a run over everyone. **Wanted by at least** counts different people, so a run over one
 person never produces a title wanted by two.
 
-If full runs keep finishing with **0 requested** and the inbox stays empty, open the run and read
+If full runs keep finishing with **0 requested** and the Requests page stays empty, open the run and read
 **Requested**. The note after the number says what happened:
 
 - "MDBList couldn't be reached": titles not already rated were not requested. The next run tries again.
 - "nothing cleared the demand or year limits": loosen **Wanted by at least** and **Released on or
-  after** in Rules for every request.
+  after** in Rules for titles your rows find.
 - "rated 80 of 400, none good enough": the run ran out of rating lookups. Raise **Most in one run** (the lookups are four times that number, never fewer than 100) or lower
   the minimum rating. This applies only when **Judge titles by** is not TMDB. Ratings are reused free
   for a week.
 - "rated all 400, none cleared the rating limit": lower the minimum rating.
 
 No note usually means nothing was missing, or every missing title was already sent or rejected. Titles
-in your inbox show as "awaiting approval".
+that wait for you show as "awaiting approval".
 
 ## Keeping concerts and other kinds out of auto-send
 
@@ -189,8 +191,9 @@ the auto-send minimums easily. Under **Settings → Requests → Which titles**,
 pick **Genres** or **TMDB tags** in the **Movies** and **Shows** panels. A tag is usually more precise
 than a genre: the _concert_ tag, for one, is also on _A Star Is Born_ and _Almost Famous_.
 
-A title with any picked genre or tag waits in the Requests inbox, marked **Held by your request
-filter**. **Send** still sends it.
+A title with any picked genre or tag waits on the Requests page, marked **Held by your request
+filter**, also when somebody asked for it. **Send** still sends it. Shortlist doesn't offer people these titles in the
+row or the picks email. One already in somebody's row stays there until its 14 days are up.
 
 To let some matches through, open **Send anyway if…** at the bottom of the panel:
 
@@ -198,8 +201,7 @@ To let some matches through, open **Send anyway if…** at the bottom of the pan
   the panel's preview, then **Let through** beside the studio.
 - **Rated at least** lets through matches rated this high on your rating source.
 
-A title let through still has to clear the minimums for sending on its own. These filters apply only while
-**Request the strongest ones, and ask me about the rest** is chosen on Basics. If TMDB can't be read during a run, the title waits.
+A title let through still has to clear the minimums for sending on its own. If TMDB can't be read during a run, the title waits.
 
 ## Limit non-English requests
 
@@ -209,7 +211,7 @@ language:
 
 - **Any language** (the default): one rating for everything.
 - **Prefer these**: other languages have to be rated higher to be sent on their own. Below that rating they
-  wait in your inbox.
+  wait for you.
 - **Only these**: other languages are never requested or queued.
 
 The higher rating is your minimum rating plus 1.5 (6.0 gives 7.5). Type a number to pin it, or use **Reset
@@ -226,7 +228,7 @@ and asks for one title a night. A setting with a **Change** button follows Setti
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 
 **Which libraries get requests** has a switch per library. Turn one off and the row stops asking for
-titles for it. Titles already in your inbox stay, and what the row recommends doesn't change.
+titles for it. Titles already on the Requests page stay, and what the row recommends doesn't change.
 
 **How many people must want it** is counted within the row's own audience. Above 1 on a single-person
 row, the row never asks for anything.
@@ -372,26 +374,29 @@ failure makes their watchlist look empty, and their row is removed until the nex
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-A title someone adds to their Plex Watchlist can become a request. Choose what happens under
-**Settings → Requests → Basics → When someone adds a title to their Plex Watchlist**. It needs **Find missing titles** switched on.
+People can ask for a title you don't have by adding it to their Plex Watchlist. Under **Settings → Requests → Basics**,
+with **Find missing titles** on, turn on **Watchlist requests**. What they add then waits for you under **Asked for** on
+the Requests page.
 
-| Choice | What a missing title does |
-| --- | --- |
-| Do nothing | Nothing. |
-| Ask me first | It appears under **Asked for** on the Requests page. |
-| Request it if Shortlist suggested it | It is sent if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it. Others wait for you. |
-| Request everything they add | It is sent. |
+To send titles without your OK, tick **Titles someone asks for** under **What downloads without asking you?** and
+choose which:
+
+- **Only if Shortlist suggested it**: Shortlist showed it in the email or the row in Plex, to them or to anyone else,
+  before they added it. Others wait for you.
+- **Anything they add**.
+
+How it works:
 
 - A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr
   stays until you reject it.
-- Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
+- Titles already on a Watchlist when you change either setting wait for you, until someone else adds the same title.
 - If someone's list looked empty (a hidden one looks the same) and Shortlist had never read titles on it, up to 5 titles that appear on it at once count as just added. A longer list, or one read through Overseerr, waits for you.
 - A title suggested to someone else waits for you if it was added while the list was hidden or couldn't be read, or if the list is read through Overseerr.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
-- Genres and tags you keep out of auto-send wait as well. So does a language outside your list, with **Only these** under
-  **Language**. The minimum rating, votes, year and **Wanted by at least** don't hold back a title someone asked for.
+- A title outside **Limits for every title** waits for you too: a genre or tag under **Always ask me about these**, or
+  another language with **Only these** under **Language**. The minimum rating, votes, year and **Wanted by at least** don't hold back a title someone asked for.
 - A title Shortlist suggested goes where the row that found it sends its requests, with that row's folder and
   quality. Any other title follows your main settings.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
@@ -414,7 +419,7 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Switch on **Find missing titles** and choose what happens under [Watchlist requests](#titles-from-plex-watchlists).
+2. Switch on **Find missing titles** and [Watchlist requests](#titles-from-plex-watchlists).
    Then go to **Settings → Requests → Email** and choose **We got your request**.
 3. Turn on **Email people when we get their request**.
 4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
@@ -522,9 +527,8 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
   Otherwise the Requests page shows whose Watchlist it is on. In a full row, a waiting title takes the place of
   the one that person has had longest.
-- A title that **Always ask me about these** holds isn't offered while titles from Watchlists are sent for you.
-- Of **Rules for every request**, only the language rule applies to the other titles, because the person asks for each
-  one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
+- Titles outside **Limits for every title** aren't offered. **Rules for titles your rows find** don't apply, because the
+  person asks for each one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](title-sources.md#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
   After a change, everyone's titles are chosen again the next night, at 02:00 by default. To do it sooner, run

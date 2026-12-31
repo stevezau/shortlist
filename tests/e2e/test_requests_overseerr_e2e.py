@@ -77,7 +77,7 @@ def test_the_overseerr_card_replaces_the_two_arr_cards(page: Page, app: Shortlis
     expect(_panel(page, "request-downloads").get_by_text("Sonarr", exact=True)).to_have_count(0)
     # The rules belong to Shortlist, not to the app doing the fetching, so they stay on both routes.
     page.goto("/settings#request-titles")
-    expect(_panel(page, "request-titles").get_by_text("Rules for every request", exact=True)).to_be_visible()
+    expect(_panel(page, "request-titles").get_by_text("Rules for titles your rows find", exact=True)).to_be_visible()
 
 
 def test_the_tag_fields_are_gone_because_overseerr_cannot_carry_them(page: Page, app: ShortlistApp):

@@ -74,7 +74,7 @@ export function RequestsTab({ settings }: { settings: Settings }) {
         }}
       />
     ),
-    requests: <BasicsPage settings={settings} requests={requests} watchlist={watchlist} />,
+    requests: <BasicsPage requests={requests} watchlist={watchlist} />,
     "request-titles": <TitlesPage requests={requests} />,
     "request-downloads": <DownloadsPage requests={requests} />,
     email: <EmailSection settings={settings} />,

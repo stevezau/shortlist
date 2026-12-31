@@ -12,7 +12,7 @@ from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
 from shortlist.engine.picking.limits import LookupGuard
-from shortlist.engine.requests.holds import hold_reason
+from shortlist.engine.requests.holds import UNREADABLE, hold_reason
 from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
 from shortlist.engine.requests.offers import Offer, choose, offerable
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
@@ -24,7 +24,6 @@ from shortlist.server.settings_store import SettingsStore, row_recency
 #: A title is not offered to the same person again inside this.
 OFFER_AGAIN_AFTER = timedelta(days=60)
 _WATCHED_FOR_THE_AI = 20
-_SENDING = ("send_suggested", "send_all")
 
 
 def _recently_watched(session: Session, user_id: int) -> list[str]:
@@ -94,7 +93,7 @@ def can_offer(
 
 
 class AppCheck:
-    """Leaves out what the download apps already have or exclude and, when adding would send it, what is held.
+    """Leaves out what the download apps already have or exclude, and what the owner always wants to be asked about.
 
     One check for a whole pass: an app answers with its full library each time, which takes seconds, so it is read
     once. A read that failed is tried again for the next person, up to five times in a row.
@@ -102,11 +101,10 @@ class AppCheck:
     Args:
         cfg: The request settings.
         tmdb: The TMDB client.
-        mode: ``requests.watchlist_mode``.
     """
 
-    def __init__(self, cfg: RequestConfig, tmdb, mode: str) -> None:
-        self._cfg, self._tmdb, self._sends = cfg, tmdb, mode in _SENDING
+    def __init__(self, cfg: RequestConfig, tmdb) -> None:
+        self._cfg, self._tmdb = cfg, tmdb
         self._lookups = LookupGuard()
         self._apps = DownloadApps(cfg, lookups=self._lookups)
         self._overseerr_reads = Breaker()
@@ -133,10 +131,11 @@ class AppCheck:
 
     def _is_held(self, title: MissingTitle) -> bool:
         holds, key = self._cfg.holds_for(title.media_type), (title.tmdb_id, title.media_type)
-        if not (self._sends and holds.picked):
+        if not holds.picked:
             return False
         if key not in self._held:
-            self._held[key] = bool(hold_reason(self._tmdb, title, holds, self._lookups))
+            # One TMDB couldn't answer for is offered: whoever asks for it, it is checked again before it is sent.
+            self._held[key] = hold_reason(self._tmdb, title, holds, self._lookups) not in ("", UNREADABLE)
         return self._held[key]
 
 

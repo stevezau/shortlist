@@ -121,7 +121,7 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
     needs = _needs(state, ctx, now, owned, libraries)
     if not needs:
         return 0, 0
-    allow, breaker, until = app_check(state, now), Breaker(), ctx.clock() + _ASK_FOR_S
+    allow, breaker, until = app_check(state), Breaker(), ctx.clock() + _ASK_FOR_S
     left, helped = Counter(need.user_id for need in needs), set()
     for need in needs:
         if getattr(state, "shutting_down", False):

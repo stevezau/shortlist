@@ -150,7 +150,7 @@ function RequestLibraries({
         </p>
       ) : off.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          Titles already waiting in your inbox stay there until you send or
+          Titles already on the Requests page stay there until you send or
           dismiss them.
         </p>
       ) : null}

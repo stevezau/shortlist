@@ -225,7 +225,7 @@ def test_held_tags_preview_the_inbox_and_survive_a_reload(page: Page, app: Short
     movies.get_by_role("button", name="Add tag thanksgiving", exact=True).click()
 
     held = movies.get_by_role("list", name="Movies these picks would hold")
-    expect(page.get_by_text("Would hold 1 of the 2 movies waiting in your inbox:")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_text("Would hold 1 of the 2 movies waiting for you:")).to_be_visible(timeout=LOAD)
     expect(held).to_contain_text("Tagged film")
     expect(held).to_contain_text("tag “thanksgiving”")
     expect(held).not_to_contain_text("Untagged film")

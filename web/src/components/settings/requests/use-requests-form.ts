@@ -8,9 +8,9 @@ import { useSettingsForm } from "@/lib/autosave";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
 import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/requests/request-holds";
 import { useSeerrOptions } from "@/lib/queries";
-import { autoSendBarsMatchGuardrails, describeRequestFlow } from "@/lib/requests/request-flow";
 import type { SonarrMonitor } from "@/lib/requests/sonarr-monitor";
 import { asSeasonCount, asSonarrMonitor } from "@/lib/requests/sonarr-monitor";
+import type { SeerrApproval } from "@/lib/requests/without-asking";
 import { hasMdblist } from "@/lib/rows/sources";
 import { MAX_RATING } from "@/components/settings/requests/shared";
 import type { Settings } from "@/lib/types";
@@ -205,7 +205,7 @@ export function useRequestsForm(settings: Settings) {
   // guessing at the one fact on this screen that is expensive to get wrong.
   // Three-valued, matching `accountEffect` — an account can auto-approve films and not shows, and
   // flattening that to a boolean made this summary contradict the card right above it.
-  const seerrApproves: "all" | "none" | "partial" | null =
+  const seerrApproves: SeerrApproval =
     !viaSeerr || !chosenAccount
       ? null
       : chosenAccount.auto_approve_movies && chosenAccount.auto_approve_tv
@@ -213,19 +213,6 @@ export function useRequestsForm(settings: Settings) {
         : !chosenAccount.auto_approve_movies && !chosenAccount.auto_approve_tv
           ? "none"
           : "partial";
-  const flow = describeRequestFlow({
-    viaSeerr,
-    autoSend: form.autoSend,
-    everythingAutoSends: autoSendBarsMatchGuardrails({
-      autoMinDemand: form.autoMinDemand,
-      autoMinRating: form.autoMinRating,
-      minDemand: form.minDemand,
-      minRating: form.minRating,
-    }),
-    seerrApproves,
-    maxPerRun: form.maxPerRun,
-  });
-
   // Straight to the Connections tab. Each navigation gets a new location key, so a repeated jump
   // still scrolls after the owner has scrolled away; the Requests tab stays mounted, so this form
   // is exactly as it was when they come back.
@@ -243,7 +230,7 @@ export function useRequestsForm(settings: Settings) {
     radarrConnected,
     sonarrConnected,
     overseerrConnected,
-    flow,
+    seerrApproves,
     goToConnections,
   };
 }

@@ -254,7 +254,7 @@ starts, the worker rechecks the owner, grant, saved settings and candidate. A ch
 or credential prevents dispatch under the old plan. An uncertain title remains claimed across
 new plans and candidate archival; inspect the destination before taking recovery action.
 
-Manual inbox sends and scheduled acquisition use the same durable claim checks. In **Requests →
+Manual sends and scheduled acquisition use the same durable claim checks. In **Requests →
 Sends we couldn't confirm**, the owner can inspect an uncertain outcome and choose **Allow
 retry** after checking the service. The browser submits the exact reviewed claim and
 status. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
