@@ -8286,7 +8286,7 @@
         "additionalProperties": true,
         "properties": {
           "has_clips": {
-            "description": "A Titles to ask for row builds here: this library was chosen for Row in Plex.",
+            "description": "Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it.",
             "title": "Has Clips",
             "type": "boolean"
           },

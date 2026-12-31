@@ -274,7 +274,9 @@ class LibraryOut(PassthroughModel):
     #: Closed by the READ, not by Plex: `PlexClient.sections()` defaults to `("movie", "show")` and
     #: filters everything else out, so a music or photo library never reaches this response.
     type: Literal["movie", "show"]
-    has_clips: bool = Field(description="A Titles to ask for row builds here: this library was chosen for Row in Plex.")
+    has_clips: bool = Field(
+        description="Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it."
+    )
 
 
 @_authed.get("/libraries", response_model=list[LibraryOut])
