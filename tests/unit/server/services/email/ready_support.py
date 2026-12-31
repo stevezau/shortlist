@@ -1,4 +1,4 @@
-"""Films a library holds and rows delivered to a person, for the tests of titles that are ready to watch."""
+"""Films and shows a library holds and rows delivered to a person, for the tests of titles that are ready to watch."""
 
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ from shortlist.server.services.runs.persistence import _persist_shared_row_repor
 def film(n: int, **changed) -> TitleRow:
     fields = {"slug": f"held-{n}", "genres": "Crime\nDrama", "year": 1999, "summary": "s", **changed}
     return TitleRow("1", 1000 + n, n, MediaType.MOVIE, f"Held {n}", **fields)
+
+
+def show(n: int) -> TitleRow:
+    return TitleRow("2", 2000 + n, n, MediaType.SHOW, f"Series {n}", slug=f"series-{n}", genres="Drama", year=2020)
 
 
 def deliver(

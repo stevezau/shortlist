@@ -16,8 +16,7 @@ from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, OWNER, SAM, world
-from tests.unit.server.services.email.ready_support import deliver, film, person_id, watch
-from tests.unit.server.services.email.test_email_media import show
+from tests.unit.server.services.email.ready_support import deliver, film, person_id, show, watch
 
 MACHINE = "0123456789abcdef"
 #: The films a library holds: Plex key = 1000 + TMDB id.
