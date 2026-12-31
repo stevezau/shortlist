@@ -163,6 +163,8 @@ def _title(row: WatchlistTitle, kind: str) -> _Title:
 
 def _record(state: State, titles: list[_Title], *, sent: bool = True, undo: bool = False) -> None:
     """Record that these were dealt with, ``sent`` or not. ``undo``: the message certainly never left."""
+    if not titles:
+        return  # without waiting for the database
     now = None if undo else datetime.now(UTC)
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
