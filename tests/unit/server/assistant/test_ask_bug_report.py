@@ -114,7 +114,7 @@ def test_each_part_is_cut_to_its_length(state):
 
 def test_the_name_they_see_is_masked(state):
     with state.sessions() as session:
-        session.get(User, 2).shown_name = "Luke"
+        session.get(User, 2).shown_name = "Quinn"
         session.commit()
 
-    assert _write(state, what_happened="Luke got nothing.").what_happened == "(person) got nothing."
+    assert _write(state, what_happened="Quinn got nothing.").what_happened == "(person) got nothing."

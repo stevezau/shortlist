@@ -651,7 +651,7 @@ They see the first of these:
 There are two choices there. **On rows and posters** starts as **Name in Shortlist**, and **In emails** starts as
 **Plex username**.
 
-To stop people reading your notes, such as "Luke (Eric's mate)", set both choices to **Plex username**. To give one
+To stop people reading your notes, such as "Quinn (Otto's mate)", set both choices to **Plex username**. To give one
 person a proper name and keep your note, type it under **Name they see**.
 
 When the name on someone’s rows changes, Shortlist renames the rows on Plex that have `{user}` in their name. It

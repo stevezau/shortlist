@@ -76,13 +76,13 @@ describe("what a waiting title says about Radarr", () => {
 
 describe("why a title is here", () => {
   it("fills {user} with the name their rows show, beside the name the owner calls them", async () => {
-    const people = [{ username: "luke_88", display_name: "Luke H", called: { rows: { name: "Lukey" } } }];
-    const why = [{ user: "luke_88", row: "{user}'s picks", source: "", seed: "" }] as RequestCandidate["why"];
+    const people = [{ username: "quinn_88", display_name: "Quinn H", called: { rows: { name: "Quinny" } } }];
+    const why = [{ user: "quinn_88", row: "{user}'s picks", source: "", seed: "" }] as RequestCandidate["why"];
     renderRow({ kind: "status", status: "searching" }, { ...ITEM, why }, displayNameLookup(people));
 
     await userEvent.click(screen.getByRole("button", { name: /details/i }));
 
-    expect(screen.getByText("Lukey's picks")).toBeInTheDocument();
-    expect(screen.getByText("Luke H")).toBeInTheDocument();
+    expect(screen.getByText("Quinny's picks")).toBeInTheDocument();
+    expect(screen.getByText("Quinn H")).toBeInTheDocument();
   });
 });

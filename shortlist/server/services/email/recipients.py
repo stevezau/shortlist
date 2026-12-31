@@ -29,7 +29,7 @@ _PAGE_TIMEOUT_S = 8.0
 class Person:
     id: int
     account_id: int
-    #: What the owner calls them, for the owner's eyes only: it can hold a private note, like "Luke (Eric's mate)".
+    #: What the owner calls them, for the owner's eyes only: it can hold a private note, like "Quinn (Otto's mate)".
     name: str
     #: Their Plex username.
     username: str

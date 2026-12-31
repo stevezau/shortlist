@@ -24,7 +24,7 @@ from tests.integration.engine.engine_vs_fake_support import EngineConfig, client
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
 from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
-NOTES = {201: ("sarah", "Sal (Eric's mate)"), 203: ("jess", "Jay from work")}
+NOTES = {201: ("sarah", "Sal (Otto's mate)"), 203: ("jess", "Jay from work")}
 
 
 @pytest.fixture
@@ -103,14 +103,14 @@ def test_with_username_chosen_no_private_name_reaches_plex(fakes, sessions):
 
     assert _titles(state) == {"sarah's gems", "jess's gems"}
     written = " ".join(f"{c.title} {c.summary}" for c in state.collections.values())
-    assert not [note for note in ("Eric", "from work", "(P)") if note in written]
+    assert not [note for note in ("Otto", "from work", "(P)") if note in written]
     assert "Picked for sarah." in written
 
 
 def test_switching_the_setting_renames_each_row_in_place(fakes, sessions):
     state, app, _profiles = _build(fakes, sessions, "shortlist")
     before = _rows(state)
-    assert _titles(state) == {"Sal (Eric's mate)'s gems", "Jay from work's gems"}
+    assert _titles(state) == {"Sal (Otto's mate)'s gems", "Jay from work's gems"}
 
     with sessions() as session:
         mutation = plan_settings_in_session(session, None, {"row.user_name": "username"})
@@ -144,7 +144,7 @@ def test_a_typed_name_renames_that_persons_row_in_place(fakes, sessions):
 
 @pytest.mark.parametrize(
     ("choice", "patch"),
-    [("username", {"nickname": "Sal B"}), ("shortlist", {"shown_name": "Sal (Eric's mate)"})],
+    [("username", {"nickname": "Sal B"}), ("shortlist", {"shown_name": "Sal (Otto's mate)"})],
 )
 def test_a_name_change_that_moves_no_title_queues_nothing(sessions, choice, patch):
     with sessions() as session:
@@ -217,7 +217,7 @@ def _row_rename_job(app):
 
 
 def _name_rename_job(app):
-    return asyncio.run(rename_after_nickname(app, {"sarah": "Sal (Eric's mate)", "jess": "Jay from work"}))
+    return asyncio.run(rename_after_nickname(app, {"sarah": "Sal (Otto's mate)", "jess": "Jay from work"}))
 
 
 @pytest.mark.parametrize(
@@ -323,7 +323,7 @@ def test_one_save_of_the_language_and_the_choice_renames_each_row_once(fakes, se
 def test_a_persons_own_name_for_the_row_is_renamed_when_the_rows_name_has_no_user_in_it(fakes, sessions):
     _only_the_default_row(sessions, template="Gems", own_name_for_sarah="{user}'s own")
     state, app, _profiles = _build(fakes, sessions, "shortlist", slug=DEFAULT_SLUG, template="Gems")
-    assert _titles(state) == {"Sal (Eric's mate)'s own", "Gems"}
+    assert _titles(state) == {"Sal (Otto's mate)'s own", "Gems"}
 
     _save_and_run(app, sessions, {"row.user_name": "username"})
 

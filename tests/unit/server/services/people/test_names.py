@@ -8,10 +8,10 @@ from shortlist.server.db.models import User
 from shortlist.server.services.people import names
 
 FILLED = {
-    "all": ("Luke", "Luke (Eric's mate)", "lukey", "luke_88"),
-    "no typed": (None, "Luke (Eric's mate)", "lukey", "luke_88"),
-    "tautulli": (None, "", "lukey", "luke_88"),
-    "bare": (None, "", "", "luke_88"),
+    "all": ("Quinn", "Quinn (Otto's mate)", "quinny", "quinn_88"),
+    "no typed": (None, "Quinn (Otto's mate)", "quinny", "quinn_88"),
+    "tautulli": (None, "", "quinny", "quinn_88"),
+    "bare": (None, "", "", "quinn_88"),
 }
 
 
@@ -23,13 +23,13 @@ def person(filled: str) -> User:
 @pytest.mark.parametrize(
     ("choice", "filled", "expected"),
     [
-        ("username", "all", ("Luke", "shown_name")),
-        ("username", "no typed", ("luke_88", "username")),
-        ("username", "bare", ("luke_88", "username")),
-        ("shortlist", "all", ("Luke", "shown_name")),
-        ("shortlist", "no typed", ("Luke (Eric's mate)", "nickname")),
-        ("shortlist", "tautulli", ("lukey", "tautulli")),
-        ("shortlist", "bare", ("luke_88", "username")),
+        ("username", "all", ("Quinn", "shown_name")),
+        ("username", "no typed", ("quinn_88", "username")),
+        ("username", "bare", ("quinn_88", "username")),
+        ("shortlist", "all", ("Quinn", "shown_name")),
+        ("shortlist", "no typed", ("Quinn (Otto's mate)", "nickname")),
+        ("shortlist", "tautulli", ("quinny", "tautulli")),
+        ("shortlist", "bare", ("quinn_88", "username")),
     ],
 )
 def test_what_they_see(choice, filled, expected):
@@ -45,9 +45,9 @@ def test_called_says_the_name_its_source_and_the_order_in_each_place():
     found = names.called(person("no typed"), "shortlist", "username")
 
     assert found["screens"] == {
-        "name": "Luke (Eric's mate)",
+        "name": "Quinn (Otto's mate)",
         "source": "nickname",
         "order": ["nickname", "tautulli", "username"],
     }
     assert found["rows"]["order"] == ["shown_name", "nickname", "tautulli", "username"]
-    assert found["emails"] == {"name": "luke_88", "source": "username", "order": ["shown_name", "username"]}
+    assert found["emails"] == {"name": "quinn_88", "source": "username", "order": ["shown_name", "username"]}

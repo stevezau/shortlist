@@ -20,13 +20,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const user = makeUser({
-  username: "luke_88",
-  nickname: "Luke (Eric's mate)",
-  display_name: "Luke (Eric's mate)",
+  username: "quinn_88",
+  nickname: "Quinn (Otto's mate)",
+  display_name: "Quinn (Otto's mate)",
   called: {
-    screens: { name: "Luke (Eric's mate)", source: "nickname", order: ["nickname", "tautulli", "username"] },
-    rows: { name: "luke_88", source: "username", order: ["shown_name", "username"] },
-    emails: { name: "luke_88", source: "username", order: ["shown_name", "username"] },
+    screens: { name: "Quinn (Otto's mate)", source: "nickname", order: ["nickname", "tautulli", "username"] },
+    rows: { name: "quinn_88", source: "username", order: ["shown_name", "username"] },
+    emails: { name: "quinn_88", source: "username", order: ["shown_name", "username"] },
   },
 });
 
@@ -40,11 +40,11 @@ describe("A person's names", () => {
 
     const lines = screen.getAllByRole("definition").map((line) => line.textContent);
     expect(lines).toEqual([
-      "Luke (Eric's mate)",
+      "Quinn (Otto's mate)",
       "Nickname (in use)→Tautulli name→Plex username",
-      "luke_88",
+      "quinn_88",
       "Name they see→Plex username (in use)",
-      "luke_88",
+      "quinn_88",
       "Name they see→Plex username (in use)",
     ]);
     expect(screen.getByRole("link", { name: "Choose what rows and emails use for everyone" })).toHaveAttribute(
@@ -56,12 +56,12 @@ describe("A person's names", () => {
   it("saves the name they see when the field is left", async () => {
     renderWithProviders(<UserNames user={user} />);
     const field = screen.getByRole("textbox", { name: "Name they see" });
-    expect(field).toHaveAttribute("placeholder", "luke_88");
+    expect(field).toHaveAttribute("placeholder", "quinn_88");
 
-    await userEvent.type(field, "Luke");
+    await userEvent.type(field, "Quinn");
     await userEvent.tab();
 
-    expect(patchUser).toHaveBeenCalledWith(user.id, { shown_name: "Luke" });
+    expect(patchUser).toHaveBeenCalledWith(user.id, { shown_name: "Quinn" });
   });
 
   const PRIVATE = ["shown_name", "username"];
@@ -72,7 +72,7 @@ describe("A person's names", () => {
     ["neither order holds it", PRIVATE, PRIVATE, "", "Only you see this."],
     ["emails hold it", PRIVATE, SHARED, "", SEEN],
     ["rows hold it", SHARED, PRIVATE, "", SEEN],
-    ["a name they see is typed", SHARED, SHARED, "Luke", "Only you see this."],
+    ["a name they see is typed", SHARED, SHARED, "Quinn", "Only you see this."],
   ])("says who sees the nickname when %s", (_when, rows, emails, shown_name, help) => {
     const called = {
       screens: user.called.screens,

@@ -59,9 +59,9 @@ def test_naming_a_departed_person_does_not_bring_them_into_a_run(builder, seeded
 def test_rows_show_the_name_the_saved_choice_gives_and_keep_the_owners_name_for_tags(builder, seeded_sessions, who):
     with seeded_sessions() as session:
         SettingsStore(session).set("row.user_name", "username")
-        session.query(User).filter_by(slug="present").one().nickname = "Sal (Eric's mate)"
+        session.query(User).filter_by(slug="present").one().nickname = "Sal (Otto's mate)"
         session.commit()
 
         (profile,) = getattr(builder, who)(session)
 
-    assert (profile.row_user_name, profile.nickname) == ("present", "Sal (Eric's mate)")
+    assert (profile.row_user_name, profile.nickname) == ("present", "Sal (Otto's mate)")

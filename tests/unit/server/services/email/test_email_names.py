@@ -10,7 +10,7 @@ from shortlist.server.services.requests import arrivals
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, world
 from tests.unit.server.services.email.news_support import lists, news_world
 
-NICKNAME, FRIENDLY = "Lex from work", "Alex (Eric's mate) (P)"
+NICKNAME, FRIENDLY = "Lex from work", "Alex (Otto's mate) (P)"
 
 
 def noted(box) -> int:
