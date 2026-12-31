@@ -79,7 +79,7 @@ def test_an_email_about_a_request_has_its_own_switch_words_and_template(
 
     which.get_by_role("radio", name=name).check(timeout=LOAD)
     expect(email.get_by_role("heading", name=standard)).to_be_visible(timeout=LOAD)
-    expect(email.get_by_text("A sample film")).to_be_visible()
+    expect(email.get_by_text("A sample film (2024)")).to_be_visible()
     expect(email.get_by_role("link", name="Watch on Plex")).to_have_count(button)
 
     page.get_by_role("switch", name=switch).check()
@@ -146,17 +146,17 @@ def test_a_template_sized_by_the_window_keeps_one_height_and_the_scroll_position
 
 
 @pytest.mark.parametrize("width", [320, 768, 1024])
-def test_the_two_designs_keep_their_words_inside_their_boxes(app: ShortlistApp, page: Page, width: int):
+def test_the_choices_keep_their_words_inside_their_boxes(app: ShortlistApp, page: Page, width: int):
     set_up_email(app)
     page.set_viewport_size({"width": width, "height": 900})
     _open_look(page)
-    designs = page.get_by_role("radiogroup", name="Design")
-    expect(designs).to_be_visible(timeout=LOAD)
 
-    spilled = designs.evaluate(
-        """group => [...group.children].flatMap(box => [...box.querySelectorAll("span")]
-          .filter(words => words.getBoundingClientRect().right > box.getBoundingClientRect().right)
-          .map(words => words.textContent))"""
-    )
-
-    assert spilled == []
+    for name in ("Which email", "Design"):
+        choices = page.get_by_role("radiogroup", name=name)
+        expect(choices).to_be_visible(timeout=LOAD)
+        spilled = choices.evaluate(
+            """group => [...group.querySelectorAll("label")].flatMap(box => [...box.querySelectorAll("span")]
+              .filter(words => words.getBoundingClientRect().right > box.getBoundingClientRect().right)
+              .map(words => words.textContent))"""
+        )
+        assert spilled == [], name

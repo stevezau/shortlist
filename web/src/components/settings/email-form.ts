@@ -1,10 +1,42 @@
 import { ApiError } from "@/lib/api";
-import type { Settings } from "@/lib/types";
+import type { RequestEmailKind, Settings } from "@/lib/types";
 
 /** How many titles of one kind an email may hold. */
 export type Count = "0" | "1" | "2" | "3" | "5" | "8";
 
+/** The three emails Shortlist sends. */
+export type EmailKind = "picks" | RequestEmailKind;
+
+export const EMAIL_NAMES: Record<EmailKind, string> = {
+  picks: "Picks",
+  asked: "We got your request",
+  arrived: "Ready to watch",
+};
+
+/** The switch of each request email, which the Row in Plex page saves too. */
+export const REQUEST_SWITCHES = { asked: "email.on_request", arrived: "email.on_ready" } as const;
+
+/** One of the two emails about a title somebody added to their Watchlist. */
+export interface RequestForm {
+  on: boolean;
+  subject: string;
+  heading: string;
+  note: string;
+  /** In place of the standard lines under the headline. */
+  text: string;
+  /** Only "arrived" has one. */
+  button: string;
+  closing: string;
+  templateMode: "standard" | "own";
+  template: string;
+}
+
+/** Changes one box of a request email. */
+export type SetRequestField = <K extends keyof RequestForm>(key: K, value: RequestForm[K]) => void;
+
 export interface Form {
+  asked: RequestForm;
+  arrived: RequestForm;
   enabled: boolean;
   fromName: string;
   subject: string;
@@ -49,9 +81,40 @@ export interface Form {
 /** Changes one box of the form. */
 export type SetField = <K extends keyof Form>(key: K, value: Form[K]) => void;
 
+function requestFrom(settings: Settings, kind: RequestEmailKind): RequestForm {
+  const text = (key: string, fallback = "") => String(settings[`email.${kind}_${key}`] ?? fallback);
+  return {
+    on: settings[REQUEST_SWITCHES[kind]] === true,
+    subject: text("subject"),
+    heading: text("heading"),
+    note: text("note"),
+    text: text("text"),
+    button: text("button"),
+    closing: text("closing"),
+    templateMode: text("template_mode", "standard") as RequestForm["templateMode"],
+    template: text("template"),
+  };
+}
+
+/** The keys of one request email that differ from what is saved. "asked" has no button of its own. */
+function requestChanges(kind: RequestEmailKind, form: RequestForm, saved: RequestForm): [string, unknown][] {
+  const key = (name: keyof RequestForm) => {
+    if (name === "on") return REQUEST_SWITCHES[kind];
+    return `email.${kind}_${name === "templateMode" ? "template_mode" : name}`;
+  };
+  return (Object.keys(form) as (keyof RequestForm)[])
+    .filter((name) => form[name] !== saved[name])
+    // As for Picks: a template goes only while it is the one in use.
+    .filter((name) => name !== "template" || form.templateMode === "own")
+    .filter((name) => name !== "button" || kind === "arrived")
+    .map((name) => [key(name), form[name]]);
+}
+
 export function formFrom(settings: Settings): Form {
   const text = (key: string, fallback = "") => String(settings[key] ?? fallback);
   return {
+    asked: requestFrom(settings, "asked"),
+    arrived: requestFrom(settings, "arrived"),
     enabled: settings["email.enabled"] === true,
     fromName: text("email.from_name"),
     subject: text("email.subject"),
@@ -95,7 +158,7 @@ export function formFrom(settings: Settings): Form {
 
 /** The settings that differ between the form and what is saved. */
 export function changes(form: Form, saved: Form): Settings {
-  const keys: Record<keyof Form, [string, unknown]> = {
+  const keys: Record<Exclude<keyof Form, RequestEmailKind>, [string, unknown]> = {
     enabled: ["email.enabled", form.enabled],
     fromName: ["email.from_name", form.fromName],
     subject: ["email.subject", form.subject],
@@ -137,10 +200,13 @@ export function changes(form: Form, saved: Form): Settings {
   };
   // The server checks a template whenever it is sent, so one with a mistake, kept in the form behind the Standard
   // look, would refuse every other change.
-  const sent = (key: keyof Form) => form[key] !== saved[key] && (key !== "template" || form.templateMode === "own");
-  return Object.fromEntries(
-    (Object.keys(keys) as (keyof Form)[]).filter(sent).map((key) => keys[key]),
-  ) as Settings;
+  const sent = (key: keyof typeof keys) =>
+    form[key] !== saved[key] && (key !== "template" || form.templateMode === "own");
+  return Object.fromEntries([
+    ...(Object.keys(keys) as (keyof typeof keys)[]).filter(sent).map((key) => keys[key]),
+    ...requestChanges("asked", form.asked, saved.asked),
+    ...requestChanges("arrived", form.arrived, saved.arrived),
+  ]) as Settings;
 }
 
 /** A refused save, with the setting called by its name on this page. */

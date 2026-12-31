@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { Form, SetField } from "@/components/settings/email-form";
+import type { Form } from "@/components/settings/email-form";
 import { useAskEmailTemplate, useEmailTemplateInfo } from "@/lib/queries";
+import type { RequestEmailKind } from "@/lib/types";
 
 /** A template as it was, kept for this visit only. */
 export interface Snapshot {
@@ -19,7 +20,27 @@ const short = (words: string) => (words.length > LABEL_CHARS ? `${words.slice(0,
  * The state behind the owner's own template: the starter and saved versions, this visit's snapshots, and the AI's
  * change with its undo. Kept by the section, so it lasts while the owner moves between tabs and designs.
  */
-export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
+export function useEmailTemplate(
+  {
+    email,
+    form,
+    mode,
+    source,
+    setMode,
+    setSource,
+  }: {
+    /** Which request email it belongs to. Left out for the picks email. */
+    email?: RequestEmailKind;
+    /** The whole form, for the look all three emails share. */
+    form: Form;
+    mode: Form["templateMode"];
+    /** The template as it stands in this email's box. */
+    source: string;
+    setMode: (mode: Form["templateMode"]) => void;
+    setSource: (template: string) => void;
+  },
+  showing: boolean,
+) {
   // What is on the page, saved or not, so switching from Standard keeps the look on screen.
   const look = {
     style: form.style,
@@ -28,7 +49,7 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
     image_position: form.imagePosition,
     descriptions: form.descriptions,
   };
-  const info = useEmailTemplateInfo(look, showing && form.templateMode === "own");
+  const info = useEmailTemplateInfo(look, showing && mode === "own", email);
   const ask = useAskEmailTemplate();
   const [change, setChange] = useState("");
   const [answer, setAnswer] = useState<{ said: string; before: string; snapshot: number | null } | null>(null);
@@ -41,13 +62,13 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
   const starter = info.isPlaceholderData ? undefined : info.data?.starter;
   // The last starter the box has held. The server's own moves with the look.
   const [filled, setFilled] = useState<string | null>(null);
-  if (starter !== undefined && form.template === starter && filled !== starter) setFilled(starter);
+  if (starter !== undefined && source === starter && filled !== starter) setFilled(starter);
   useEffect(() => {
-    if (form.templateMode !== "own" || starter === undefined || ask.isPending) return;
+    if (mode !== "own" || starter === undefined || ask.isPending) return;
     // A box nobody has typed in follows the look. One the owner emptied stays empty.
-    const unedited = wantsStarter.current ? !form.template : form.template === filled;
+    const unedited = wantsStarter.current ? !source : source === filled;
     wantsStarter.current = false;
-    if (unedited && form.template !== starter) set("template", starter);
+    if (unedited && source !== starter) setSource(starter);
   });
 
   /** Keeps `template` to go back to, and says which entry holds it. */
@@ -62,7 +83,7 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
 
   const replace = (template: string) => {
     setAnswer(null);
-    set("template", template);
+    setSource(template);
   };
 
   return {
@@ -73,36 +94,41 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
     answer,
     snapshots,
     filled,
-    choose: (mode: Form["templateMode"]) => {
-      wantsStarter.current = mode === "own" && !form.template;
-      set("templateMode", mode);
+    choose: (next: Form["templateMode"]) => {
+      wantsStarter.current = next === "own" && !source;
+      setMode(next);
     },
     /** A change the owner makes by hand. */
     edit: (template: string) => {
       if (!typed.current) {
-        keep("Before your edits", form.template);
+        keep("Before your edits", source);
         typed.current = true;
       }
       replace(template);
     },
     startAgain: () => {
       if (starter === undefined) return;
-      keep("Before starting again", form.template);
+      keep("Before starting again", source);
       replace(starter);
     },
+    /** Starts again from another email's template. */
+    startFrom: (other: string) => {
+      keep("Before starting again", source);
+      replace(other);
+    },
     goBack: (template: string) => {
-      keep("Before going back", form.template);
+      keep("Before going back", source);
       replace(template);
     },
     askAI: () => {
       setAnswer(null);
       // Callbacks given to `mutate` are dropped if the page has gone or the changes were discarded.
       ask.mutate(
-        { template: form.template, change: change.trim() },
+        { template: source, change: change.trim(), ...(email && { email }) },
         {
           onSuccess: (result, sent) => {
             const snapshot = keep(`Before “${short(sent.change)}”`, sent.template);
-            set("template", result.template);
+            setSource(result.template);
             setAnswer({ said: result.said, before: sent.template, snapshot });
             setChange("");
           },

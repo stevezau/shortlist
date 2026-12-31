@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from playwright.sync_api import Locator, Page, expect
@@ -148,7 +149,7 @@ def add_missing_pick(
 ) -> None:
     """Something a run found for this person that no library has."""
     user_id = app.users_by_name()[username]["id"]
-    with sqlite3.connect(app.config_dir / "shortlist.db", timeout=30) as db:
+    with closing(sqlite3.connect(app.config_dir / "shortlist.db", timeout=30)) as db, db:
         db.execute(
             "INSERT INTO missing_picks "
             "(user_id, tmdb_id, media, title, year, rating, votes, score, genres, seen_at, poster_path) "

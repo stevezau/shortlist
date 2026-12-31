@@ -32,6 +32,8 @@ import type {
   DateRule,
   EmailDraft,
   EmailLook,
+  EmailRequestDraft,
+  RequestEmailKind,
   ReportWindow,
   Run,
   RowOverridePatch,
@@ -89,7 +91,9 @@ export const queryKeys = {
   libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreviews: ["email", "preview"] as const,
-  emailTemplate: (look: EmailLook) => ["email", "template", look] as const,
+  emailTemplate: (look: EmailLook, email?: RequestEmailKind) => ["email", "template", look, email] as const,
+  requestEmailPreview: (userId: number | null, draft: EmailRequestDraft) =>
+    ["email", "preview", draft.email, userId, draft] as const,
   emailPreview: (userId: number | null, draft: EmailDraft) => ["email", "preview", userId, draft] as const,
   collections: ["collections"] as const,
   wizardFacts: ["wizard-facts"] as const,
@@ -724,13 +728,22 @@ export function useEmailStatus(enabled: boolean) {
   return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
 }
 
-export function useEmailPreview(userId: number | null, draft: EmailDraft) {
+export function useEmailPreview(userId: number | null, draft: EmailDraft, enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.emailPreview(userId, draft),
     queryFn: () => api.getEmailPreview(userId!, draft),
-    enabled: userId !== null,
+    enabled: enabled && userId !== null,
     // The last one stays while a change loads, but never another person's under this one's name.
     placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),
+  });
+}
+
+export function useRequestEmailPreview(userId: number | null, draft: EmailRequestDraft, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.requestEmailPreview(userId, draft),
+    queryFn: () => api.getRequestEmailPreview(userId!, draft),
+    enabled: enabled && userId !== null,
+    placeholderData: (previous, query) => (query?.queryKey[3] === userId ? previous : undefined),
   });
 }
 
@@ -806,11 +819,18 @@ export function useSendEmailDraft() {
   });
 }
 
+export function useSendRequestEmailDraft() {
+  return useMutation({
+    mutationFn: ({ userId, draft }: { userId: number; draft: EmailRequestDraft }) =>
+      api.sendRequestEmailDraft(userId, draft),
+  });
+}
+
 /** Read again after a save, which may have added an earlier version. */
-export function useEmailTemplateInfo(look: EmailLook, enabled: boolean) {
+export function useEmailTemplateInfo(look: EmailLook, enabled: boolean, email?: RequestEmailKind) {
   return useQuery({
-    queryKey: queryKeys.emailTemplate(look),
-    queryFn: () => api.getEmailTemplate(look),
+    queryKey: queryKeys.emailTemplate(look, email),
+    queryFn: () => api.getEmailTemplate(look, email),
     enabled,
     // The values and versions do not change with the look.
     placeholderData: keepPreviousData,

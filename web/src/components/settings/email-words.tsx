@@ -1,8 +1,10 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { FormatTextarea } from "@/components/fields/format-textarea";
 import { Field, SwitchRow } from "@/components/settings/email-account";
 import type { Form, SetField } from "@/components/settings/email-form";
+import { NameButtons } from "@/components/settings/email-names";
+import { useNameInsert } from "@/components/settings/use-name-insert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { EmailPreview } from "@/lib/types";
@@ -26,8 +28,6 @@ const BOXES = {
   "email-intro": ["intro", 600],
   "email-closing": ["closing", 1500],
 } as const;
-
-type BoxId = keyof typeof BOXES;
 
 /** The most a section title or a button holds. */
 const SHORT = 60;
@@ -90,29 +90,7 @@ export function EmailWords({
   /** Who the email is from while the box is empty. */
   senderName: string | undefined;
 }) {
-  // The box last typed in, which is where a name goes. The subject until one has been.
-  const last = useRef<BoxId>("email-subject");
-  const cursor = useRef<{ id: BoxId; at: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!cursor.current) return;
-    const box = document.getElementById(cursor.current.id) as HTMLInputElement | HTMLTextAreaElement | null;
-    box?.focus();
-    box?.setSelectionRange(cursor.current.at, cursor.current.at);
-    cursor.current = null;
-  });
-
-  const insert = (name: string) => {
-    // A box can go, with the titles it speaks of.
-    const id = document.getElementById(last.current) ? last.current : "email-subject";
-    const box = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
-    const [key, most] = BOXES[id];
-    const start = box.selectionStart ?? box.value.length;
-    const end = box.selectionEnd ?? start;
-    const value = box.value.slice(0, start) + name + box.value.slice(end);
-    if (value.length > most) return;
-    cursor.current = { id, at: start + name.length };
-    set(key, value);
-  };
+  const names = useNameInsert(BOXES, "email-subject", set);
 
   // With the standard words off, an empty box writes nothing, so it promises none.
   const standard = (words: string | undefined) => (form.standardWords ? words : "Left out");
@@ -120,24 +98,13 @@ export function EmailWords({
   const both = form.readyCount !== "0" && form.count !== "0";
 
   return (
-    <div
-      className="divide-y"
-      onFocus={(event) => {
-        if (event.target.id in BOXES) last.current = event.target.id as BoxId;
-      }}
-    >
-      <div className="space-y-2 p-4 sm:px-5">
-        <p id="email-names-hint" className="text-sm text-muted-foreground">
-          Put these in the subject, inbox line, headline or any larger box. Each person gets their own.
-        </p>
-        <div role="group" aria-label="Names to insert" className="flex flex-wrap gap-2">
-          {NAMES.map(([name, means]) => (
-            <Button key={name} type="button" variant="outline" size="sm" onClick={() => insert(name)}>
-              <span className="font-mono text-xs text-chart">{name}</span> {means}
-            </Button>
-          ))}
-        </div>
-      </div>
+    <div className="divide-y" onFocus={names.onFocus}>
+      <NameButtons
+        names={NAMES}
+        hintId="email-names-hint"
+        hint="Put these in the subject, inbox line, headline or any larger box. Each person gets their own."
+        onInsert={names.insert}
+      />
       <Group id="email-inbox-group" title="In the inbox">
         <Field id="email-from-name" label="Sender name">
           <Input
@@ -269,7 +236,7 @@ export function EmailWords({
                   size="sm"
                   onClick={() => {
                     // This button goes with the empty box, so the keyboard carries on in the box.
-                    cursor.current = { id: "email-intro", at: preview.standard_intro.length };
+                    names.moveTo("email-intro", preview.standard_intro.length);
                     set("intro", preview.standard_intro);
                   }}
                 >

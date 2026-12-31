@@ -1179,6 +1179,9 @@ export type EmailPreviewTitle = Schemas["EmailTitleOut"];
 export type EmailDraft = Required<{
   [K in Exclude<keyof Schemas["EmailPreviewIn"], "user_id">]: NonNullable<Schemas["EmailPreviewIn"][K]>;
 }>;
+export type EmailRequestDraft = Omit<Schemas["EmailRequestPreviewIn"], "user_id">;
+export type RequestEmailKind = EmailRequestDraft["email"];
+export type EmailRequestPreview = Schemas["EmailRequestPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
 /** The look a template starts with. */
 export type EmailLook = {
