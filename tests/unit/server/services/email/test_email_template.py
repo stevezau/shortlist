@@ -315,11 +315,18 @@ def test_the_starter_sets_its_text_colour_and_font_on_the_card_too(style):
 
 @pytest.mark.parametrize(
     ("name", "year", "shown"),
-    [("Bluey (2018)", 2018, "Bluey (2018)"), ("Low Tide", 2022, "Low Tide (2022)"), ("Low Tide", None, "Low Tide")],
+    [
+        ("Bluey (2018)", 2018, "Bluey (2018)"),
+        ("Bluey (2018)", 2019, "Bluey (2018)"),
+        ("Bluey (2018)", None, "Bluey (2018)"),
+        ("Low Tide", 2022, "Low Tide (2022)"),
+        ("Low Tide", None, "Low Tide"),
+    ],
 )
-def test_the_starter_says_the_year_once(name, year, shown):
+def test_the_starter_says_the_year_once_as_the_standard_email_does(name, year, shown):
     title = MailTitle(name, year, "show", "r")
 
+    assert title.heading == shown
     assert f">{shown}</b>" in render(starter(Design()), values(ready=(title,)))
 
 

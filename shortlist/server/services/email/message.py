@@ -303,7 +303,7 @@ class MailTitle:
 
     @property
     def heading(self) -> str:
-        """The title with its year, once: Plex names some shows with the year in the title, "Bluey (2018)"."""
+        """The title with its year, or as it is when it already ends in one, as Plex's "Bluey (2018)" does."""
         return title_with_year(self.title, self.year)
 
     @property

@@ -25,6 +25,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 from jinja2.tests import TESTS
 from markupsafe import Markup, escape
 
+from shortlist.engine.models import title_and_year
 from shortlist.server.services.email.about import brief_reason
 from shortlist.server.services.email.message import (
     COUNTS,
@@ -714,11 +715,11 @@ def values_for(
 
     def title_values(title: MailTitle, button: str) -> dict[str, object]:
         why = brief_reason(title.reason, title.watched) if words.descriptions else title.reason
+        # A template prints the year itself, and Plex names some shows with it.
+        name, year = title_and_year(title.title, title.year)
         return {
-            # Plex names some shows with the year, "Bluey (2018)", and a template prints the year itself. The year stays
-            # as it is, because a template may compare it.
-            "title": title.title.removesuffix(f"({title.year})").rstrip() or title.title,
-            "year": title.year or "",
+            "title": name,
+            "year": year or "",
             "poster": poster_src(title),
             "genres": title.kind if words.genres else "",
             "about": title.about if words.descriptions else "",
