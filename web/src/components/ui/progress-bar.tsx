@@ -5,6 +5,8 @@ interface ProgressBarProps {
   done?: number;
   /** Total steps. When 0 or undefined the bar renders indeterminate. */
   total?: number;
+  /** Steps in progress, drawn lighter after the done ones. Determinate bars only. */
+  active?: number;
   /** Accessible name, e.g. "Syncing watch history". */
   label: string;
   className?: string;
@@ -20,6 +22,7 @@ interface ProgressBarProps {
 export function ProgressBar({
   done,
   total,
+  active = 0,
   label,
   className,
 }: ProgressBarProps) {
@@ -27,6 +30,7 @@ export function ProgressBar({
   const pct = determinate
     ? Math.min(100, Math.round(((done ?? 0) / total) * 100))
     : undefined;
+  const activePct = determinate && active > 0 ? Math.min(100 - (pct ?? 0), Math.round((active / total) * 100)) : 0;
 
   return (
     <div
@@ -37,14 +41,23 @@ export function ProgressBar({
       aria-valuenow={pct}
       className={cn(
         "h-2 w-full overflow-hidden rounded-full bg-muted",
+        activePct > 0 && "flex",
         className,
       )}
     >
       {determinate ? (
-        <div
-          className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
-          style={{ width: `${pct}%` }}
-        />
+        <>
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
+          />
+          {activePct > 0 && (
+            <div
+              className="h-full bg-primary/40 transition-[width] duration-300 ease-out motion-reduce:transition-none"
+              style={{ width: `${activePct}%` }}
+            />
+          )}
+        </>
       ) : (
         // Indeterminate: a fixed-width sliver sweeps across. Static (a third-width bar) when the
         // user prefers reduced motion, so the "working" state is still visible without animation.

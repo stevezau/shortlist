@@ -40,7 +40,7 @@ All notable changes to this project are documented here. This project follows
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Library page.** Search your own library from one box, by title (small misspellings are fine), person, genre or description. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - Titles people add to their Plex Watchlist can become requests, under Settings → Requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Shortlist can **email people a few titles they'd like**: some from their own rows with a **Watch on Plex** button, some your server doesn't have, or both. They request one on their Plex Watchlist or in Overseerr. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Requests → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles they'd like**: some from their own rows with a **Watch on Plex** button, some your server doesn't have, or both. They request one on their Plex Watchlist or in Overseerr. Titles from their own rows favour the libraries each person has watched lately. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Requests → Email. ([#291](https://github.com/stevezau/shortlist/issues/291), [#437](https://github.com/stevezau/shortlist/issues/437))
 - The picks email settings are four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one person's email. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can be **Light** or **Dark**, with your own button colours and a banner or a logo. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - You can write the picks email's **Headline**, **Inbox line**, **How to watch**, **Closing line**, section titles and button words, or leave the standard words out. **Your message** can be 1500 characters long. ([#404](https://github.com/stevezau/shortlist/issues/404))
@@ -96,6 +96,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- The page of a run in progress counts the people done, in progress and waiting, and shows each person's rows as they are built.
 - **Who sorts this row** can now be Plex on **From your watchlist** and **Titles to ask for** rows, so they open faster in large libraries. Shortlist stays the default.
 - Every card under Settings → **Connections** says what the service is for, connected or not.
 - On a changed setting, the underlined "Use default (…)" text is now a **Reset** button beside the setting's name.

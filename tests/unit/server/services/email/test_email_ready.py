@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import smtplib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,7 +16,7 @@ from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, OWNER, SAM, world
-from tests.unit.server.services.email.ready_support import deliver, film, person_id
+from tests.unit.server.services.email.ready_support import deliver, film, person_id, show, watch
 
 MACHINE = "0123456789abcdef"
 #: The films a library holds: Plex key = 1000 + TMDB id.
@@ -465,3 +466,116 @@ def test_the_test_email_holds_the_owners_own_titles(mailing):
     text = mailing.mail.sent[0].get_body(("plain",)).get_content()
     assert ok and "sample" not in said
     assert "Held 1" in text and "steve film 1" in text
+
+
+TWO_LIBRARIES = {"1": [1, 2, 3], "2": [4, 5, 6]}
+
+
+def deliver_by_library(box, account: int, films: dict[str, list[int]]) -> None:
+    """Hold each film in its own library only, and deliver the one row there."""
+    for library, ids in films.items():
+        box.table.replace_section(library, f"holds {ids}", [replace(film(n), section_key=library) for n in ids])
+        deliver(box, account, ids, library=library)
+
+
+def test_a_library_they_watch_more_gets_more_of_the_places(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 8)
+    watch(mailing, ALEX, "2", 12)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [4, 1, 5]
+
+
+def test_a_much_watched_library_further_down_gets_its_share(mailing):
+    deliver_by_library(mailing, ALEX, {"1": [1, 2], "2": [3, 4], "3": [5, 6], "4": [7, 8]})
+    for library, how_many in [("1", 4), ("2", 4), ("3", 6), ("4", 6)]:
+        watch(mailing, ALEX, library, how_many)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [5, 7, 1]
+
+
+def test_a_library_watched_far_more_still_leaves_a_place_for_the_other(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 14)
+    watch(mailing, ALEX, "2", 6)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 4, 2]
+
+
+@pytest.mark.parametrize(("watches", "sent"), [(4, [1, 4, 2]), (5, [4, 5, 6])])
+def test_fewer_than_five_watched_titles_leave_the_order_alone(mailing, watches, sent):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "2", watches)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == sent
+
+
+def test_a_library_they_have_not_watched_only_fills_what_is_left(mailing):
+    deliver_by_library(mailing, ALEX, {"1": [1, 2, 3], "2": [4]})
+    watch(mailing, ALEX, "2", 5)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [4, 1, 2]
+
+
+def test_libraries_they_have_not_watched_are_read_in_the_usual_order(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "9", 5)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 4, 2]
+
+
+def test_only_their_last_twenty_watched_titles_count(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 30, days_ago=100)
+    watch(mailing, ALEX, "2", 20, days_ago=1)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [4, 5, 6]
+
+
+def test_copied_history_counts_by_when_it_was_really_watched(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 20, copied_from_days_ago=400)
+    watch(mailing, ALEX, "2", 20, days_ago=10)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [4, 5, 6]
+
+
+def test_another_persons_watching_never_moves_their_titles(mailing):
+    deliver_by_library(mailing, ALEX, TWO_LIBRARIES)
+    watch(mailing, ALEX, "1", 5, days_ago=30)
+    watch(mailing, SAM, "2", 20)
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 2, 3]
+
+
+def test_the_one_of_each_swap_still_takes_the_last_place(mailing):
+    mailing.set("email.ready_count", 2)
+    mailing.set("email.one_of_each", True)
+    deliver_by_library(mailing, ALEX, {"1": [1, 2], "2": [4, 5]})
+    mailing.table.replace_section("3", "a show", [replace(show(11), section_key="3")])
+    deliver(mailing, ALEX, [11], shows=[11], library="3")
+    watch(mailing, ALEX, "1", 5)
+    watch(mailing, ALEX, "2", 10)
+
+    sender.run_email(mailing.state)
+
+    lines = body(mailing, ALEX).splitlines()
+    assert [line.split(" (")[0] for line in lines if line.startswith(("Held ", "Series "))] == ["Held 4", "Series 11"]

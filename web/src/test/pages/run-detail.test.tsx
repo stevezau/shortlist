@@ -12,7 +12,7 @@ import { renderWithProviders } from "@/test/support/render-app";
 import { makeEntry, makePick, makeRun, makeRunUser, person } from "@/test/support/run-fixtures";
 import { timeOfDay } from "@/lib/when";
 
-const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
+const { getRun, getUsers, getRunLog, getRuns, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
   startRun: vi.fn(),
   cancelRun: vi.fn(),
   // The Rows tab names a row from the collections config. Unmocked, that query never settles and no
@@ -21,6 +21,7 @@ const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi
   getRun: vi.fn(),
   getUsers: vi.fn(),
   getRunLog: vi.fn(),
+  getRuns: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -32,6 +33,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getUsers: () => getUsers(),
       listCollections: () => listCollections(),
       getRunLog: (id: number) => getRunLog(id),
+      getRuns: () => getRuns(),
       startRun: (body: unknown) => startRun(body),
       cancelRun: (id: number) => cancelRun(id),
     },
@@ -77,6 +79,8 @@ beforeEach(() => {
   startRun.mockReset();
   cancelRun.mockReset();
   getUsers.mockResolvedValue([]);
+  getRuns.mockReset();
+  getRuns.mockResolvedValue([]);
   listCollections.mockReset();
   listCollections.mockResolvedValue([
     { slug: "picked", name: "✨ {library_name} Picked for You" },
@@ -632,9 +636,13 @@ describe("RunDetailPage — one person's result", () => {
     renderDetail();
 
     const card = await screen.findByRole("region", { name: "Live run progress" });
-    expect(await within(card).findByText("1 of 3 people")).toBeInTheDocument();
+    expect(await within(card).findByTestId("live-done")).toHaveTextContent("1 of 3 people");
     expect(within(card).getByRole("heading", { name: "Building rows" })).toBeVisible();
-    expect(within(card).getByText("Working on sarah")).toBeInTheDocument();
+    expect(within(card).getByTestId("live-working")).toHaveTextContent("Working now1");
+    const list = within(screen.getByRole("tablist", { name: "People in this run" }));
+    expect(list.getByText("Working now")).toHaveTextContent("Working now 1");
+    // The heading is followed by the people under it.
+    expect(list.getByText("Working now").nextElementSibling).toHaveTextContent("sarah");
     expect(screen.queryByText(/Finishing up/)).toBeNull();
   });
 
@@ -660,7 +668,10 @@ describe("RunDetailPage — one person's result", () => {
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
     expect(active).toHaveTextContent("Write the row to Plex");
-    expect(active).toHaveTextContent("Picked in TV Shows: adding 10 titles, removing 3 titles");
+    expect(active).toHaveTextContent("Writing to TV Shows");
+    expect(screen.getByRole("list", { name: "Rows so far" })).toHaveTextContent(
+      "PickedWriting to TV Shows: adding 10 titles, removing 3 titles",
+    );
     expect(screen.getByText(/removing several titles from a row can take a few minutes/)).toBeInTheDocument();
   });
 
@@ -676,8 +687,8 @@ describe("RunDetailPage — one person's result", () => {
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
     expect(active).toHaveTextContent("Choose titles");
-    expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
+    expect(screen.getByRole("list", { name: "Rows so far" })).toHaveTextContent("PickedChoosing from 160 candidates");
     expect(screen.getByText("Their titles show here once all their rows are built.")).toBeInTheDocument();
     expect(screen.queryByText(/^Took /)).not.toBeInTheDocument();
   });

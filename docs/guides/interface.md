@@ -96,8 +96,10 @@ In the summary strip:
   <figure><a href="{{ '/images/preview-run-live.webp' | relative_url }}"><img src="{{ '/images/preview-run-live.webp' | relative_url }}" alt="A finished run with its summary strip and one line for each row it built" loading="lazy"></a></figure>
 </div>
 
-While a run is going you can open a person to see each step. The **Log** tab streams the run; warnings and
-errors appear there when the run finishes or you reload. Errors have copy-for-GitHub buttons.
+While a run is going you can open a person to see each step and their rows so far. The panel at the top counts the
+people done, in progress and waiting, and says how long the last successful run of the same people and rows took. The **Log**
+tab streams the run; warnings and errors appear there when the run finishes or you reload. Errors have
+copy-for-GitHub buttons.
 
 ### How we picked
 
