@@ -1,6 +1,9 @@
 import { AlertCircle, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { StepMeter } from "@/components/runs/step-meter";
+import { formatTimer } from "@/lib/format";
+import { useLiveClock } from "@/lib/hooks/use-live-clock";
 import { personName } from "@/lib/people/user-names";
 import { groupPeople } from "@/lib/runs/run-people";
 import { newTitles } from "@/lib/runs/run-rows";
@@ -59,12 +62,13 @@ export function PersonList({
 }) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const now = useLiveClock(live !== undefined);
   const wanted = query.trim().toLowerCase();
   const groups = groupPeople(wanted ? users.filter((user) => matches(user, wanted)) : users, live);
   const shown = groups.flatMap((group) => group.people);
   // One Tab stop: the selected person, or the first one when a search hides them.
   const tabStop = shown.some((user) => user.slug === selected) ? selected : shown[0]?.slug;
-  const headed = groups.length > 1 || live !== undefined || groups[0]?.label === "Failed";
+  const headed = groups.length > 1 || live !== undefined || groups[0]?.key === "failed";
 
   // Scrolls the list only, never the page: `scrollIntoView` would move both.
   useEffect(() => {
@@ -99,7 +103,7 @@ export function PersonList({
         className="relative min-h-0 flex-1 pb-2 lg:overflow-y-auto"
       >
         {/* One flat list, so someone moving to another heading keeps their button, and the focus on it. */}
-        {groups.flatMap(({ label, people }) => [
+        {groups.flatMap(({ key, label, people }) => [
           headed && (
             <p
               key={`heading:${label}`}
@@ -109,8 +113,10 @@ export function PersonList({
             </p>
           ),
           ...people.map((person) => {
-            const entry = label === "Working now" ? live?.get(person.slug) : undefined;
+            const entry = key === "working" ? live?.get(person.slug) : undefined;
             const added = newTitles(person.breakdown);
+            const since = entry?.ts ? Date.parse(entry.ts) : NaN;
+            const timer = Number.isFinite(since) ? formatTimer(now - since) : "";
             const isSelected = person.slug === selected;
             return (
               <button
@@ -129,10 +135,14 @@ export function PersonList({
                 )}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words">{personName(person)}</span>
+                  <span className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1 break-words">{personName(person)}</span>
+                    {entry && <StepMeter stage={entry.stage} />}
+                  </span>
                   {entry && (
-                    <span className="block truncate text-[13px] text-muted-foreground">
-                      {personStatus(entry.stage, entry.counts ?? {})}
+                    <span className="flex items-baseline gap-3 text-[13px] text-muted-foreground">
+                      <span className="min-w-0 flex-1 truncate">{personStatus(entry.stage, entry.counts ?? {})}</span>
+                      {timer && <span className="shrink-0 whitespace-nowrap tabular-nums">{timer}</span>}
                     </span>
                   )}
                 </span>

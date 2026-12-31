@@ -372,7 +372,7 @@ def run_user(
     delivered_any = False
     left_alone: list[str] = []  # why delivery wrote nothing for a row in a library
 
-    for spec in specs:
+    for position, spec in enumerate(specs, start=1):
         with row_timer(user_report, spec.slug):
             # A per-row override lets this one person resize or restyle this one row; each field falls
             # through to the row's own setting when unset. Row beats global — the same direction the
@@ -420,6 +420,9 @@ def run_user(
             ):
                 # Cancelled while this row waited its turn for the write-lock — see `deliver_row`.
                 break
+            # The write is over. Without this line the person's newest one still says "writing" for as long as
+            # their next row takes to gather, which can be longer than the write was.
+            emit(ctx, user.slug, "delivered", {"row": _row_log_name(spec), "left": len(specs) - position})
             # Only once the row is on the server: `picks` is the record of what this person was actually
             # recommended, and a row a cancel stopped is not that, nor is a library delivery left alone.
             picks = [pick for pick in picks if pick.section_key not in unwritten]
