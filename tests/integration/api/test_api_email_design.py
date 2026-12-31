@@ -153,7 +153,7 @@ def test_the_preview_is_the_email_itself_in_the_design_chosen_and_not_saved(clie
         style="dark", button_color="#d92b40", image_position="left", heading="Hi {user}", closing="Bye"
     ).json()
     assert 'content="dark"' in dark["html"] and "background:#d92b40;color:#ffffff" in dark["html"]
-    name = client.get("/api/users").json()[0]["display_name"]
+    name = client.get("/api/users").json()[0]["username"]
     assert dark["heading"] == f"Hi {name}"
     assert '<td align="left"' in dark["html"] and f">Hi {name}</h1>" in dark["html"] and ">Bye</p>" in dark["html"]
     assert preview(media="movie").status_code == 200

@@ -22,7 +22,7 @@ const TABS: { value: RequestTab; label: string }[] = [
 ];
 
 const NAMES = [
-  ["{user}", "their name"],
+  ["{user}", "their Plex username"],
   ["{title}", "the title"],
   ["{titles}", "all of them"],
   ["{date}", "Jan 1"],

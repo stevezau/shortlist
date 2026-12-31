@@ -195,7 +195,7 @@ def test_the_preview_adds_no_stop_line_to_speak_of_without_a_public_address(clie
 
 def test_the_preview_shows_the_standard_email_when_the_template_fails_for_this_person(client):
     save(client, email_public_url="https://shortlist.example.com")
-    name = client.get("/api/users").json()[0]["display_name"]
+    name = client.get("/api/users").json()[0]["username"]
     # The check's made-up person is "Sam", so this passes it and fails for the real one.
     source = f'<body>{{% if user == "{name}" %}}{{{{ headline + 1 }}}}{{% endif %}}</body>'
     standard = preview(client)

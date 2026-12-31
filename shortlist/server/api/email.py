@@ -224,7 +224,9 @@ class EmailPreviewIn(StrictRequestModel):
     standard_words: bool | None = None
     kind_labels: bool | None = None
     descriptions: bool | None = None
-    heading: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS, description="{user} is their name.")
+    heading: str | None = Field(
+        default=None, max_length=MAX_SUBJECT_CHARS, description="{user} is their Plex username."
+    )
     inbox_line: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
     closing: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
     from_name: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)

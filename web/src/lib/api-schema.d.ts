@@ -6920,7 +6920,7 @@ export interface components {
             genres?: boolean | null;
             /**
              * Heading
-             * @description {user} is their name.
+             * @description {user} is their Plex username.
              */
             heading?: string | null;
             /** Image Position */

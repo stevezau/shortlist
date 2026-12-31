@@ -11,7 +11,7 @@ import type { EmailPreview } from "@/lib/types";
 
 /** What a box may hold in braces, and what each becomes. */
 const NAMES = [
-  ["{user}", "their name"],
+  ["{user}", "their Plex username"],
   ["{title}", "first pick"],
   ["{titles}", "their picks"],
   ["{date}", "Jan 1"],

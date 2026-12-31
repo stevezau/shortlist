@@ -143,7 +143,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     show();
     await openWording();
     expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/Each person gets their own/);
-    expect(screen.getByRole("button", { name: "{user} their name" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "{user} their Plex username" })).toBeVisible();
 
     await userEvent.click(await screen.findByRole("textbox", { name: "Subject" }));
     await userEvent.paste("{user}, new films");

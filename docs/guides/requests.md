@@ -655,7 +655,7 @@ These names work in the subject, inbox line, headline and every message box:
 
 | You type | Each person sees |
 | --- | --- |
-| `{user}` | their name |
+| `{user}` | their Plex username, never the nickname or Tautulli name you see |
 | `{title}` | their first pick |
 | `{titles}` | their picks, like "Heat, Alien and 3 more" |
 | `{date}` | the day it is sent, like Jan 8 |

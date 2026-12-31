@@ -5441,7 +5441,7 @@
                 "type": "null"
               }
             ],
-            "description": "{user} is their name.",
+            "description": "{user} is their Plex username.",
             "title": "Heading"
           },
           "image_position": {
