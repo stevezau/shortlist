@@ -315,8 +315,8 @@ def other_language_bar(cfg: RequestConfig) -> float:
     return cfg.min_rating_other
 
 
-def _language_allowed(cfg: RequestConfig, m: MissingTitle) -> bool:
-    """Whether the base gate may keep this title at all, on language grounds.
+def language_allowed(cfg: RequestConfig, language: str) -> bool:
+    """Whether a title in ``language`` may be asked for or offered at all.
 
     Only ``"only"`` mode ever answers False, and that is the one language decision that DISCARDS: a
     title dropped here never reaches the inbox, exactly like one below ``min_rating``. ``"prefer"``
@@ -341,7 +341,7 @@ def _language_allowed(cfg: RequestConfig, m: MissingTitle) -> bool:
         return True
     if not cfg.preferred_languages:
         return False
-    return is_preferred_language(cfg, m.language)
+    return is_preferred_language(cfg, language)
 
 
 def _gate_rows(
@@ -384,7 +384,7 @@ def _gate_rows(
             and m.demand >= row.cfg.min_demand
             and _within_year_window(m.year, row.cfg.min_year, row.cfg.max_year)
         ]
-        pool = [m for m in in_play if _language_allowed(row.cfg, m)]
+        pool = [m for m in in_play if language_allowed(row.cfg, m.language)]
         # Counted separately from the demand/year drops, because the "nothing qualified" alert tells
         # the owner WHICH limit to loosen. A pool emptied by "only" mode would otherwise be reported
         # as their demand and year settings being too tight — advice they could follow forever

@@ -6,7 +6,7 @@ import threading
 from dataclasses import replace
 from types import SimpleNamespace
 
-from shortlist.engine.models import Candidate, MediaType, RequestOverrides, RowSpec
+from shortlist.engine.models import Candidate, MediaType, RequestConfig, RequestOverrides, RowSpec
 from shortlist.engine.rows.demand import record_demand, requestable_in_enabled_libraries
 
 MOVIES = SimpleNamespace(type="movie", key="1", title="Movies")
@@ -179,3 +179,39 @@ class TestRecordDemand:
     def test_a_row_with_every_pool_unreadable_is_still_skipped_entirely(self):
         got = _record([(_row("r", _skip("1")), [([MOVIES], None)])], sections=[MOVIES])
         assert got == {}
+
+
+class TestLanguageOfTitlesToOffer:
+    """The email and the Titles to ask for row offer from what `record_demand` returns, with no later language check."""
+
+    @staticmethod
+    def _offerable(requests: RequestConfig | None, *overrides: RequestOverrides | None) -> tuple[set[int], set[int]]:
+        found = [
+            Candidate(tmdb_id=i, title=f"M{i}", media_type=MediaType.MOVIE, language=language)
+            for i, language in enumerate(("en", "es", ""), start=1)
+        ]
+        policy = _FakePolicy([(_row(f"r{i}", o), [([MOVIES], found)]) for i, o in enumerate(overrides)], [MOVIES])
+        policy.cfg.requests = requests
+        demand: dict = {}
+        wanted, _ = record_demand(policy, demand)
+        return {tmdb_id for tmdb_id, _ in wanted}, {key[0] for titles in demand.values() for key in titles}
+
+    def test_only_these_languages_leaves_out_the_rest(self):
+        only = RequestConfig(language_mode="only", preferred_languages=("en",))
+
+        offered, demanded = self._offerable(only, None)
+
+        assert offered == {1, 3}
+        assert demanded == {1, 2, 3}  # the request pass applies the rule itself, and counts what it dropped
+
+    def test_every_language_is_offered_in_the_other_modes_and_with_requests_off(self):
+        others = [RequestConfig(language_mode=mode, preferred_languages=("en",)) for mode in ("any", "prefer")]
+        for requests in (None, *others):
+            assert self._offerable(requests, None)[0] == {1, 2, 3}
+
+    def test_a_row_with_its_own_languages_decides_for_its_titles(self):
+        only = RequestConfig(language_mode="only", preferred_languages=("en",))
+        spanish = RequestOverrides(preferred_languages=("es",))
+
+        assert self._offerable(only, spanish)[0] == {2, 3}
+        assert self._offerable(only, None, spanish)[0] == {1, 2, 3}

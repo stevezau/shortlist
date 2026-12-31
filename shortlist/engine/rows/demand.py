@@ -16,6 +16,7 @@ from shortlist.engine.models import (
 from shortlist.engine.picking import limits as limits_mod
 from shortlist.engine.picking import ranking
 from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.requests.config import resolve_request_config
 from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.engine.rows import placeholders
 from shortlist.engine.rows.pools import RowPolicy
@@ -119,7 +120,8 @@ def record_demand(
     with — the number would silently change meaning the moment the setting became per-row, and change
     it in a direction nobody would notice.
 
-    Returns this person's own missing titles and whether any row of theirs was gathered, for `keep_pool`.
+    Returns this person's own missing titles, without those in a language their row never asks for, and whether any
+    row of theirs was gathered, for `keep_pool`.
     """
     ctx, user, cfg = policy.ctx, policy.user, policy.cfg
     # An EXPLICIT per-user tag always wins: the owner typed it, so it replaces the automatic slug
@@ -166,6 +168,7 @@ def record_demand(
         row_tags = title_tags.setdefault(spec.slug, {})
         row_why = title_why.setdefault(spec.slug, {})
         limits = spec.limits()
+        row_requests = resolve_request_config(cfg.requests, spec.request_overrides) if cfg.requests else None
         missing = []
         for group_sections, gathered in gathers:
             group_missing = requests_mod.collect_missing(gathered, policy.library_index)
@@ -178,7 +181,9 @@ def record_demand(
             missing = [c for c in missing if limits_mod.passes_year_and_rating(c, limits)]
         for c in missing:
             key = c.key
-            if key not in wanted or ranking.score(c) > ranking.score(wanted[key]):
+            # Nothing after this checks an offered title's language. The request pass applies the rule to `demand`.
+            offerable = row_requests is None or requests_mod.language_allowed(row_requests, c.language)
+            if offerable and (key not in wanted or ranking.score(c) > ranking.score(wanted[key])):
                 wanted[key] = c
             row_seen.setdefault(key, c)
             tags = row_tags.setdefault(key, set())
