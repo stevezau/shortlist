@@ -28,8 +28,10 @@ from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile,
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit, write_audit
+from shortlist.server.services.requests import suggestions
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
+from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import choose, chosen, let_go
@@ -102,6 +104,11 @@ def run_prepare(state: State) -> dict:
     logger.info("trailers: {}", outcome.detail())
     if outcome.waiting:
         raise jobs.JobPostponed(f"Plex has not listed {count_of(outcome.waiting, 'clip')} yet")
+    if not outcome.dry_run:
+        try:
+            suggestions.sync(state)
+        except Exception as e:  # the clips are done, and the next run or pass brings the list up to date
+            log_failure("trailers: could not update the suggestions on the Requests page", e, "WARNING")
     result = {"detail": outcome.detail(), "quiet": not outcome.changed}
     if setup.on and not outcome.dry_run and saved.get("first") and (rows := _first_rows(state)):
         result["start_rows"] = rows

@@ -10,7 +10,7 @@ function sinceWords(iso: string, now: Date): string {
   const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(new Date(iso))) / DAY_MS);
   if (days <= 0) return "since today";
-  return days === 1 ? "since yesterday" : `since ${formatDate(iso)}`;
+  return days === 1 ? "since yesterday" : `since ${formatDate(iso, { dateOnly: true })}`;
 }
 
 /** "on Alex's Watchlist since yesterday", or "" when nobody has the title on theirs. */

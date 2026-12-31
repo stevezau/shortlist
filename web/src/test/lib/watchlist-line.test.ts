@@ -16,6 +16,12 @@ describe("watchlistLine", () => {
     expect(watchlistLine([on("Alex")], NOW)).toBe("on Alex’s Watchlist since yesterday");
   });
 
+  it("gives the day, with no time of day, for an older one", () => {
+    const since = new Date(2025, 11, 30, 8, 46).toISOString();
+    const day = new Date(since).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    expect(watchlistLine([on("Alex", { since })], NOW)).toBe(`on Alex’s Watchlist since ${day}`);
+  });
+
   it("gives no date for a title that was there before Shortlist first looked", () => {
     expect(watchlistLine([on("Alex", { since: null })], NOW)).toBe("on Alex’s Watchlist");
   });

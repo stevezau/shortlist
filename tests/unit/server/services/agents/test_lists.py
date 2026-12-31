@@ -464,6 +464,19 @@ def test_missing_titles_wait_for_the_owner_even_with_auto_send_on(sessions, tmp_
     assert (filed.wanters, filed.tags, filed.why[0]["row_slug"]) == (["Zelda Quint"], ["zelda"], "agent")
 
 
+def test_a_title_people_were_only_shown_waits_for_the_owner_once_a_list_asks_for_it(sessions, tmp_path, monkeypatch):
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person", agent_ask_missing=True)
+    with sessions() as s:
+        shown = {"title": "Heat", "status": "suggested", "wanters": ["sam"]}
+        s.add(RequestCandidate(tmdb_id=901, media_type="movie", **shown))
+        s.commit()
+
+    make(asking(sessions, tmp_path, monkeypatch, wants("Heat")), sessions, row_id, user_id)
+
+    (filed,) = requests_filed(sessions)
+    assert (filed.status, filed.wanters, filed.row_slug) == ("pending", ["Zelda Quint"], "agent")
+
+
 def test_a_list_for_everyone_files_with_no_person(sessions, tmp_path, monkeypatch):
     row_id, _user = seed(sessions, agent_ask_missing=True)
 

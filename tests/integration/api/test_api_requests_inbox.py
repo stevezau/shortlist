@@ -70,7 +70,8 @@ class TestEveryTabIsReachable:
         assert len(sent["items"]) == 28 and sent["total"] == 28
         assert {item["status"] for item in sent["items"]} == {"sent"}
         assert len(rejected["items"]) == 2 and rejected["total"] == 2
-        assert sent["counts"] == {"pending": 1539, "sent": 28, "rejected": 2}
+        counts = sent["counts"]
+        assert (counts["pending"], counts["sent"], counts["rejected"]) == (1539, 28, 2)
 
     def test_the_default_tab_is_pending_and_the_default_page_is_a_hundred(self, client: TestClient):
         _seed(client, [{"status": "pending"} for _ in range(120)] + [{"status": "sent"}])
@@ -262,7 +263,14 @@ class TestFacets:
 
         page = _get(client, status="sent", media_type="show")
 
-        assert page["counts"] == {"pending": 1, "sent": 1, "rejected": 0}
+        assert page["counts"] == {
+            "pending": 1,
+            "asked": 0,
+            "suggested": 1,
+            "sent": 1,
+            "rejected": 0,
+            "needs_you": 1,
+        }
 
     def test_languages_still_list_the_other_languages_when_one_is_picked(self, client: TestClient):
         _seed(
@@ -472,7 +480,8 @@ class TestWantedByFilter:
         for status in ("pending", "sent", "rejected"):
             page = _get(client, status=status, wanted_by="sarah")
             assert [r["status"] for r in page["items"]] == [status]
-        assert _get(client, wanted_by="sarah")["counts"] == {"pending": 1, "sent": 1, "rejected": 1}
+        counts = _get(client, wanted_by="sarah")["counts"]
+        assert (counts["pending"], counts["sent"], counts["rejected"]) == (1, 1, 1)
 
 
 class TestWhereASentTitleWent:

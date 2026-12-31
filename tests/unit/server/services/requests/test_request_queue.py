@@ -77,6 +77,28 @@ class TestPersistRequestQueue:
             # A refreshed pending row still waits.
             assert persist_request_queue(s, 3, _report([_title(2)])) == 1
 
+    @pytest.mark.parametrize(
+        ("report", "left"),
+        [
+            (_report([_title(1, wanters={"sam"})]), ("pending", ["sam"])),
+            (_report([], sent=[_title(1, wanters={"sam"})]), ("sent", ["sam"])),
+            (_report([], present={(1, MediaType.MOVIE)}), None),
+            (_report([_title(2)]), ("suggested", ["alex"])),
+        ],
+        ids=["found", "sent", "arrived", "not found"],
+    )
+    def test_what_a_run_makes_of_a_title_people_were_only_shown(self, app_sessions: sessionmaker, report, left):
+        with app_sessions() as s:
+            shown = {"title": "t1", "status": "suggested", "wanters": ["alex"]}
+            s.add(RequestCandidate(tmdb_id=1, media_type="movie", **shown))
+            s.commit()
+
+            persist_request_queue(s, 1, report)
+            s.commit()
+
+            row = s.query(RequestCandidate).filter_by(tmdb_id=1).one_or_none()
+            assert (row and (row.status, row.wanters)) == left
+
     def test_a_dry_run_reports_nothing_waiting(self, app_sessions: sessionmaker):
         with app_sessions() as s:
             assert persist_request_queue(s, 1, _report([_title(1)], dry_run=True)) == 0

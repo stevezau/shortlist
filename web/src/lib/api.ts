@@ -1276,7 +1276,7 @@ export const api = {
       body: JSON.stringify({ ids }),
     }),
 
-  // Un-reject: move rejected titles back to Waiting (pending) right now, metadata intact.
+  // Un-reject: put rejected titles back on the list (pending) right now, metadata intact.
   restoreRequests: (ids: number[]): Promise<RequestsRestored> =>
     request("/api/requests/restore", {
       method: "POST",
@@ -1298,7 +1298,7 @@ export const api = {
       body: JSON.stringify({ ids }),
     }),
 
-  // Move a SENT title back to Waiting, releasing its finished acquisition claim so it can be sent again.
+  // Put a SENT title back on the list (pending), releasing its finished acquisition claim so it can be sent again.
   requestAgain: (id: number): Promise<RequestSentAgain> =>
     request(`/api/requests/${id}/request-again`, { method: "POST" }),
 

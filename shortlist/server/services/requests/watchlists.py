@@ -29,8 +29,6 @@ from shortlist.engine.clients.plex_watchlist import (
     WatchlistEntry,
 )
 from shortlist.engine.models import (
-    MediaType,
-    MissingTitle,
     RequestConfig,
     RequestWhy,
     SeerrTarget,
@@ -60,7 +58,14 @@ from shortlist.server.services.requests.actions import (
     recently_refused_requests,
     request_configs_by_row,
 )
-from shortlist.server.services.requests.filing import Key, candidate, missing_title
+from shortlist.server.services.requests.filing import (
+    Key,
+    as_missing,
+    missing_title,
+    on_file,
+    past_suggesting,
+    put_on_file,
+)
 from shortlist.server.services.requests.pool import finding_rows, row_for
 from shortlist.server.services.requests.send import send_inbox_requests
 from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
@@ -355,8 +360,7 @@ def _record(
         withdrawn = _withdraw(session, gone, unsure)
         # One the owner deleted is filed again when somebody new lists it. Not one still in Requests, which would
         # come back when it is deleted later, and never one a library held.
-        waiting = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
-        ask_again = withdrawn | (fresh - waiting - _held(saved))
+        ask_again = withdrawn | (fresh - past_suggesting(session) - _held(saved))
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         failed = sum(1 for why in unread.values() if why == FAILED)
         if not everyone:
@@ -519,9 +523,8 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
     with state.sessions() as session:
         saved = _state(SettingsStore(session, state.secrets))
         filed = {tuple(k) for k in saved.get("filed") or []}
-        skip = owned | filed | handled_titles(session) | once_held(session, listed)
+        skip = owned | filed | handled_titles(session) | once_held(session, listed) | past_suggesting(session)
         found = finding_rows(session, [tmdb_id for _media, tmdb_id in listed])
-        skip |= {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
     titles = [
         title
         for key, wanting in listed.items()
@@ -542,7 +545,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         if effective_mode(store.get) != mode:
             return 0
         eligible = {p.id for p in _people(session)}
-        on_file = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
+        rows = on_file(session)
         # Remembered for as long as anyone's rows hold the title, read this pass or not. One a library holds
         # counts as filed, so deleting it there never brings it back.
         listable = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).distinct()
@@ -554,11 +557,12 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         for title in wanted:
             key = (title.media_type.value, title.tmdb_id)
             wanting = [entry for entry in listed[key] if entry[0].id in eligible]
-            if title.excluded or key in on_file or not wanting:
+            suggested = rows.get(key)
+            if title.excluded or not wanting or (suggested and suggested.status != "suggested"):
                 continue
-            filing = candidate(replace(title, **_wanted_by(cfg, wanting)))
-            filing.row_slug = row_for(found.get(key, {}), [person.id for person, _ in wanting])
-            session.add(filing)
+            title = replace(title, **_wanted_by(cfg, wanting))
+            row = put_on_file(session, title, status="pending", held=suggested)
+            row.row_slug = row_for(found.get(key, {}), [person.id for person, _ in wanting])
             filed.add(key)
             added += 1
         if not everyone:
@@ -629,7 +633,7 @@ def _send(
         waits = owned | _not_yet(session, now)
         configs = request_configs_by_row(session, cfg)
         pending = [
-            (row.id, _as_missing(row), config_for_row(configs, row.row_slug))
+            (row.id, as_missing(row), config_for_row(configs, row.row_slug))
             for row in session.query(RequestCandidate).filter_by(status="pending", excluded=False)
             if (row.media_type, row.tmdb_id) in listed and (row.media_type, row.tmdb_id) not in waits
         ]
@@ -729,16 +733,3 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
             person = seen[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
     return out
-
-
-def _as_missing(row: RequestCandidate) -> MissingTitle:
-    return MissingTitle(
-        tmdb_id=row.tmdb_id,
-        title=row.title,
-        media_type=MediaType(row.media_type),
-        year=row.year,
-        rating=row.rating,
-        vote_count=row.vote_count,
-        language=row.language or "",
-        demand=row.demand,
-    )

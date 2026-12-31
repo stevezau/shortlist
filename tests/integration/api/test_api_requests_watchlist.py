@@ -1,4 +1,4 @@
-"""The Requests page's Watchlist facts: who has a title, the filter, and who can't be read."""
+"""The Requests page's Watchlist facts: what people asked for, what they are shown, and who can't be read."""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
-from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchlistTitle
+from shortlist.server.db.models import (
+    Collection,
+    PickOffer,
+    RequestCandidate,
+    TrailerFile,
+    TrailerPick,
+    User,
+    WatchlistTitle,
+)
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 
@@ -29,18 +37,62 @@ def _seed(client: TestClient) -> None:
         session.commit()
 
 
-def test_a_title_says_whose_watchlist_it_is_on_and_the_filter_keeps_it(client: TestClient):
+def _page(client: TestClient, status: str) -> dict:
+    return client.get("/api/requests", params={"status": status}).json()
+
+
+def test_a_title_says_whose_watchlist_it_is_on(client: TestClient):
     _seed(client)
 
-    page = client.get("/api/requests").json()
-    filtered = client.get("/api/requests", params={"watchlist": True}).json()
+    by_title = {item["title"]: item["watchlist"] for item in _page(client, "pending")["items"]}
 
-    by_title = {item["title"]: item["watchlist"] for item in page["items"]}
     assert [(w["name"], w["offered"]) for w in by_title["Film 1"]] == [("sarah", "email")]
     assert by_title["Film 2"] == []
-    assert page["on_watchlist"] == 1
-    assert [item["title"] for item in filtered["items"]] == ["Film 1"]
-    assert filtered["total"] == 1 and filtered["on_watchlist"] == 1
+
+
+def test_what_people_asked_for_is_apart_from_what_was_only_found_or_shown(client: TestClient):
+    _seed(client)
+    with client.app.state.sessions() as session:
+        session.add(RequestCandidate(tmdb_id=3, media_type="movie", title="Film 3", status="suggested"))
+        session.commit()
+
+    asked, suggested = _page(client, "asked"), _page(client, "suggested")
+
+    assert [item["title"] for item in asked["items"]] == ["Film 1"]
+    assert {item["title"] for item in suggested["items"]} == {"Film 2", "Film 3"}
+    assert {item["title"] for item in _page(client, "pending")["items"]} == {"Film 1", "Film 2"}
+    counts = {"pending": 2, "asked": 1, "suggested": 2, "sent": 0, "rejected": 0, "needs_you": 2}
+    assert asked["counts"] == suggested["counts"] == counts
+
+
+def test_only_what_people_asked_for_needs_the_owner_once_they_can_ask(client: TestClient):
+    _seed(client)
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        store.set("requests.enabled", True)
+        store.set("requests.watchlist_mode", "wait")
+
+    assert _page(client, "asked")["counts"]["needs_you"] == 1
+
+
+@pytest.mark.parametrize(("mode", "names"), [("wait", ["sarah"]), ("off", [])])
+def test_a_title_says_who_is_shown_it_while_people_can_ask(client: TestClient, mode, names):
+    _seed(client)
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        store.set("requests.enabled", True)
+        store.set("requests.watchlist_mode", mode)
+        sarah = session.query(User).filter_by(username="sarah").one()
+        row = Collection(slug="get_more", name="Get More", media="both", enabled=True, trailer_row=True)
+        session.add_all([row, TrailerFile(tmdb_id=2, media="movie", section_key="1", folder="f", state="ready")])
+        session.flush()
+        session.add(TrailerPick(collection_id=row.id, user_id=sarah.id, tmdb_id=2, media="movie"))
+        session.query(PickOffer).update({"offered_at": datetime.now(UTC)})
+        session.commit()
+
+    shown = {item["title"]: (item["in_rows"], item["emailed"]) for item in _page(client, "pending")["items"]}
+
+    assert shown == {"Film 1": ([], names), "Film 2": (names, [])}
 
 
 @pytest.mark.parametrize(("already_there", "since"), [(False, "2026-01-02"), (True, None)])
@@ -50,7 +102,7 @@ def test_a_date_is_given_only_for_a_title_shortlist_saw_being_added(client: Test
         session.query(WatchlistTitle).update({"already_listed": already_there})
         session.commit()
 
-    [entry] = client.get("/api/requests", params={"watchlist": True}).json()["items"][0]["watchlist"]
+    [entry] = _page(client, "asked")["items"][0]["watchlist"]
 
     assert (entry["since"] or "")[:10] == (since or "")
 

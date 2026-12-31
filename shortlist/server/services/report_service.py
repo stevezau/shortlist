@@ -37,6 +37,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
+from shortlist.server.services.requests.suggestions import needs_the_owner
 from shortlist.server.services.runs.pick_outcomes import HIT_WINDOW_DAYS
 from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
@@ -747,7 +748,7 @@ def _requests_summary(session: Session, now: datetime, days: int | None) -> dict
 
     return {
         "sent": len(sent),
-        "pending": session.query(func.count(RequestCandidate.id)).filter_by(status="pending").scalar() or 0,
+        "pending": session.query(func.count(RequestCandidate.id)).filter(needs_the_owner(session)).scalar() or 0,
         "watched_after_sent": paid_off(sent),
         "old_unwatched": len(matured) - paid_off(matured),
     }

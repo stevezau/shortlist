@@ -33,6 +33,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
+from shortlist.server.services.requests.actions import UNDECIDED
 from shortlist.server.services.requests.pool import save_pool
 from shortlist.server.services.rows.delivery_snapshots import (
     close_snapshots,
@@ -650,9 +651,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """Save the titles a run wanted but did not auto-send, for the owner to approve by hand.
 
     Real runs only — a dry run is a preview and must not mutate the inbox. One row per
-    (tmdb_id, media_type): a re-surfaced title refreshes the live facts of a still-pending row;
-    a title already sent or rejected is left alone, so a download-in-progress isn't re-queued and
-    a dismissed suggestion can't reappear every night.
+    (tmdb_id, media_type): a re-surfaced title refreshes the live facts of a still-pending row, and one
+    that was only suggested to people becomes pending; a title already sent or rejected is left alone, so a
+    download-in-progress isn't re-queued and a rejected title can't reappear every night.
 
     A pending title that has since ARRIVED in the library (grabbed elsewhere) is dropped, so the
     inbox never lingers on titles the owner already has. Same for one an ARR now tracks (added
@@ -667,14 +668,14 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
         return 0
     waiting: set[tuple[int, str]] = set()
     existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
-    # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
+    # Drop candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present
     # A title this run SENT is never pruned, however the presence checks read it: the send is the
     # newer fact, and filing it as `sent` is the whole reason a downloading title isn't re-requested
     # tomorrow night. Without this the sent pass below re-inserts the key the prune just deleted.
     sent_keys = {m.key for m in report.requests.sent}
-    for key in [k for k, r in existing.items() if r.status == "pending" and k in present and k not in sent_keys]:
+    for key in [k for k, r in existing.items() if r.status in UNDECIDED and k in present and k not in sent_keys]:
         session.delete(existing.pop(key))
     # The deletes go out BEFORE any insert below. SQLAlchemy orders a flush by mapper, not by the
     # order you called it in, so INSERTs for a table precede its DELETEs — and one key that is both
@@ -696,8 +697,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             existing[key] = _candidate_row(m, run_id, status="pending")
             session.add(existing[key])
             waiting.add(key)
-        elif row.status == "pending":
+        elif row.status in UNDECIDED:
             _refresh_pending(row, m, slugs)
+            row.status = "pending"
             waiting.add(key)
 
     # The titles this run AUTO-SENT are filed as `sent` too. Without this the ledger only knew
@@ -723,6 +725,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             # and re-stamping would keep sliding it into the current window for ever.
             if row.status != "sent":
                 row.sent_at = datetime.now(UTC)
+            if row.status == "suggested":
+                _refresh_pending(row, m, slugs)
             row.status = "sent"
             if outcome is not None:
                 row.detail, row.send_failed = outcome.detail, outcome.send_failed

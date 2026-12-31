@@ -1113,8 +1113,9 @@ class RequestCandidate(Base):
     """A wanted-but-missing title in the approval inbox: surfaced by a run, awaiting the owner's call.
 
     One row per (tmdb_id, media_type): a title re-surfaced by a later run refreshes its demand and
-    rating in place rather than duplicating. ``status`` is pending (waiting on the owner), sent (asked
-    of Sonarr/Radarr), or rejected (dismissed — never re-queued, so a "no" can't nag every night).
+    rating in place rather than duplicating. ``status`` is suggested (people are shown it, nobody asked:
+    `services/requests/suggestions.py`), pending (waiting on the owner), sent (asked of Sonarr/Radarr), or
+    rejected (dismissed — never re-queued, so a "no" can't nag every night).
     """
 
     __tablename__ = "request_candidates"
@@ -1158,7 +1159,7 @@ class RequestCandidate(Base):
     # Full provenance: [{user, row, seed, source}] — which person, in which row, and why (the seed
     # "because you watched …") each request got here. Richer than `wanters`; drives the inbox detail.
     why: Mapped[list] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending | sent | rejected
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     detail: Mapped[str] = mapped_column(String(512), default="")  # send outcome, or why it's queued
     # `detail` is a send that was attempted and failed, not a note on why nothing was sent: a note never replaces it.
     send_failed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))

@@ -1401,7 +1401,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.auto_min_demand",
         "Automatic request demand",
-        "Distinct people who must want a title before automatic sending is allowed.",
+        "Distinct people who must want a title a run found before it is sent automatically. Plex Watchlist titles "
+        "aren't held to this.",
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=1000, unit="people"),
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
@@ -1410,7 +1411,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.auto_min_rating",
         "Automatic request rating",
-        "Minimum selected-source score a title needs before automatic sending is allowed.",
+        "Minimum selected-source score a title a run found needs before it is sent automatically. Plex Watchlist "
+        "titles aren't held to this.",
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=10, unit="rating"),
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),

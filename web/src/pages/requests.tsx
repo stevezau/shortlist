@@ -4,7 +4,6 @@ import { useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
-import { Segmented } from "@/components/fields/segmented";
 import { QueryBoundary } from "@/components/query-boundary";
 import {
   AcquisitionClaims,
@@ -59,14 +58,40 @@ import {
 import { readLanguages, requestReadiness } from "@/lib/requests/requests";
 import { useBatchedSend } from "@/lib/hooks/use-batched-send";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
-import type { RequestCandidate, RequestListParams } from "@/lib/types";
+import type { RequestCandidate, RequestListParams, RequestPage, Settings } from "@/lib/types";
 import { displayNameLookup } from "@/lib/people/user-names";
 
 /** How long typing pauses before the search goes to the server. */
 const SEARCH_DELAY_MS = 300;
 
-// "Who asked" lists no titles of its own; the inbox is still read, for the tab counts.
-const TAB_STATUS = { waiting: "pending", sent: "sent", rejected: "rejected", asked: "pending" } as const;
+/** Whether people can ask for a title on their Plex Watchlist. Only then is what they asked for a tab of its own. */
+function canPeopleAsk(settings: Settings): boolean {
+  return (
+    settingBool(settings, "requests.enabled") && settingString(settings, "requests.watchlist_mode", "off") !== "off"
+  );
+}
+
+/** The list a tab shows. "Who asked" lists no titles of its own; the inbox is still read, for the tab counts. */
+function listOf(view: RequestView, peopleAsk: boolean): RequestListParams["status"] {
+  if (view === "sent" || view === "rejected") return view;
+  if (!peopleAsk) return "pending";
+  return view === "suggested" ? "suggested" : "asked";
+}
+
+function tabsOf(view: RequestView, peopleAsk: boolean, counts: RequestPage["counts"] | undefined) {
+  const tabs: { value: RequestView; label: string; count: number }[] = peopleAsk
+    ? [
+        { value: "waiting", label: "Asked for", count: counts?.asked ?? 0 },
+        { value: "suggested", label: "Suggested", count: counts?.suggested ?? 0 },
+      ]
+    : [{ value: "waiting", label: "Waiting", count: counts?.pending ?? 0 }];
+  tabs.push({ value: "sent", label: "Sent", count: counts?.sent ?? 0 });
+  // Only once something has been rejected.
+  if ((counts?.rejected ?? 0) > 0 || view === "rejected") {
+    tabs.push({ value: "rejected", label: "Rejected", count: counts?.rejected ?? 0 });
+  }
+  return [...tabs, { value: "asked" as const, label: "Who asked", count: 0 }];
+}
 
 export function RequestsPage() {
   const settingsQuery = useSettings();
@@ -87,7 +112,7 @@ export function RequestsPage() {
   const clear = useClearRequests();
   const again = useRequestAgain();
   const idsQuery = useRequestIds();
-  // Opens on Waiting, but a `?tab=sent` deep-link (e.g. the dashboard's "View the full send log")
+  // Opens on what waits for the owner, but a `?tab=sent` deep-link (e.g. the dashboard's "View the full send log")
   // lands straight on that view. `?tab=dismissed` is an accepted alias for the renamed Rejected tab.
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab");
@@ -96,13 +121,14 @@ export function RequestsPage() {
       ? "sent"
       : initialTab === "rejected" || initialTab === "dismissed"
         ? "rejected"
-        : initialTab === "asked"
-          ? "asked"
+        : initialTab === "asked" || initialTab === "suggested"
+          ? initialTab
           : "waiting",
   );
   const [media, setMedia] = useState<MediaFilter>("all");
-  const [fromWatchlist, setFromWatchlist] = useState(false);
-  const [sort, setSort] = useState<RequestSort>("recent");
+  const [chosenSort, setSort] = useState<RequestSort | null>(null);
+  // Hundreds of titles can be suggested, so the ones most people want come first.
+  const sort = chosenSort ?? (view === "suggested" ? "demand" : "recent");
   const [minRating, setMinRating] = useState("0");
   const [minVotes, setMinVotes] = useState("0");
   // An original-language code, "" for titles with none recorded, or ANY_LANGUAGE.
@@ -125,8 +151,9 @@ export function RequestsPage() {
   // Which list this is: any change of tab, filter or sort starts again from the first page with nothing
   // ticked. Page and selection are stored with the key they were made under, so a stale one reads as empty
   // without an effect to reset it.
+  const peopleAsk = settingsQuery.data !== undefined && canPeopleAsk(settingsQuery.data);
   const listParams: Omit<RequestListParams, "limit" | "offset"> = {
-    status: TAB_STATUS[view],
+    status: listOf(view, peopleAsk),
     sort,
     wanted_by: [...people].sort(),
     media_type: media === "all" ? undefined : media,
@@ -134,7 +161,6 @@ export function RequestsPage() {
     min_votes: Number(minVotes) || undefined,
     language: language === ANY_LANGUAGE ? undefined : language,
     q: searchText || undefined,
-    watchlist: fromWatchlist || undefined,
   };
   const listKey = JSON.stringify(listParams);
   const pageKey = `${listKey}|${pageSize}`;
@@ -147,7 +173,8 @@ export function RequestsPage() {
     setTicked({ key: listKey, ids: update(selected) });
 
   const params: RequestListParams = { ...listParams, limit: pageSize, offset: page * pageSize };
-  const requestsQuery = useRequestsPage(params);
+  // Which list the first tab shows is a setting, so nothing is asked for before the settings are in.
+  const requestsQuery = useRequestsPage(params, { enabled: settingsQuery.data !== undefined });
   const data = requestsQuery.data;
   // What the controls were built from is only trustworthy once the answer is for THIS request; while the
   // previous page is still showing, leave the self-healing below alone.
@@ -172,7 +199,6 @@ export function RequestsPage() {
     setLanguage(ANY_LANGUAGE);
     setPeople(new Set());
     setQuery("");
-    setFromWatchlist(false);
   };
 
   const toggle = (id: number) =>
@@ -202,19 +228,20 @@ export function RequestsPage() {
     people: people.size > 0,
     media: media !== "all",
     search: searchText !== "",
-    watchlist: fromWatchlist,
   };
   // Whether any refinement other than `skip` is set: it can be what hides a facet value the controls miss.
   const narrowedExcept = (skip: keyof typeof refinements) =>
     Object.entries(refinements).some(([name, on]) => on && name !== skip);
   const filtered = narrowedExcept("media");
 
-  // Which tab is really on screen. Waiting and Sent are always offered; Rejected only exists once
-  // something has been rejected, so a stale `?tab=rejected` — or the last rejected title being
-  // allowed again while you look at it — falls back to Waiting rather than leaving the view blank.
-  const rejectedGone = view === "rejected" && fresh && !filtered && counts?.rejected === 0;
-  if (rejectedGone) setView("waiting");
-  const active: RequestView = rejectedGone ? "waiting" : view;
+  // Which tab is really on screen. Rejected only exists once something has been rejected, and Suggested only
+  // while people can ask, so a stale link — or the last rejected title being allowed again while you look at
+  // it — falls back to the first tab rather than leaving the view blank.
+  const tabGone =
+    (view === "rejected" && fresh && !filtered && counts?.rejected === 0) ||
+    (view === "suggested" && settingsQuery.data !== undefined && !peopleAsk);
+  if (tabGone) setView("waiting");
+  const active: RequestView = tabGone ? "waiting" : view;
 
   // Everyone on the server is offered; the counts beside them describe the tab you're on.
   const usernames = useMemo(
@@ -292,7 +319,7 @@ export function RequestsPage() {
       return next;
     });
 
-  // Every title the filters match, on any page. Waiting is the only tab with a selection, but the same
+  // Every title the filters match, on any page. Only undecided titles can be selected, but the same
   // answer serves "Clear all" and "Allow all again".
   const matchingIds = async (): Promise<number[]> =>
     total <= items.length ? items.map((r) => r.id) : idsQuery.mutateAsync(listParams);
@@ -378,8 +405,6 @@ export function RequestsPage() {
           // things back. On the default "any" server nothing is.
           const languageModeOn =
             settingString(settings, "requests.language_mode", "any") !== "any";
-          const watchlistsOff =
-            !requestsEnabled || settingString(settings, "requests.watchlist_mode", "off") === "off";
           const viaSeerr =
             requestReadiness(settings).target === "overseerr";
           // All three saved addresses: each sent title links to the app it went to, not to today's route.
@@ -391,7 +416,9 @@ export function RequestsPage() {
               query={requestsQuery}
               skeleton={<RequestsSkeleton />}
               isEmpty={(page) =>
-                active !== "asked" && !filtered && page.counts.pending + page.counts.sent + page.counts.rejected === 0
+                active !== "asked" &&
+                !filtered &&
+                page.counts.pending + page.counts.suggested + page.counts.sent + page.counts.rejected === 0
               }
               // An empty inbox still has Who asked: what people added need not be in it.
               empty={
@@ -399,11 +426,7 @@ export function RequestsPage() {
                   <RequestTabs
                     idBase={tabsId}
                     value={active}
-                    tabs={[
-                      { value: "waiting", label: "Waiting", count: 0 },
-                      { value: "sent", label: "Sent", count: 0 },
-                      { value: "asked", label: "Who asked", count: 0 },
-                    ]}
+                    tabs={tabsOf(active, peopleAsk, undefined)}
                     onChange={changeTab}
                   />
                   <TabPanel id={tabsId} value={active}>
@@ -413,20 +436,7 @@ export function RequestsPage() {
                 </div>
               }
             >
-              {() => {
-                // Tabs, not a long stack: with a big queue the send log would sit far below the
-                // fold and read as missing. Waiting + Sent are always offered; Rejected appears
-                // only once something's been rejected.
-                const tabs: { value: RequestView; label: string; count: number }[] = [
-                  { value: "waiting", label: "Waiting", count: counts?.pending ?? 0 },
-                  { value: "sent", label: "Sent", count: counts?.sent ?? 0 },
-                ];
-                if ((counts?.rejected ?? 0) > 0 || active === "rejected") {
-                  tabs.push({ value: "rejected", label: "Rejected", count: counts?.rejected ?? 0 });
-                }
-                tabs.push({ value: "asked", label: "Who asked", count: 0 });
-
-                return (
+              {() => (
                   <div className="space-y-6">
                     {!requestsEnabled && active !== "asked" && <RequestsOffBanner />}
 
@@ -438,7 +448,9 @@ export function RequestsPage() {
                       <RequestTabs
                         idBase={tabsId}
                         value={active}
-                        tabs={tabs}
+                        // Tabs, not a long stack: with a big queue the send log would sit far below
+                        // the fold and read as missing.
+                        tabs={tabsOf(active, peopleAsk, counts)}
                         // Switching tabs clears every refinement so a stale "Movies" (or a name
                         // nobody on this tab carries) can't hide the list with no visible control
                         // to reset it.
@@ -446,25 +458,11 @@ export function RequestsPage() {
                       />
                       <TabPanel id={tabsId} value={active} className="space-y-3">
                       {active === "asked" ? (
-                        <WhoAsked watchlistsOff={watchlistsOff} />
+                        <WhoAsked watchlistsOff={!peopleAsk} />
                       ) : (
                         <>
-                          {(showMediaFilter || total > 1 || filtered || (data?.on_watchlist ?? 0) > 0) && (
+                          {(showMediaFilter || total > 1 || filtered) && (
                             <div className="flex flex-wrap items-center gap-2">
-                              {((data?.on_watchlist ?? 0) > 0 || fromWatchlist) && (
-                                <Segmented
-                                  ariaLabel="Which titles"
-                                  value={fromWatchlist ? "watchlist" : "all"}
-                                  options={[
-                                    { value: "all", label: "All" },
-                                    {
-                                      value: "watchlist",
-                                      label: `From a Watchlist (${(data?.on_watchlist ?? 0).toLocaleString()})`,
-                                    },
-                                  ]}
-                                  onChange={(value) => setFromWatchlist(value === "watchlist")}
-                                />
-                              )}
                               {(showMediaFilter || media !== "all") && (
                                 <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
                               )}
@@ -599,8 +597,11 @@ export function RequestsPage() {
                             </div>
                           )}
                         {otherTab && <RequestsSkeleton />}
-                        {!otherTab && active === "waiting" && (
+                        {!otherTab && (active === "waiting" || active === "suggested") && (
                           <WaitingSection
+                            list={active === "suggested" ? "suggested" : peopleAsk ? "asked" : "waiting"}
+                            suggestions={counts?.suggested ?? 0}
+                            onSeeSuggestions={() => changeTab("suggested")}
                             items={items}
                             total={total}
                             filtered={filtered}
@@ -661,7 +662,7 @@ export function RequestsPage() {
                           />
                         )}
 
-                        {active !== "waiting" && idsQuery.isError && (
+                        {(active === "sent" || active === "rejected") && idsQuery.isError && (
                           <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
                         )}
 
@@ -683,8 +684,7 @@ export function RequestsPage() {
                     </div>
                     {active === "waiting" && <WatchlistsUnread />}
                   </div>
-                );
-              }}
+              )}
             </QueryBoundary>
           );
         }}

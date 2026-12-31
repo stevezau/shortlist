@@ -11689,6 +11689,13 @@
             "title": "Detail",
             "type": "string"
           },
+          "emailed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Emailed",
+            "type": "array"
+          },
           "excluded": {
             "default": false,
             "title": "Excluded",
@@ -11707,6 +11714,13 @@
             "default": "",
             "title": "Imdb Id",
             "type": "string"
+          },
+          "in_rows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "In Rows",
+            "type": "array"
           },
           "language": {
             "default": "",
@@ -11871,11 +11885,6 @@
           },
           "media": {
             "$ref": "#/components/schemas/MediaCounts"
-          },
-          "on_watchlist": {
-            "default": 0,
-            "title": "On Watchlist",
-            "type": "integer"
           },
           "people": {
             "items": {
@@ -15560,6 +15569,16 @@
       "StatusCounts": {
         "additionalProperties": true,
         "properties": {
+          "asked": {
+            "default": 0,
+            "title": "Asked",
+            "type": "integer"
+          },
+          "needs_you": {
+            "default": 0,
+            "title": "Needs You",
+            "type": "integer"
+          },
           "pending": {
             "default": 0,
             "title": "Pending",
@@ -15573,6 +15592,11 @@
           "sent": {
             "default": 0,
             "title": "Sent",
+            "type": "integer"
+          },
+          "suggested": {
+            "default": 0,
+            "title": "Suggested",
             "type": "integer"
           }
         },
@@ -23933,7 +23957,7 @@
     },
     "/api/requests": {
       "get": {
-        "description": "One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.\n\n`status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so\n`total` and the page describe the same titles. An `offset` past the end returns no items and the true\n`total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and\nkeeps a title if any of them wanted it. `language` set to an empty value means titles with no language\nrecorded.\n\n`counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every\nfilter applied except its own, so choosing one value still shows the others.",
+        "description": "One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.\n\n`status` picks the list (default `pending`) and `sort` the order. Every filter applies before paging, so\n`total` and the page describe the same titles. An `offset` past the end returns no items and the true\n`total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and\nkeeps a title if any of them wanted it. `language` set to an empty value means titles with no language\nrecorded.\n\n`counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every\nfilter applied except its own, so choosing one value still shows the others.",
         "operationId": "list_requests_api_requests_get",
         "parameters": [
           {
@@ -23960,15 +23984,17 @@
             }
           },
           {
-            "description": "Which tab: waiting, sent or rejected.",
+            "description": "`pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "default": "pending",
-              "description": "Which tab: waiting, sent or rejected.",
+              "description": "`pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs.",
               "enum": [
                 "pending",
+                "asked",
+                "suggested",
                 "sent",
                 "rejected"
               ],
@@ -24092,18 +24118,6 @@
               "maxLength": 200,
               "title": "Q",
               "type": "string"
-            }
-          },
-          {
-            "description": "Only titles on someone's Plex Watchlist now.",
-            "in": "query",
-            "name": "watchlist",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Only titles on someone's Plex Watchlist now.",
-              "title": "Watchlist",
-              "type": "boolean"
             }
           }
         ],
@@ -24346,7 +24360,7 @@
     },
     "/api/requests/delete": {
       "post": {
-        "description": "Remove the given titles from the inbox entirely.\n\nUnlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to\nclear a title without blocking it, or to lift a rejection.\n\nSent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is\nstill downloading from being requested again.",
+        "description": "Remove the given titles from the inbox entirely.\n\nUnlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to\nclear a title without blocking it, or to lift a rejection.\n\nSent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is\nstill downloading from being requested again. A suggested title is skipped too: it is listed for as long as\nit is in someone's row or was emailed lately.",
         "operationId": "delete_requests_api_requests_delete_post",
         "requestBody": {
           "content": {
@@ -24434,15 +24448,17 @@
         "operationId": "list_request_ids_api_requests_ids_get",
         "parameters": [
           {
-            "description": "Which tab: waiting, sent or rejected.",
+            "description": "`pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
               "default": "pending",
-              "description": "Which tab: waiting, sent or rejected.",
+              "description": "`pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs.",
               "enum": [
                 "pending",
+                "asked",
+                "suggested",
                 "sent",
                 "rejected"
               ],
@@ -24567,18 +24583,6 @@
               "title": "Q",
               "type": "string"
             }
-          },
-          {
-            "description": "Only titles on someone's Plex Watchlist now.",
-            "in": "query",
-            "name": "watchlist",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Only titles on someone's Plex Watchlist now.",
-              "title": "Watchlist",
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -24615,7 +24619,7 @@
     },
     "/api/requests/reject": {
       "post": {
-        "description": "Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count\ncovers only the titles changed.\n\nA rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use\n`/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it\nagain.",
+        "description": "Permanently dismiss the given waiting or suggested titles. Sent and already rejected ids are skipped, and the\ncount covers only the titles changed.\n\nA rejected title stays on file, leaves the list, and is not queued, put in anyone's row or emailed again. Use\n`/delete` to remove a waiting title without blocking it, or to lift a rejection so a later run can surface it\nagain.",
         "operationId": "reject_requests_api_requests_reject_post",
         "requestBody": {
           "content": {
@@ -24657,7 +24661,7 @@
     },
     "/api/requests/restore": {
       "post": {
-        "description": "Move rejected titles back to the pending queue (Waiting) so they can be sent again.\n\nOnly rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.",
+        "description": "Put rejected titles back on the list, as pending, so they can be sent again.\n\nOnly rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.",
         "operationId": "restore_requests_api_requests_restore_post",
         "requestBody": {
           "content": {
@@ -24899,7 +24903,7 @@
     },
     "/api/requests/{candidate_id}/request-again": {
       "post": {
-        "description": "Move a sent title back to Waiting so it can be requested again.\n\nThe title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second\nrequest of its title. A claim still in flight or of unknown outcome keeps its own review, so the\nrequest is refused while one exists. Shortlist's own auto-send may send the title on the next run.",
+        "description": "Put a sent title back on the list, as pending, so it can be requested again.\n\nThe title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second\nrequest of its title. A claim still in flight or of unknown outcome keeps its own review, so the\nrequest is refused while one exists. Shortlist's own auto-send may send the title on the next run.",
         "operationId": "request_again_api_requests__candidate_id__request_again_post",
         "parameters": [
           {

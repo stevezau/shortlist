@@ -27,6 +27,7 @@ from shortlist.server.db.models import Collection, RequestCandidate
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.requests.actions import (
+    UNDECIDED,
     config_for_row,
     finish_request_dispatch,
     missing_title,
@@ -299,7 +300,7 @@ def send_inbox_requests(
         session.execute(text("BEGIN IMMEDIATE"))
         rows = (
             session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(ids), RequestCandidate.status == "pending")
+            .filter(RequestCandidate.id.in_(ids), RequestCandidate.status.in_(UNDECIDED))
             .all()
         )
         cfg_by_row = request_configs_by_row(session, cfg)

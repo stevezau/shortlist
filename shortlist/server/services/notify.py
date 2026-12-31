@@ -44,6 +44,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.services import job_catalog, jobs
+from shortlist.server.services.requests.suggestions import needs_the_owner
 from shortlist.server.settings_store import PEOPLE_JOINED_KEY, DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
 
@@ -501,7 +502,7 @@ def _check_requests(sessions, _current_version: str) -> None:
     """
     with sessions() as session:
         store = SettingsStore(session)
-        waiting = session.query(RequestCandidate).filter(RequestCandidate.status == "pending").count()
+        waiting = session.query(RequestCandidate).filter(needs_the_owner(session)).count()
         seen = int(store.get("notify.webhook.requests_seen") or 0)
         if waiting != seen:
             store.set("notify.webhook.requests_seen", waiting)

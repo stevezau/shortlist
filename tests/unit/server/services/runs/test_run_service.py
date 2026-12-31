@@ -1232,6 +1232,24 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
         assert (asked, drained, run.status) == ([True], [False], "ok")
 
+    @pytest.mark.parametrize("error", [None, RuntimeError("database is locked")])
+    def test_the_suggestions_are_brought_up_to_date_after_the_drain(self, sessions, tmp_path, monkeypatch, error):
+        """Last, so TMDB being slow never holds up a waiting `privacy.sync`, and never the reason a run fails."""
+        service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())
+        synced: list[tuple] = []
+
+        def sync(state):
+            synced.append((state, list(drained)))
+            if error:
+                raise error
+
+        monkeypatch.setattr(run_service_mod.suggestions, "sync", sync)
+
+        run = run_to_completion(service, sessions)
+
+        assert (synced, run.status) == ([(service.state, [False])], "ok")
+
     @pytest.mark.parametrize(("dry_run", "steps"), [(False, ["overseerr", "engine"]), (True, ["engine"])])
     def test_overseerr_is_put_right_before_a_run_asks_it_what_the_server_has(
         self, sessions, tmp_path, monkeypatch, dry_run, steps

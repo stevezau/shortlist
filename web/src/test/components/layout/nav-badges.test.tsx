@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
+import { requestCounts } from "@/test/support/request-counts";
 import type { RequestPage } from "@/lib/types";
 import { fullCollection } from "@/test/support/collection-builders";
 import { FakeEventSource } from "@/test/support/fake-event-source";
@@ -40,7 +41,7 @@ function requestPage(pending: number): RequestPage {
   return {
     items: [],
     total: pending,
-    counts: { pending, sent: 5, rejected: 2 },
+    counts: requestCounts({ needs_you: pending, pending: 40, sent: 5, rejected: 2 }),
     media: { movie: 0, show: 0 },
     people: [],
     languages: [],

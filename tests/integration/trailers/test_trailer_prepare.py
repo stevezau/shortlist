@@ -374,6 +374,27 @@ def test_the_first_clips_start_the_rows_run_and_later_ones_do_not(app):
     _start_rows(app).assert_not_awaited()
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_pass_brings_the_suggestions_up_to_date_once_the_clips_are_ready(app, monkeypatch, dry_run):
+    ready: list[set[str]] = []
+    monkeypatch.setattr(
+        prepare.suggestions, "sync", lambda state: ready.append({r.state for r in app.records().values()})
+    )
+    app.safe_mode = dry_run
+
+    app.prepare()
+
+    assert ready == ([] if dry_run else [{"ready"}])
+
+
+def test_suggestions_that_cannot_be_updated_do_not_fail_the_pass(app, monkeypatch):
+    monkeypatch.setattr(prepare.suggestions, "sync", MagicMock(side_effect=RuntimeError("database is locked")))
+
+    app.prepare()
+
+    assert app.clips() == [FILM_CLIP, SHOW_CLIP]
+
+
 def test_a_row_turned_on_before_anything_was_missing_is_made_after_the_next_run(app):
     with app.state.sessions() as session:
         session.query(MissingPick).delete()
