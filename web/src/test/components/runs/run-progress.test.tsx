@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RunProgress } from "@/components/runs/run-progress";
 import { queryKeys } from "@/lib/queries";
@@ -28,6 +28,8 @@ const show = (run: RunDetail, entries: RunLogEntry[] = [], runs: Run[] = []) => 
 const fact = (name: string) => screen.getByTestId(`live-${name}`);
 
 describe("RunProgress", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("says how far it has got and how its people stand", () => {
     show(running(), ROSTER.map((slug) => line(slug, "curating")));
 
@@ -99,6 +101,17 @@ describe("RunProgress", () => {
 
     expect(screen.getByText(/so far\./)).toBeInTheDocument();
     expect(screen.queryByText(/run of the same people/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [400, "0s"],
+    [52_500, "52s"],
+    [108_400, "1m 48s"],
+  ])("counts the time so far in whole seconds, %ims in", (ago, clock) => {
+    vi.useFakeTimers({ now: new Date("2026-08-18T04:20:00Z") });
+    show(running({ began_at: new Date(Date.now() - ago).toISOString() }));
+
+    expect(screen.getByText(/so far\./).textContent).toBe(`${clock} so far.`);
   });
 
   it("says it is on the shared row once everyone is done", () => {
