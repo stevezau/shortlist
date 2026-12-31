@@ -114,8 +114,14 @@ function serveInbox(
       r.title.toLowerCase().includes(q) ||
       r.wanters.some((w) => w.toLowerCase().includes(q) || (names.get(w) ?? "").toLowerCase().includes(q)));
   const status = params.status ?? "pending";
-  const onTab = rows.filter((r) => r.status === status);
-  const count = (s: string) => rows.filter((r) => r.status === s && passes(r, "")).length;
+  const inList = (r: RequestCandidate, list: string): boolean => {
+    const onWatchlist = (r.watchlist ?? []).length > 0;
+    if (list === "asked") return r.status === "pending" && onWatchlist;
+    if (list === "suggested") return r.status === "suggested" || (r.status === "pending" && !onWatchlist);
+    return r.status === list;
+  };
+  const onTab = rows.filter((r) => inList(r, status));
+  const count = (list: string) => rows.filter((r) => inList(r, list) && passes(r, "")).length;
   const sort = params.sort ?? "recent";
   const matched = onTab
     .filter((r) => passes(r, ""))
@@ -138,7 +144,14 @@ function serveInbox(
     items: matched.slice(offset, offset + limit),
     ids: matched.map((r) => r.id),
     total: matched.length,
-    counts: { pending: count("pending"), sent: count("sent"), rejected: count("rejected") },
+    counts: {
+      pending: count("pending"),
+      asked: count("asked"),
+      suggested: count("suggested"),
+      sent: count("sent"),
+      rejected: count("rejected"),
+      needs_you: count("pending"),
+    },
     languages: [...tally(onTab.filter((r) => passes(r, "language")).map((r) => r.language)).entries()].map(
       ([code, n]) => ({ code, count: n }),
     ),
@@ -376,7 +389,7 @@ describe("RequestsPage", () => {
     await waitFor(() => expect(clearRequests).toHaveBeenCalledWith([2]));
   });
 
-  it("moves a sent title back to Waiting only after the owner confirms", async () => {
+  it("puts a sent title back on the list only after the owner confirms", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 2, tmdb_id: 200, title: "Shogun", media_type: "show", status: "sent" }),
     ]);
@@ -386,9 +399,9 @@ describe("RequestsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Request again" }));
     const dialog = await screen.findByRole("dialog", { name: "Request Shogun again?" });
     expect(requestAgain).not.toHaveBeenCalled();
-    expect(within(dialog).getByText(/goes back to Waiting/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/goes back on the list/)).toBeInTheDocument();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "Move to Waiting" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Put it back" }));
     await waitFor(() => expect(requestAgain).toHaveBeenCalledWith(2));
   });
 
@@ -880,10 +893,10 @@ describe("RequestsPage", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /^2,300 waiting/ }));
     expect(toolbar().getByText("100 selected")).toBeTruthy();
 
-    await userEvent.click(screen.getByRole("button", { name: "Select all 2,300 waiting titles" }));
+    await userEvent.click(screen.getByRole("button", { name: "Select all 2,300 titles" }));
 
     expect(await toolbar().findByText("2,300 selected")).toBeTruthy();
-    expect(screen.getByText("All 2,300 waiting titles are selected.")).toBeTruthy();
+    expect(screen.getByText("All 2,300 titles are selected.")).toBeTruthy();
     expect(listRequestIds).toHaveBeenCalledWith(expect.objectContaining({ status: "pending" }));
 
     await userEvent.click(toolbar().getByRole("button", { name: /^Reject/ }));
@@ -904,7 +917,7 @@ describe("RequestsPage", () => {
     expect(screen.queryByRole("button", { name: /^Select all 150/ })).toBeNull();
 
     await userEvent.click(screen.getByRole("checkbox", { name: /^150 waiting/ }));
-    expect(screen.getByRole("button", { name: "Select all 150 waiting titles" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select all 150 titles" })).toBeTruthy();
 
     await userEvent.selectOptions(screen.getByLabelText("Sort"), "Top rated");
     await screen.findByText("1 to 100 of 150");
@@ -1122,7 +1135,7 @@ describe("RequestsPage", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
 
     expect(
-      await screen.findByText("25 of 60 done. The next batch failed. The rest are still in Waiting, so you can send them from there."),
+      await screen.findByText("25 of 60 done. The next batch failed. The rest are still on the list, so you can send them from there."),
     ).toBeTruthy();
   });
 
@@ -2107,7 +2120,7 @@ describe("RequestsPage", () => {
       run: async () => {
         requestAgain.mockImplementationOnce(refuse);
         await click("Request again");
-        await click("Move to Waiting");
+        await click("Put it back");
       },
     },
   ])("says why $action failed, and keeps the title listed", async ({ status, run }) => {
@@ -2142,7 +2155,7 @@ describe("RequestsPage", () => {
     Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}`, status }));
 
   it.each([
-    { action: "Select all", status: "pending", press: /^Select all 130 waiting titles/ },
+    { action: "Select all", status: "pending", press: /^Select all 130 titles/ },
     { action: "Clear all", status: "sent", press: /^Clear all \(130\)/ },
     { action: "Allow all again", status: "rejected", press: /^Allow all again \(130\)/ },
   ])("says why $action could not list every title", async ({ status, press }) => {

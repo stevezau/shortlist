@@ -1125,10 +1125,12 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
         assert isinstance(listed["started_at"], str) and listed["started_at"]
         assert client.get(f"/api/runs/{run_id}").json()["started_at"] == listed["started_at"]
 
-    @pytest.mark.parametrize("status", ["pending", "sent", "rejected"])
-    def test_every_request_status_survives_the_trace_overlay(self, client: TestClient, status: str):
-        """The three `request_candidates.status` values, written by `api/requests.py` (rejected,
-        pending, sent) and `runs.persistence` (pending, sent)."""
+    @pytest.mark.parametrize(
+        ("status", "shown"),
+        [("pending", {"pending"}), ("sent", {"sent"}), ("rejected", {"rejected"}), ("suggested", set())],
+    )
+    def test_every_request_status_survives_the_trace_overlay(self, client: TestClient, status: str, shown: set):
+        """The `request_candidates.status` values. A suggestion is left out: no run put it on file."""
         from shortlist.server.db.models import RequestCandidate, RunUser
 
         with client.app.state.sessions() as session:
@@ -1148,4 +1150,4 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
 
         payload = client.get(f"/api/runs/{run_id}/users/{user_id}/trace").json()
 
-        assert payload["requests"]["4242:movie"]["status"] == status
+        assert {title["status"] for title in payload["requests"].values()} == shown

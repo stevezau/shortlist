@@ -501,6 +501,34 @@ class TestFiling:
 
         assert asked == [followed]
 
+    def test_a_title_people_were_only_shown_becomes_a_request_when_somebody_adds_it(self, world):
+        with world.sessions() as session:
+            shown = {"title": "Film", "wanters": ["sam"], "demand": 1, "why": [{"user": "sam", "source": "suggested"}]}
+            session.add(RequestCandidate(tmdb_id=1, media_type="movie", status="suggested", **shown))
+            session.commit()
+        world.lists[ALEX] = [1]
+
+        _run(world)
+
+        with world.sessions() as session:
+            [row] = session.query(RequestCandidate)
+            assert (row.status, row.title, row.wanters, row.demand) == ("pending", "Film 1", ["alex"], 1)
+            assert [why["source"] for why in row.why] == ["watchlist"]
+
+    def test_a_dismissed_title_that_people_are_shown_again_can_be_asked_for_by_somebody_new(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        with world.sessions() as session:
+            session.query(RequestCandidate).update({"status": "suggested"})
+            session.commit()
+        _run(world)
+        assert _inbox(world) == {1: "suggested"}
+
+        world.lists[SAM] = [1]
+        _run(world)
+
+        assert _inbox(world) == {1: "pending"}
+
     def test_a_title_the_owner_deletes_is_not_filed_again(self, world):
         world.lists[ALEX] = [1]
         _run(world)

@@ -7,15 +7,15 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { RequestPage, RequestsAsked } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
+import { requestCounts } from "@/test/support/request-counts";
 
 const PAGE: RequestPage = {
   items: [],
   total: 3,
-  counts: { pending: 3, sent: 0, rejected: 0 },
+  counts: requestCounts({ pending: 3, asked: 3 }),
   people: [],
   languages: [],
   media: { movie: 2, show: 1 },
-  on_watchlist: 2,
 };
 
 const ASKED: RequestsAsked = {
@@ -129,7 +129,6 @@ describe("Requests page, Who asked", () => {
     renderTab();
     await screen.findByRole("link", { name: "Sarah" });
 
-    expect(screen.queryByText("From a Watchlist (2)")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
@@ -153,7 +152,7 @@ describe("Requests page, Who asked", () => {
 
   it("is reachable when the inbox is empty", async () => {
     renderTab({
-      page: { ...PAGE, total: 0, counts: { pending: 0, sent: 0, rejected: 0 } },
+      page: { ...PAGE, total: 0, counts: requestCounts() },
       entry: "/requests",
     });
 

@@ -163,7 +163,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-hold-show-except-companies"></span>`requests.hold_show_except_companies` | `{}` | Like `requests.hold_except_companies`, for shows. Matches a show's production companies. |
 | <span id="key-requests-hold-show-except-min-rating"></span>`requests.hold_show_except_min_rating` | `null` | Like `requests.hold_except_min_rating`, for shows. |
 | <span id="key-requests-auto-min-demand"></span>`requests.auto_min_demand` | `3` | Auto-send only titles wanted by at least N distinct people within one row (see `requests.min_demand`). A title sent from a Plex Watchlist isn't held to this. |
-| <span id="key-requests-auto-min-rating"></span>`requests.auto_min_rating` | `8.0` | ...and rated at least this on the chosen source. The rest are queued. |
+| <span id="key-requests-auto-min-rating"></span>`requests.auto_min_rating` | `8.0` | ...and rated at least this on the chosen source. The rest are queued. A title sent from a Plex Watchlist isn't held to this. |
 | <span id="key-requests-tag"></span>`requests.tag` | `shortlist` | Global tag on every requested title, created in the app. `""` means no tag. Arr route only: Overseerr's request carries no tags, so neither this nor `requests.auto_user_tag` travels that route, and the `request_as_user_id` account is the attribution instead. |
 | <span id="key-requests-auto-user-tag"></span>`requests.auto_user_tag` | `false` | Also tag each requested title with the wanting person's slug, so the Arr shows who it was added for. A person's own `request_tag` replaces the slug, and a row may override this either way (`req_auto_user_tag`). See [Requests](../guides/requests.md). |
 

@@ -22,10 +22,9 @@ from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.models import MediaType, TitleKey
 from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services import jobs
 from shortlist.server.services.library import index as library_index
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers.records import on_record
+from shortlist.server.services.trailers.records import on_record, queue_removal
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
@@ -93,9 +92,6 @@ def _title_key(key: Key) -> TitleKey:
 
 def drop_clips(state: State, asked: Iterable[Key]) -> None:
     """Queue the removal of the clips of titles that have been asked for."""
-    asked = set(asked)
     with state.sessions() as session:
-        listed = session.query(TrailerFile.media, TrailerFile.tmdb_id).filter(TrailerFile.state.in_(TRAILER_ON_DISK))
-        asked &= {(media, tmdb_id) for media, tmdb_id in listed}
-    if asked and not force_dry_run():
-        jobs.enqueue(state.sessions, "trailers.remove", {"asked": sorted(map(list, asked))})
+        queue_removal(session, asked, because="asked")
+        session.commit()

@@ -633,6 +633,17 @@ def test_a_quiet_connections_activity_survives_a_busy_neighbour(monitored):
     assert page["next_offset"] is None
 
 
+def test_what_waits_comes_before_what_is_only_suggested(monitored):
+    with monitored.sessions() as session:
+        for n, status in ((1, "pending"), (2, "suggested"), (3, "sent"), (4, "suggested")):
+            session.add(RequestCandidate(id=n, tmdb_id=n, media_type="movie", title=f"{status} {n}", status=status))
+        session.commit()
+
+    page = monitored.service.requests(monitored.principal).data
+
+    assert [item["title"] for item in page["items"]] == ["sent 3", "pending 1", "suggested 4", "suggested 2"]
+
+
 def test_requests_of_other_rows_do_not_use_up_the_list(monitored):
     with monitored.sessions() as session:
         session.add(RequestCandidate(id=1, tmdb_id=1, media_type="movie", title="Mine", row_slug="one"))

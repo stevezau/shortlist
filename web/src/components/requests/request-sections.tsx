@@ -52,11 +52,18 @@ type AgainMutation = ReturnType<typeof useRequestAgain>;
 const ACTION_FAILED = "That didn't go through. Check the server log and try again.";
 
 function autoSendWords(settings: Settings): string {
-  if (!settingBool(settings, "requests.auto_send")) return "Auto-send is off, so you approve each one";
   // Auto-send covers what rows find; a Watchlist title follows its own setting.
-  return settingString(settings, "requests.watchlist_mode", "off") === "wait"
-    ? "Auto-send is on for titles your rows find. Watchlist titles wait for you"
-    : "Auto-send is on";
+  const watchlists = settingString(settings, "requests.watchlist_mode", "off");
+  if (settingBool(settings, "requests.auto_send")) {
+    return watchlists === "wait"
+      ? "Auto-send is on for titles your rows find. Watchlist titles wait for you"
+      : "Auto-send is on";
+  }
+  if (watchlists === "send_all") return "What people add to their Watchlist is sent. You approve the rest";
+  if (watchlists === "send_suggested") {
+    return "Suggested titles people add to their Watchlist are sent. You approve the rest";
+  }
+  return "Auto-send is off, so you approve each one";
 }
 
 /** The one-line "where requests go" note under the page header. */
@@ -77,8 +84,8 @@ export function SendingSummary() {
 
 function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
   const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
-  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still in Waiting.`;
-  if (!running && error != null) return `${counts}. The next batch failed. The rest are still in Waiting, so you can send them from there.`;
+  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still on the list.`;
+  if (!running && error != null) return `${counts}. The next batch failed. The rest are still on the list, so you can send them from there.`;
   return `${counts}, ${sent.toLocaleString()} sent.`;
 }
 
@@ -167,8 +174,14 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
   );
 }
 
-/** The Waiting tab: the select-all bar, the send/reject/dismiss actions, and one page of rows. */
+/** What each list of undecided titles calls them, as in "3 suggested". */
+const LIST_WORDS = { waiting: "waiting", asked: "asked for", suggested: "suggested" } as const;
+
+/** A tab of titles the owner has not decided on: the select-all bar, the actions, and one page of rows. */
 export function WaitingSection({
+  list,
+  suggestions,
+  onSeeSuggestions,
   items,
   total,
   filtered,
@@ -196,9 +209,14 @@ export function WaitingSection({
   decide,
   clearSelection,
 }: {
+  /** Every waiting title, or, while people can ask on their Watchlists, what they asked for or the rest. */
+  list: keyof typeof LIST_WORDS;
+  /** How many titles are on the Suggested tab. */
+  suggestions: number;
+  onSeeSuggestions: () => void;
   /** The page on screen. */
   items: RequestCandidate[];
-  /** Every waiting title the filters match, across pages. */
+  /** Every title of this list the filters match, across pages. */
   total: number;
   /** Whether a filter is narrowing the tab, which decides between "nothing waiting" and "nothing matches". */
   filtered: boolean;
@@ -230,12 +248,25 @@ export function WaitingSection({
 }) {
   const [confirmingSend, setConfirmingSend] = useState(false);
   const progress = batch.progress;
+  const words = LIST_WORDS[list];
   const skippedNotes = [...new Set([...skippedLines(send.data?.outcomes), ...(progress?.skipped ?? [])])];
   if (total === 0 && !filtered && !progress) {
-    return (
+    return list === "asked" ? (
       <EmptyState
-        title="Inbox clear"
-        hint="Titles your library lacks show up here after the next run."
+        title="Nobody is waiting on you"
+        hint="A title shows up here when someone adds it to their Plex Watchlist."
+        action={
+          suggestions > 0 && (
+            <Button variant="outline" size="sm" onClick={onSeeSuggestions}>
+              {suggestions === 1 ? "See the suggested title" : `See ${suggestions.toLocaleString()} suggested titles`}
+            </Button>
+          )
+        }
+      />
+    ) : (
+      <EmptyState
+        title={list === "suggested" ? "No suggestions" : "Nothing waiting"}
+        hint="Titles your library doesn’t have show up here after the next run."
       />
     );
   }
@@ -250,6 +281,11 @@ export function WaitingSection({
   };
   return (
     <section className={cn("space-y-3", selectedPending.length > 0 && "pb-24")}>
+      {list === "suggested" && (
+        <p className="text-sm text-muted-foreground">
+          Shortlist found these for people. Nobody has asked for them yet.
+        </p>
+      )}
       {/* The action bar. Quiet until something is ticked, then it lights up and says
           what it will act on. Reject-vs-Dismiss is spelled out in each row's ⋯ menu,
           where the choice is made one title at a time. */}
@@ -274,7 +310,7 @@ export function WaitingSection({
             onChange={toggleAll}
             className="h-4 w-4 accent-primary disabled:cursor-not-allowed disabled:opacity-50"
           />
-          {`${total.toLocaleString()} waiting`}
+          {`${total.toLocaleString()} ${words}`}
         </label>
         {/* Send first, and separated: it is the reason the page exists, and the
             page's one filled amber control. Named, because the cards carry their
@@ -327,23 +363,27 @@ export function WaitingSection({
             <X aria-hidden="true" />
             Reject
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground"
-            disabled={
-              !requestsEnabled ||
-              selectedPending.length === 0 ||
-              busy
-            }
-            onClick={() =>
-              act(() => del.mutate(selectedPending))
-            }
-            title="Take these off the list for now. If a later run turns one up again, it comes back."
-          >
-            <Trash2 aria-hidden="true" />
-            Dismiss
-          </Button>
+          {/* Most suggestions are listed because people are shown them, and stay until they no longer are. One a run
+              found has Dismiss in its own menu. */}
+          {list !== "suggested" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              disabled={
+                !requestsEnabled ||
+                selectedPending.length === 0 ||
+                busy
+              }
+              onClick={() =>
+                act(() => del.mutate(selectedPending))
+              }
+              title="Take these off the list for now. If a later run turns one up again, it comes back."
+            >
+              <Trash2 aria-hidden="true" />
+              Dismiss
+            </Button>
+          )}
         </div>
         {selectedPending.length > 0 && (
           <Button
@@ -365,13 +405,13 @@ export function WaitingSection({
             disabled={selectingAll}
             className="underline underline-offset-4 hover:text-foreground disabled:opacity-50"
           >
-            {`Select all ${total.toLocaleString()} waiting titles`}
+            {`Select all ${total.toLocaleString()} titles`}
           </button>
         </p>
       )}
       {everyTitleSelected && (
         <p className="px-1 text-sm text-muted-foreground">
-          {`All ${total.toLocaleString()} waiting titles are selected.`}
+          {`All ${total.toLocaleString()} titles are selected.`}
         </p>
       )}
       {progress && (
@@ -410,6 +450,7 @@ export function WaitingSection({
             <PendingRow
               key={item.id}
               item={item}
+              suggested={list === "suggested"}
               viaSeerr={viaSeerr}
               checked={selected.has(item.id)}
               onToggle={toggle}
@@ -442,14 +483,14 @@ export function WaitingSection({
       ) : (
         // Filtered down to nothing — say so, or the queue reads as empty when
         // titles are one click away.
-        <NoMatches label="waiting" />
+        <NoMatches label={words} />
       )}
       <Dialog open={confirmingSend} onOpenChange={setConfirmingSend}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{`Send ${count} ${titleNoun}?`}</DialogTitle>
             <DialogDescription>
-              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} ${titleNoun}, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} ${titleNoun}, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay on the list. Leaving this page ends the sending.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -564,7 +605,7 @@ export function SentSection({
   );
 }
 
-/** The Rejected tab: blocked titles, with the way back to Waiting. */
+/** The Rejected tab: blocked titles, with the way back. */
 export function RejectedSection({
   items,
   total,
@@ -587,11 +628,11 @@ export function RejectedSection({
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          No run will ask for these again.{" "}
+          These are never suggested or requested.{" "}
           <strong className="font-medium text-foreground">
             Allow again
           </strong>{" "}
-          moves one back to Waiting.
+          puts one back on the list.
         </p>
         {total > 0 && (
           <Button

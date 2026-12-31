@@ -39,6 +39,7 @@ function renderRow(arrView: ArrView, item: RequestCandidate = ITEM, nameOf = dis
     <MemoryRouter>
       <PendingRow
         item={item}
+        suggested={false}
         viaSeerr={false}
         checked={false}
         onToggle={vi.fn()}

@@ -1429,11 +1429,12 @@ export function useSetUserRowOverride(userId: number) {
  * a change refetches. The previous page stays on screen while the next loads, so paging and typing do not
  * flash a skeleton. Every mutation invalidates `["requests"]`, a prefix of this key.
  */
-export function useRequestsPage(params: RequestListParams) {
+export function useRequestsPage(params: RequestListParams, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...queryKeys.requests, params],
     queryFn: () => api.listRequestsPage(params),
     placeholderData: keepPreviousData,
+    ...options,
   });
 }
 
@@ -1455,12 +1456,12 @@ export function useRequestsAsked(days: 30 | 90 | null) {
   });
 }
 
-/** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */
+/** How many titles need the owner: what people asked for once they can ask, else every waiting title. Under the inbox's own key, so every action there refreshes it. */
 export function useRequestsWaiting() {
   return useQuery({
     queryKey: [...queryKeys.requests, "waiting"] as const,
     queryFn: () => api.listRequestsPage({ status: "pending", limit: 1 }),
-    select: (page) => page.counts.pending,
+    select: (page) => page.counts.needs_you,
   });
 }
 

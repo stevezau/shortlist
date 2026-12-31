@@ -2,7 +2,7 @@
 title: "Request missing movies with Radarr, Sonarr or Overseerr"
 description: Let Shortlist send titles your library doesn't have to Radarr, Sonarr or Overseerr. They come from what people watch or from their Plex Watchlists, and you can approve each one first.
 heading: Requests to Radarr, Sonarr and Overseerr
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 ## Requests (Radarr / Sonarr, or Overseerr)
@@ -97,29 +97,38 @@ It works whether or not Shortlist sends its own requests.
 
 ### The Requests inbox
 
-The **Requests** tab (in the sidebar) is your approval queue. Each run adds the wanted titles it didn't
-send itself. The arrow beside a title opens its details: the synopsis, votes, tags, links to TMDB, IMDb and
-Trakt, and why it's here, one line per person and row that wanted it, such as "Sarah in Comedy Classics,
-because they watched Fawlty Towers".
+The **Requests** tab (in the sidebar) lists the titles your library doesn't have that wait for you. With
+[Watchlist requests](#titles-from-plex-watchlists) on, it has two lists:
 
-The **Waiting**, **Sent** and **Rejected** tabs can be searched by title or person, filtered and sorted.
+- **Asked for**: titles on somebody's Plex Watchlist. The number in the sidebar and the alerts count only these.
+- **Suggested**: titles Shortlist found that nobody has asked for yet. They come from your rows, a **Titles to ask
+  for** row in Plex and the picks email. One moves to **Asked for** when somebody adds it to their Watchlist.
+
+With Watchlist requests off there is one list, **Waiting**: the titles each run found and didn't send.
+
+The arrow beside a title opens its details: the synopsis, votes, tags, links to TMDB, IMDb and
+Trakt, who is shown it now, and why it's here, one line per person and row that wanted it, such as "Sarah in
+Comedy Classics, because they watched Fawlty Towers".
+
+Every list can be searched by title or person, filtered and sorted.
 **Clear all** (Sent) and **Allow all again** (Rejected) act on every title the filters match, on every
 page.
 
-Each waiting title has **Send**, **Dismiss** and **Reject**, and ticking several gives the same buttons
-for all of them. To select everything, tick the **N waiting** box, then **Select all N waiting titles**.
+Each title has **Send** and **Reject**, and ticking several gives the same buttons
+for all of them. To select everything, tick the box above the list, then **Select all**.
 Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it after the
 batch in progress. A title that is mid-send, already sent, or whose last send needs checking is skipped
 with the reason shown.
 
-- **Reject** is permanent. No later run queues or sends the title. **Allow again** on the **Rejected**
-  tab moves it back to Waiting.
-- **Dismiss** means not now. The title can come back if your people's taste turns it up again. A title
-  from a Watchlist comes back when someone else adds it to theirs.
+- **Reject** is permanent. The title leaves people's rows and emails, and no later run lists or sends it. **Allow
+  again** on the **Rejected** tab puts it back on the list.
+- **Dismiss** takes a title off the list for now. It comes back when a run finds it again, when someone else adds it to
+  their Watchlist, or while it is still in somebody's row or email. A title that is listed only because people are
+  shown it has no **Dismiss**: it leaves the list once nobody is.
 
 A title already in the library drops off on its own. The **Sent** tab logs what went, when, and the
-app's answer. **Clear** hides an entry, and the title is never re-requested. **Request again** moves it
-back to Waiting, for example after you removed it from Radarr or Sonarr. If auto-send is on, the next
+app's answer. **Clear** hides an entry, and the title is never re-requested. **Request again** puts it
+back on the list, for example after you removed it from Radarr or Sonarr. If auto-send is on, the next
 run may send it.
 
 Three people wanting the same title make one entry, and more demand ranks it higher. A title already in
@@ -369,7 +378,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Choice | What a missing title does |
 | --- | --- |
 | Do nothing | Nothing. |
-| Ask me first | It appears under Waiting on the Requests page. |
+| Ask me first | It appears under **Asked for** on the Requests page. |
 | Request it if Shortlist suggested it | It is sent if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it. Others wait for you. |
 | Request everything they add | It is sent. |
 
@@ -477,6 +486,7 @@ or **None** to leave films or TV out. Turning it on also:
 - adds a **Titles to ask for** row, or switches yours on
 - makes a folder called `.shortlist-clips` and adds it to those libraries
 
+If you have an AI connected, it starts choosing titles for each person straight away.
 Clips are made for titles your rows found missing. If none has run yet, they are made after your rows run, and then
 the new row is built.
 

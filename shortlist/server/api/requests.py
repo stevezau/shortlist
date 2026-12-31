@@ -12,12 +12,12 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select, text, true
+from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.tmdb import TmdbError
@@ -32,6 +32,7 @@ from shortlist.server.db.session import title_contains
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.requests.actions import (
+    UNDECIDED,
     UNSETTLED_CLAIM_STATUSES,
     SentService,
     apply_inbox_action,
@@ -46,6 +47,8 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
+from shortlist.server.services.requests.suggestions import needs_the_owner, shown_titles
+from shortlist.server.services.requests.title_state import asked_for, watchlisted
 from shortlist.server.services.requests.watchlists import effective_mode, read_for, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -109,6 +112,9 @@ class RequestCandidateOut(PassthroughModel):
     # Null for anything queued before per-row settings, which falls back to the global config.
     row_slug: str | None = None
     watchlist: list[OnWatchlistOut] = Field(default_factory=list)
+    # The names of the people who are shown it now: in their row in Plex, and in an email from the last 60 days.
+    in_rows: list[str] = Field(default_factory=list)
+    emailed: list[str] = Field(default_factory=list)
     # Set on a waiting Watchlist title that is held only by the weekly limit.
     waiting_reason: str = ""
 
@@ -121,7 +127,7 @@ class RequestAction(StrictRequestModel):
     dry_run: bool = False
 
 
-InboxStatus = Literal["pending", "sent", "rejected"]
+InboxStatus = Literal["pending", "asked", "suggested", "sent", "rejected"]
 InboxSort = Literal["recent", "rating", "demand"]
 
 # Largest page the inbox list returns.
@@ -143,11 +149,18 @@ class InboxFilters:
     min_votes: int
     language: str | None  # None = any; "" = the titles with no language recorded
     q: str
-    watchlist: bool = False
 
 
 def inbox_filters(
-    status: Annotated[InboxStatus, Query(description="Which tab: waiting, sent or rejected.")] = "pending",
+    status: Annotated[
+        InboxStatus,
+        Query(
+            description=(
+                "`pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is "
+                "the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs."
+            )
+        ),
+    ] = "pending",
     sort: Annotated[InboxSort, Query(description="Newest change, best rated, or most wanted first.")] = "recent",
     wanted_by: Annotated[
         list[str] | None,
@@ -170,7 +183,6 @@ def inbox_filters(
             description="Free text, matched against the title and the names of the people who wanted it.",
         ),
     ] = "",
-    watchlist: Annotated[bool, Query(description="Only titles on someone's Plex Watchlist now.")] = False,
 ) -> InboxFilters:
     return InboxFilters(
         status=status,
@@ -181,7 +193,6 @@ def inbox_filters(
         min_votes=min_votes,
         language=language,
         q=q.strip().lower(),
-        watchlist=watchlist,
     )
 
 
@@ -197,8 +208,12 @@ class PersonFacet(PassthroughModel):
 
 class StatusCounts(PassthroughModel):
     pending: int = 0
+    asked: int = 0
+    suggested: int = 0
     sent: int = 0
     rejected: int = 0
+    #: What the owner is told about: `asked` while people can ask on their Watchlists, else `pending`.
+    needs_you: int = 0
 
 
 class MediaCounts(PassthroughModel):
@@ -213,7 +228,6 @@ class RequestPageOut(PassthroughModel):
     languages: list[LanguageFacet]  # on this tab, with every filter except `language`
     people: list[PersonFacet]  # on this tab, with every filter except `wanted_by`
     media: MediaCounts  # on this tab, with every filter except `media_type`
-    on_watchlist: int = 0  # on this tab, with every filter except `watchlist`
 
 
 def _wanter_entries(wanters: ColumnElement):
@@ -227,22 +241,12 @@ def _wanters_exist(condition: Callable[[ColumnElement], ColumnElement]) -> Colum
     return select(1).select_from(entries).where(condition(entries.c.value)).correlate(RequestCandidate).exists()
 
 
-def _watchlisted() -> Select:
-    """Watchlist entries that count: still listed, by someone switched on and on the server."""
-    return (
-        select(WatchlistTitle)
-        .join(User, User.id == WatchlistTitle.user_id)
-        .where(WatchlistTitle.gone_at.is_(None), *BUILT_FOR)
-    )
-
-
-def _on_watchlist() -> ColumnElement:
-    return (
-        _watchlisted()
-        .where(WatchlistTitle.tmdb_id == RequestCandidate.tmdb_id, WatchlistTitle.media == RequestCandidate.media_type)
-        .correlate(RequestCandidate)
-        .exists()
-    )
+def _in_tab(status: InboxStatus) -> ColumnElement:
+    if status == "asked":
+        return asked_for()
+    if status == "suggested":
+        return RequestCandidate.status.in_(UNDECIDED) & ~asked_for()
+    return RequestCandidate.status == status
 
 
 def _watchlist_entries(session: Session, page: list[RequestCandidate]) -> dict[TitleKey, list[OnWatchlistOut]]:
@@ -253,7 +257,7 @@ def _watchlist_entries(session: Session, page: list[RequestCandidate]) -> dict[T
         for o in session.scalars(select(PickOffer).where(PickOffer.tmdb_id.in_(ids)).order_by(PickOffer.offered_at))
     }
     rows = session.execute(
-        _watchlisted()
+        watchlisted()
         .add_columns(User)
         .where(WatchlistTitle.tmdb_id.in_(ids))
         .order_by(WatchlistTitle.first_seen_at, WatchlistTitle.id)
@@ -270,19 +274,32 @@ def _watchlist_entries(session: Session, page: list[RequestCandidate]) -> dict[T
     return out
 
 
+def _who_is_shown(session: Session, page: list[RequestCandidate]) -> dict[tuple[str, int], tuple[list[str], list[str]]]:
+    """Each undecided title on this page with the names of who has it in their row now, and of who was emailed it."""
+    ids = [r.tmdb_id for r in page if r.status in UNDECIDED]
+    if not ids or effective_mode(SettingsStore(session).get) == "off":
+        return {}
+    names = {u.id: u.display_name or u.username for u in session.query(User)}
+    return {
+        key: (
+            sorted((names[user_id] for user_id in shown.in_rows), key=str.lower),
+            sorted((names[user_id] for user_id in shown.emailed), key=str.lower),
+        )
+        for key, shown in shown_titles(session, ids).items()
+    }
+
+
 def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElement]:
     """One condition per filter, by name, so a facet can leave out its own."""
     conditions: dict[str, ColumnElement] = {
         "hidden": ~RequestCandidate.hidden,
-        "status": RequestCandidate.status == f.status,
+        "status": _in_tab(f.status),
         "thresholds": and_(RequestCandidate.rating >= f.min_rating, RequestCandidate.vote_count >= f.min_votes),
     }
     if f.media_type:
         conditions["media_type"] = RequestCandidate.media_type == f.media_type
     if f.language is not None:
         conditions["language"] = func.coalesce(RequestCandidate.language, "") == f.language
-    if f.watchlist:
-        conditions["watchlist"] = _on_watchlist()
     if f.wanted_by:
         conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
     if f.q:
@@ -337,10 +354,13 @@ def _candidate_out(
     row_names: dict[str, str],
     sent_via: dict[TitleKey, SentService],
     watchlists: dict[TitleKey, list[OnWatchlistOut]],
+    shown: dict[tuple[str, int], tuple[list[str], list[str]]],
     waits: dict[tuple[str, int], str],
 ) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
-    since been deleted, or a title queued before its row's slug was stored."""
+    since been deleted, or a title queued before its row's slug was stored. ``shown`` is who each title is in front of
+    now: the names with it in their row, and the names it was emailed to."""
+    in_rows, emailed = shown.get((r.media_type, r.tmdb_id), ([], []))
     return RequestCandidateOut(
         id=r.id,
         tmdb_id=r.tmdb_id,
@@ -366,6 +386,8 @@ def _candidate_out(
         updated_at=iso_utc(r.updated_at),
         sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
         watchlist=watchlists.get(_title_key(r), []),
+        in_rows=in_rows,
+        emailed=emailed,
         waiting_reason=waits.get((r.media_type, r.tmdb_id), ""),
     )
 
@@ -383,7 +405,7 @@ def list_requests(
 ) -> RequestPageOut:
     """One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.
 
-    `status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so
+    `status` picks the list (default `pending`) and `sort` the order. Every filter applies before paging, so
     `total` and the page describe the same titles. An `offset` past the end returns no items and the true
     `total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and
     keeps a title if any of them wanted it. `language` set to an empty value means titles with no language
@@ -398,7 +420,10 @@ def list_requests(
         conditions = _inbox_conditions(session, filters)
         page = session.scalars(_filtered_ordered(filters, conditions, c).limit(limit).offset(offset)).all()
         total = session.scalar(select(func.count()).where(_matching(conditions)))
-        by_status = dict(_facet_counts(session, conditions, c.status, "status"))
+        tabs = {name: func.count().filter(_in_tab(name)) for name in get_args(InboxStatus)}
+        tabs["needs_you"] = func.count().filter(needs_the_owner(session))
+        others = _matching(conditions, "status")
+        counts = session.execute(select(*tabs.values()).select_from(c).where(others)).one()
         languages = _facet_counts(session, conditions, func.coalesce(c.language, ""), "language")
         by_media = dict(_facet_counts(session, conditions, c.media_type, "media_type"))
         entries = _wanter_entries(c.wanters)
@@ -412,23 +437,20 @@ def list_requests(
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
         sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
         watchlists = _watchlist_entries(session, page)
+        shown = _who_is_shown(session, page)
         waits = waiting_reasons(
             session,
             request.app.state.secrets,
             # One with a detail waits for that reason, whatever the week holds.
             [(r.media_type, r.tmdb_id) for r in page if r.status == "pending" and not r.excluded and not r.detail],
         )
-        on_watchlist = session.scalar(select(func.count()).where(_matching(conditions, "watchlist"), _on_watchlist()))
     return RequestPageOut(
-        items=[_candidate_out(r, row_names, sent_via, watchlists, waits) for r in page],
+        items=[_candidate_out(r, row_names, sent_via, watchlists, shown, waits) for r in page],
         total=total or 0,
-        counts=StatusCounts(
-            pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
-        ),
+        counts=StatusCounts(**dict(zip(tabs, counts, strict=True))),
         languages=[LanguageFacet(code=code, count=n) for code, n in sorted(languages)],
         people=[PersonFacet(username=u, count=n) for u, n in sorted(people, key=lambda kv: (-kv[1], kv[0]))],
         media=MediaCounts(movie=by_media.get("movie", 0), show=by_media.get("show", 0)),
-        on_watchlist=on_watchlist or 0,
     )
 
 
@@ -570,11 +592,11 @@ def _change_inbox(body: RequestAction, request: Request, auth: dict, action: str
 
 @router.post("/reject", response_model=RejectedOut)
 def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
-    covers only the titles changed.
+    """Permanently dismiss the given waiting or suggested titles. Sent and already rejected ids are skipped, and the
+    count covers only the titles changed.
 
-    A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
-    `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
+    A rejected title stays on file, leaves the list, and is not queued, put in anyone's row or emailed again. Use
+    `/delete` to remove a waiting title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
     count = _change_inbox(body, request, auth, "reject")
@@ -587,7 +609,7 @@ class RestoredOut(PassthroughModel):
 
 @router.post("/restore", response_model=RestoredOut)
 def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Move rejected titles back to the pending queue (Waiting) so they can be sent again.
+    """Put rejected titles back on the list, as pending, so they can be sent again.
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
@@ -607,7 +629,8 @@ def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict,
     clear a title without blocking it, or to lift a rejection.
 
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
-    still downloading from being requested again.
+    still downloading from being requested again. A suggested title is skipped too: it is listed for as long as
+    it is in someone's row or was emailed lately.
     """
     count = _change_inbox(body, request, auth, "delete")
     return {"deleted": count}
@@ -1061,7 +1084,7 @@ def release_acquisition_claim(
 
 @router.post("/{candidate_id}/request-again", response_model=RequestAgainOut)
 def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -> dict:
-    """Move a sent title back to Waiting so it can be requested again.
+    """Put a sent title back on the list, as pending, so it can be requested again.
 
     The title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second
     request of its title. A claim still in flight or of unknown outcome keeps its own review, so the

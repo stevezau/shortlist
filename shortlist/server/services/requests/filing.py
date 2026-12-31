@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from loguru import logger
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import MediaType, MissingTitle, RequestWhy
 from shortlist.engine.requests.missing import drop_what_apps_have
 from shortlist.server.db.models import Collection, RequestCandidate, User
-from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
+from shortlist.server.services.requests.title_state import (
+    handled_titles,
+    once_held,
+    owned_titles,
+    past_suggesting,
+)
 from shortlist.server.settings_store import SettingsStore
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
@@ -46,41 +52,70 @@ def missing_title(tmdb, key: Key, year: int | None, wanted_by: dict) -> MissingT
     )
 
 
-def _why(w: RequestWhy) -> dict:
-    return {
-        "user": w.user,
-        "row": w.row,
-        "seed": "",
-        "source": w.source,
-        "row_slug": w.row_slug,
-        "account_id": w.account_id,
-    }
+def why_json(w: RequestWhy) -> dict:
+    """One reason as a request keeps it, with `account_id` when the reason records whose account it is.
+
+    `row` is the name the person sees. `row_slug` is what finds the row's Radarr or Sonarr when the owner approves
+    months later.
+    """
+    kept = {"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug}
+    return kept | ({"account_id": w.account_id} if w.account_id else {})
 
 
-def candidate(title: MissingTitle) -> RequestCandidate:
-    return RequestCandidate(
-        tmdb_id=title.tmdb_id,
-        media_type=title.media_type.value,
-        title=title.title,
-        year=title.year,
-        imdb_id=title.imdb_id,
-        poster_path=title.poster_path,
-        overview=title.overview,
-        rating=title.rating,
-        vote_count=title.vote_count,
-        language=title.language,
-        demand=title.demand,
-        tags=sorted(title.tags),
-        wanters=sorted(title.wanters),
-        why=[_why(w) for w in title.why],
-        status="pending",
+def as_missing(row: RequestCandidate) -> MissingTitle:
+    """A title on file, as the checks a send goes through take it."""
+    return MissingTitle(
+        tmdb_id=row.tmdb_id,
+        title=row.title,
+        media_type=MediaType(row.media_type),
+        year=row.year,
+        rating=row.rating,
+        vote_count=row.vote_count,
+        language=row.language or "",
+        demand=row.demand,
     )
+
+
+def on_file(session: Session) -> dict[Key, RequestCandidate]:
+    """Every title on the Requests page or in its records."""
+    return {(row.media_type, row.tmdb_id): row for row in session.query(RequestCandidate)}
+
+
+def put_on_file(
+    session: Session, title: MissingTitle, *, status: str, rows: dict[Key, RequestCandidate]
+) -> RequestCandidate | None:
+    """File a title with this status, over the suggestion it was until now. None, with nothing changed, for one that
+    waits, was sent or was rejected.
+
+    Args:
+        session: The caller's write transaction.
+        title: The title, with who wants it and why.
+        status: "pending" or "suggested".
+        rows: `on_file`, read in the same transaction.
+    """
+    key = (title.media_type.value, title.tmdb_id)
+    held = rows.get(key)
+    if held is not None and held.status != "suggested":
+        return None
+    row = held or RequestCandidate(tmdb_id=title.tmdb_id, media_type=title.media_type.value)
+    row.title, row.year, row.imdb_id = title.title, title.year, title.imdb_id
+    row.poster_path, row.overview, row.language = title.poster_path, title.overview, title.language
+    row.rating, row.vote_count, row.demand = title.rating, title.vote_count, title.demand
+    row.tags, row.wanters = sorted(title.tags), sorted(title.wanters)
+    row.why = [why_json(w) for w in title.why]
+    row.status = status
+    if held is None:
+        session.add(row)
+    return row
 
 
 def _join(waiting: RequestCandidate, who: dict, wanted_by: dict) -> None:
     """Record that one more list asks for a title already waiting. A JSON column is replaced, never appended to."""
-    asked_before = {(why.get("account_id"), why.get("row_slug")) for why in waiting.why or []}
-    if (who["account_id"], who["row_slug"]) in asked_before:
+
+    def asker(why: dict) -> tuple[int, str | None]:
+        return why.get("account_id") or 0, why.get("row_slug")  # a list for everyone names no account
+
+    if asker(who) in map(asker, waiting.why or []):
         return
     waiting.why = [*(waiting.why or []), who]
     new = wanted_by["wanters"] - set(waiting.wanters or [])
@@ -133,8 +168,7 @@ def file_waiting(state: State, *, collection_id: int, user_id: int | None, title
             "wanters": {user.username} if user else set(),
             "why": [why],
         }
-        skip = owned | handled_titles(session) | once_held(session, asked)
-        skip |= {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
+        skip = owned | handled_titles(session) | once_held(session, asked) | past_suggesting(session)
     found = [
         title
         for key, year in asked.items()
@@ -148,19 +182,14 @@ def file_waiting(state: State, *, collection_id: int, user_id: int | None, title
         if not SettingsStore(session, state.secrets).get("requests.enabled"):
             return 0
         # Read again: the lookups above take time, and a run may have filed or sent one meanwhile.
-        on_file = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
-        for waiting in session.query(RequestCandidate).filter(
-            RequestCandidate.status == "pending", RequestCandidate.tmdb_id.in_([tmdb_id for _m, tmdb_id in asked])
-        ):
-            if (waiting.media_type, waiting.tmdb_id) in asked:
-                _join(waiting, _why(why), wanted_by)
+        held = on_file(session)
+        for key in asked:
+            if key in held and held[key].status == "pending":
+                _join(held[key], why_json(why), wanted_by)
         for title in wanted:
-            if title.excluded or (title.media_type.value, title.tmdb_id) in on_file:
-                continue
-            row = candidate(title)
-            row.row_slug = slug
-            session.add(row)
-            added += 1
+            if not title.excluded and (filed := put_on_file(session, title, status="pending", rows=held)):
+                filed.row_slug = slug
+                added += 1
         session.commit()
     logger.info("agent row {}: added {} of {} titles to Requests", collection_id, added, len(titles))
     return added

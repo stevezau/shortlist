@@ -45,7 +45,7 @@ from shortlist.server.services import jobs, notify, write_audit
 from shortlist.server.services.agents.lists import deps_from
 from shortlist.server.services.agents.rotation import make_missing_lists
 from shortlist.server.services.report_cache import invalidate_report_cache
-from shortlist.server.services.requests import arrivals
+from shortlist.server.services.requests import arrivals, suggestions
 from shortlist.server.services.rows.poster_service import PosterStudio
 from shortlist.server.services.rows.title_clashes import row_template
 from shortlist.server.services.runs import persistence as run_persistence
@@ -970,6 +970,19 @@ class RunService:
             await jobs.drain_now(self.state, f"run {run_id} finished")
         except Exception as e:  # defensive: drain_now already swallows, this is the belt
             log_failure(f"run {run_id}: could not drain the job queue", e, "WARNING")
+        try:
+            await asyncio.to_thread(self._update_suggestions, run_id)
+        except Exception as e:
+            log_failure(f"run {run_id}: could not update the suggestions on the Requests page", e, "WARNING")
+
+    def _update_suggestions(self, run_id: int) -> None:
+        """Bring the suggestions on the Requests page up to date, unless this run was a dry run or a refresh after
+        somebody watched something: neither changes what people are shown."""
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            if run is None or run.dry_run or run.trigger == watch_refresh.TRIGGER:
+                return
+        suggestions.sync(self.state)
 
     def is_running(self) -> bool:
         """Is an engine run executing in THIS process right now?

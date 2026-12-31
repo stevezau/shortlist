@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
-from shortlist.server.db.models import Event, RequestCandidate
+from shortlist.server.db.models import Event, Job, RequestCandidate, TrailerFile
 from tests.integration.requests_support import _inbox
 from tests.integration.requests_support import client as client
 
@@ -52,6 +53,21 @@ class TestRequestsApi:
         assert set(body) == {"rejected"}
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "rejected"
+
+    @pytest.mark.parametrize(("action", "removed"), [("reject", [["movie", 10]]), ("delete", None)])
+    def test_only_a_rejected_title_is_taken_out_of_peoples_rows(self, client: TestClient, action, removed):
+        with client.app.state.sessions() as session:
+            for tmdb_id in (10, 30):  # 30 is sent, so rejecting it changes nothing
+                clip = {"section_key": "1", "folder": "f", "rating_key": tmdb_id, "state": "ready"}
+                session.add(TrailerFile(tmdb_id=tmdb_id, media="movie", **clip))
+            session.commit()
+
+        client.post(f"/api/requests/{action}", json={"ids": [1, 3], "dry_run": True})
+        client.post(f"/api/requests/{action}", json={"ids": [1, 3]})
+
+        with client.app.state.sessions() as session:
+            queued = [job.payload["rejected"] for job in session.query(Job).filter_by(kind="trailers.remove")]
+        assert queued == ([removed] if removed else [])
 
     def test_reject_leaves_a_sent_title_sent_and_does_not_count_it(self, client: TestClient):
         """A stale selection can still hold an id that was sent meanwhile; rejecting must not rewrite it."""

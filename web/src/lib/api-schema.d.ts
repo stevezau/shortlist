@@ -1708,7 +1708,7 @@ export interface paths {
          * List Requests
          * @description One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.
          *
-         *     `status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so
+         *     `status` picks the list (default `pending`) and `sort` the order. Every filter applies before paging, so
          *     `total` and the page describe the same titles. An `offset` past the end returns no items and the true
          *     `total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and
          *     keeps a title if any of them wanted it. `language` set to an empty value means titles with no language
@@ -1827,7 +1827,8 @@ export interface paths {
          *     clear a title without blocking it, or to lift a rejection.
          *
          *     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
-         *     still downloading from being requested again.
+         *     still downloading from being requested again. A suggested title is skipped too: it is listed for as long as
+         *     it is in someone's row or was emailed lately.
          */
         post: operations["delete_requests_api_requests_delete_post"];
         delete?: never;
@@ -1890,11 +1891,11 @@ export interface paths {
         put?: never;
         /**
          * Reject Requests
-         * @description Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
-         *     covers only the titles changed.
+         * @description Permanently dismiss the given waiting or suggested titles. Sent and already rejected ids are skipped, and the
+         *     count covers only the titles changed.
          *
-         *     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
-         *     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
+         *     A rejected title stays on file, leaves the list, and is not queued, put in anyone's row or emailed again. Use
+         *     `/delete` to remove a waiting title without blocking it, or to lift a rejection so a later run can surface it
          *     again.
          */
         post: operations["reject_requests_api_requests_reject_post"];
@@ -1915,7 +1916,7 @@ export interface paths {
         put?: never;
         /**
          * Restore Requests
-         * @description Move rejected titles back to the pending queue (Waiting) so they can be sent again.
+         * @description Put rejected titles back on the list, as pending, so they can be sent again.
          *
          *     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
          */
@@ -2054,7 +2055,7 @@ export interface paths {
         put?: never;
         /**
          * Request Again
-         * @description Move a sent title back to Waiting so it can be requested again.
+         * @description Put a sent title back on the list, as pending, so it can be requested again.
          *
          *     The title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second
          *     request of its title. A claim still in flight or of unknown outcome keeps its own review, so the
@@ -9536,6 +9537,8 @@ export interface components {
             demand: number;
             /** Detail */
             detail: string;
+            /** Emailed */
+            emailed?: string[];
             /**
              * Excluded
              * @default false
@@ -9553,6 +9556,8 @@ export interface components {
              * @default
              */
             imdb_id: string;
+            /** In Rows */
+            in_rows?: string[];
             /**
              * Language
              * @default
@@ -9612,11 +9617,6 @@ export interface components {
             /** Languages */
             languages: components["schemas"]["LanguageFacet"][];
             media: components["schemas"]["MediaCounts"];
-            /**
-             * On Watchlist
-             * @default 0
-             */
-            on_watchlist: number;
             /** People */
             people: components["schemas"]["PersonFacet"][];
             /** Total */
@@ -11084,6 +11084,16 @@ export interface components {
         /** StatusCounts */
         StatusCounts: {
             /**
+             * Asked
+             * @default 0
+             */
+            asked: number;
+            /**
+             * Needs You
+             * @default 0
+             */
+            needs_you: number;
+            /**
              * Pending
              * @default 0
              */
@@ -11098,6 +11108,11 @@ export interface components {
              * @default 0
              */
             sent: number;
+            /**
+             * Suggested
+             * @default 0
+             */
+            suggested: number;
         } & {
             [key: string]: unknown;
         };
@@ -15586,8 +15601,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 offset?: number;
-                /** @description Which tab: waiting, sent or rejected. */
-                status?: "pending" | "sent" | "rejected";
+                /** @description `pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs. */
+                status?: "pending" | "asked" | "suggested" | "sent" | "rejected";
                 /** @description Newest change, best rated, or most wanted first. */
                 sort?: "recent" | "rating" | "demand";
                 /** @description Only titles at least one of these people wanted (the `wanters` usernames). */
@@ -15602,8 +15617,6 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
-                /** @description Only titles on someone's Plex Watchlist now. */
-                watchlist?: boolean;
             };
             header?: never;
             path?: never;
@@ -15832,8 +15845,8 @@ export interface operations {
     list_request_ids_api_requests_ids_get: {
         parameters: {
             query?: {
-                /** @description Which tab: waiting, sent or rejected. */
-                status?: "pending" | "sent" | "rejected";
+                /** @description `pending` is every waiting title. `asked` is those on someone's Plex Watchlist now. `suggested` is the rest, with the titles people are shown in Plex or by email. `sent` and `rejected` are the logs. */
+                status?: "pending" | "asked" | "suggested" | "sent" | "rejected";
                 /** @description Newest change, best rated, or most wanted first. */
                 sort?: "recent" | "rating" | "demand";
                 /** @description Only titles at least one of these people wanted (the `wanters` usernames). */
@@ -15848,8 +15861,6 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
-                /** @description Only titles on someone's Plex Watchlist now. */
-                watchlist?: boolean;
             };
             header?: never;
             path?: never;

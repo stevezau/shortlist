@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from typing import Literal
 
+from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
+from shortlist.server.safe_mode import force_dry_run
+from shortlist.server.services import jobs
 from shortlist.server.services.audit import write_audit
-from shortlist.server.services.trailers.state import Setup
+from shortlist.server.services.trailers.state import Key, Setup
 
 
 def on_record(state: State, scope: str, write: Callable[[], object], **details) -> None:
@@ -33,6 +37,14 @@ def in_place(record: TrailerFile, setup: Setup) -> bool:
         setup.plex_root(media),
         setup.libraries.get(media),
     )
+
+
+def queue_removal(session: Session, titles: Iterable[Key], *, because: Literal["asked", "rejected"]) -> None:
+    """Queue taking these titles out of every row, clip and all. The caller commits."""
+    listed = session.query(TrailerFile.media, TrailerFile.tmdb_id).filter(TrailerFile.state.in_(TRAILER_ON_DISK))
+    with_clip = set(titles) & {(media, tmdb_id) for media, tmdb_id in listed}
+    if with_clip and not force_dry_run():
+        jobs.enqueue_in_session(session, "trailers.remove", {because: sorted(map(list, with_clip))})
 
 
 def on_disk(state: State) -> list[TrailerFile]:

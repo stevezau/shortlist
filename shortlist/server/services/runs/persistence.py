@@ -13,7 +13,7 @@ import threading
 from collections import Counter
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.http_retry import redact
@@ -33,6 +33,8 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
+from shortlist.server.services.requests.actions import UNDECIDED
+from shortlist.server.services.requests.filing import why_json
 from shortlist.server.services.requests.pool import save_pool
 from shortlist.server.services.rows.delivery_snapshots import (
     close_snapshots,
@@ -106,20 +108,6 @@ def _forget_removed_deliveries(session: Session, user_slug: str, removed: list[d
             session.delete(row)
 
 
-def _why_json(why) -> list[dict]:
-    """Serialize a missing title's provenance for storage + the API: [{user, row, seed, source, row_slug}], and
-    `account_id` when the reason records whose account it is.
-
-    `row` is the RENDERED name the person sees; `row_slug` is the stable identity beside it, which is
-    what resolves the row's Sonarr/Radarr target when the owner approves months later.
-    """
-    return [
-        {"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug}
-        | ({"account_id": w.account_id} if w.account_id else {})
-        for w in why
-    ]
-
-
 #: Reasons a run never records itself, so its own list of reasons says nothing about them.
 _KEPT_SOURCES = {"agent", "watchlist"}
 
@@ -151,7 +139,7 @@ def _refresh_pending(row: RequestCandidate, m, slugs: dict[int, str]) -> None:
     # A person is tagged only while the owner has that on, which their tag from before says.
     row.tags = sorted(m.tags | ({slugs.get(why.get("account_id", 0), "") for why in kept} & set(row.tags or [])))
     row.wanters = sorted(m.wanters | asked)
-    row.why = _why_json(m.why) + kept
+    row.why = [why_json(w) for w in m.why] + kept
     # Keep the newest claim: that is the row whose target an approval would use now.
     row.row_slug = _row_slug(m) or row.row_slug
     # A queued title now always carries a reason ("over your per-run limit of 5"), so a plain
@@ -179,7 +167,7 @@ def _candidate_row(m, run_id: int, *, status: str) -> RequestCandidate:
         demand=m.demand,
         tags=sorted(m.tags),
         wanters=sorted(m.wanters),
-        why=_why_json(m.why),
+        why=[why_json(w) for w in m.why],
         status=status,
         detail=m.detail,  # why it is not here yet: a threshold, or a real send failure
         send_failed=m.send_failed,
@@ -239,6 +227,8 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
     """Persist a run's outcome. `status` overrides the report's own (a cancelled run is stored as
     `aborted`)."""
     with sessions() as session:
+        # From the first read: a request rejected, sent or filed before the commit would be overwritten, or clash.
+        session.execute(text("BEGIN IMMEDIATE"))
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
         # Whoever the live per-user persist already wrote.
@@ -650,9 +640,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """Save the titles a run wanted but did not auto-send, for the owner to approve by hand.
 
     Real runs only — a dry run is a preview and must not mutate the inbox. One row per
-    (tmdb_id, media_type): a re-surfaced title refreshes the live facts of a still-pending row;
-    a title already sent or rejected is left alone, so a download-in-progress isn't re-queued and
-    a dismissed suggestion can't reappear every night.
+    (tmdb_id, media_type): a re-surfaced title refreshes the live facts of a still-pending row, and one
+    that was only suggested to people becomes pending; a title already sent or rejected is left alone, so a
+    download-in-progress isn't re-queued and a rejected title can't reappear every night.
 
     A pending title that has since ARRIVED in the library (grabbed elsewhere) is dropped, so the
     inbox never lingers on titles the owner already has. Same for one an ARR now tracks (added
@@ -667,14 +657,14 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
         return 0
     waiting: set[tuple[int, str]] = set()
     existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
-    # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
+    # Drop candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present
     # A title this run SENT is never pruned, however the presence checks read it: the send is the
     # newer fact, and filing it as `sent` is the whole reason a downloading title isn't re-requested
     # tomorrow night. Without this the sent pass below re-inserts the key the prune just deleted.
     sent_keys = {m.key for m in report.requests.sent}
-    for key in [k for k, r in existing.items() if r.status == "pending" and k in present and k not in sent_keys]:
+    for key in [k for k, r in existing.items() if r.status in UNDECIDED and k in present and k not in sent_keys]:
         session.delete(existing.pop(key))
     # The deletes go out BEFORE any insert below. SQLAlchemy orders a flush by mapper, not by the
     # order you called it in, so INSERTs for a table precede its DELETEs — and one key that is both
@@ -696,8 +686,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             existing[key] = _candidate_row(m, run_id, status="pending")
             session.add(existing[key])
             waiting.add(key)
-        elif row.status == "pending":
+        elif row.status in UNDECIDED:
             _refresh_pending(row, m, slugs)
+            row.status = "pending"
             waiting.add(key)
 
     # The titles this run AUTO-SENT are filed as `sent` too. Without this the ledger only knew
@@ -723,6 +714,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             # and re-stamping would keep sliding it into the current window for ever.
             if row.status != "sent":
                 row.sent_at = datetime.now(UTC)
+            if row.status == "suggested":
+                _refresh_pending(row, m, slugs)
             row.status = "sent"
             if outcome is not None:
                 row.detail, row.send_failed = outcome.detail, outcome.send_failed

@@ -328,7 +328,12 @@ def _request_outcomes(session, tmdb_ids: set[int]) -> dict[str, dict]:
     rows = []
     for start in range(0, len(ids), _ID_CHUNK):
         rows.extend(
-            session.query(RequestCandidate).filter(RequestCandidate.tmdb_id.in_(ids[start : start + _ID_CHUNK])).all()
+            session.query(RequestCandidate)
+            # No run put a suggestion on file.
+            .filter(
+                RequestCandidate.tmdb_id.in_(ids[start : start + _ID_CHUNK]), RequestCandidate.status != "suggested"
+            )
+            .all()
         )
     return {
         f"{r.tmdb_id}:{r.media_type}": {

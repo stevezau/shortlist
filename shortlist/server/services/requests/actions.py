@@ -19,11 +19,13 @@ from shortlist.engine.requests.missing import STANDING_REFUSALS, Refusal, SendSe
 from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.trailers.records import queue_removal
 
 MAX_ASSISTANT_REQUESTS = 25
 
 __all__ = [
     "MAX_ASSISTANT_REQUESTS",
+    "UNDECIDED",
     "UNSETTLED_CLAIM_STATUSES",
     "AutomaticRequestGuard",
     "InboxOutcome",
@@ -79,6 +81,9 @@ def request_candidates_in_session(session: Session, ids: list[int] | tuple[int, 
     return [by_id[candidate_id] for candidate_id in wanted]
 
 
+#: Titles the owner can still send or reject: waiting, or shown to people as a suggestion.
+UNDECIDED = ("pending", "suggested")
+
 #: What an inbox action leaves of a row: its new status, hidden from the send log, or deleted.
 InboxOutcome = Literal["pending", "rejected", "hidden", "deleted"]
 
@@ -86,13 +91,14 @@ InboxOutcome = Literal["pending", "rejected", "hidden", "deleted"]
 def inbox_outcome(action: str, row: RequestCandidate) -> InboxOutcome | None:
     """The inbox's status rules: what ``action`` does to this row, or None when it leaves the row alone."""
     if action == "reject":
-        # Only a waiting title: rejecting a sent one would lose the record that it was requested.
-        return "rejected" if row.status == "pending" else None
+        # Not a sent title: rejecting it would lose the record that it was requested.
+        return "rejected" if row.status in UNDECIDED else None
     if action == "restore":
         return "pending" if row.status == "rejected" else None
     if action == "delete":
-        # Sent rows are kept: the record stops a title that is still downloading from being requested again.
-        return "deleted" if row.status != "sent" else None
+        # Sent rows are kept: the record stops a title that is still downloading from being requested again. A
+        # suggestion stays for as long as it is in someone's row or email.
+        return "deleted" if row.status not in ("sent", "suggested") else None
     if action in ("clear", "archive"):
         return "hidden" if row.status == "sent" and not row.hidden else None
     raise ValueError(f"unknown request action {action!r}")
@@ -113,6 +119,8 @@ def apply_inbox_action(
             row.hidden = True
         else:
             row.status = outcome
+    rejected = [(row.media_type, row.tmdb_id) for row, outcome in outcomes if outcome == "rejected"]
+    queue_removal(session, rejected, because="rejected")
     return changed
 
 
@@ -279,9 +287,9 @@ def build_request_send_payload(session: Session, ids: list[int], base: RequestCo
     if not base.enabled:
         raise ValueError("requests are disabled")
     rows = request_candidates_in_session(session, ids)
-    not_pending = [row.id for row in rows if row.status != "pending"]
-    if not_pending:
-        raise ValueError(f"only pending candidates may be sent: {not_pending}")
+    decided = [row.id for row in rows if row.status not in UNDECIDED]
+    if decided:
+        raise ValueError(f"only pending or suggested candidates may be sent: {decided}")
     resources = candidate_resources(session, rows)
     configs = request_configs_by_row(session, base)
     entries = []
@@ -373,7 +381,7 @@ def start_manual_request_dispatch(session: Session, dispatch_id: int) -> dict | 
     title = claim.request_body["title"]
     if (
         row is None
-        or row.status != "pending"
+        or row.status not in UNDECIDED
         or (row.tmdb_id, row.media_type) != (title["tmdb_id"], title["media_type"])
     ):
         claim.status = "refused"
@@ -602,6 +610,9 @@ def finish_candidate_in_session(session: Session, candidate_id: int, outcome) ->
     if outcome.status == "requested":
         row.status = "sent"
         row.sent_at = datetime.now(UTC)
+    elif row.status == "suggested":
+        # The owner wants it, so it waits for them with the reason, whoever is shown it from here on.
+        row.status = "pending"
 
 
 def settle_unfinished_claims(session: Session, *conditions: ColumnElement[bool], detail: str) -> int:

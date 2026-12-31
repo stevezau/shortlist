@@ -19,7 +19,7 @@ import pytest
 import respx
 
 from shortlist.engine.models import RunReport, UserRunReport
-from shortlist.server.db.models import Job, RequestCandidate, Run, User
+from shortlist.server.db.models import Job, RequestCandidate, Run, User, WatchlistTitle
 from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.services.people.new_person import add_new_person
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
@@ -383,6 +383,24 @@ class TestRequestsWaiting:
         assert [i["event"] for i in items] == ["requests.waiting", "requests.waiting"]
         assert "3 titles" in items[0]["title"] and "2 titles" in items[1]["title"]
         assert items[1]["action_url"] == "/requests"
+
+    def test_once_people_can_ask_only_what_they_asked_for_counts(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, events=["requests.waiting"])
+        seed_pending(seeded_sessions, 3)
+        with seeded_sessions() as session:
+            store = SettingsStore(session, secrets)
+            store.set("requests.enabled", True)
+            store.set("requests.watchlist_mode", "wait")
+            person = User(plex_account_id=700, username="sarah", slug="sarah", enabled=True)
+            session.add(person)
+            session.flush()
+            session.add(WatchlistTitle(user_id=person.id, tmdb_id=1, media="movie"))
+            session.commit()
+
+        notify.after_run(seeded_sessions, make_run(seeded_sessions), "1.9.0")
+
+        [item] = queued(seeded_sessions)
+        assert "1 title" in item["title"]
 
 
 class TestUpdateAvailable:

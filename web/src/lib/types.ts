@@ -440,9 +440,9 @@ export type RequestsAsked = Schemas["AskedOut"];
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
 // Key by key rather than `Omit`, which loses every named field of a schema that allows extra ones.
 type PageFields = {
-  [K in keyof Schemas["RequestPageOut"] as K extends "items" | "on_watchlist" ? never : K]: Schemas["RequestPageOut"][K];
+  [K in keyof Schemas["RequestPageOut"] as K extends "items" ? never : K]: Schemas["RequestPageOut"][K];
 };
-export type RequestPage = { items: RequestCandidate[]; on_watchlist?: number } & PageFields;
+export type RequestPage = { items: RequestCandidate[] } & PageFields;
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<

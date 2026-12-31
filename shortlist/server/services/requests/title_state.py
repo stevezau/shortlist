@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from loguru import logger
-from sqlalchemy import true
+from sqlalchemy import ColumnElement, Select, select, true
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.library.reader import refresh_library
 from shortlist.engine.models import TRAILER_SOURCE, MediaType
-from shortlist.server.db.models import PickRow, RequestCandidate, WatchedTitle
+from shortlist.server.db.models import PickRow, RequestCandidate, User, WatchedTitle, WatchlistTitle
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.requests.actions import durable_handled_requests
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
@@ -59,6 +60,31 @@ def waiting_titles(session: Session) -> set[Key]:
     """Titles on the Requests page the owner has not decided on."""
     waiting = session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter_by(status="pending")
     return {(media, tmdb_id) for media, tmdb_id in waiting}
+
+
+def past_suggesting(session: Session) -> set[Key]:
+    """The titles on file that are more than a suggestion: waiting, sent or rejected."""
+    known = session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter(
+        RequestCandidate.status != "suggested"
+    )
+    return {(media, tmdb_id) for media, tmdb_id in known}
+
+
+def watchlisted() -> Select:
+    """Watchlist entries that count: still listed, by someone switched on and on the server."""
+    return (
+        select(WatchlistTitle)
+        .join(User, User.id == WatchlistTitle.user_id)
+        .where(WatchlistTitle.gone_at.is_(None), *BUILT_FOR)
+    )
+
+
+def asked_for() -> ColumnElement[bool]:
+    """True for a request that waits and is on somebody's Watchlist now."""
+    listed = watchlisted().where(
+        WatchlistTitle.tmdb_id == RequestCandidate.tmdb_id, WatchlistTitle.media == RequestCandidate.media_type
+    )
+    return (RequestCandidate.status == "pending") & listed.correlate(RequestCandidate).exists()
 
 
 def once_held(session: Session, keys: Iterable[Key]) -> set[Key]:

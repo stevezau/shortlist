@@ -293,7 +293,8 @@ class MonitoringService:
             query = (
                 select(RequestCandidate)
                 .where(RequestCandidate.hidden.is_(False), permitted)
-                .order_by(RequestCandidate.id.desc())
+                # Suggestions last: there can be hundreds, and nobody asked for them.
+                .order_by(RequestCandidate.status == "suggested", RequestCandidate.id.desc())
             )
             page = _page(session, query, limit, offset, _request_view)
         return ToolResult(

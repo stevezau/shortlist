@@ -37,6 +37,7 @@ import { clickedControl } from "@/lib/click-target";
 import { capitalise, formatDate, joinList, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/requests/request-language";
+import { shownLine } from "@/lib/requests/shown-line";
 import { watchlistLine } from "@/lib/requests/watchlist-line";
 import type { PersonOption } from "@/lib/requests/request-filters";
 import type { ArrView } from "@/lib/requests/requests";
@@ -136,7 +137,7 @@ function ExternalLinks({
 }
 
 /** Sources whose reason already says it in its row's name, so "via" would only repeat it. */
-const NAMED_BY_ROW = new Set(["agent", "watchlist"]);
+const NAMED_BY_ROW = new Set(["agent", "watchlist", "suggested"]);
 
 /**
  * The provenance behind a request: one line per (person, row) that wanted it, with the reason —
@@ -321,17 +322,23 @@ function DetailsToggle({
 }
 
 /**
- * The "⋯" beside a title's Send button: the two ways to take a title off the list, each saying what
- * it does in the menu itself. A native `<details>` so it works with no script, closed again by a
+ * The "⋯" beside a title's Send button: the ways to take a title off the list, each saying what
+ * it does in the menu itself. A suggested title can only be rejected: it is listed for as long as
+ * people are shown it. A native `<details>` so it works with no script, closed again by a
  * pick, an outside click or Escape.
  */
 function RowMoreMenu({
   title,
+  inRows,
+  canDismiss,
   disabled,
   onReject,
   onDismiss,
 }: {
   title: string;
+  /** Whether people have it in their row in Plex, which a rejected title leaves. */
+  inRows: boolean;
+  canDismiss: boolean;
   disabled: boolean;
   onReject: () => void;
   onDismiss: () => void;
@@ -378,16 +385,18 @@ function RowMoreMenu({
           onClick={pick(onReject)}
           className="block w-full px-3 py-2 text-left text-sm font-medium text-destructive-text hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Reject: never suggest it again
+          {inRows ? "Reject: take it out of people’s rows and never suggest it again" : "Reject: never suggest it again"}
         </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={pick(onDismiss)}
-          className="block w-full px-3 py-2 text-left text-sm font-medium hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Dismiss: remove it for now, may come back
-        </button>
+        {canDismiss && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={pick(onDismiss)}
+            className="block w-full px-3 py-2 text-left text-sm font-medium hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Dismiss: remove it for now, may come back
+          </button>
+        )}
       </div>
     </details>
   );
@@ -396,6 +405,7 @@ function RowMoreMenu({
 
 export function PendingRow({
   item,
+  suggested,
   viaSeerr,
   checked,
   onToggle,
@@ -412,6 +422,8 @@ export function PendingRow({
   sending,
 }: {
   item: RequestCandidate;
+  /** On the Suggested tab: nobody asked for it, so it says who sees it instead. */
+  suggested: boolean;
   /** True when requests route through Overseerr, which answers for films and shows alike. */
   viaSeerr: boolean;
   checked: boolean;
@@ -445,6 +457,9 @@ export function PendingRow({
   const finding = reason && !ROUTINE_REASONS.some((opening) => reason.startsWith(opening));
   const watchlisted = item.watchlist ?? [];
   const onWatchlist = watchlistLine(watchlisted);
+  const shownTo = suggested ? shownLine(item.in_rows ?? [], item.emailed ?? []) : "";
+  // For a title people are only shown, `wanters` is who that is, which `shownTo` says already.
+  const onlyShown = item.status === "suggested" && shownTo !== "";
   // Someone who wanted it without it being on their Watchlist is still worth naming.
   const onlyWatchlists =
     onWatchlist !== "" && (item.wanters ?? []).every((w) => watchlisted.some((entry) => entry.name === nameOf(w)));
@@ -484,8 +499,9 @@ export function PendingRow({
                   <span data-testid="language-chip">{languageName(item.language)}</span>,{" "}
                 </>
               ) : null}
-              {onlyWatchlists ? onWatchlist : wantedByLabel(item, nameOf)}
-              {!onlyWatchlists && onWatchlist !== "" && `, ${onWatchlist}`}
+              {[onlyShown || onlyWatchlists ? "" : wantedByLabel(item, nameOf), onWatchlist, shownTo]
+                .filter(Boolean)
+                .join(", ")}
             </p>
             {arrView.kind === "unreachable" && (
               <p>
@@ -537,6 +553,8 @@ export function PendingRow({
             </Button>
             <RowMoreMenu
               title={item.title}
+              inRows={(item.in_rows ?? []).length > 0}
+              canDismiss={item.status !== "suggested"}
               disabled={disabled || busy}
               onReject={() => onReject(item.id)}
               onDismiss={() => onDelete(item.id)}
@@ -565,7 +583,11 @@ export function PendingRow({
                   </p>
                 )}
                 {tags.length > 0 && <p>Tags: {tags.join(", ")}</p>}
-                {(item.wanters ?? []).length > 3 && <p>Wanted by {joinList((item.wanters ?? []).map(nameOf))}</p>}
+                {(item.wanters ?? []).length > 3 && (
+                  <p>
+                    {item.status === "suggested" ? "Shown to" : "Wanted by"} {joinList((item.wanters ?? []).map(nameOf))}
+                  </p>
+                )}
               </div>
               {reason && !finding && (
                 <p className="text-xs text-muted-foreground">Last recorded reason: {reason}</p>
@@ -708,7 +730,7 @@ export function SentRow({
           <DialogHeader>
             <DialogTitle>Request {item.title} again?</DialogTitle>
             <DialogDescription>
-              {item.title} goes back to Waiting so you can send it to {nextApp}{" "}
+              {item.title} goes back on the list so you can send it to {nextApp}{" "}
               again. If auto-send is on, the next run may send it.
             </DialogDescription>
           </DialogHeader>
@@ -722,7 +744,7 @@ export function SentRow({
                 onRequestAgain(item.id);
               }}
             >
-              Move to Waiting
+              Put it back
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -733,7 +755,7 @@ export function SentRow({
 
 /** A rejected title — no run will ask Radarr or Sonarr for it again (`_handled_requests` feeds every
  *  rejected row into the engine's skip set). "Allow again" un-rejects it, moving it straight back to
- *  Waiting (metadata intact) so it can be sent. */
+ *  the list (metadata intact) so it can be sent. */
 export function RejectedRow({
   item,
   onAllowAgain,
@@ -762,7 +784,7 @@ export function RejectedRow({
 }
 
 /** Which slice of the inbox is on screen: the actionable queue, the send log, or rejected titles. */
-export type RequestView = "waiting" | "sent" | "rejected" | "asked";
+export type RequestView = "waiting" | "suggested" | "sent" | "rejected" | "who-asked";
 
 /** A missing title is exactly one media type, so the list can be split by the library it'd land in. */
 export type MediaFilter = "all" | "movie" | "show";
@@ -804,7 +826,7 @@ export function FilterSelect<T extends string>({
   );
 }
 
-/** Waiting / Sent / Rejected. Tabs, not a row of buttons: they are separate lists, and the refinements
+/** Asked for / Suggested / Sent / Rejected. Tabs, not a row of buttons: they are separate lists, and the refinements
  *  under them are what narrow a list. The count is a pill beside the name; the accessible name keeps
  *  it in brackets ("Sent (23)") so it is read as one phrase. */
 export function RequestTabs({
