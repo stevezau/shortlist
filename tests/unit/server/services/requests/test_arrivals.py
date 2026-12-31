@@ -37,10 +37,10 @@ def world(sessions, monkeypatch):
         clip_items=lambda keys: {key: key for key in keys}, holds_real_title=lambda key: key not in box.trailers
     )
 
-    def by_tmdb(media, ids):
+    def by_tmdb(media, ids, _libraries):
         return [SimpleNamespace(rating_key=n, tmdb_id=n, media=media) for n in ids if (media.value, n) in box.held]
 
-    table = SimpleNamespace(by_tmdb=by_tmdb)
+    table = SimpleNamespace(by_tmdb=by_tmdb, section_keys=lambda: {"1"})
     box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex, library_table=table)
     monkeypatch.setattr(
         arrivals, "owned_titles", lambda _state, keys, **_: None if box.held is None else box.held & set(keys)

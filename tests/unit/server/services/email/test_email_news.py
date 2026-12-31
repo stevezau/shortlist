@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import smtplib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -27,6 +28,7 @@ def mailing(sessions, secrets, monkeypatch, tmp_path):
     box = world(sessions, secrets, monkeypatch, pool=0)
     table = LibraryTable(tmp_path / "library.db")
     table.replace_section("1", "one", [film(n) for n in range(1, 21)])
+    table.replace_section("3", "4K", [replace(film(7), section_key="3", rating_key=3007)])
     box.state.run_service.library_table = table
     box.state.run_service.build_tmdb_only().poster_path = lambda tmdb_id, media: f"/poster-{tmdb_id}.jpg"
     box.access = {ALEX: {"1"}, SAM: {"1"}}
@@ -39,8 +41,11 @@ def mailing(sessions, secrets, monkeypatch, tmp_path):
         return None if hidden is None else set(rating_keys) - {1000 + n for n in hidden}
 
     monkeypatch.setattr(news, "visible_items", visible_items)
+    box.swapped = set()  # items Plex has given a new key since the library was read
     plex = SimpleNamespace(
-        server_name="Den", clip_items=lambda keys: dict.fromkeys(keys, True), holds_real_title=lambda item: item
+        server_name="Den",
+        clip_items=lambda keys: {key: True for key in keys if key not in box.swapped},
+        holds_real_title=lambda item: item,
     )
     box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex)
     with sessions() as session:
@@ -330,3 +335,25 @@ def test_titles_that_arrive_soon_after_an_email_share_the_next(mailing):
         session.commit()
     news.run_news(mailing.state)
     assert sent(mailing)[-1] == (ADDRESSES[ALEX], "2 titles you wanted are ready to watch")
+
+
+def test_a_copy_they_can_see_counts_though_another_is_hidden(mailing):
+    lists(mailing, ALEX, 7, arrival=arrivals.ARRIVED)
+    mailing.access[ALEX] = {"1", "3"}
+    mailing.hidden[ALEX] = {7}  # the one in library 1
+
+    news.run_news(mailing.state)
+
+    assert [to for to, _ in sent(mailing)] == [ADDRESSES[ALEX]]
+    assert "metadata%2F3007" in body(mailing.mail.sent[0])
+
+
+def test_a_title_whose_item_just_changed_waits_for_the_library_to_be_read_again(mailing):
+    lists(mailing, ALEX, 8, arrival=arrivals.ARRIVED)
+    mailing.swapped = {1008}
+    news.run_news(mailing.state)
+    assert sent(mailing) == [] and rows(mailing)[8].arrival == arrivals.ARRIVED
+
+    mailing.swapped = set()
+    news.run_news(mailing.state)
+    assert len(sent(mailing)) == 1

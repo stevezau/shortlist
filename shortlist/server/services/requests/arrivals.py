@@ -15,7 +15,7 @@ from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.library.table import TitleRow
+from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Collection, Job, Run, User, WatchlistTitle
 from shortlist.server.db.scopes import BUILT_FOR
@@ -59,6 +59,17 @@ def stop_waiting(session: Session) -> None:
     session.query(WatchlistTitle).filter_by(arrival=AWAITED).update({"arrival": ""})
 
 
+def copies(table: LibraryTable, keys: Iterable[Key], libraries: Iterable[str]) -> list[TitleRow]:
+    """Every copy of these titles in these libraries: one can be a trailer, or hidden from somebody, and another not."""
+    keys = list(keys)
+    return [
+        row
+        for library in sorted(libraries)
+        for media in MediaType
+        for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value], (library,))
+    ]
+
+
 def really_there(plex: PlexClient, rows: Iterable[TitleRow]) -> list[TitleRow]:
     """Those of ``rows`` whose item holds the film or show itself. The copy of the libraries can take a trailer made
     to stand in for one, Shortlist's or another tool's, for the title until the trailer has its label."""
@@ -74,11 +85,7 @@ def _held(state: State, keys: set[Key]) -> set[Key] | None:
         return owned
     try:
         ctx = state.run_service.build_context(dry_run=True, plex_only=True)
-        rows = [
-            row
-            for media in MediaType
-            for row in ctx.library_table.by_tmdb(media, [tmdb_id for kind, tmdb_id in owned if kind == media.value])
-        ]
+        rows = copies(ctx.library_table, owned, ctx.library_table.section_keys())
         return {(row.media.value, row.tmdb_id) for row in really_there(ctx.plex, rows)}
     except Exception as e:
         logger.warning("requests: what arrived could not be read ({})", describe_error(e))

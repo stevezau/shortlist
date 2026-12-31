@@ -1058,6 +1058,7 @@ class TestRoutineJobsCanBeExcluded:
 
         assert job_catalog.routine_kinds() == (
             "library.update",
+            "email.requests",
             "rows.watchlist",
             "watch.reconcile",
             "rows.watch_refresh",

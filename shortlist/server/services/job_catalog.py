@@ -312,6 +312,7 @@ CATALOG: tuple[JobKind, ...] = (
         manual=False,
         writes_plex=False,  # reads Plex and plex.tv; sends mail
         later_success_clears_failure=True,  # each pass looks up everything still to be told
+        routine=True,  # it starts again every minute while it waits
         trigger="Queued when someone adds a title to their Watchlist, and when one of those titles arrives.",
     ),
     JobKind(

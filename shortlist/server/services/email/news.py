@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.library.table import TitleRow
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import RequestCandidate, User, WatchlistTitle
 from shortlist.server.safe_mode import force_dry_run
@@ -289,20 +288,19 @@ class _Post:
         """Those of ``titles`` this person can open, as their library has them. They are never told of the others."""
         with self._state.sessions() as session:
             user = session.get(User, person.id)
-            keys = library_keys(self._ctx, user) if user is not None else set()
-            rows = self._rows(titles, keys) if keys else []
-            seen = visible_items(self._ctx, user, [row.rating_key for row in rows]) if rows else set()
-        if keys is None or seen is None:
+        keys = library_keys(self._ctx, user) if user is not None else set()
+        if keys is None:
             return []  # Plex could not say: the next pass asks again
+        listed = arrivals.copies(self._state.run_service.library_table, [title.key for title in titles], keys)
+        rows = arrivals.really_there(self._ctx.plex, listed)
+        seen = visible_items(self._ctx, user, [row.rating_key for row in rows]) if user is not None else set()
+        if seen is None:
+            return []
         held = {(row.media.value, row.tmdb_id): row for row in rows if row.rating_key in seen}
-        _record(self._state, [title for title in titles if title.key not in held], sent=False)
+        # One whose item is not there now was just swapped or deleted. It waits: `_owed` drops it after a day.
+        unsure = {(row.media.value, row.tmdb_id) for row in listed} - {(row.media.value, row.tmdb_id) for row in rows}
+        _record(self._state, [title for title in titles if title.key not in held.keys() | unsure], sent=False)
         return [(title, ReadyTitle(held[title.key], "")) for title in titles if title.key in held]
-
-    def _rows(self, titles: list[_Title], keys: set[str]) -> list[TitleRow]:
-        table, rows = self._state.run_service.library_table, []
-        for media in MediaType:
-            rows += table.by_tmdb(media, [title.key[1] for title in titles if title.key[0] == media.value], keys)
-        return arrivals.really_there(self._ctx.plex, rows)
 
     def connected(self) -> transport.Connection:
         """A signed-in session that still answers.
