@@ -29,6 +29,12 @@ KEEP_FOR = timedelta(days=14)
 #: How long to wait for Plex to drop clips that were just deleted. It took 0.3 seconds in every round measured.
 _NOTICE_WAIT_S = 60.0
 _NOTICE_POLL_S = 1.0
+#: The same with Plex's own emptying of its trash off, when it drops none until the owner empties it.
+_KEPT_WAIT_S = 5.0
+KEEPS_TRASH = (
+    "Plex keeps deleted titles in your libraries. In Plex, open Settings, Library, and switch on Empty trash "
+    "automatically after every scan."
+)
 #: Plex skips a folder whose changed time, in whole seconds, is the one it saw last.
 NEXT_SECOND_S = 1.1
 
@@ -265,7 +271,12 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         if section_key not in libraries:
             continue
         try:
-            ctx.plex.scan_folder(section_key, folder)
+            library = ctx.plex.library_folders(section_key)
+            if library and folder not in library.folders:
+                # Taken out by hand, which leaves its clips in Plex's trash until it looks at the whole library.
+                ctx.plex.scan_library(section_key)
+            else:
+                ctx.plex.scan_folder(section_key, folder)
         except Exception as e:
             logger.warning("trailers: Plex was not asked to look at the clips folder ({})", describe_error(e))
     outcome.unscanned.clear()
@@ -311,9 +322,8 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         }
         return held_back, still | listed_by_file()
 
-    deadline = ctx.clock() + _NOTICE_WAIT_S
-
-    def look_until_dropped() -> tuple[dict[int, dict[str, bool]], set[int]]:
+    def look_until_dropped(seconds: float) -> tuple[dict[int, dict[str, bool]], set[int]]:
+        deadline = ctx.clock() + seconds
         while True:
             last = ctx.clock() >= deadline
             try:
@@ -326,13 +336,15 @@ def settle(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             ctx.sleep(_NOTICE_POLL_S)
 
     try:
-        held_back, still = look_until_dropped()
+        dropped_by_itself = not leaving or ctx.plex.empties_trash()
+        held_back, still = look_until_dropped(_NOTICE_WAIT_S if dropped_by_itself else _KEPT_WAIT_S)
     except Exception as e:  # the records stay "leaving", so the next pass finishes them
         logger.warning("trailers: Plex could not say which clips it dropped ({})", describe_error(e))
         return
     for record in leaving:
         if record.id in still:
-            outcome.could_not(record.title, "Plex still lists its clip, so the next run checks again", clip=record.id)
+            why = "Plex still lists its clip, so the next run checks again" if dropped_by_itself else KEEPS_TRASH
+            outcome.could_not(record.title, why, clip=record.id)
             continue
         if record.rating_key in held_back:
             details = {"title": record.title, "tmdb_id": record.tmdb_id, "section": record.section_key}

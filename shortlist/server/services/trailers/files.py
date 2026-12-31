@@ -137,29 +137,29 @@ def write(root: str, media: MediaType, folder: str, video: bytes | None = None) 
         return
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        _put(target, video or CLIP.read_bytes(), over_ours=False)
+        _put(target, card.for_title(video or CLIP.read_bytes(), folder), over_ours=False)
     except (OSError, TrailerFileError):
         _drop_empty(target.parent, title_folder)
         raise
 
 
 def differs(root: str, media: MediaType, folder: str, video: bytes) -> bool:
-    """Whether this title's clip is ours and is not ``video``."""
+    """Whether this title's clip is ours and was not made from ``video``."""
     if problem := folder_problem(root):
         raise TrailerFileError(problem)
     target = _inside(root, file_in(media, folder))
-    return _is_our_clip(target) and target.read_bytes() != video
+    return _is_our_clip(target) and target.read_bytes() != card.for_title(video, folder)
 
 
 def renew(root: str, media: MediaType, folder: str, video: bytes) -> bool:
-    """Replace a clip of ours that differs from ``video``. Returns whether it did.
+    """Replace a clip of ours that was not made from ``video``. Returns whether it did.
 
     Raises:
         TrailerFileError: The folder is not set up, the path leads outside it, or the clip was just replaced.
     """
     if not differs(root, media, folder, video):
         return False
-    _put(_inside(root, file_in(media, folder)), video, over_ours=True)
+    _put(_inside(root, file_in(media, folder)), card.for_title(video, folder), over_ours=True)
     return True
 
 

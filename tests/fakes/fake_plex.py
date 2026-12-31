@@ -150,6 +150,8 @@ class FakeSection:
     drops_folder: str = ""
     #: Newest-first listings a new item is in before Plex matches it.
     match_delay: int = 1
+    #: Files whose folder was taken out of the library. Plex keeps their titles, marked deleted, until it scans.
+    trashed: set[str] = field(default_factory=set)
     #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
     scan_matches: dict[str, int | None] = field(default_factory=dict)
     recently_added: bool = True
@@ -349,6 +351,8 @@ class FakePlexState:
     mounts: dict[str, str] = field(default_factory=dict)
     #: `autoEmptyTrash`: without it a deleted file's title stays in the library.
     empties_trash: bool = True
+    #: `FSEventLibraryUpdatesEnabled`: whether a change to a library's folders is followed by a scan nobody asked for.
+    scans_by_itself: bool = True
     #: Scans asked for, as (library, folder or "" for all of it), and edits to items: {rating_key: {field: value}}.
     scans: list[tuple[int, str]] = field(default_factory=list)
     item_edits: dict[int, dict[str, str]] = field(default_factory=dict)
@@ -986,7 +990,12 @@ def _part_xml(element: Element, item: FakeMovie) -> None:
 
 def _scan(state: FakePlexState, section: FakeSection, under: str = "") -> None:
     """A scan of a whole library, or of the folder ``under``. Hidden folders inside a library folder are skipped,
-    and an empty or missing folder removes nothing (a disk that is not connected)."""
+    and an empty or missing folder removes nothing (a disk that is not connected). Only a scan of the whole library
+    drops the titles of a folder that was taken out of it."""
+    if not under and state.empties_trash:
+        inside = tuple(f"{location}/" for location in section.locations)
+        for file in [file for file in section.trashed if not file.startswith(inside)]:
+            _drop_file(section, file)
     for location in section.locations:
         if under and under != location and not under.startswith(location + "/"):
             continue
@@ -1000,11 +1009,17 @@ def _scan(state: FakePlexState, section: FakeSection, under: str = "") -> None:
             if path.suffix in (".mp4", ".mkv")
             and not any(part.startswith(".") for part in path.relative_to(disk).parts)
         }
+        section.trashed -= present
         if state.empties_trash:
             _empty_trash(section, base, present)
         known = {file for item in section.items.values() for file in (item.file, *item.more_files)}
         for file in sorted(present - known):
             _add_file(state, section, file, file[len(location) + 1 :])
+
+
+def _drop_file(section: FakeSection, file: str) -> None:
+    section.trashed.discard(file)
+    _empty_trash(section, file.rpartition("/")[0], set())
 
 
 def _empty_trash(section: FakeSection, base: str, present: set[str]) -> None:
@@ -1469,15 +1484,17 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
 
     @app.put("/library/sections/{section_id}")
     def edit_folders(section_id: int, request: Request) -> Response:
-        # The whole list is replaced by what is sent, what was only in a folder left out goes, and Plex scans.
+        # The whole list is replaced by what is sent. What was only in a folder left out is marked deleted, and comes
+        # back or goes at the next scan (PMS 1.43.6).
         section = state.sections[section_id]
         if not section.refuses_folders:
             sent = [path for path in request.query_params.getlist("location") if path != section.drops_folder]
             before, section.locations, section.drops_folder = section.locations, sent, ""
-            if state.empties_trash:
-                for folder in set(before) - set(section.locations):
-                    _empty_trash(section, folder, set())
-            _scan(state, section)
+            gone = tuple(f"{folder}/" for folder in set(before) - set(sent))
+            files = {file for item in section.items.values() for file in (item.file, *item.more_files)}
+            section.trashed |= {file for file in files if gone and file.startswith(gone)}
+            if state.scans_by_itself:
+                _scan(state, section)
         return Response(status_code=200)
 
     @app.get("/services/browse/{encoded:path}")

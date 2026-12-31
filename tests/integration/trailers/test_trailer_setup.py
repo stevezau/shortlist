@@ -368,9 +368,11 @@ def test_plex_keeping_deleted_clips_holds_the_folder_back_until_it_lets_go(app):
     app.server.empties_trash = False
     app.turn_off()
 
+    app.waited.clear()
     result = app.prepare()
 
-    assert "Plex still lists its clip" in result["detail"]
+    assert "switch on Empty trash automatically after every scan" in result["detail"]
+    assert sum(app.waited) < 10
     assert {r.state for r in app.records().values()} == {"leaving"}
     assert app.folders(FILMS)[-1] == f"{CLIPS}/films" and app.films.is_dir()
 

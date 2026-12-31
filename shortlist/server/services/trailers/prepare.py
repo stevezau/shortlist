@@ -99,7 +99,7 @@ def run_prepare(state: State) -> dict:
     if outcome.waiting:
         raise jobs.JobPostponed(f"Plex has not listed {count_of(outcome.waiting, 'clip')} yet")
     result = {"detail": outcome.detail(), "quiet": not outcome.changed}
-    if setup.on and saved.get("first") and (rows := _first_rows(state)):
+    if setup.on and not outcome.dry_run and saved.get("first") and (rows := _first_rows(state)):
         result["start_rows"] = rows
     return result
 
@@ -187,7 +187,8 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
     """The libraries clips can go into now, each with the clips folder added to it if it was not there."""
     ready = {}
     libraries = {str(section.key): section for section in ctx.plex.sections()}
-    stuck = set() if outcome.dry_run else {record.media for record in on_disk(state) if not in_place(record, setup)}
+    clips = on_disk(state)
+    stuck = set() if outcome.dry_run else {record.media for record in clips if not in_place(record, setup)}
     for media, key in setup.libraries.items():
         section, folder = libraries.get(key), setup.plex_root(media)
         if media.value in stuck:
@@ -209,6 +210,8 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
             else:
                 add = functools.partial(ctx.plex.add_library_folder, key, folder)
                 on_record(state, "trailers.folder", add, **details)
+                if any(record.media == media.value for record in clips):  # taken out by hand: a scan brings them back
+                    outcome.unscanned.add((key, folder))
         except LibraryFoldersError as e:
             outcome.problems.append(f"{section.title}: {str(e).rstrip('.')}")
             continue

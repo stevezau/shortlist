@@ -25,13 +25,10 @@ from shortlist.server.services.settings.mutations import save_settings_in_sessio
 from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.folder import NAME, SharedFolder, find, places, prove
+from shortlist.server.services.trailers.removal import KEEPS_TRASH
 from shortlist.server.settings_store import SettingsStore
 
 SAFE_MODE = "Safe mode is on, so nothing can change in Plex. Remove SHORTLIST_DRY_RUN and restart Shortlist."
-_KEEPS_TRASH = (
-    "Plex keeps deleted titles in your libraries. In Plex, open Settings, Library, and switch on Empty trash "
-    "automatically after every scan."
-)
 
 
 class NotReady(RuntimeError):
@@ -81,7 +78,7 @@ def look(state: State, ctx: EngineContext, *, chosen: Mapping[MediaType, str] | 
         shared = find(ctx.plex, candidates, given=given.strip())
     needs = [SAFE_MODE] if ctx.config.dry_run else []
     if not ctx.plex.empties_trash():
-        needs.append(_KEEPS_TRASH)
+        needs.append(KEEPS_TRASH)
     return Look(libraries, dict(chosen), shared, next(iter(candidates), ""), needs)
 
 
