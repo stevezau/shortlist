@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import errno
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from shortlist.engine.models import MediaType
-from shortlist.server.db.models import MissingPick, PickOffer, RequestCandidate, TrailerPick, User
-from shortlist.server.services.trailers import choose
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.models import MediaType, RequestConfig
+from shortlist.server.db.models import MissingPick, PickOffer, RequestCandidate, TrailerFile, TrailerPick, User
+from shortlist.server.services.jobs import JobPostponed
+from shortlist.server.services.requests import offering
+from shortlist.server.services.trailers import choose, files, ledger, prepare
 from shortlist.server.services.trailers.state import Outcome
 from tests.integration.trailers.prepare_support import FILMS, TV, trailer_rows
 
@@ -32,10 +36,10 @@ def people(app) -> list[int]:
     return everyone
 
 
-def want(session, user_id: int, tmdb_id: int, *, year: int, score: float) -> None:
+def want(session, user_id: int, tmdb_id: int, *, year: int, score: float, media: str = "movie") -> None:
     session.add(
         MissingPick(
-            user_id=user_id, tmdb_id=tmdb_id, media="movie", title=f"Film {tmdb_id}", year=year, votes=900, score=score
+            user_id=user_id, tmdb_id=tmdb_id, media=media, title=f"Title {tmdb_id}", year=year, votes=900, score=score
         )
     )
 
@@ -48,9 +52,9 @@ def size(app, titles: int, **changes) -> None:
         session.commit()
 
 
-def waits(app, tmdb_id: int, status: str = "pending") -> None:
+def waits(app, tmdb_id: int, status: str = "pending", media: str = "movie") -> None:
     with app.state.sessions() as session:
-        session.add(RequestCandidate(tmdb_id=tmdb_id, media_type="movie", title=f"Film {tmdb_id}", status=status))
+        session.add(RequestCandidate(tmdb_id=tmdb_id, media_type=media, title=f"Title {tmdb_id}", status=status))
         session.commit()
 
 
@@ -61,11 +65,41 @@ def offered(app, user_id: int, tmdb_id: int, *, days_ago: int) -> None:
         session.commit()
 
 
-def choose_titles(app, *, safe_mode: bool = False) -> set[int]:
-    """One pass. Returns the titles somebody holds after it."""
-    libraries = {MediaType.MOVIE: str(FILMS), MediaType.SHOW: str(TV)}
+def choose_titles(app, *, safe_mode: bool = False, tv: bool = True, unusable: tuple[int, ...] = ()) -> set[int]:
+    """One pass, with the TV library ready for clips or not. Every title gets its clip, apart from the ``unusable``.
+
+    Returns the titles that need one.
+    """
+    libraries = {MediaType.MOVIE: str(FILMS), **({MediaType.SHOW: str(TV)} if tv else {})}
     held = choose.choose(app.state, app.context(), libraries, set(), Outcome(dry_run=safe_mode))
+    if not safe_mode:
+        with app.state.sessions() as session:
+            session.query(TrailerFile).filter(TrailerFile.tmdb_id.in_([tmdb_id for _media, tmdb_id in held])).delete()
+            for media, tmdb_id in held:
+                state = "later" if tmdb_id in unusable else "ready"
+                clip = TrailerFile(tmdb_id=tmdb_id, media=media, section_key="1", folder=str(tmdb_id), state=state)
+                clip.rating_key = tmdb_id
+                session.add(clip)
+            session.commit()
+        choose.let_go(app.state)
     return {tmdb_id for _media, tmdb_id in held}
+
+
+def a_day_passes(app) -> None:
+    """Long enough for a title whose clip could not be used to be tried again."""
+    with app.state.sessions() as session:
+        session.query(TrailerFile).update({"last_used_at": datetime.now(UTC) - timedelta(days=2)})
+        session.commit()
+
+
+def shown_to(app, user_id: int) -> list[int]:
+    """The titles a run would put in this person's row."""
+    with app.state.sessions() as session:
+        return [title.tmdb_id for title in ledger.load(session).get(session.get(User, user_id).plex_account_id, [])]
+
+
+def _disk_full(*_args, **_kwargs):
+    raise OSError(errno.ENOSPC, "No space left on device")
 
 
 def held_by(app, user_id: int) -> list[int]:
@@ -140,15 +174,124 @@ def test_a_changed_lean_waits_while_no_library_can_take_clips(app, people):
     assert held_by(app, people[0]) == [NEW]
 
 
+def test_a_person_whose_libraries_could_not_be_read_is_chosen_for_again_next_time_and_nobody_else(
+    app, people, monkeypatch
+):
+    choose_titles(app)
+    app.set("recommendations.recency", 1.0)
+    read = choose.library_keys
+    monkeypatch.setattr(choose, "library_keys", lambda ctx, user: None if user.id == people[0] else read(ctx, user))
+    choose_titles(app)
+    assert [held_by(app, user_id) for user_id in people[:2]] == [[OLD], [NEW]]
+    with app.state.sessions() as session:
+        want(session, people[1], 14, year=NEW_YEAR, score=99.0)
+        session.commit()
+
+    monkeypatch.setattr(choose, "library_keys", read)
+    choose_titles(app)
+
+    assert [held_by(app, user_id) for user_id in people[:2]] == [[NEW], [NEW]]
+
+
+def test_while_the_tv_library_is_out_of_reach_nobodys_shows_make_room(app, people):
+    with app.state.sessions() as session:
+        want(session, people[0], 31, year=1986, score=99.0, media="show")
+        session.commit()
+    choose_titles(app)
+    assert held_by(app, people[0]) == [31]
+
+    app.set("recommendations.recency", 1.0)
+    waits(app, MIDDLE)
+    choose_titles(app, tv=False)
+    assert held_by(app, people[0]) == [31]
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [MIDDLE]
+
+
 def test_safe_mode_says_what_a_changed_lean_would_choose_and_changes_nothing(app, people):
     choose_titles(app)
     app.set("recommendations.recency", 1.0)
 
-    assert choose_titles(app, safe_mode=True) == {NEW}
+    assert choose_titles(app, safe_mode=True) == {OLD, NEW}
     assert held_by(app, people[0]) == [OLD]
     choose_titles(app)
 
     assert held_by(app, people[0]) == [NEW]
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "broken"),
+    [(files, "write", _disk_full), (PlexClient, "scan_folder", lambda *_: None)],
+    ids=["disk full", "Plex lists nothing"],
+)
+def test_everyone_keeps_their_row_until_the_better_titles_have_clips(app, people, monkeypatch, owner, method, broken):
+    app.prepare()
+    assert [shown_to(app, user_id) for user_id in people] == [[OLD]] * len(people)
+
+    app.set("recommendations.recency", 1.0)
+    with monkeypatch.context() as patched:
+        patched.setattr(owner, method, broken)
+        app.prepare()
+        assert [shown_to(app, user_id) for user_id in people] == [[OLD]] * len(people)
+        a_day_passes(app)
+        app.prepare()
+    assert [shown_to(app, user_id) for user_id in people] == [[OLD]] * len(people)
+
+    a_day_passes(app)
+    app.prepare()
+
+    assert [shown_to(app, user_id) for user_id in people] == [[NEW]] * len(people)
+    assert [held_by(app, user_id) for user_id in people] == [[NEW]] * len(people)
+
+
+def test_the_old_titles_go_when_a_later_pass_finds_the_clips_plex_was_slow_to_list(app, people, monkeypatch):
+    app.prepare()
+    app.set("recommendations.recency", 1.0)
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "scan_folder", lambda *_: None)
+        patched.setattr(prepare, "_COLLECT_FOR_S", 0.0)
+        with pytest.raises(JobPostponed):
+            app.prepare()
+    assert shown_to(app, people[0]) == [OLD]
+
+    app.prepare()
+
+    assert shown_to(app, people[0]) == [NEW]
+
+
+def test_as_many_old_titles_go_as_new_ones_have_a_clip(app, people):
+    size(app, 2)
+    choose_titles(app)
+    with app.state.sessions() as session:
+        want(session, people[0], 14, year=NEW_YEAR, score=12.0)
+        session.commit()
+
+    app.set("recommendations.recency", 1.0)
+    choose_titles(app, unusable=(14,))
+    assert shown_to(app, people[0]) == [MIDDLE, NEW]
+    a_day_passes(app)
+    choose_titles(app)
+
+    assert shown_to(app, people[0]) == [14, NEW]
+
+
+def test_a_waiting_title_whose_clip_keeps_failing_makes_one_title_go_at_most(app, people):
+    choose_titles(app)
+    waits(app, NEW)
+    choose_titles(app, unusable=(NEW,))
+    assert shown_to(app, people[0]) == [OLD]
+    choose_titles(app)
+    assert shown_to(app, people[0]) == [MIDDLE]
+
+    for _ in range(3):
+        a_day_passes(app)
+        with app.state.sessions() as session:
+            session.query(TrailerFile).filter_by(tmdb_id=NEW).update({"state": "later"})
+            session.commit()
+        choose_titles(app, unusable=(NEW,))
+
+    assert shown_to(app, people[0]) == [MIDDLE]
 
 
 def test_a_title_waiting_on_the_requests_page_goes_first_for_the_people_whose_rows_wanted_it(app, people):
@@ -175,11 +318,43 @@ def test_a_waiting_title_takes_the_place_of_the_one_held_longest(app, people):
     assert held_by(app, people[0]) == [MIDDLE, NEW]
 
 
-def test_a_row_full_of_waiting_titles_keeps_them(app, people):
+def test_waiting_shows_leave_the_places_to_films_for_someone_who_can_only_open_films(app, people):
+    for tmdb_id in (31, 32):
+        waits(app, tmdb_id, media="show")
+        with app.state.sessions() as session:
+            want(session, people[0], tmdb_id, year=NEW_YEAR, score=1.0, media="show")
+            session.commit()
+
+    choose_titles(app, tv=False)
+
+    assert held_by(app, people[0]) == [OLD]
+
+
+def test_a_waiting_title_the_download_app_has_is_asked_about_once_a_pass(app, people, monkeypatch):
+    choose_titles(app)
+    waits(app, NEW)
+    asked = []
+
+    def all_but_the_new_one(_cfg, _tmdb, titles):
+        asked.append(len(titles))
+        return [title for title in titles if title.tmdb_id != NEW]
+
+    monkeypatch.setattr(offering, "drop_what_apps_have", all_but_the_new_one)
+    app.state.run_service.build_requests_context = lambda: (RequestConfig(), None)
+
+    choose_titles(app)
+
+    assert len(asked) == 1
+    assert [held_by(app, user_id) for user_id in people] == [[OLD]] * len(people)
+
+
+def test_a_row_full_of_waiting_titles_keeps_them_and_asks_no_download_app(app, people, monkeypatch):
     waits(app, OLD)
     choose_titles(app)
 
     waits(app, NEW)
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda *_: pytest.fail("a download app was asked"))
+    app.state.run_service.build_requests_context = lambda: (RequestConfig(), None)
     choose_titles(app)
 
     assert held_by(app, people[0]) == [OLD]

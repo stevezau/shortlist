@@ -139,6 +139,24 @@ class TestTitlesThatGoFirst:
 
         assert [(o.title.tmdb_id, o.reason) for o in offers] == [(3, "Quiet."), (2, "Loud.")]
 
+    def test_many_the_last_check_turns_down_leave_the_places_to_the_others(self):
+        turned_down = [title(n) for n in range(100, 140)]
+        first = {(t.tmdb_id, t.media_type) for t in turned_down}
+
+        offers = choose(
+            [*turned_down, title(1), title(2)], 2, first=first, allow=lambda ts: [t for t in ts if t.tmdb_id < 100]
+        )
+
+        assert ids(offers) == [1, 2]
+
+    def test_the_ai_is_told_of_no_more_titles_than_without_them(self):
+        curator = _Curator([])
+        pool = [title(n) for n in range(1, 101)]
+
+        choose(pool, 2, first={(n, MediaType.MOVIE) for n in range(1, 41)}, curator=curator)
+
+        assert len(json.loads(curator.prompts[0])["titles"]) == MAX_CONSIDERED
+
     def test_one_that_may_not_be_offered_stays_out(self):
         assert ids(choose([title(1), title(3)], 2, first=self.FIRST, skip={(3, MediaType.MOVIE)})) == [1]
 

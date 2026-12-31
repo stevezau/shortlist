@@ -12,7 +12,7 @@ from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
 from shortlist.engine.requests.holds import hold_reason
 from shortlist.engine.requests.missing import drop_what_apps_have
-from shortlist.engine.requests.offers import Offer, choose
+from shortlist.engine.requests.offers import Offer, choose, offerable
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.requests.pool import pool_of
@@ -54,11 +54,23 @@ def _not_to_offer(session: Session, user_id: int, pool: list[PoolTitle], held: A
     return out | {(m, t) for m, t in listed} | ({(m, t) for m, t in offered} - held)
 
 
-def waiting_for(session: Session, user_id: int, owned: set[Key]) -> set[Key]:
-    """The titles waiting on the Requests page that this person's own rows wanted and they may still be offered."""
-    pool = pool_of(session, user_id)
-    waiting = waiting_titles(session) & {(t.media_type.value, t.tmdb_id) for t in pool}
-    return waiting - owned - _not_to_offer(session, user_id, pool, frozenset()) if waiting else set()
+def waiting_for(session: Session, user: User, *, owned: set[Key], media: MediaType | None = None) -> set[Key]:
+    """The titles waiting on the Requests page that `offers_for` would offer this person, as far as the database can
+    tell: a download app is not asked."""
+    waiting = waiting_titles(session)
+    pool = [t for t in pool_of(session, user.id) if (t.media_type.value, t.tmdb_id) in waiting]
+    if not pool:
+        return set()
+    skip = _not_to_offer(session, user.id, pool, frozenset()) | owned
+    prefs = dict(user.prefs or {})
+    found = offerable(
+        pool,
+        skip={(tmdb_id, MediaType(kind)) for kind, tmdb_id in skip},
+        blocked=blocked_keys(prefs),
+        excluded_genres=set(prefs.get("excluded_genres") or []),
+        media=media,
+    )
+    return {(t.media_type.value, t.tmdb_id) for t in found}
 
 
 def _app_check(cfg: RequestConfig, tmdb, mode: str) -> Callable[[list[PoolTitle]], list[PoolTitle]]:

@@ -70,6 +70,27 @@ class Offer:
     reason: str
 
 
+def offerable(
+    pool: Sequence[PoolTitle],
+    *,
+    skip: AbstractSet[tuple[int, MediaType]] = frozenset(),
+    blocked: AbstractSet[BlockedSeed] = frozenset(),
+    excluded_genres: AbstractSet[str] = frozenset(),
+    media: MediaType | None = None,
+) -> list[PoolTitle]:
+    """The titles of one person's ``pool`` they may be offered. Arguments as in `choose`."""
+    excluded = {g.casefold() for g in excluded_genres}
+    return [
+        t
+        for t in pool
+        if t.votes >= MIN_VOTES
+        and media in (None, t.media_type)
+        and (t.tmdb_id, t.media_type) not in skip
+        and not is_blocked(blocked, t.tmdb_id, t.media_type)
+        and not excluded & {g.casefold() for g in t.genres}
+    ]
+
+
 def choose(
     pool: Sequence[PoolTitle],
     count: int,
@@ -109,16 +130,7 @@ def choose(
     """
     if restricted or count <= 0:
         return []
-    excluded = {g.casefold() for g in excluded_genres}
-    eligible = [
-        t
-        for t in pool
-        if t.votes >= MIN_VOTES
-        and media in (None, t.media_type)
-        and (t.tmdb_id, t.media_type) not in skip
-        and not is_blocked(blocked, t.tmdb_id, t.media_type)
-        and not excluded & {g.casefold() for g in t.genres}
-    ]
+    eligible = offerable(pool, skip=skip, blocked=blocked, excluded_genres=excluded_genres, media=media)
 
     def not_first(title: PoolTitle) -> bool:
         return (title.tmdb_id, title.media_type) not in first
@@ -128,9 +140,12 @@ def choose(
         return not_first(title), -score, -title.rating, title.title
 
     eligible.sort(key=by_score)
-    shortlist = eligible[:MAX_CONSIDERED]
+    ahead = [t for t in eligible if not not_first(t)]
+    # Checked together with as many others, so a list of them the check turns down leaves no place empty.
+    shortlist = ahead[:MAX_CONSIDERED] + eligible[len(ahead) :][:MAX_CONSIDERED]
     if allow is not None and shortlist:
         shortlist = allow(shortlist)
+    shortlist = shortlist[:MAX_CONSIDERED]
     if not shortlist:
         return []
     asked = min(count, ask_for or count)

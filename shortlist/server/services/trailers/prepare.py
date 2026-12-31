@@ -31,7 +31,7 @@ from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
-from shortlist.server.services.trailers.choose import choose, chosen
+from shortlist.server.services.trailers.choose import choose, chosen, let_go
 from shortlist.server.services.trailers.records import in_place, on_disk, on_record
 from shortlist.server.services.trailers.removal import (
     NEXT_SECOND_S,
@@ -129,6 +129,7 @@ def _go_on(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> 
         wanted = {key: found for key, found in chosen(session).items() if key in unfinished}
     if ready := _ready_libraries(state, ctx, setup, outcome):
         _make(state, ctx, setup, ready, wanted, outcome)
+        let_go(state)
     settle(state, ctx, outcome)
 
 
@@ -164,6 +165,8 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     ready = _ready_libraries(state, ctx, setup, outcome)
     wanted = choose(state, ctx, ready, owned | _others_trailers(ctx, ready), outcome)
     made = _make(state, ctx, setup, ready, wanted, outcome) if ready else None
+    if not outcome.dry_run:
+        let_go(state)
     remove_idle(state, ctx, wanted, owned, outcome)
     if made:  # after the removals, so a clip on its way out is not written first
         _reword(state, setup, made, outcome)

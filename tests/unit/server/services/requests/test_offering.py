@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from shortlist.engine.models import MediaType
 from shortlist.server.db.models import MissingPick, RequestCandidate, User
 from shortlist.server.services.requests.offering import offers_for, waiting_for
 from shortlist.server.settings_store import SettingsStore
@@ -54,12 +55,22 @@ def test_only_titles_from_their_own_pool_that_the_owner_has_not_decided_on_are_w
         )
     session.commit()
 
-    assert waiting_for(session, user.id, set()) == {("movie", OLD)}
-    assert waiting_for(session, user.id, {("movie", OLD)}) == set()
+    assert waiting_for(session, user, owned=set()) == {("movie", OLD)}
+    assert waiting_for(session, user, owned={("movie", OLD)}) == set()
+    assert waiting_for(session, user, owned=set(), media=MediaType.SHOW) == set()
 
 
 def test_one_the_download_app_was_told_never_to_fetch_is_not_waiting(session, user):
     session.add(RequestCandidate(tmdb_id=OLD, media_type="movie", title="A film", status="pending", excluded=True))
     session.commit()
 
-    assert waiting_for(session, user.id, set()) == set()
+    assert waiting_for(session, user, owned=set()) == set()
+
+
+def test_one_of_a_genre_they_exclude_is_not_waiting(session, user):
+    session.add(RequestCandidate(tmdb_id=OLD, media_type="movie", title="A film", status="pending"))
+    session.query(MissingPick).update({"genres": ["Horror"]})
+    user.prefs = {"excluded_genres": ["horror"]}
+    session.commit()
+
+    assert waiting_for(session, user, owned=set()) == set()

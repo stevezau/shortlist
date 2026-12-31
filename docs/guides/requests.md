@@ -508,9 +508,10 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
   Otherwise the Requests page shows whose Watchlist it is on. In a full row, a waiting title takes the place of
   the one that person has had longest.
-- Other titles don't have to meet the rating, votes, **Wanted by at least** and release years under
-  **Rules for every request**, because the person asks for each one themselves. The language rule does apply.
-- **Recent releases**, in the row's editor, sets how strongly newer titles are favoured. It follows
+- A title that **Always ask me about these** holds isn't offered while titles from Watchlists are sent for you.
+- Other titles need only those 300 votes and the language rule. The rest of **Rules for every request** doesn't
+  apply, because the person asks for each title themselves.
+- **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](title-sources.md#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
   After a change, everyone's titles are chosen again the next time clips are made, at 02:00 by default. To do it
   sooner, run **Make clips** under **Activity → Jobs**, then run the row.
@@ -527,10 +528,10 @@ With Plex Pass, a title's page also has the real trailer when Plex has one.
 A title Agregarr already has a trailer for in the same library is not offered.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
-on the Requests page, when it arrives in your libraries, when a title you haven't decided on takes its place, or 14
-days after it was first offered. The row changes on its next run. Its clip goes within a few minutes once the title is sent or asked for in
-Overseerr, or when the real one arrives, and Plex then shows that as usual. If Overseerr counts a clip as a film you
-have, Shortlist sets the film back to not available there.
+on the Requests page, when it arrives in your libraries, when a title waiting for you takes its place, or 14 days
+after it was first offered. The row changes on its next run. Its clip goes within a few minutes once the title is
+sent or asked for in Overseerr, or when the real one arrives, and Plex then shows that as usual. If Overseerr counts a
+clip as a film you have, Shortlist sets the film back to not available there.
 Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for

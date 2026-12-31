@@ -55,7 +55,8 @@ def choose(
 
     A title stays for up to 14 days, with two exceptions. One that waits on the Requests page takes the place of the
     title that person has had longest. And on a row whose lean on release date changed since the last pass, each
-    person's titles are chosen again: one they hold stays only while it is still among the best for them.
+    person's titles are chosen again: one they hold stays only while it is still among the best for them. A title that
+    makes room stays until `let_go` finds a clip in its place.
 
     Args:
         state: The app state.
@@ -76,20 +77,16 @@ def choose(
             rows = []
         # Per row, who it builds for. Someone paused keeps nothing, and a restriction profile is offered nothing.
         people = {row.id: [u for u in rotating_users(session, row) if not u.restriction_profile] for row in rows}
-        by_id = {row.id: row for row in rows}
         leans = {row.id: row_recency(store, row.recency) for row in rows}
-        chosen_by = trailer_state.read(session).get("leans") or {}
-        # Before the lean was recorded, every title was chosen without one.
-        lean_changed = {row_id for row_id, lean in leans.items() if lean != chosen_by.get(str(row_id), 0.0)}
-        sizes = {
-            (o.collection_id, o.user_id): usable_override_values(o, by_id[o.collection_id])["row_size"]
-            for o in session.query(CollectionUserOverride).filter(CollectionUserOverride.collection_id.in_(by_id))
-        }
-        failed = {
-            (f.media, f.tmdb_id)
-            for f in session.query(TrailerFile).filter(TrailerFile.state.in_(_RETRY_AFTER))
-            if now - f.last_used_at < _RETRY_AFTER[f.state]
-        }
+        saved = trailer_state.read(session)
+        chosen_by, going_before = saved.get("leans") or {}, saved.get("going") or {}
+        # Choosing again without a library that is only out of reach now would take its titles from everyone.
+        all_ready = libraries.keys() >= trailer_state.setup_of(session).libraries.keys()
+        sizes = _own_sizes(session, rows)
+        unusable = session.query(TrailerFile).filter(TrailerFile.state.in_(_RETRY_AFTER)).all()
+        #: Titles whose clip could not be used last time. One may fill a free place later, but makes no title go.
+        tried = {(f.media, f.tmdb_id) for f in unusable}
+        failed = {(f.media, f.tmdb_id) for f in unusable if now - f.last_used_at < _RETRY_AFTER[f.state]}
         turned_down = {
             (m, t)
             for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter(
@@ -100,6 +97,12 @@ def choose(
         waiting = waiting_titles(session)
     held: dict[Key, tuple[str, int | None]] = {}
     seen: set[tuple[int, int]] = set()
+    #: Per row and person, the lean their titles were last chosen by.
+    chosen_now: dict[str, dict[str, float]] = {str(row.id): {} for row in rows}
+    #: Per row and person, the titles that go once a clip is ready in their place.
+    going_now: dict[str, dict[str, list[Key]]] = {str(row.id): {} for row in rows}
+    #: Waiting titles a download app has or would not take, so nobody else with a full row asks about them again.
+    refused: set[Key] = set()
 
     requests_cfg, tmdb = state.run_service.build_requests_context()
     curator, dry_run = None, outcome.dry_run
@@ -126,20 +129,35 @@ def choose(
             size = sizes.get((row.id, user.id)) or row.size
             with state.sessions() as session:
                 kept = _kept_picks(session, row.id, user, leaving, dry_run)
-                usable = {m.value for m in access.get(user.id) or ()}
-                again = row.id in lean_changed
-                has_place = again or len(kept) < size
-                if not usable or not (
-                    has_place
-                    or any(key[0] in usable for key in waiting_for(session, user.id, owned | failed) - kept.keys())
-                ):
-                    held.update(kept)
+                usable = access.get(user.id) or set()
+                # Before the lean was recorded, every title was chosen without one.
+                chosen_with = chosen_by.get(str(row.id), {}).get(str(user.id), 0.0)
+                again = all_ready and bool(usable) and leans[row.id] != chosen_with
+                chosen_now[str(row.id)][str(user.id)] = leans[row.id] if again else chosen_with
+                was_going = {tuple(key) for key in going_before.get(str(row.id), {}).get(str(user.id), ())}
+                going = [] if again else [key for key in kept if key in was_going and key not in waiting]
+                going_now[str(row.id)][str(user.id)] = going
+                held.update(kept)
+                if not usable:
+                    continue
+                stays = [key for key in kept if key not in going]
+                may_go = [key for key in stays if key not in waiting and MediaType(key[0]) in usable]
+                has_place = again or len(stays) < size
+                if not (has_place or may_go):
+                    continue
+                person = session.get(User, user.id)
+                scope = {
+                    "owned": owned | (failed if has_place else tried),
+                    "media": next(iter(usable)) if len(usable) == 1 else None,
+                }
+                new_waiting = set() if has_place else waiting_for(session, person, **scope) - kept.keys() - refused
+                if not (has_place or new_waiting):
                     continue
                 offers = offers_for(
                     session,
-                    session.get(User, user.id),
+                    person,
                     size * 2,
-                    owned=owned,
+                    **scope,
                     mode=mode,
                     cfg=requests_cfg,
                     tmdb=tmdb,
@@ -147,15 +165,12 @@ def choose(
                     recency=leans[row.id],
                     held=kept.keys() if again else frozenset(),
                 )
-                offers = [o for o in offers if _key(o) not in failed and _key(o)[0] in usable]
-                best = {_key(o) for o in [o for o in offers if again or _key(o) in waiting][:size]}
-                surplus = len(kept.keys() | best) - size
-                for key in [k for k in kept if k not in best | waiting][: max(0, surplus)]:
-                    del kept[key]
-                    if not dry_run:
-                        _picks_of(session, row.id, user).filter_by(media=key[0], tmdb_id=key[1]).delete()
-                held.update(kept)
-                for offer in [o for o in offers if _key(o) not in kept][: max(0, size - len(kept))]:
+                refused |= new_waiting - {_key(o) for o in offers}
+                best = [_key(o) for o in offers if again or _key(o) in waiting - tried][:size]
+                make_room = _displaced(may_go, best, len({*stays, *best}) - size)
+                going += make_room
+                places = size - (len(stays) - len(make_room))
+                for offer in [o for o in offers if _key(o) not in kept][: max(0, places)]:
                     title, key = offer.title, _key(offer)
                     held[key] = (title.title, title.year)
                     if not dry_run:
@@ -177,19 +192,64 @@ def choose(
             for pick in session.query(TrailerPick):
                 if (pick.collection_id, pick.user_id) not in seen:
                     session.delete(pick)
-            if libraries:  # with none ready nobody's titles were chosen again
-                chosen_by = {str(row_id): lean for row_id, lean in leans.items()}
-                trailer_state.update_in_transaction(session, leans=chosen_by)
+            trailer_state.update_in_transaction(session, leans=chosen_now, going=going_now)
             session.commit()
     return held
+
+
+def let_go(state: State) -> None:
+    """Take away the titles `choose` found better ones for, longest held first, as far as the row stays as full.
+
+    Run after the clips are made. When they could not be made, a row keeps what it had.
+    """
+    with state.sessions() as session:
+        going_before = trailer_state.read(session).get("going") or {}
+        rows = session.query(Collection).filter(Collection.id.in_([int(row_id) for row_id in going_before])).all()
+        sizes = _own_sizes(session, rows)
+        ready = {
+            (media, tmdb_id)
+            for media, tmdb_id in session.query(TrailerFile.media, TrailerFile.tmdb_id).filter(
+                TrailerFile.state == "ready", TrailerFile.rating_key.is_not(None)
+            )
+        }
+        going_now: dict[str, dict[str, list[Key]]] = {}
+        for row in rows:
+            left = going_now.setdefault(str(row.id), {})
+            for user_id, keys in going_before[str(row.id)].items():
+                going = {tuple(key) for key in keys}
+                picks = {(p.media, p.tmdb_id): p for p in _picks_of(session, row.id, int(user_id))}
+                in_place = sum(1 for key in picks if key not in going and key in ready)
+                leaving = [key for key in picks if key in going]
+                still_needed = max(0, (sizes.get((row.id, int(user_id))) or row.size) - in_place)
+                gone = leaving[: max(0, len(leaving) - still_needed)]
+                for key in gone:
+                    session.delete(picks[key])
+                left[user_id] = leaving[len(gone) :]
+        trailer_state.update_in_transaction(session, going=going_now)
+        session.commit()
 
 
 def _key(offer: Offer) -> Key:
     return offer.title.media_type.value, offer.title.tmdb_id
 
 
-def _picks_of(session: Session, row_id: int, user: User) -> Query[TrailerPick]:
-    return session.query(TrailerPick).filter_by(collection_id=row_id, user_id=user.id)
+def _displaced(may_go: list[Key], best: list[Key], surplus: int) -> list[Key]:
+    """Which titles make room for the ``best``: the first of those that ``may_go``, as many as there are too many."""
+    return [key for key in may_go if key not in best][: max(0, surplus)]
+
+
+def _own_sizes(session: Session, rows: list[Collection]) -> dict[tuple[int, int], int | None]:
+    """``(row, person)`` -> the number of titles set for that person alone."""
+    by_id = {row.id: row for row in rows}
+    return {
+        (o.collection_id, o.user_id): usable_override_values(o, by_id[o.collection_id])["row_size"]
+        for o in session.query(CollectionUserOverride).filter(CollectionUserOverride.collection_id.in_(by_id))
+    }
+
+
+def _picks_of(session: Session, row_id: int, user_id: int) -> Query[TrailerPick]:
+    """One person's titles in a row, longest held first."""
+    return session.query(TrailerPick).filter_by(collection_id=row_id, user_id=user_id).order_by(TrailerPick.id)
 
 
 def chosen(session: Session) -> dict[Key, tuple[str, int | None]]:
@@ -215,7 +275,7 @@ def _kept_picks(
         .order_by(PickOffer.offered_at)
     }
     kept: dict[Key, tuple[str, int | None]] = {}
-    for pick in _picks_of(session, row_id, user).order_by(TrailerPick.id):
+    for pick in _picks_of(session, row_id, user.id):
         key = (pick.media, pick.tmdb_id)
         expired = key in offered and offered[key] < expired_before
         if key in leaving or is_blocked(blocked, pick.tmdb_id, MediaType(pick.media)) or expired:
