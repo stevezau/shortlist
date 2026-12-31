@@ -667,8 +667,9 @@ On the **Look** tab. **Style** and the two button colours show with **Standard**
 ### Use your own template
 
 On **Look**, choose **Own template** to change anything about the email's page. It starts out like the
-Standard email, in your colours. **What's in it** and **Words** still decide the titles and the text, and a button you
-type in a message box keeps the **Watch button** colour. The subject and the plain-text copy stay as they are.
+Standard email you have on screen, and follows it until you change the template. **What's in it** and **Words** still
+decide the titles and the text, and a button you type in a message box keeps the **Watch button** colour. The subject
+and the plain-text copy stay as they are.
 
 To change it with AI, [connect one](ai.md#connect-an-ai), type what you want under **Tell the AI what to change**, such
 as "Bigger posters and blue headings", and press **Change with AI**. It can take a few minutes, and **Undo** puts back the

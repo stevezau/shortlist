@@ -534,6 +534,8 @@ def _count_recent(entry: dict, counts: _Counts) -> None:
     """Count someone left out because an email to them was tried too lately."""
     if entry.get("status") == "failed":
         counts.refused_earlier += 1
+    elif entry.get("status") == "unsure":
+        counts.unsure += 1
     else:
         counts.already += 1
 
@@ -767,6 +769,8 @@ class _Counts:
     restricted: int = 0
     already: int = 0
     refused_earlier: int = 0
+    #: The connection broke while their email went, so it may not have arrived. It is not sent again.
+    unsure: int = 0
     opted_out: int = 0
     switched_off: int = 0
     not_prepared: int = 0
@@ -1166,6 +1170,7 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.restricted, "limited by age rating on Plex, who get nothing"),
         (counts.already, "already emailed lately"),
         (counts.refused_earlier, "refused earlier, to be tried again later"),
+        (counts.unsure, "whose last email may not have arrived because the connection broke"),
         (counts.opted_out, "who stopped the emails themselves"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),

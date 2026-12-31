@@ -22,9 +22,10 @@ function answered(quick: LibraryFound, words: string): boolean {
 }
 
 export interface AiSearch {
-  /** An AI is connected, so there is something to turn on. */
-  available: boolean;
-  on: boolean;
+  /** There is a search the quick results don't answer, and an AI to help with it. */
+  helps: boolean;
+  /** The owner has said their AI may read searches. Undefined until that is known. */
+  on: boolean | undefined;
   reading: boolean;
   answer: LibraryRead | undefined;
   error: Error | null;
@@ -42,11 +43,13 @@ export function useAiSearch(
   quick: LibraryFound | undefined,
 ): AiSearch {
   const available = useAgentStatus().data?.ai_ready === true;
-  const on = useSettings().data?.[AI_SEARCH] === true && available;
+  const settings = useSettings().data;
+  const on = settings && settings[AI_SEARCH] === true;
   const [taken, setTaken] = useState<{ words: string; keys: string[] }>({ words, keys: [] });
   const gone = taken.words === words ? taken.keys : [];
   const search = JSON.stringify([words, media, filters]);
-  const asks = on && words !== "" && quick !== undefined && !answered(quick, words);
+  const helps = available && words !== "" && quick !== undefined && !answered(quick, words);
+  const asks = helps && on === true;
   const read = useQuery({
     queryKey: queryKeys.libraryRead(search, sort, gone),
     queryFn: () => api.readLibrarySearch({ words, media, ...filters, sort: sort ?? "best", leave_out: gone }),
@@ -60,7 +63,7 @@ export function useAiSearch(
     placeholderData: (before, query) => (query?.queryKey[2] === search ? before : undefined),
   });
   return {
-    available,
+    helps,
     on,
     reading: asks && read.isFetching && read.data === undefined,
     answer: asks ? read.data : undefined,

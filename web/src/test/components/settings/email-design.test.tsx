@@ -102,10 +102,10 @@ describe("Settings, Email: the design", () => {
   });
 
   it("says why an image was refused", async () => {
-    uploadEmailImage.mockRejectedValue(new ApiError(422, "that file isn't an image we can read"));
+    uploadEmailImage.mockRejectedValue(new ApiError(422, "That file isn't an image we can read. Use a JPG or PNG."));
     show();
     await userEvent.upload(screen.getByLabelText("Image for the email"), picture);
-    expect(await screen.findByText("that file isn't an image we can read")).toBeVisible();
+    expect(await screen.findByText("That file isn't an image we can read. Use a JPG or PNG.")).toBeVisible();
   });
 
   it("offers the way back to the standard button colour only once one is chosen", async () => {

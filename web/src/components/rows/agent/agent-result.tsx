@@ -116,15 +116,17 @@ export function AgentSteps({ steps }: { steps: AgentStep[] }) {
   );
 }
 
-/** A finished list: its name and idea, the titles, and what was looked up. `level` is its heading's, and `lookedUp`
- *  takes the place of the plain list of look-ups. */
+/** A finished list: its name and idea, the titles, and what was looked up. `level` is its heading's, `heading` takes
+ *  the place of the name the AI gave it, and `lookedUp` that of the plain list of look-ups. */
 export function AgentList({
   run,
+  heading = run.name,
   level = 4,
   action,
   lookedUp,
 }: {
   run: AgentRun;
+  heading?: string;
   level?: 2 | 4;
   action?: ReactNode;
   lookedUp?: ReactNode;
@@ -135,7 +137,7 @@ export function AgentList({
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 sm:flex-nowrap">
         <div className="min-w-0 space-y-1">
-          <Heading className="text-lg font-semibold [overflow-wrap:anywhere]">{run.name}</Heading>
+          <Heading className="text-lg font-semibold [overflow-wrap:anywhere]">{heading}</Heading>
           {run.idea && <p className="text-sm text-muted-foreground">{run.idea}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}

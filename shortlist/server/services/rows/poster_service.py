@@ -639,7 +639,7 @@ def open_upload(raw: bytes) -> Image.Image:
     try:
         from PIL import Image, ImageOps, UnidentifiedImageError
     except ImportError as exc:  # pragma: no cover - posters extra missing from the runtime
-        raise ValueError("this install can't read images") from exc
+        raise ValueError("This install can't read images.") from exc
     # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
     # once decoded, comfortably inside MAX_UPLOAD_BYTES. `Image.open` is lazy and reads only the header,
     # so the size is checked before anything is decoded. Pillow's own global limit is left alone:
@@ -648,14 +648,14 @@ def open_upload(raw: bytes) -> Image.Image:
     try:
         image = Image.open(io.BytesIO(raw))
         if image.width * image.height > _MAX_UPLOAD_PIXELS:
-            raise ValueError("that image is too large to process")
+            raise ValueError("That image is too large to process. Use a smaller one.")
         # Turn the pixels as the camera said to: saving it again drops the tag that says so.
         image = ImageOps.exif_transpose(image)
         image.load()
     except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError("that file isn't an image we can read") from exc
+        raise ValueError("That file isn't an image we can read. Use a JPG or PNG.") from exc
     except Image.DecompressionBombError as exc:
-        raise ValueError("that image is too large to process") from exc
+        raise ValueError("That image is too large to process. Use a smaller one.") from exc
     return image
 
 

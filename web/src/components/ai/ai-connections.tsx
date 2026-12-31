@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ConnectionCard, type ConnectionField } from "@/components/connection-card";
 import { MutationAlert } from "@/components/mutation-alert";
+import { AiSearchSetting } from "@/components/settings/ai-search-setting";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -261,6 +262,11 @@ export function AiConnection({ settings }: { settings: Settings }) {
             ))}
         </div>
       </div>
+      {inUse !== "none" && (
+        <div className="border-t">
+          <AiSearchSetting settings={settings} />
+        </div>
+      )}
     </section>
   );
 }

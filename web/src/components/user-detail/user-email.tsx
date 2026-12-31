@@ -44,7 +44,7 @@ export function UserEmail({ user }: { user: User }) {
             <SavedIndicator show={saved} />
           </div>
           <p className="text-sm text-muted-foreground">
-            Picks, and news about their requests. Set up under{" "}
+            Titles they’d like, and news about their requests. Set up under{" "}
             <Link to="/settings/requests#email" className="underline underline-offset-4">
               Settings, Requests, Email
             </Link>

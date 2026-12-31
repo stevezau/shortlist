@@ -6094,7 +6094,7 @@
         "additionalProperties": true,
         "properties": {
           "starter": {
-            "description": "A template to start from, with the saved colours and image position.",
+            "description": "A template to start from, which looks like the Standard email.",
             "title": "Starter",
             "type": "string"
           },
@@ -21725,7 +21725,102 @@
     },
     "/api/email/template": {
       "get": {
+        "description": "What the template editor needs. `starter` has the look you name, and the saved one for the rest.",
         "operationId": "email_template_api_email_template_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "style",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "light",
+                    "dark"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Style"
+            }
+          },
+          {
+            "in": "query",
+            "name": "button_color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(#[0-9a-fA-F]{6})?$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Button Color"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_button_color",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(#[0-9a-fA-F]{6})?$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Button Color"
+            }
+          },
+          {
+            "in": "query",
+            "name": "image_position",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "full",
+                    "left",
+                    "center",
+                    "right"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Image Position"
+            }
+          },
+          {
+            "in": "query",
+            "name": "descriptions",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Descriptions"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -21736,6 +21831,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Email Template",
