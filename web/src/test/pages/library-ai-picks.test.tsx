@@ -212,7 +212,7 @@ describe("Library search for one person", () => {
     api.getAgentRun.mockResolvedValue(run({ user_id: 3 }));
     const router = renderAt("/library?q=clever+thrillers&for=3&media=movie&run=5");
     await screen.findByRole("option", { name: "sarah" });
-    await press("Make an AI row from this");
+    await press("Make this a weekly row");
 
     expect(await screen.findByText("The row editor")).toBeInTheDocument();
     expect(router.state.location.state).toMatchObject({
@@ -238,7 +238,7 @@ describe("Library search for one person", () => {
     expect(await screen.findByRole("heading", { name: "Picked for sarah" })).toBeInTheDocument();
     expect(await screen.findByText(/The list of people failed\.|turned off or gone\. Choose someone/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "For" })).not.toHaveDisplayValue("Anyone");
-    expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make this a weekly row" })).not.toBeInTheDocument();
     await userEvent.click(searchButton());
     expect(api.tryAgentRow).not.toHaveBeenCalled();
   });
@@ -307,21 +307,38 @@ describe("Look further", () => {
     renderAt("/library?q=films+as+gentle+as+Quiet+Harbour");
 
     expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
-    expect(await screen.findByText("Not what you wanted?")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Look further with AI" })).toBeInTheDocument();
+  });
+
+  it("sits above the first results, where a list the AI didn't choose offers no row", async () => {
+    renderAt("/library?q=clever+thrillers");
+    const button = await screen.findByRole("button", { name: "Look further with AI" });
+
+    const first = await screen.findByText(/Rainy Harbour/);
+    expect(button.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make this a weekly row" })).not.toBeInTheDocument();
+  });
+
+  it("isn't offered for a search that is only filters", async () => {
+    renderAt("/library?genre=Crime");
+    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+    // The AI is known to be connected once For is there.
+    expect(await screen.findByRole("combobox", { name: "For" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();
   });
 
   it("runs the longer search on the same words above the first results, then takes their place", async () => {
     let finish = (_: AgentRun) => {};
     api.getAgentRun.mockReturnValue(new Promise<AgentRun>((resolve) => (finish = resolve)));
     const router = renderAt("/library?q=clever+thrillers&genre=Crime&media=movie");
-    await press("Look further");
+    await press("Look further with AI");
 
     const doing = await screen.findByRole("region", { name: "Looking for titles" });
     expect(within(doing).getByText("clever thrillers, Crime")).toBeInTheDocument();
     expect(doing.parentElement).toHaveFocus();
     expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
     expect(doing.compareDocumentPosition(screen.getByText(/Rainy Harbour/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Look further" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Look further with AI" })).not.toBeInTheDocument();
     expect(searchButton()).toBeDisabled();
     expect(api.tryAgentRow.mock.calls[0]![0]).toMatchObject({
       prompt: "clever thrillers, Crime",
@@ -339,7 +356,7 @@ describe("Look further", () => {
 
   it("gives the first results back with Back, and with Search on the same words", async () => {
     const router = renderAt("/library?q=clever+thrillers");
-    await press("Look further");
+    await press("Look further with AI");
     await screen.findByRole("heading", { name: "Picked by your AI" });
     await act(() => router.navigate(-1));
     expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
@@ -367,7 +384,7 @@ describe("Look further", () => {
     renderAt("/library?q=slow+sad+heists");
     expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
     expect(await screen.findByText(/Takes a minute or two\. It uses your AI provider, which may cost money\./)).toBeInTheDocument();
-    await press("Look further");
+    await press("Look further with AI");
 
     expect(api.tryAgentRow.mock.calls[0]![0]).toMatchObject({ prompt: "slow sad heists", user_id: null });
   });
@@ -400,7 +417,7 @@ describe("Look further", () => {
     let begin = (_: { run_id: number }) => {};
     api.tryAgentRow.mockReturnValue(new Promise((resolve) => (begin = resolve)));
     const router = renderAt("/library?q=clever+thrillers");
-    await press("Look further");
+    await press("Look further with AI");
     await screen.findByRole("region", { name: "Looking for titles" });
     await userEvent.clear(await box());
     await userEvent.type(await box(), "quiet films{Enter}");
@@ -435,11 +452,11 @@ describe("Look further", () => {
   it("says why it could not start, and keeps the results", async () => {
     api.tryAgentRow.mockRejectedValue(new ApiError(409, "Another try is still running. Wait for it to finish."));
     renderAt("/library?q=clever+thrillers");
-    await press("Look further");
+    await press("Look further with AI");
 
     expect(await screen.findByText(/Another try is still running/)).toBeInTheDocument();
     expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Look further" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Look further with AI" })).toBeInTheDocument();
   });
 
   it("says to narrow the search when the AI ran out of room, with what it looked up and the results", async () => {
@@ -456,10 +473,10 @@ describe("Look further", () => {
     renderAt("/library?q=clever+thrillers&run=999");
 
     expect(
-      await screen.findByText("That answer is no longer kept. Press Look further to ask again."),
+      await screen.findByText("That answer is no longer kept. Press Look further with AI to ask again."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Look further" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Look further with AI" })).toBeInTheDocument();
   });
 
   it("keeps the list after a reload, without searching or asking the AI again", async () => {

@@ -54,9 +54,9 @@ export function Titles({
   return (
     <section className="space-y-3" aria-labelledby={heading ? `${id}-heading` : undefined}>
       {(heading || action) && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:text-right">
           {heading && (
-            <h2 id={`${id}-heading`} className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">
+            <h2 id={`${id}-heading`} className="min-w-0 text-left text-lg font-semibold [overflow-wrap:anywhere]">
               {heading}
             </h2>
           )}

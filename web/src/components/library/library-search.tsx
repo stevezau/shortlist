@@ -21,7 +21,7 @@ import { type AddressKey, filterTags, mediaIn, requestIn, saidIn, searchedIn } f
 import { FILTER_KEYS, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS } from "@/lib/library-media";
 import { useLibraryPick, useRowFromAnswer } from "@/lib/library-pick";
-import { describeSearch, readQuery } from "@/lib/library-query";
+import { readQuery } from "@/lib/library-query";
 import { LIBRARY_BOX_ID, parseLike, withYear } from "@/lib/library-titles";
 import { personName } from "@/lib/people/user-names";
 import { queryKeys, useLibraryFilters, useOnPlan, useUsers } from "@/lib/queries";
@@ -447,17 +447,20 @@ export function LibrarySearch() {
               <Results
                 found={found.data}
                 words={words}
-                media={media}
                 filtered={filtered}
                 alike={like !== null}
-                request={describeSearch(words, filters, only)}
                 ai={aiSearch}
                 onMoreLike={moreLike}
+                action={
+                  words &&
+                  !like &&
+                  canLook &&
+                  !looking &&
+                  !aiSearch.reading &&
+                  (none || aiSearch.helps) && <LookFurther onPlan={onPlan} onLook={lookFurther} />
+                }
               />
             ))}
-          {words && !like && quickShown && canLook && !looking && !aiSearch.reading && (none || aiSearch.helps) && (
-            <LookFurther none={none} onPlan={onPlan} onLook={lookFurther} />
-          )}
         </>
       )}
     </div>

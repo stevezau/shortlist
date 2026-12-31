@@ -18,7 +18,7 @@ const PARTS = [
   { title: "You can use it", line: "to search by story, person or mood as well as by title." },
   {
     title: "What leaves your server",
-    line: "Search runs on your server. Your AI gets something only if you let it help with searches, search for one person or press Look further.",
+    line: "Search runs on your server. Your AI gets something only if you let it help with searches, search for one person or press Look further with AI.",
   },
 ];
 

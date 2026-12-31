@@ -102,9 +102,24 @@ const YEAR_PATTERNS: [RegExp, (match: RegExpExecArray, thisYear: number) => Year
 ];
 /** How many years back "new" goes. */
 const NEW_YEARS = 2;
-const NEW = String.raw`(?:brand\s+)?(?:new|newest|newer|latest|recent)`;
+const NEW = String.raw`(?:brand\s+new|new|newest|newer|latest|(?:most\s+)?recent)`;
+/** What they are about, said between "new" or a year and "films". A joining word starts something else. */
+const TOPIC = String.raw`(?:(?!(?:about|and|as|at|by|for|from|in|like|not|of|on|or|other|the|to|with|without)\s)[\p{L}'’-]+\s+){1,3}`;
+/** "new" here is part of a name: "new zealand films", "new wave movies". */
+const NEW_IN_A_NAME = String.raw`(?:age|amsterdam|caledonia|delhi|england|guinea|hampshire|hollywood|jersey|mexico|orleans|south|testament|wave|world|years?|year['’]?s|york|zealand)`;
 /** "new films about chefs": sure, whatever else is said. Not "a new series of murders". */
 const NEW_TITLES = pattern(String.raw`${LEAD}${NEW}(?=\s+(?:films|movies|shows|tv\s+(?:shows|series))(?![\p{L}\p{N}'’-]))`);
+/** "space movies": what they are about, then the kind. */
+const ABOUT_TITLES = String.raw`${TOPIC}(?:films|movies|shows|releases)(?![\p{L}\p{N}'’-])`;
+/** "recent space movies". Counts only at the front, or "orange is the new black movies" would be read. */
+const NEW_ABOUT = pattern(
+  String.raw`(?:the\s+(?=latest|newest|most))?${NEW}(?=\s+(?!${NEW_IN_A_NAME}\s)${ABOUT_TITLES})`,
+);
+const AT_THE_FRONT = /^\W*(?:(?:any|some|good|great|(?:the\s+)?best)\s+)?$/iu;
+/** "space movies 2026". Not "movies about london 2012", where the year goes with the place. */
+const TITLES_BEFORE = /(?<![\p{L}\p{N}'’-])(?:films|movies|shows|releases)[\s,]+$/iu;
+/** "2026 space movies". */
+const TITLES_AFTER = new RegExp(String.raw`^\s+${ABOUT_TITLES}`, "iu");
 /** "new sci-fi" and "sci-fi 2026" count only when all the rest is filters, or "new york" and "2012" would be read. */
 const NEW_ALONE = pattern(LEAD + NEW);
 const YEAR_ALONE = pattern(YEAR);
@@ -373,7 +388,7 @@ export function yearsSaid(from: number | undefined, to: number | undefined): str
 }
 
 /** A search as one request in plain words, filters included. */
-export function describeSearch(words: string, filters: LibraryFilters, media: Kind | null): string {
+export function describeSearch(words: string, filters: LibraryFilters): string {
   const { year_from: from, year_to: to, min_rating: rating, genre, country, age_rating: age } = filters;
   const { max_minutes: minutes } = filters;
   const years = yearsSaid(from, to);
@@ -385,7 +400,6 @@ export function describeSearch(words: string, filters: LibraryFilters, media: Ki
     country && `from ${country}`,
     age && `age rating ${age}`,
     minutes !== undefined && `${minutes} minutes or shorter`,
-    media && (media === "movie" ? "films only" : "shows only"),
   ]
     .filter(Boolean)
     .join(", ");
@@ -477,6 +491,21 @@ function readLoose(
     isNew ||= newAlone.length > 0;
     isRated ||= praised.length > 0;
     if (year) Object.assign(filters, { from: String(year), to: String(year) });
+  } else {
+    // Other words are left, so each counts only right beside "films" or what they are about.
+    const newAbout = find(NEW_ABOUT, sure).filter(({ start }) => AT_THE_FRONT.test(text.slice(0, start)));
+    parts.push(...newAbout);
+    isNew ||= newAbout.length > 0;
+    if (year && yearAt[0] && year <= thisYear + 1) {
+      const before = text.slice(0, yearAt[0].start);
+      const after = text.slice(yearAt[0].end);
+      const last = TITLES_BEFORE.test(before) && /^[\s.!?]*$/u.test(after);
+      const first = year >= thisYear - RECENT_YEARS && /^\W*$/u.test(before) && TITLES_AFTER.test(after);
+      if (last || first) {
+        parts.push(...yearAt);
+        Object.assign(filters, { from: String(year), to: String(year) });
+      }
+    }
   }
   if (isRated && !given.rating) filters.rating = HIGHLY_RATED;
   if (isNew && !given.years && !filters.from) filters.from = String(thisYear - NEW_YEARS);

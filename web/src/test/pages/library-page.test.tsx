@@ -101,7 +101,6 @@ function renderAt(at = "/library") {
   return router;
 }
 
-const prompt = () => screen.findByRole("textbox", { name: "What should this row do?" });
 const filtersButton = () => screen.getByRole("button", { name: /^Filters/ });
 async function openFilters() {
   const button = await screen.findByRole("button", { name: /^Filters/ });
@@ -456,11 +455,10 @@ describe("LibraryPage: search", () => {
     expect(screen.queryByRole("heading", { name: /Titles named/ })).not.toBeInTheDocument();
   });
 
-  it("says when nothing matches, and offers no row", async () => {
+  it("says when nothing matches", async () => {
     api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [], how: "description" });
     renderAt("/library?q=zzz");
     expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
   });
 
   it("More like this shows the titles alike and leads back to the search", async () => {
@@ -505,19 +503,6 @@ describe("LibraryPage: search", () => {
 
     await waitFor(() => expect(api.getAlikeTitles).toHaveBeenLastCalledWith("movie", 949, "show", {}));
     expect(screen.getByRole("heading", { name: "Like Heat (1995)" })).toBeInTheDocument();
-  });
-
-  it("Make an AI row from this opens the editor with the words as the request", async () => {
-    const router = renderAt("/library?q=slow+sad+films&media=movie");
-    await userEvent.click(await screen.findByRole("button", { name: "Make an AI row from this" }));
-    expect(await prompt()).toHaveValue("slow sad films, films only");
-    expect(router.state.location.state).toEqual({ agent_prompt: "slow sad films, films only", media: "movie" });
-  });
-
-  it("passes the filters on to the AI row in words", async () => {
-    const router = renderAt("/library?q=heists&genre=Crime&from=1995");
-    await userEvent.click(await screen.findByRole("button", { name: "Make an AI row from this" }));
-    expect(router.state.location.state).toEqual({ agent_prompt: "heists, released 1995 or later, Crime" });
   });
 
   it("a typed year replaces both ends of the stored range", async () => {
@@ -619,14 +604,6 @@ describe("LibraryPage: search", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Rotten Tomatoes 70% audience")).toBeInTheDocument();
     expect(screen.getByText("45 min per episode, Rated R")).toBeInTheDocument();
-  });
-
-  it("offers no Make an AI row without words", async () => {
-    api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [RONIN], how: "filters" });
-    renderAt("/library?genre=Crime");
-
-    expect(await screen.findByText("Ronin (1998)")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
   });
 
   it("says when no IMDb scores have been read", async () => {
