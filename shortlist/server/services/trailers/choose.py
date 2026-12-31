@@ -52,7 +52,7 @@ class Place:
     going: list[Key]
     #: Every title they keep is in a library they can open and that takes clips now.
     in_reach: bool
-    #: All their titles are chosen again: the row's lean on release date changed, or the AI picks for them at last.
+    #: All their titles are chosen again: the row's lean on release date changed, or the AI picked a whole new row.
     again: bool
     #: The lean their titles were last chosen by, or are chosen by now.
     lean: float
@@ -196,10 +196,11 @@ def choose(
 ) -> dict[Key, tuple[str, int | None]]:
     """Bring each person's chosen titles up to date. Returns every title somebody holds, with its name and year.
 
-    A title stays for up to 14 days, with two exceptions. One that waits on the Requests page takes the place of the
-    title that person has had longest. And when the row's lean on release date changed since the last pass, or the AI
-    picks for someone for the first time, that person's titles are chosen again: one they hold stays only while it is
-    still among the best for them. A title that makes room stays until `let_go` finds a clip in its place.
+    A title stays for up to 14 days, unless it falls outside the row's limits, with two exceptions. One that waits on
+    the Requests page takes the place of the title that person has had longest. And when the row's lean on release date
+    changed since the last pass, or the AI picks for someone for the first time or by new words, that person's titles
+    are chosen again: one they hold stays only while it is still among the best for them. A title that makes room stays
+    until `let_go` finds a clip in its place.
 
     Args:
         state: The app state.

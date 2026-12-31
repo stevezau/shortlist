@@ -244,6 +244,24 @@ def test_new_words_for_the_ai_have_it_choose_everyones_titles_again(app, people,
     assert len(ai.asked) == len(people), "the same words ask for nothing new"
 
 
+def test_the_ais_picks_are_kept_however_many_titles_wait_for_the_owner(app, people, ai):
+    waiting = range(100, 140)
+    with app.state.sessions() as session:
+        for tmdb_id in waiting:
+            want(session, people[0], tmdb_id, score=50.0)
+            session.add(RequestCandidate(tmdb_id=tmdb_id, media_type="movie", title="A film", status="pending"))
+        session.commit()
+    look_for(app, "Nothing scary.")
+
+    ask_ai.run_choose(app.state)
+
+    with app.state.sessions() as session:
+        choice = session.query(TrailerChoice).filter_by(user_id=people[0]).one()
+        picked = [title["id"] for title in ai.asked[0]["titles"]][::-1][:4]
+        assert {f"{media}:{tmdb_id}" for media, tmdb_id, _reason in choice.titles} == set(picked)
+        assert 16 in [tmdb_id for _media, tmdb_id, _reason in choice.titles], "one that waits for nobody"
+
+
 def test_an_answer_to_the_old_words_is_not_kept(app, people, ai):
     ai.while_answering = lambda: look_for(app, "Nothing scary.")
 

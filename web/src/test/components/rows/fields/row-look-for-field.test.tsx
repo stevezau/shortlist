@@ -17,7 +17,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { getSettings: () => getSettings(), getPlans: () => getPlans() } };
 });
 
-const WITH_KEY = { "curator.provider": "anthropic", "curator.anthropic.api_key": "•••••" };
+const WITH_KEY = { "curator.provider": "anthropic", "curator.api_key": "•••••" };
 const WITH_PLAN = { "curator.provider": "plan" };
 
 const typed: string[] = [];

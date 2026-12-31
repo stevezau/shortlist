@@ -647,8 +647,8 @@ class CollectionIn(StrictRequestModel):
         default="",
         max_length=2000,
         description=(
-            "What an AI agent row should do; 10 to 2000 characters. On a Titles to ask for row, what the AI looks for "
-            "when it picks titles; empty goes by what each person watches."
+            "What an AI agent row should do, in 10 to 2000 characters. On a Titles to ask for row, what the AI looks "
+            "for when it picks titles; empty goes by what each person watches."
         ),
     )
     agent_scope: Literal["everyone", "person"] = Field(

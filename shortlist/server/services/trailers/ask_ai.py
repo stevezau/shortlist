@@ -18,7 +18,7 @@ from shortlist.engine.breaker import Breaker
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.requests.offers import MAX_CONSIDERED
+from shortlist.engine.requests.offers import MAX_LOOKED_THROUGH
 from shortlist.server.db.models import Collection, Job, TrailerChoice, User
 from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import can_offer, offers_for
@@ -139,7 +139,7 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
             offers = offers_for(
                 session,
                 session.get(User, need.user_id),
-                MAX_CONSIDERED,
+                MAX_LOOKED_THROUGH,  # all it was shown, so none of its picks is cut off behind the waiting titles
                 owned=owned | now.failed | need.skip,
                 allow=allow,
                 curator=curator,

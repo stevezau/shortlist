@@ -14,7 +14,7 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle
 from shortlist.engine.picking.limits import LookupGuard
 
-# The leading words of every hold's inbox reason, which `held_by` reads back out of a stored note.
+# The leading words of every hold's reason, which `held_by` reads back out of a stored note.
 HOLD_REASON_PREFIX = "held by your request filter"
 #: What `hold_reason` says when TMDB could not be read.
 UNREADABLE = "couldn't read its genres and tags from TMDB; it's checked again next run"
