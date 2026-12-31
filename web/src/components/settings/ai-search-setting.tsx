@@ -14,7 +14,7 @@ export function AiSearchSetting({ settings }: { settings: Settings }) {
     <SettingRow
       id="library-ai-search"
       title={LABEL}
-      description="Your AI gets the words you type, your filters, and the names of your genres and countries. It never gets your titles."
+      description="Your AI gets the words you type, your filters, and the names of your genres and countries, not your titles. Picking for a person and Look further do send titles, and work with this off."
       control={
         <Switch
           checked={save.isPending ? save.variables[AI_SEARCH] === true : settings[AI_SEARCH] === true}

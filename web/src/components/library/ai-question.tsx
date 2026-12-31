@@ -37,7 +37,7 @@ export function AiQuestion({ onAnswered }: { onAnswered: () => void }) {
             Let your AI help with searches?
           </h2>
           <p className="text-sm text-muted-foreground">
-            It gets your words and filters, never the titles in your library.
+            For each search it gets your words and filters, not your titles. You can change this in Settings.
           </p>
         </div>
         <div className="flex gap-2">

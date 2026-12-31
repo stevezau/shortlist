@@ -4,17 +4,17 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
-import { Answer, ForPerson, LookFurther, MAY_COST, Working } from "@/components/library/ai-picks";
+import { ForPerson, LookFurther, MAY_COST } from "@/components/library/ai-picks";
 import { AiQuestion } from "@/components/library/ai-question";
 import { Examples, ExamplesForPerson } from "@/components/library/library-examples";
 import { FilterBar, SortBy } from "@/components/library/library-filters";
 import { Results, Tags } from "@/components/library/library-results";
 import { TitlesLoading } from "@/components/library/library-titles";
-import { MutationAlert } from "@/components/mutation-alert";
+import { LongerSearch } from "@/components/library/longer-search";
 import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { useAiSearch } from "@/lib/library-ai";
 import { type AddressKey, filterTags, mediaIn, requestIn, saidIn, searchedIn } from "@/lib/library-address";
@@ -153,9 +153,6 @@ export function LibrarySearch() {
     if (likeKey && pressed.current) heading.current?.focus();
     pressed.current = false;
   }, [likeKey]);
-  const back = new URLSearchParams(params);
-  back.delete("like");
-  back.delete("of");
 
   const [text, setText] = useState(said);
   const [waiting, setWaiting] = useState(false);
@@ -169,7 +166,7 @@ export function LibrarySearch() {
   }
 
   const searchFor = (next: string) => {
-    const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
+    const read = readQuery(next, options.data);
     const set = (["media", ...FILTER_KEYS] as const).filter((key) => key in read.filters);
     if (next === said && !like && (params.has("say") || set.length === 0)) {
       if (forPerson) lookFor(params);
@@ -249,43 +246,12 @@ export function LibrarySearch() {
           }))),
   ];
 
-  const lost = longer.readError instanceof ApiError && longer.readError.status === 404;
-  const madeFor = answer?.user_id ?? null;
-  const madeForUser = users?.find((user) => user.id === madeFor);
-  const longerSearch = !like && (
-    <>
-      {looking && <Working request={requestIn(params, options.data)} run={longer.run} />}
-      {longer.startError && (
-        <MutationAlert error={longer.startError} fallback="Couldn’t start it. Try again." onRetry={() => lookFor(params)} />
-      )}
-      {lost && (
-        <p className="text-sm text-muted-foreground">
-          That answer is no longer kept. Press {forPerson ? "Search" : "Look further"} to ask again.
-        </p>
-      )}
-      {longer.readError && !lost && <ErrorState error={longer.readError} onRetry={longer.readAgain} />}
-      {answer && (
-        <Answer
-          run={answer}
-          heading={
-            madeFor === null
-              ? "Picked by your AI"
-              : `Picked for ${madeForUser ? personName(madeForUser) : (answer.person ?? "someone")}`
-          }
-          onMakeRow={
-            agent.data && (madeFor === null || madeForUser)
-              ? () => agent.data && makeRow(answer, requestIn(params, options.data), media, agent.data)
-              : undefined
-          }
-        />
-      )}
-    </>
-  );
-
-  // With none, Look further is offered where they would be.
-  const titlesShown = [found.data?.named, found.data?.close, found.data?.found, aiSearch.answer?.found].flatMap(
-    (titles) => titles ?? [],
-  ).length;
+  const none =
+    found.data !== undefined &&
+    [found.data.named, found.data.close, found.data.alike, found.data.found, aiSearch.answer?.found].every(
+      (titles) => !titles?.length,
+    );
+  const placeholder = forPerson ? "What are they in the mood for?" : "Title, person, genre or description";
 
   return (
     <div className="space-y-5">
@@ -308,9 +274,9 @@ export function LibrarySearch() {
             id={LIBRARY_BOX_ID}
             type="search"
             value={text}
-            aria-label="Title, person, genre or description"
+            aria-label={placeholder}
             maxLength={longest}
-            placeholder="Title, person, genre or description"
+            placeholder={placeholder}
             className="h-12 bg-card pl-11 text-base"
             onChange={(event) => setText(event.target.value)}
           />
@@ -326,8 +292,9 @@ export function LibrarySearch() {
       </form>
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {aiReady && (
+          {/* Changing one starts another search, and the AI does one at a time: its run would be paid for and lost. */}
+          <fieldset disabled={looking} className="flex min-w-0 flex-wrap items-center gap-2">
+            {(aiReady || forPerson) && (
               <ForPerson
                 value={wanted}
                 users={users}
@@ -371,12 +338,12 @@ export function LibrarySearch() {
                 Clear filters
               </Button>
             )}
-          </div>
+          </fieldset>
           {quickShown && <SortBy value={order ?? ""} onChange={(value) => pick("sort", value)} />}
         </div>
-        <div id={filtersId} hidden={!filtersOpen}>
+        <fieldset id={filtersId} hidden={!filtersOpen} disabled={looking} className="min-w-0">
           <FilterBar params={params} media={only} onChange={pick} />
-        </div>
+        </fieldset>
         {agent.data?.ai_ready === false && (
           <p className="text-sm text-muted-foreground">
             <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
@@ -397,7 +364,7 @@ export function LibrarySearch() {
             Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.
           </p>
         )}
-        <Tags tags={tags} />
+        <Tags tags={tags} disabled={looking} />
       </div>
       <p role="status" className="sr-only">
         {looking
@@ -411,7 +378,24 @@ export function LibrarySearch() {
         tabIndex={-1}
         className="scroll-mt-32 space-y-5 empty:hidden focus:outline-none md:scroll-mt-20"
       >
-        {longerSearch}
+        {!forPerson && !quickShown && (
+          <BackTo params={params} without={["run"]} typed={typed} onGo={() => box.current?.focus()}>
+            Back to the first results
+          </BackTo>
+        )}
+        {!like && (
+          <LongerSearch
+            pick={longer}
+            request={requestIn(params, options.data)}
+            forPerson={forPerson}
+            users={users}
+            onRetry={() => lookFor(params)}
+            onMakeRow={
+              agent.data &&
+              ((made) => agent.data && makeRow(made, requestIn(params, options.data), media, agent.data))
+            }
+          />
+        )}
       </div>
       {forPerson ? (
         <>
@@ -438,14 +422,9 @@ export function LibrarySearch() {
           {aiSearch.helps && aiSearch.on === false && <AiQuestion onAnswered={() => box.current?.focus()} />}
           {like && (
             <div className="space-y-1">
-              <Link
-                to={{ search: back.toString() }}
-                state={{ typed }}
-                className="inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground"
-              >
-                <ArrowLeft aria-hidden="true" className="size-4" />
+              <BackTo params={params} without={["like", "of"]} typed={typed}>
                 {words ? "Back to your search" : "Back to search"}
-              </Link>
+              </BackTo>
               <h2
                 ref={heading}
                 tabIndex={-1}
@@ -471,15 +450,43 @@ export function LibrarySearch() {
                 request={describeSearch(words, filters, only)}
                 ai={aiSearch}
                 onMoreLike={moreLike}
-                onLook={words && !like && canLook && !looking ? lookFurther : undefined}
               />
             ))}
-          {aiSearch.helps && !aiSearch.reading && canLook && !looking && titlesShown > 0 && (
-            <LookFurther onPlan={onPlan} onLook={lookFurther} />
+          {words && !like && quickShown && canLook && !looking && !aiSearch.reading && (none || aiSearch.helps) && (
+            <LookFurther none={none} onPlan={onPlan} onLook={lookFurther} />
           )}
         </>
       )}
     </div>
+  );
+}
+
+/** A link to the same search with part of the address left out. */
+function BackTo({
+  params,
+  without,
+  typed,
+  onGo,
+  children,
+}: {
+  params: URLSearchParams;
+  without: string[];
+  typed: AddressKey[];
+  onGo?: () => void;
+  children: string;
+}) {
+  const back = new URLSearchParams(params);
+  for (const key of without) back.delete(key);
+  return (
+    <Link
+      to={{ search: back.toString() }}
+      state={{ typed }}
+      onClick={onGo}
+      className="inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground"
+    >
+      <ArrowLeft aria-hidden="true" className="size-4" />
+      {children}
+    </Link>
   );
 }
 

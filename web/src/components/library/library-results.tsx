@@ -23,7 +23,6 @@ export function Results({
   request,
   ai,
   onMoreLike,
-  onLook,
 }: {
   found: LibraryFound;
   words: string;
@@ -34,8 +33,6 @@ export function Results({
   request: string;
   ai: AiSearch;
   onMoreLike: (title: LibraryMatch) => void;
-  /** Start the longer AI search, where there is an AI to do it. */
-  onLook?: () => void;
 }) {
   const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
@@ -56,18 +53,7 @@ export function Results({
     return (
       <div className="space-y-6">
         <AiNote ai={ai} none />
-        <EmptyState
-          icon={SearchX}
-          title="Nothing in your library matches."
-          hint={hint}
-          action={
-            onLook && (
-              <Button type="button" variant="outline" onClick={onLook}>
-                Look further
-              </Button>
-            )
-          }
-        />
+        <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} />
       </div>
     );
   }
@@ -86,36 +72,10 @@ export function Results({
     </Button>
   );
   const { named, close } = found;
-  if (read && read.found.length > 0) {
-    const shown = new Set([...named, ...close].map(keyOf));
-    const best = read.found.filter((title) => !shown.has(keyOf(title)));
-    return (
-      <div className="space-y-6">
-        <p role="status" className="sr-only">
-          Showing what your AI found.
-        </p>
-        {named.length > 0 && (
-          <Titles heading={`Titles named “${words}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
-        )}
-        {close.length > 0 && (
-          <Titles
-            heading={`Titles spelled like “${words}”`}
-            action={named.length === 0 && makeRow}
-            titles={close}
-            onMoreLike={onMoreLike}
-          />
-        )}
-        {best.length > 0 && (
-          <Titles heading="Best matches" action={shown.size === 0 && makeRow} titles={best} onMoreLike={onMoreLike} />
-        )}
-      </div>
-    );
-  }
   // "funny, without Up" is a search for "funny", so that is what the names were matched on.
   const searched = found.understood?.words ?? words;
-  return (
-    <div className="space-y-6">
-      <AiNote ai={ai} />
+  const byName = (
+    <>
       {named.length > 0 && (
         <Titles heading={`Titles named “${searched}”`} action={makeRow} titles={named} onMoreLike={onMoreLike} />
       )}
@@ -127,6 +87,27 @@ export function Results({
           onMoreLike={onMoreLike}
         />
       )}
+    </>
+  );
+  if (read && read.found.length > 0) {
+    const shown = new Set([...named, ...close].map(keyOf));
+    const best = read.found.filter((title) => !shown.has(keyOf(title)));
+    return (
+      <div className="space-y-6">
+        <p role="status" className="sr-only">
+          Showing what your AI found.
+        </p>
+        {byName}
+        {best.length > 0 && (
+          <Titles heading="Best matches" action={shown.size === 0 && makeRow} titles={best} onMoreLike={onMoreLike} />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-6">
+      <AiNote ai={ai} />
+      {byName}
       {alikeTo && likeness.length > 0 && (
         <Titles
           heading={`Titles like ${withYear(alikeTo)}`}
@@ -190,7 +171,7 @@ function AiNote({ ai, none = false }: { ai: AiSearch; /** There are no quick res
 }
 
 /** What the search was read as, each part a button that takes it off. */
-export function Tags({ tags }: { tags: { name: string; onTakeOff: () => void }[] }) {
+export function Tags({ tags, disabled }: { tags: { name: string; onTakeOff: () => void }[]; disabled: boolean }) {
   if (tags.length === 0) return null;
   return (
     <ul aria-label="What this search was read as" className="flex flex-wrap gap-2">
@@ -202,6 +183,7 @@ export function Tags({ tags }: { tags: { name: string; onTakeOff: () => void }[]
             size="sm"
             className="h-auto min-h-8 whitespace-normal rounded-full text-left font-normal [overflow-wrap:anywhere]"
             aria-label={`Take off ${name}`}
+            disabled={disabled}
             onClick={onTakeOff}
           >
             {name}

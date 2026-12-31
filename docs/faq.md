@@ -124,10 +124,11 @@ it for goes to that plan's company.
   a title they watched.
 - [Library search](guides/title-sources.md#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [**Look further**](guides/title-sources.md#pick-for-someone) on the Library page: your search, titles from your libraries, and how
-  many people have watched a title, when two or more have. When you pick for one person, their search, titles from your libraries, what
-  they watched, the genres they watch most and titles on their Watchlist, without their name.
-  A web search can name a title they watched.
+- [**Look further**](guides/title-sources.md#look-further) on the Library page: your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and how many people have watched a title, when two or more have.
+- [A Library search for one person](guides/title-sources.md#pick-for-someone): your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and what that person watched, the genres they watch most and
+  titles on their Watchlist, without their name. A web search can name a title they watched.
 - [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.

@@ -44,8 +44,7 @@ export function Examples({
   const known = best.data?.found.find(
     ({ title }) =>
       /^[\p{L} ]{2,30}$/u.test(title) &&
-      Object.keys(readQuery(`like ${title}`, options ?? { genres: [], age_ratings: [], countries: [] }).filters)
-        .length === 0,
+      Object.keys(readQuery(`like ${title}`, options).filters).length === 0,
   );
   const examples = [
     ...(status.enabled && status.ready > 0 ? [BY_DESCRIPTION] : []),
@@ -78,7 +77,7 @@ export function Examples({
 export function ExamplesForPerson({ ready, onPick }: { ready: boolean; onPick: (example: string) => void }) {
   return (
     <div className="space-y-3 pt-2">
-      <p className="text-sm text-muted-foreground">Say what they are in the mood for, or try one of these:</p>
+      <p className="text-sm text-muted-foreground">Say it in your own words, or try one of these:</p>
       <Offered examples={FOR_A_PERSON} ready={ready} onPick={onPick} />
     </div>
   );

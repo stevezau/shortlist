@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,12 @@ function renderAt(at: string) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  /** Whether the AI may read searches is known, and the page shows what follows from it. */
+  const settingsRead = async () => {
+    await waitFor(() => expect(client.getQueryData(["settings"])).toBeDefined());
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+  };
+  return { settingsRead };
 }
 
 const question = () => screen.findByRole("region", { name: "Let your AI help with searches?" });
@@ -130,13 +136,13 @@ describe("Library search read by the owner's AI", () => {
     ["titles like one", "/library?q=cosy&like=movie-1&of=Harbour", {}],
   ])("does not ask the AI about %s", async (_what, at, found) => {
     api.searchLibraryTitles.mockResolvedValue({ ...QUICK, ...found });
-    renderAt(at);
+    const { settingsRead } = renderAt(at);
 
-    // Who a search is for shows once an AI is known to be there, and the results are in, so anything the AI was to
-    // be asked has been asked.
+    // Who a search is for shows once an AI is known to be there. With the results and the settings in as well,
+    // anything the AI was to be asked has been asked.
     await screen.findByRole("combobox", { name: "For" });
     await screen.findByText(/Rainy Harbour/);
-    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await settingsRead();
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
   });
 
@@ -208,7 +214,7 @@ describe("Library search read by the owner's AI", () => {
     api.getSettings.mockResolvedValue({ "library.ai_search": false });
     renderAt(MOOD);
 
-    expect(await question()).toHaveTextContent("It gets your words and filters, never the titles in your library.");
+    expect(await question()).toHaveTextContent("For each search it gets your words and filters, not your titles.");
     expect(screen.getByText(/Rainy Harbour/)).toBeInTheDocument();
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
     api.getSettings.mockResolvedValue({ "library.ai_search": true });
@@ -228,8 +234,9 @@ describe("Library search read by the owner's AI", () => {
     expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
     cleanup();
 
-    renderAt(MOOD);
+    const { settingsRead } = renderAt(MOOD);
     expect(await screen.findByRole("button", { name: "Look further" })).toBeInTheDocument();
+    await settingsRead();
     expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
     expect(api.putSettings).not.toHaveBeenCalled();
     expect(api.readLibrarySearch).not.toHaveBeenCalled();
@@ -249,10 +256,11 @@ describe("Library search read by the owner's AI", () => {
   it("isn't asked about a title by its name", async () => {
     api.getSettings.mockResolvedValue({ "library.ai_search": false });
     api.searchLibraryTitles.mockResolvedValue({ ...QUICK, named: [title(3, "The Harbour")] });
-    renderAt("/library?q=harbour");
+    const { settingsRead } = renderAt("/library?q=harbour");
 
     await screen.findByRole("combobox", { name: "For" });
     expect(await screen.findByText(/The Harbour/)).toBeInTheDocument();
+    await settingsRead();
     expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Look further" })).not.toBeInTheDocument();
   });

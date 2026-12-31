@@ -58,6 +58,8 @@ export function useLibraryPick(params: URLSearchParams, onStarted: (runId: numbe
   };
 }
 
+export type LibraryPick = ReturnType<typeof useLibraryPick>;
+
 /** Opens the editor on an AI row that asks for this answer again. */
 export function useRowFromAnswer() {
   const navigate = useNavigate();

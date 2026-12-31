@@ -261,6 +261,15 @@ describe("Library search for one person", () => {
     expect(screen.queryByRole("combobox", { name: "For" })).not.toBeInTheDocument();
   });
 
+  it("leaves the way back to Anyone when it can't be told whether an AI is connected", async () => {
+    api.getAgentStatus.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderAt("/library?q=clever+thrillers&for=3");
+    expect(await screen.findByText(/The database is locked\./)).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "For" }), "Anyone");
+
+    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+  });
+
   it("says to read the libraries first when they haven't been", async () => {
     api.getAgentStatus.mockResolvedValue({ ...READY, library_indexed: false });
     renderAt("/library?q=clever+thrillers&for=3");
@@ -283,6 +292,15 @@ describe("Library search for one person", () => {
 });
 
 describe("Look further", () => {
+  it("is offered when all there is are titles like the one named", async () => {
+    const alike = { named: [], close: [], found: [], alike: [RAIN], alike_to: { ...RAIN, title: "Quiet Harbour" } };
+    api.searchLibraryTitles.mockResolvedValue({ ...alike, how: "description" });
+    renderAt("/library?q=films+as+gentle+as+Quiet+Harbour");
+
+    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+    expect(await screen.findByText("Not what you wanted?")).toBeInTheDocument();
+  });
+
   it("runs the longer search on the same words above the first results, then takes their place", async () => {
     let finish = (_: AgentRun) => {};
     api.getAgentRun.mockReturnValue(new Promise<AgentRun>((resolve) => (finish = resolve)));
@@ -325,13 +343,48 @@ describe("Look further", () => {
     expect(api.tryAgentRow).toHaveBeenCalledTimes(1);
   });
 
-  it("is offered when nothing matches", async () => {
+  it("gives the first results back from the page", async () => {
+    const router = renderAt("/library?q=clever+thrillers&run=5");
+    await userEvent.click(await screen.findByRole("link", { name: "Back to the first results" }));
+
+    expect(await screen.findByText(/Rainy Harbour/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Picked by your AI" })).not.toBeInTheDocument();
+    expect(router.state.location.search).toBe("?q=clever+thrillers");
+    expect(await box()).toHaveFocus();
+  });
+
+  it("is offered when nothing matches, with what it costs", async () => {
     api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [], how: "description" });
     renderAt("/library?q=slow+sad+heists");
     expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
+    expect(await screen.findByText(/Takes a minute or two\. It uses your AI provider, which may cost money\./)).toBeInTheDocument();
     await press("Look further");
 
     expect(api.tryAgentRow.mock.calls[0]![0]).toMatchObject({ prompt: "slow sad heists", user_id: null });
+  });
+
+  it.each([
+    ["for a person", "/library?q=clever+thrillers&genre=Crime&for=3&run=5"],
+    ["for anyone", "/library?q=clever+thrillers&genre=Crime&run=5"],
+  ])("holds what it is looking for still until it is done, %s", async (_who, at) => {
+    let finish = (_: AgentRun) => {};
+    api.getAgentRun.mockResolvedValueOnce(run({ status: "running", picks: [], finished_at: null }));
+    api.getAgentRun.mockReturnValue(new Promise<AgentRun>((resolve) => (finish = resolve)));
+    renderAt(at);
+    await screen.findByRole("region", { name: "Looking for titles" });
+    const held = () => [
+      screen.getByRole("combobox", { name: "For" }),
+      screen.getByRole("button", { name: "Films" }),
+      screen.getByRole("button", { name: "Clear filters" }),
+      screen.getByRole("button", { name: "Take off Crime" }),
+    ];
+    await screen.findByRole("combobox", { name: "For" });
+    for (const control of held()) expect(control).toBeDisabled();
+    await waitFor(() => expect(api.getAgentRun).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    await act(async () => finish(run({ user_id: at.includes("for=3") ? 3 : null })));
+
+    await screen.findByRole("heading", { name: /^Picked/ });
+    for (const control of held()) expect(control).toBeEnabled();
   });
 
   it("is dropped when something else is searched for before it has started", async () => {
@@ -465,6 +518,8 @@ describe("Old Let AI pick addresses", () => {
   it.each([
     ["/library?tab=ai&ask=Clever+thrillers&for=3&run=5", "?for=3&run=5&q=Clever+thrillers"],
     ["/library?tab=ai&q=heists&media=movie", "?q=heists&media=movie"],
+    // The request says the filters already.
+    ["/library?tab=ai&q=heists&genre=Crime&ask=heists,+Crime&media=movie", "?q=heists%2C+Crime&media=movie"],
     ["/library?tab=ai", ""],
   ])("%s opens as the same search", async (old, now) => {
     const router = renderAt(old);

@@ -1558,7 +1558,7 @@ With a [connected AI](https://shortlistapp.dev/guides/ai/#connect-an-ai) you can
 spelling mistakes included.
 
 The first time you search like that, Shortlist asks **Let your AI help with searches?** Until you click **Turn on**, your
-AI gets a search only when you [pick for someone](#pick-for-someone) or click **Look further**. You can change your
+AI gets a search only when you [pick for someone](#pick-for-someone) or [look further](#look-further). You can change your
 answer under **Settings → Connections**, in **AI**.
 
 The usual results show first. Your AI's list replaces them a few seconds later, with a tag for each filter it
@@ -1566,7 +1566,8 @@ understood, such as **110 minutes or shorter**. These skip the AI: a title's nam
 that is only filters, "like" or "without".
 
 Your AI is sent the words you type, the filters you set, and the names of your genres and countries. It isn't sent your
-titles or anything about people. Each new search is one small request to your AI.
+titles or anything about people. Each new search is one small request to your AI. Picking for someone and looking
+further do send titles.
 
 ### Pick for someone
 
@@ -1575,23 +1576,28 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 Set **For** to a person and press **Search**. Your AI reads what they watched and what is on their Watchlist, looks
 first at titles close to what they watched lately, and leaves out titles they have watched. "New films they would like" is
 enough to go on. It takes a minute or two, and each look-up shows as it happens: what the AI asked for and what came back.
+**For** and the filters stay as they are until it is done.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
 click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) for that person with your request, which asks again every 7 days.
-
-When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
-on the same words, for nobody in particular. The first results stay below while it works. To get them back
-afterwards, press **Search** again.
-
-The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
-What Look further found on the Library page.
 
 This longer search follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards
 newer titles and you want older ones too, say "any year".
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
+
+### Look further
+
+In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels) until the next release.
+
+When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
+on the same words, for nobody in particular, and an AI row made from it is for everyone. The first results stay below
+while it works, and **Back to the first results** returns to them afterwards.
+
+The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.
+What Look further found on the Library page.
 
 ## Blocking a watch
 
@@ -1723,7 +1729,8 @@ AI is used in these places, each optional:
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai) has the AI read what you type, once you let it.
-- [**For** and **Look further**](https://shortlistapp.dev/guides/title-sources/#pick-for-someone) on the Library page have the AI pick titles you own, for one person or anyone.
+- On the Library page, the AI picks titles you own [for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone), or for anyone with
+  [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further).
 
 With no AI connected, these are off, except AI web search through Exa.
 
@@ -3922,7 +3929,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
 | `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI names similar titles, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
-| `library.ai_search` | `false` | **Let your AI help with Library searches**. Your AI is sent what you type, the filters you set, and the names of your genres and countries, never your titles. See [Search with your AI](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai). |
+| `library.ai_search` | `false` | **Let your AI help with Library searches**. Your AI is sent what you type, the filters you set, and the names of your genres and countries, not your titles. See [Search with your AI](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -5881,10 +5888,11 @@ it for goes to that plan's company.
   a title they watched.
 - [Library search](https://shortlistapp.dev/guides/title-sources/#search-with-your-ai), once you turn it on: the words you type, the filters you set, and the names of
   your genres and countries.
-- [**Look further**](https://shortlistapp.dev/guides/title-sources/#pick-for-someone) on the Library page: your search, titles from your libraries, and how
-  many people have watched a title, when two or more have. When you pick for one person, their search, titles from your libraries, what
-  they watched, the genres they watch most and titles on their Watchlist, without their name.
-  A web search can name a title they watched.
+- [**Look further**](https://shortlistapp.dev/guides/title-sources/#look-further) on the Library page: your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and how many people have watched a title, when two or more have.
+- [A Library search for one person](https://shortlistapp.dev/guides/title-sources/#pick-for-someone): your search, titles from your libraries,
+  titles two or more people watched in the last 30 days, and what that person watched, the genres they watch most and
+  titles on their Watchlist, without their name. A web search can name a title they watched.
 - [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.

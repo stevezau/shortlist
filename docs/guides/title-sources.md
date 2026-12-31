@@ -164,7 +164,7 @@ With a [connected AI](ai.md#connect-an-ai) you can search by mood, by what a sto
 spelling mistakes included.
 
 The first time you search like that, Shortlist asks **Let your AI help with searches?** Until you click **Turn on**, your
-AI gets a search only when you [pick for someone](#pick-for-someone) or click **Look further**. You can change your
+AI gets a search only when you [pick for someone](#pick-for-someone) or [look further](#look-further). You can change your
 answer under **Settings → Connections**, in **AI**.
 
 The usual results show first. Your AI's list replaces them a few seconds later, with a tag for each filter it
@@ -172,7 +172,8 @@ understood, such as **110 minutes or shorter**. These skip the AI: a title's nam
 that is only filters, "like" or "without".
 
 Your AI is sent the words you type, the filters you set, and the names of your genres and countries. It isn't sent your
-titles or anything about people. Each new search is one small request to your AI.
+titles or anything about people. Each new search is one small request to your AI. Picking for someone and looking
+further do send titles.
 
 ### Pick for someone
 
@@ -181,26 +182,31 @@ In the [`:dev` image](../getting-started.md#release-channels) until the next rel
 Set **For** to a person and press **Search**. Your AI reads what they watched and what is on their Watchlist, looks
 first at titles close to what they watched lately, and leaves out titles they have watched. "New films they would like" is
 enough to go on. It takes a minute or two, and each look-up shows as it happens: what the AI asked for and what came back.
+**For** and the filters stay as they are until it is done.
 
 You get titles from your library with a reason for each. Open **How it got here** to see each look-up, and
 click a count such as **31 titles** to see up to 40 of them. **Make an AI row from this** opens a new
 [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) for that person with your request, which asks again every 7 days.
-
-When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
-on the same words, for nobody in particular. The first results stay below while it works. To get them back
-afterwards, press **Search** again.
-
-<figure class="shot">
-  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="905" loading="lazy"
-       alt="The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
-  <figcaption>What <strong>Look further</strong> found on the <strong>Library</strong> page.</figcaption>
-</figure>
 
 This longer search follows **Recent releases** under **Settings → Defaults → Refresh & variety**. If that leans towards
 newer titles and you want older ones too, say "any year".
 
 An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
 [FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is sent.
+
+### Look further
+
+In the [`:dev` image](../getting-started.md#release-channels) until the next release.
+
+When a search for **Anyone** misses, click **Look further** under the results. Your AI does the same longer search
+on the same words, for nobody in particular, and an AI row made from it is for everyone. The first results stay below
+while it works, and **Back to the first results** returns to them afterwards.
+
+<figure class="shot">
+  <img src="{{ '/images/library.webp' | relative_url }}" width="1440" height="970" loading="lazy"
+       alt="The Library page after Look further. The search is A tense thriller for tonight. Below it are eight films from the library, each with a reason, starting with Se7en: Two detectives hunt a killer who works through the seven deadly sins.">
+  <figcaption>What <strong>Look further</strong> found on the <strong>Library</strong> page.</figcaption>
+</figure>
 
 ## Blocking a watch
 

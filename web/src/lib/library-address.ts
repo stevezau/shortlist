@@ -1,6 +1,6 @@
 import { type FilterKey, filtersFrom } from "@/lib/library-filters";
 import type { Media } from "@/lib/library-media";
-import { describeSearch, readQuery } from "@/lib/library-query";
+import { describeSearch, readQuery, yearsSaid } from "@/lib/library-query";
 import { AGENT_PROMPT_MAX, AGENT_PROMPT_MIN } from "@/lib/rows/agent";
 import type { LibraryFilterOptions } from "@/lib/types";
 
@@ -33,7 +33,7 @@ export function searchedIn(params: URLSearchParams): string {
 export function requestIn(params: URLSearchParams, options: LibraryFilterOptions | undefined): string {
   const said = saidIn(params);
   const words = params.get("q") ?? "";
-  const read = readQuery(said, options ?? { genres: [], age_ratings: [], countries: [] });
+  const read = readQuery(said, options);
   const picked = new URLSearchParams(params);
   for (const key of Object.keys(read.filters)) picked.delete(key);
   const asTyped =
@@ -50,20 +50,12 @@ export function filterTags(params: URLSearchParams): { name: string; keys: Addre
   const { genre, country, age_rating: age, min_rating: rating, max_minutes: minutes, ...rest } = filtersFrom(params);
   const { year_from: from, year_to: to } = rest;
   const media = mediaIn(params);
-  const years =
-    from !== undefined && to !== undefined
-      ? from === to
-        ? String(from)
-        : `${from} to ${to}`
-      : from !== undefined
-        ? `${from} or later`
-        : to !== undefined && `${to} or earlier`;
   const tags: [string | false | undefined, AddressKey[]][] = [
     [media === "movie" ? "Films" : media === "show" && "Shows", ["media"]],
     [genre, ["genre"]],
     [country && `From ${country}`, ["country"]],
     [age && `Rated ${age}`, ["age"]],
-    [years, ["from", "to"]],
+    [yearsSaid(from, to), ["from", "to"]],
     [rating !== undefined && `IMDb ${rating} or higher`, ["rating"]],
     [minutes !== undefined && `${minutes} minutes or shorter`, ["length"]],
   ];

@@ -3,6 +3,7 @@ import { Navigate, useLocation, useSearchParams } from "react-router";
 import { LibraryHeader } from "@/components/library/library-header";
 import { LibraryIntro } from "@/components/library/library-intro";
 import { LibrarySearch } from "@/components/library/library-search";
+import { FILTER_KEYS } from "@/lib/library-filters";
 import { parseLike } from "@/lib/library-titles";
 
 /** The address of the old Similar titles tab, as the search that does its job now. */
@@ -25,8 +26,9 @@ function fromLetAiPick(params: URLSearchParams): string {
   for (const key of ["tab", "ask"]) out.delete(key);
   const request = params.get("ask");
   if (request) {
+    // It says the filters already.
+    for (const key of ["say", ...FILTER_KEYS]) out.delete(key);
     out.set("q", request);
-    out.delete("say");
   }
   return out.toString();
 }

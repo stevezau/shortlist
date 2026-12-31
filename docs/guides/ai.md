@@ -25,7 +25,8 @@ AI is used in these places, each optional:
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
 - [Library search](title-sources.md#search-with-your-ai) has the AI read what you type, once you let it.
-- [**For** and **Look further**](title-sources.md#pick-for-someone) on the Library page have the AI pick titles you own, for one person or anyone.
+- On the Library page, the AI picks titles you own [for one person](title-sources.md#pick-for-someone), or for anyone with
+  [**Look further**](title-sources.md#look-further).
 
 With no AI connected, these are off, except AI web search through Exa.
 
