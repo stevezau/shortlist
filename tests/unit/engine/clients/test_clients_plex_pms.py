@@ -465,6 +465,16 @@ class TestPlexClient:
 
         assert collection.addItems.call_count == 1, "a 400 must fail on the first attempt"
 
+    def test_a_smart_row_plex_refuses_new_ids_for_is_reported_as_refused(self, mock_plex: PlexClient):
+        """Plex answers 400 to new ids on a smart row that holds nothing (plex-safety-evidence.md)."""
+        row = MagicMock(title="Row", key="/library/collections/9", content="server://M/all?type=1&id=7&sort=random")
+        mock_plex._smart_write = MagicMock(side_effect=BadRequest("(400) bad_request; http://pms/9/items"))
+
+        with pytest.raises(CollectionRejectedItems):
+            mock_plex.set_smart_items(row, [1, 2], "random", attempts=4)
+
+        assert mock_plex._smart_write.call_count == 1
+
     def test_a_ratingkey_containing_500_is_not_mistaken_for_a_server_error(self, mock_plex: PlexClient, monkeypatch):
         """The url in a plexapi message carries the collection's own ratingKey, so a substring test
         for "500" matches key 1500 and would retry a genuine 400 four times."""

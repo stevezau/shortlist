@@ -122,8 +122,11 @@ whenever Plex rebuilds the row. Switching rebuilds the row once, so a tool that 
 collection, such as Agregarr, loses them for this row.
 
 A row Plex sorts can also turn on **Hide titles each person has watched**. Plex then leaves a film out of
-their row once they've watched it, and a series once they've watched every episode. **Watch it again** rows
-don't offer it.
+their row once they've watched it, and a series once they've watched every episode. **Watch it again** and
+**Titles to ask for** rows don't offer it.
+
+A **From your watchlist** row has one order of its own, so you can choose another only when Plex sorts it. Plex
+can only shuffle a **Titles to ask for** row. A **Your requests** row is always sorted by Shortlist.
 
 ## How far back a Popular row looks
 

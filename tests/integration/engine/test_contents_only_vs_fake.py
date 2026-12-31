@@ -11,7 +11,7 @@ import pytest
 import requests
 
 from shortlist.engine.clients.plex_guard import ContentsGuard, ContentsOnlyRefused
-from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
 from shortlist.engine.models import MediaType, WatchedItem
 from tests.integration.engine.contents_only_support import ROWS, BuiltServer, labels_of
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
@@ -88,6 +88,24 @@ def test_a_person_whose_row_does_not_exist_gets_nothing(fakes):
 
     assert server.state.writes == []
     assert "not in Movies yet" in report.users[0].left_alone["ranked"]
+
+
+@pytest.mark.parametrize(("kind", "write"), [("hand_sorted", "set_items"), ("plex_sorted", "set_smart_items")])
+def test_a_row_plex_refuses_new_titles_for_is_left_alone_and_the_refresh_carries_on(fakes, monkeypatch, kind, write):
+    row = ROWS[kind]
+    server = BuiltServer(fakes, [row])
+    [before] = [c for c in server.rows("shortlist_sarah") if c.section_id == 1]
+    held = _members(server, before)
+
+    def refuse(*_args, **_kwargs):
+        raise CollectionRejectedItems("(400) bad_request")
+
+    monkeypatch.setattr(PlexClient, write, refuse)
+    report = server.refresh({("sarah", row.slug)}, {"sarah": [_just_watched(server.state, held[0])]})
+
+    assert report.ok, [(u.username, u.error) for u in report.users]
+    assert "Plex refused new titles for the row in Movies" in report.users[0].left_alone[row.slug]
+    assert _members(server, server.state.collections[before.rating_key]) == held
 
 
 @pytest.mark.parametrize("prefix", ["shortlistgroup_", "shortlist_sarah"])

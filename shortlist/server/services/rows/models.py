@@ -514,7 +514,7 @@ class CollectionIn(StrictRequestModel):
         default=False,
         description=(
             "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a "
-            "watch it again row."
+            "watch it again or Titles to ask for row."
         ),
     )
     popular_days: Literal[30, 90] | None = Field(

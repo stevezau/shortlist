@@ -78,6 +78,16 @@ class TestWatchlistRow:
         mock_tmdb.suggestions.assert_not_called()
         assert {entry["decision"] for entry in report.trace["selection"]} == {"watchlist"}
 
+    def test_plex_can_sort_the_row(self, ctx: EngineContext, mock_plextv):
+        ctx.config = replace(ctx.config, rows=[_spec(sorted_by="plex", pick_order="shuffle")], rows_defined=True)
+        ctx.watchlist_ledger = _ledger(10, 20)
+
+        report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
+
+        ctx.plex.create_collection.assert_not_called()
+        _section, _title, keys, sort = ctx.plex.create_smart_collection.call_args.args
+        assert (keys, sort) == ([p.rating_key for p in report.picks], "random")
+
     def test_an_empty_row_is_removed_when_the_read_was_complete(self, ctx: EngineContext, mock_plextv):
         existing = _seed_server(ctx)
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True)

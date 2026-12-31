@@ -112,15 +112,17 @@ def validate_row(body: CollectionIn) -> None:
     if body.sorted_by not in SORTERS:
         raise RuleError(f"sorted_by must be one of {sorted(SORTERS)}", safe_to_show=True)
     if body.sorted_by == SORTED_BY_PLEX:
-        if body.requests_row or body.watchlist_row or body.trailer_row:
+        if body.requests_row:
+            raise RuleError("Plex can't sort a requests row. Set Who sorts this row to Shortlist.", safe_to_show=True)
+        if body.trailer_row and body.pick_order != "shuffle":  # every clip has the same release date and no rating
             raise RuleError(
-                "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.", safe_to_show=True
+                "Plex can only shuffle a Titles to ask for row. Set its order to shuffle.", safe_to_show=True
             )
         if body.pick_order not in PLEX_SORTS:
             raise RuleError(PLEX_ORDER_REFUSAL, safe_to_show=True)
-    if body.hide_watched and (body.sorted_by != SORTED_BY_PLEX or body.rewatch):
+    if body.hide_watched and (body.sorted_by != SORTED_BY_PLEX or body.rewatch or body.trailer_row):
         raise RuleError(
-            "Hiding watched titles needs a row Plex sorts that is not a watch it again row. "
+            "Hiding watched titles needs a row Plex sorts that is not a watch it again or Titles to ask for row. "
             "Turn off Hide titles each person has watched.",
             safe_to_show=True,
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.models import plex_sort
 from tests.integration.api.api_collections_context_support import row_spec
 
 REFUSAL = (
@@ -57,14 +58,48 @@ class TestSortedBy:
     def test_an_unknown_value_is_refused(self, client: TestClient):
         assert client.post("/api/collections", json={"name": "X", "sorted_by": "bogus"}).status_code == 422
 
-    @pytest.mark.parametrize("kind", ["requests_row", "watchlist_row"])
-    def test_a_requests_or_watchlist_row_stays_with_shortlist(self, client: TestClient, kind: str):
-        body = {"name": "n", "build": "per_person", kind: True, "size": 20, "sorted_by": "plex", "pick_order": "newest"}
+    def test_a_requests_row_stays_with_shortlist(self, client: TestClient):
+        body = {
+            "name": "n",
+            "build": "per_person",
+            "requests_row": True,
+            "size": 20,
+            "sorted_by": "plex",
+            "pick_order": "newest",
+        }
 
         refused = client.post("/api/collections", json=body)
 
         assert refused.status_code == 422
-        assert refused.json()["detail"] == (
-            "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist."
-        )
+        assert refused.json()["detail"] == "Plex can't sort a requests row. Set Who sorts this row to Shortlist."
         assert client.post("/api/collections", json={**body, "sorted_by": "shortlist"}).status_code == 201
+
+    @pytest.mark.parametrize("kind", ["watchlist_row", "trailer_row"])
+    def test_plex_can_sort_a_watchlist_or_trailer_row(self, client: TestClient, kind: str):
+        created = client.post("/api/collections", json={"name": "n", "build": "per_person", kind: True}).json()
+
+        no_order = client.patch(f"/api/collections/{created['id']}", json={"name": "n", "sorted_by": "plex"})
+        saved = client.patch(
+            f"/api/collections/{created['id']}", json={"name": "n", "sorted_by": "plex", "pick_order": "shuffle"}
+        )
+
+        assert no_order.status_code == 422
+        assert saved.status_code == 200, saved.json()
+        assert plex_sort(row_spec(client, created["slug"])) == "random"
+
+    @pytest.mark.parametrize("order", ["rating", "newest"])
+    def test_plex_can_only_shuffle_a_trailer_row(self, client: TestClient, order: str):
+        body = {"name": "n", "build": "per_person", "trailer_row": True, "sorted_by": "plex", "pick_order": order}
+
+        refused = client.post("/api/collections", json=body)
+
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == "Plex can only shuffle a Titles to ask for row. Set its order to shuffle."
+
+    def test_a_trailer_row_cannot_hide_watched_titles(self, client: TestClient):
+        body = {"name": "n", "build": "per_person", "trailer_row": True, "sorted_by": "plex", "pick_order": "shuffle"}
+
+        refused = client.post("/api/collections", json={**body, "hide_watched": True})
+
+        assert refused.status_code == 422
+        assert "Titles to ask for row" in refused.json()["detail"]

@@ -1479,6 +1479,34 @@ describe("RowEditor — who sorts the row", () => {
     }
   });
 
+  it("offers a watchlist row only the orders Plex has, once Plex sorts it", async () => {
+    renderEditor(row({ watchlist_row: true }));
+    expect(screen.getByText(/^Shortlist’s own order\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shuffled" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+    for (const name of ["Highest rated", "Newest released", "Shuffled"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+    expect(screen.queryByRole("button", { name: "Best match" })).not.toBeInTheDocument();
+    expect(screen.queryByText(FADED)).not.toBeInTheDocument();
+  });
+
+  it("shuffles a Titles to ask for row when Plex sorts it, with no order or watched switch to set", async () => {
+    updateCollection.mockResolvedValue({ id: 1 });
+    renderEditor(row({ trailer_row: true }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+    expect(screen.getByText("Plex builds this row faster. It can only shuffle it.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shuffled" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Hide titles each person has watched" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect(updateCollection.mock.calls.at(0)?.[1]).toMatchObject({ sorted_by: "plex", pick_order: "shuffle" });
+  });
+
   it("leaves every order available when Shortlist sorts", () => {
     renderEditor(row());
     for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {

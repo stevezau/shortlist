@@ -5724,7 +5724,7 @@ export interface components {
             favourite_count?: number | null;
             /**
              * Hide Watched
-             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again or Titles to ask for row.
              * @default false
              */
             hide_watched: boolean;
@@ -6222,7 +6222,7 @@ export interface components {
             favourite_count: number | null;
             /**
              * Hide Watched
-             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again or Titles to ask for row.
              */
             hide_watched: boolean;
             /** Hub Anchor */

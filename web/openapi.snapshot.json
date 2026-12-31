@@ -2522,7 +2522,7 @@
           },
           "hide_watched": {
             "default": false,
-            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again or Titles to ask for row.",
             "title": "Hide Watched",
             "type": "boolean"
           },
@@ -3519,7 +3519,7 @@
             "title": "Favourite Count"
           },
           "hide_watched": {
-            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again or Titles to ask for row.",
             "title": "Hide Watched",
             "type": "boolean"
           },
