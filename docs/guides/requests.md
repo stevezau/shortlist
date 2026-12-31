@@ -477,6 +477,9 @@ If Plex also runs in Docker, copy the line Plex has for that folder instead. The
 computer. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
 another name, enter it under **Shortlist can already open it under another name**.
 
+To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups with
+the same path on the right side, such as `/home/me/clips:/clips`.
+
 ### What people see
 
 Each person's row is private. The clips are ordinary items at the end of the library's A to Z, so anyone who can open

@@ -119,6 +119,48 @@ def test_every_folder_of_the_same_name_is_tried_until_plex_sees_what_was_put_in_
     assert sorted(p.name for p in decoy.iterdir()) == ["Movies", "TV"]
 
 
+@pytest.fixture
+def clips_only(server_app, monkeypatch, tmp_path):
+    """A folder made for the clips, away from every library, that Shortlist and Plex open by the same path."""
+    own = tmp_path / "apart" / "clips-only"
+    own.mkdir(parents=True)
+    server_app.server.mounts[str(own.parent)] = str(own.parent)
+    monkeypatch.setattr(folder, "mounted", lambda: [str(own)])
+    return own
+
+
+@pytest.mark.parametrize("given", ["", "typed"])
+def test_a_folder_away_from_the_libraries_is_used_when_both_open_it_by_the_same_path(server_app, clips_only, given):
+    app = server_app
+    given = given and f"{clips_only}/"
+
+    assert setup.look(app.state, app.context(), given=given).shared == [SharedFolder(str(clips_only), str(clips_only))]
+
+    app.turn_on(given=given)
+    app.prepare()
+
+    clips = clips_only / folder.NAME
+    assert app.saved()["folder"] == {"local": str(clips), "plex": str(clips)}
+    assert app.folders(FILMS) == ["/plexmedia/Movies", f"{clips}/films"]
+    assert list((clips / "films").rglob("*.mp4"))
+
+
+def test_a_folder_next_to_the_libraries_comes_before_one_away_from_them(server_app, clips_only, monkeypatch):
+    app = server_app
+    monkeypatch.setattr(folder, "mounted", lambda: [str(clips_only), str(app.media)])
+
+    found = setup.look(app.state, app.context()).shared
+
+    assert [shared.local for shared in found] == [str(app.media), str(clips_only)]
+
+
+def test_a_folder_plex_has_under_the_same_path_with_other_things_in_it_is_not_used(server_app, clips_only, tmp_path):
+    (tmp_path / "plex-side" / "clips-only" / "Holiday").mkdir(parents=True)
+    server_app.server.mounts[str(clips_only.parent)] = str(tmp_path / "plex-side")
+
+    assert setup.look(server_app.state, server_app.context()).shared == []
+
+
 def test_an_earlier_installs_clips_folder_is_never_offered_as_the_folder_to_share(server_app, monkeypatch):
     app = server_app
     (app.media / folder.NAME / "films").mkdir(parents=True)
