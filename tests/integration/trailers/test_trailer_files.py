@@ -1,4 +1,4 @@
-"""What may be written and deleted in a trailer folder."""
+"""What may be written and deleted in a clips folder."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ MOVIE = MediaType.MOVIE
 def root(tmp_path: Path) -> Path:
     folder = tmp_path / "trailers"
     folder.mkdir()
-    assert files.set_up(str(folder)) == ""
+    files.set_up(str(folder))
     return folder
 
 
@@ -35,7 +35,7 @@ def test_a_clip_is_written_where_plex_reads_it_and_deleted_with_its_empty_folder
     files.write(str(root), media, folder)
 
     assert (root / file).read_bytes() == files.CLIP.read_bytes()
-    assert files.is_ours(media, f"/plex/{file}")
+    assert files.file_in(media, folder) == file
     files.delete(str(root), media, folder)
     assert [p.name for p in root.iterdir()] == [files.MARKER]
 
@@ -52,17 +52,31 @@ def test_an_unmounted_folder_is_refused_and_never_set_up_by_a_write(tmp_path):
     folder = files.folder_name(MOVIE, "Up", 2009, 1)
 
     for act in (files.write, files.delete):
-        with pytest.raises(files.TrailerFileError, match="may not be mounted"):
+        with pytest.raises(files.TrailerFileError, match="may not be connected"):
             act(str(empty), MOVIE, folder)
 
     assert list(empty.iterdir()) == []
 
 
-def test_a_folder_with_other_files_is_not_taken_over(tmp_path):
-    (tmp_path / "film.mkv").write_bytes(b"x")
+def test_only_the_title_folders_holding_a_clip_of_ours_count_as_left_behind(root):
+    ours = files.folder_name(MOVIE, "Up", 2009, 1)
+    files.write(str(root), MOVIE, ours)
+    theirs = root / "Mine" / "Mine.mp4"
+    theirs.parent.mkdir()
+    theirs.write_bytes(b"mine")
 
-    assert "other files" in files.set_up(str(tmp_path))
-    assert not (tmp_path / files.MARKER).exists()
+    assert files.leftover_clips(str(root), MOVIE) == [ours]
+
+
+def test_a_clips_folder_is_taken_down_only_when_nothing_but_the_marker_is_in_it(root):
+    (root / "notes.txt").write_text("mine")
+    assert not files.take_down(str(root))
+    assert (root / files.MARKER).is_file()
+
+    (root / "notes.txt").unlink()
+    assert files.take_down(str(root))
+    assert not root.exists()
+    assert files.take_down(str(root))
 
 
 def test_a_link_out_of_the_folder_is_neither_written_through_nor_deleted_through(root, tmp_path):

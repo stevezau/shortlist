@@ -407,42 +407,63 @@ to the Requests page, where they wait for you. **Try it** shows them without add
 
 In the [`:dev` image](../getting-started.md#release-channels) until the next release.
 
-This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person gets a row of films
-and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
-only lists a title that has a video file, so Shortlist makes a small clip for each one and keeps them in two
-libraries of their own, apart from real films and shows. With Plex Pass, a title's page also has the real trailer
-when Plex has one. Adding a title to their Plex Watchlist asks for it.
+This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person
+gets a row of films and shows your server doesn't have. Pressing play on one shows an 8-second clip that says how to
+ask for it. Adding the title to their Plex Watchlist asks for it.
 
-Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first, both on **Basics**.
+### Turn it on
 
-1. Make two new Plex libraries, **Films to ask for** and **TV to ask for**, each with its own empty
-   folder. Don't let Overseerr scan them, or it treats every clip as a title you already have.
-2. Share both libraries with the people who should get the row. Each person's row is private, but anyone who
-   can open the library can browse every clip in it. Leave the libraries visible, and switch off their
-   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations. Accounts with
-   a Plex restriction profile don't get the row.
-3. Mount both folders into the Shortlist container with write access, for example
-   `/mnt/media/clips:/clips`.
-4. Under **Settings → Requests → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
-   sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
-   `/data/clips/tv`).
-   Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
-   it and restart Shortlist first.
-5. On the Rows page, press **Add a row** and pick **Titles to ask for**.
-6. Clips are made for titles your rows found missing, so run your rows first, then press **Make the clips now**.
-   The row appears after its next run.
+Go to **Settings → Requests → Row in Plex** and press **Turn on**. If Shortlist finds no folder it
+shares with Plex, it [shows you what to add](#if-shortlist-finds-no-shared-folder) first.
 
-Shortlist writes the clips once a day and when you press **Make the clips now**. The title's page in Plex shows
-its poster and plot. A title is dropped from someone's row when they add it to their Watchlist or block it, when
-it is sent, declined or excluded on the Requests page, when it arrives in your libraries, or 14 days after it was
-first offered. Shortlist makes that change when it next prepares clips, and the row in Plex shows it after the
-row's next run, not at once. Shortlist then deletes clips nobody needs, and only clips it wrote: a file you put
-in a clip's place stays. Once you have switched off or deleted every **Titles to ask for** row, the next
-preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next preparation
-has moved the clips.
+Shortlist puts the clips in your largest film library and your largest TV library. Press **Change** to pick others,
+or **None** to leave films or TV out. Turning it on also:
 
-To change what the clip says, open **Change what the clip says** and fill in **First line** and **Second line**. The
-picture shows the result. Clips already made change the next time clips are prepared.
+- turns on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) if they are off, with
+  requests waiting for your approval
+- adds a **Titles to ask for** row, or switches yours on
+- makes a folder called `.shortlist-clips` and adds it to those libraries
+
+Clips are made for titles your rows found missing. If none has run yet, they are made after your rows run, and then
+the new row is built.
+
+**Turn on** stays unavailable while one of these is in the way:
+
+- Safe mode is on. Remove `SHORTLIST_DRY_RUN` and restart Shortlist.
+- Plex keeps deleted titles. In Plex, open Settings, Library, and switch on **Empty trash automatically after every
+  scan**.
+- Overseerr scans the film library you chose. It would take every clip for a film you have.
+
+### If Shortlist finds no shared folder
+
+Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it. The settings page
+shows the line to add to Shortlist's Docker setup. In Docker Compose it goes under `volumes`:
+
+```yaml
+    volumes:
+      - ./config:/config
+      - /plexmedia:/plexmedia
+```
+
+If Plex also runs in Docker, copy the line Plex has for that folder instead. The left side is the folder on your
+computer. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
+another name, enter it under **Shortlist can already open it under another name**.
+
+### What people see
+
+Each person's row is private. The clips are ordinary items at the end of the library's A to Z, so anyone who can open
+the library can come across them there or in search. They stay off the shelves, except that a very small library may
+show one under Plex's own **Recently Added**. Kometa and other tools may add clips to their own collections. Someone
+who can open neither library doesn't get the row, and neither do accounts with a Plex restriction profile.
+
+With Plex Pass, a title's page also has the real trailer when Plex has one.
+
+A title Agregarr already has a trailer for in the same library is not offered.
+
+A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
+on the Requests page, when it arrives in your libraries, or 14 days after it was first offered. The row changes on
+its next run. When the real title arrives, its clip is removed, usually within a few minutes, and Plex shows the title as usual.
+Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
@@ -450,18 +471,19 @@ alone if they had watched it before, or if your libraries already have it. While
 waits for the run to end. The play stays if the person isn't on the Users page. It also stays if they played the
 clip again before the reset or pressed **Mark as watched** on it, because Plex can't tell that from a real watch.
 
-Keep real films and shows out of the clip libraries. If Shortlist finds one, it takes its clips out of that
-library, removes the row there, and treats it as an ordinary library.
-
-If you stop using clips, you can leave the empty libraries where they are. Deleting a library in Plex can stop Plex
-answering anyone for a long time while it tidies its database, and that can start an hour or more after the delete.
-Do it when nobody is watching.
+To change what the clip says, open **Change what the clip says** and fill in **First line** and **Second line**.
+Clips already made change the next time clips are made.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1422" loading="lazy"
-       alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">
-  <figcaption><strong>Settings → Requests → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="529" loading="lazy"
+       alt="The Row in Plex settings: a picture of the clip, the libraries it goes in, and the Turn on button.">
+  <figcaption><strong>Settings → Requests → Row in Plex</strong> before it is turned on.</figcaption>
 </figure>
+
+### Turn it off
+
+Press **Turn off and remove the clips**. The row disappears for everyone, and Shortlist removes every clip, takes the
+folder out of your libraries and deletes it. Nobody's Watchlist is touched.
 
 ## Email people their picks
 

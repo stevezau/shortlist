@@ -159,6 +159,14 @@ class TestWatchedTogether:
 
         assert read_wizard_facts(state)["watched_by_two"] == 1
 
+    def test_playing_a_clip_of_ours_is_not_watching_its_title(self, state, plex):
+        _person(state, 1)
+        _person(state, 2)
+        plex.clips.return_value = frozenset({7, 100})
+        plex.play_history.return_value = [_play(1, 7), _play(2, 7), _play(1, 101, show=100), _play(2, 101, show=100)]
+
+        assert read_wizard_facts(state)["watched_by_two"] == 0
+
     def test_an_unconnected_plex_gives_no_counts(self, state):
         state.run_service.build_plex_reader = lambda: None
 

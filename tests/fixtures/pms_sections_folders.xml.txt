@@ -1,0 +1,13 @@
+<MediaContainer size="3" allowSync="0" title1="Plex Library">
+<Directory allowSync="0" filters="1" refreshing="0" key="7" type="movie" title="Films 4K" agent="tv.plex.agents.movie" scanner="Plex Movie" language="en-US" metadataAgentProviderGroupId="1" uuid="0" updatedAt="1798664815" createdAt="1798664783" scannedAt="1798665080" content="1" directory="1" contentChangedAt="2061" hidden="0">
+<Location id="23" path="/data/.shortlist-clips/films" />
+<Location id="20" path="/data/Movies2" />
+</Directory>
+<Directory allowSync="0" filters="1" refreshing="0" key="1" type="movie" title="Movies" agent="tv.plex.agents.movie" scanner="Plex Movie" language="en-US" metadataAgentProviderGroupId="1" uuid="0" updatedAt="1798664818" createdAt="1798663074" scannedAt="1798664325" content="1" directory="1" contentChangedAt="1975" hidden="0">
+<Location id="1" path="/data/Movies" />
+</Directory>
+<Directory allowSync="0" filters="1" refreshing="0" key="2" type="show" title="TV Shows" agent="tv.plex.agents.series" scanner="Plex TV Series" language="en-US" metadataAgentProviderGroupId="2" uuid="0" updatedAt="1798664787" createdAt="1798663074" scannedAt="1798664325" content="1" directory="1" contentChangedAt="1858" hidden="0">
+<Location id="22" path="/data/.shortlist-clips/tv" />
+<Location id="2" path="/data/TV" />
+</Directory>
+</MediaContainer>

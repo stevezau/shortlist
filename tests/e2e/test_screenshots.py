@@ -33,6 +33,7 @@ from tests.e2e.e2e_support import (
     pick_new_list_cadence,
     pick_row_kind,
     set_up_email,
+    share_a_media_folder,
     wait_for_images,
 )
 from tests.fakes.fake_plex import FakePlexState
@@ -665,19 +666,10 @@ def test_capture_library_screenshot(shot_page: Page, app: ShortlistApp, monkeypa
 def test_capture_trailer_settings_screenshot(
     shot_page: Page, app: ShortlistApp, reset_fake_plex: FakePlexState, tmp_path: Path
 ) -> None:
-    folder = tmp_path / "films"
-    folder.mkdir()
-    section = reset_fake_plex.add_section(3, "movie", "Films to ask for")
-    section.locations, section.disk = ["/data/clips/films"], str(folder)
-    folders = {"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/clips/films"}
-    app.put_settings({**folders, "requests.enabled": True, "requests.watchlist_mode": "send_all"})
+    share_a_media_folder(reset_fake_plex, tmp_path)
 
     shot_page.goto("/settings/requests#trailers")
-    shot_page.locator("#trailers").get_by_text("Set it up", exact=True).click()
-    shot_page.locator("#trailers").get_by_role("button", name="Check").click()
-    expect(shot_page.get_by_text("Films: ready")).to_be_visible()
-    # The folder is a temporary one on this machine: show what an owner would have typed.
-    shot_page.locator("#trailers").get_by_role("textbox").first.evaluate("box => { box.value = '/clips/films' }")
+    expect(shot_page.locator("#trailers").get_by_role("button", name="Turn on", exact=True)).to_be_enabled(timeout=LOAD)
     _save_element(shot_page, "#trailers", "trailers.webp")
 
 

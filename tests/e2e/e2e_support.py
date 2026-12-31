@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.conftest import ShortlistApp, build_real_rows
-from tests.fakes.fake_plex import DEMO_REQUESTABLE
+from tests.fakes.fake_plex import DEMO_REQUESTABLE, FakePlexState
 
 LOAD = 20_000
 
@@ -207,3 +207,18 @@ def wait_for_images(element: Locator) -> None:
             await Promise.all(images().map(image => image.decode()))
         }"""
     )
+
+
+def share_a_media_folder(server: FakePlexState, tmp_path: Path) -> Path:
+    """Put the film and TV libraries in folders that both the fake server and Shortlist can open, for Row in Plex.
+
+    Returns:
+        The folder around the two libraries, where the clips folder goes.
+    """
+    media = tmp_path / "media"
+    for key, name in ((1, "films"), (2, "tv")):
+        folder = media / name
+        folder.mkdir(parents=True)
+        server.sections[key].locations = [str(folder)]
+    server.mounts = {str(media): str(media)}
+    return media

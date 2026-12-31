@@ -577,11 +577,12 @@ class ContextBuilder:
                 # per-call timeout gives those headroom instead of timing out + retrying.
                 timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
             throttle = float(store.get("plextv.throttle_s"))
-            trailer_libraries = trailer_state.library_keys(reading)
+            clip_keys, waiting = trailer_state.clip_keys(reading), trailer_state.clips_waiting(reading)
         # The run page is where this lands, so say where the address is changed.
         with explained(url, fix_hint=" Change the address under Settings → Connections."):
             plex = PlexClient(url, token, timeout=timeout)
-        plex.trailer_library_keys = trailer_libraries
+        plex.clip_keys = clip_keys
+        plex.clips_waiting = waiting
         with opened() as reading:
             _refuse_a_different_server(reading, plex.machine_id)
         plextv = PlexTvClient(token, plex.machine_id, min_write_interval=throttle)

@@ -1,7 +1,7 @@
-"""Every server function that opens a Plex connection must have decided about trailer libraries.
+"""Every server function that opens a Plex connection must have decided about our stand-in clips.
 
-A client whose `trailer_library_keys` is not set reads a trailer library as an ordinary one, so its stand-ins count
-as titles the server holds. Nothing fails when it is forgotten, so a new caller is listed here on purpose.
+A client whose `clip_keys` is not set reads a clip as an ordinary item, so it counts as a title the server
+holds. Nothing fails when it is forgotten, so a new caller is listed here on purpose.
 """
 
 from __future__ import annotations
@@ -12,10 +12,9 @@ from pathlib import Path
 SERVER = Path(__file__).parents[3] / "shortlist" / "server"
 OPENS_ONE = {"PlexClient", "saved_plex_client"}
 
-#: These set `trailer_library_keys` on the client they open.
+#: These set `clip_keys` on the client they open.
 MARKS = {
     "services/runs/context_builder.py:ContextBuilder._connect",
-    "services/settings/connection_choices.py:read_libraries.read",
 }
 #: These never ask what a library holds.
 READS_NO_TITLES = {
@@ -31,10 +30,11 @@ READS_NO_TITLES = {
     "services/runs/context_builder.py:ContextBuilder.build._pms_for_user": "collections, for the privacy check",
     "services/settings/connection_checks.py:probe_read_only_connection": "the connection test",
     "services/settings/connection_choices.py:saved_plex_client": "opened for its callers, each listed here",
+    "services/settings/connection_choices.py:read_libraries.read": "the libraries themselves",
     "services/settings/connection_choices.py:read_library_anchor_choices.read": "one library's shelf",
     "services/setup/linked_server.py:read_machine_id": "the server's id",
     "services/setup/server_replace.py:_refuse_a_server_still_holding_rows": "our own collections",
-    "services/setup/server_replace.py:_read_new_server": "the new server's libraries and trailer folders",
+    "services/setup/server_replace.py:_read_new_server": "the new server's libraries",
     "services/setup/probe.py:run_capability_probe": "the setup wizard, before any trailer row can exist",
     "services/setup/workflow.py:read_setup_libraries": "the setup wizard, before any trailer row can exist",
 }
@@ -63,7 +63,7 @@ def _functions(tree: ast.AST, within: tuple[str, ...] = ()):
         yield from _functions(node, path)
 
 
-def test_every_plex_client_marks_trailer_libraries_or_reads_no_titles():
+def test_every_plex_client_marks_our_clips_or_reads_no_titles():
     openers = {}
     for path in SERVER.rglob("*.py"):
         source = path.read_text()
@@ -72,4 +72,4 @@ def test_every_plex_client_marks_trailer_libraries_or_reads_no_titles():
                 openers[f"{path.relative_to(SERVER)}:{name}"] = ast.get_source_segment(source, node) or ""
 
     assert set(openers) == MARKS | set(READS_NO_TITLES)
-    assert all(".trailer_library_keys = " in openers[name] for name in MARKS)
+    assert all(".clip_keys = " in openers[name] and ".clips_waiting = " in openers[name] for name in MARKS)

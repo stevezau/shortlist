@@ -205,9 +205,12 @@ export function SettingsSection({
   children,
   className,
   modified,
+  aside,
 }: {
   id: string;
   title: ReactNode;
+  /** A short state beside the heading, outside its name. */
+  aside?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -217,12 +220,15 @@ export function SettingsSection({
   return (
     <section id={id} aria-labelledby={`${id}-title`} {...settingContainer(cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className))}>
       <div className="space-y-1">
-        <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
-          {/* Focusable so a control that removes itself can hand the keyboard to the section it opens. */}
-          <h2 id={`${id}-title`} tabIndex={-1} className="rounded-sm text-lg font-semibold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {title}
-          </h2>
-        </TitleLine>
+        <div className="flex items-center justify-between gap-4">
+          <TitleLine modified={modified} name={typeof title === "string" ? title : "this setting"}>
+            {/* Focusable so a control that removes itself can hand the keyboard to the section it opens. */}
+            <h2 id={`${id}-title`} tabIndex={-1} className="rounded-sm text-lg font-semibold tracking-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {title}
+            </h2>
+          </TitleLine>
+          {aside}
+        </div>
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}

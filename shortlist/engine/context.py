@@ -300,8 +300,8 @@ class EngineContext:
     sleep: Callable[[float], None] = time.sleep
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
-    # Plex account id -> the stand-ins chosen for them, filled by the server when a trailer row exists and its
-    # libraries are set up; None leaves trailer rows as they are.
+    # Plex account id -> the stand-ins chosen for them, filled by the server while Row in Plex is on; None leaves
+    # trailer rows as they are.
     trailer_ledger: dict[int, list[TrailerTitle]] | None = None
     # Built once per run when a watchlist row is due and it can be read; None otherwise.
     watchlist_ledger: WatchlistLedger | None = None

@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import (
-    TRAILER_ON_DISK,
     AgentRun,
     CacheRow,
     Collection,
@@ -70,6 +69,7 @@ _OLD_SERVER_JOBS = (
     "row.reconcile",
     "rows.watch_refresh",
     "run.promote",
+    "trailers.remove",
     "trailers.unwatch",
     "watching_account.transfer",
     "watching_account.undo",
@@ -93,8 +93,6 @@ def retire_old_server(
     session: Session,
     old_machine_id: str,
     libraries: Mapping[str, str],
-    *,
-    trailer_libraries: Mapping[str, str] | None = None,
 ) -> None:
     """Stop believing anything only the old server could vouch for. The caller owns the transaction.
 
@@ -102,7 +100,6 @@ def retire_old_server(
         session: The database session.
         old_machine_id: The server being replaced.
         libraries: Old section key -> the new server's section key, for every library matched by name.
-        trailer_libraries: ``movie``/``show`` -> the new server's accepted trailer library.
     """
     now = datetime.now(UTC)
     _forget_proofs(session)
@@ -115,7 +112,7 @@ def retire_old_server(
     _keep_watched_titles(session, libraries)
     _map_row_libraries(session, libraries)
     _map_named_collections(session, libraries)
-    _reset_trailers(session, trailer_libraries or {})
+    _turn_trailers_off(session)
     _cancel_old_jobs(session, now)
     _owe_filter_flush(session)
 
@@ -135,9 +132,12 @@ def configured_library_keys(session: Session) -> set[str]:
 
 
 def rows_switched_off(session: Session, libraries: Mapping[str, str]) -> list[str]:
-    """The names of the rows that are on now and whose libraries are all missing from the new server."""
+    """The names of the rows that are on now and go off: their libraries are all missing from the new server, or they
+    show clips, which Row in Plex sets up for one server."""
     rows = session.query(Collection).filter(Collection.enabled).order_by(Collection.sort_order, Collection.id)
-    return [row.name for row in rows if row.library_keys and not _mapped(row.library_keys, libraries)]
+    return [
+        row.name for row in rows if row.trailer_row or (row.library_keys and not _mapped(row.library_keys, libraries))
+    ]
 
 
 def _named_collections(session: Session) -> Iterator[dict]:
@@ -353,16 +353,14 @@ def _map_named_collections(session: Session, libraries: Mapping[str, str]) -> No
                 ]
 
 
-def _reset_trailers(session: Session, accepted: Mapping[str, str]) -> None:
-    """The clips are still on disk; the new server has to scan and match them again."""
+def _turn_trailers_off(session: Session) -> None:
+    """Row in Plex names a folder and libraries of the old server. The clips are still on disk, and the next pass
+    deletes them."""
     for clip in session.query(TrailerFile):
-        clip.rating_key = None
-        clip.section_key = accepted.get(clip.media, "")
-        if clip.state in TRAILER_ON_DISK:
-            clip.state = "new"
+        clip.rating_key, clip.section_key = None, ""
     if trailer_state.read(session):
-        # `folders` records where clips were in the old libraries, keyed by their old section keys.
-        trailer_state.update_in_transaction(session, libraries=dict(accepted), leaving=[], folders={})
+        trailer_state.update_in_transaction(session, on=False, libraries={}, waiting=0)
+    session.query(Collection).filter(Collection.trailer_row).update({Collection.enabled: False})
 
 
 def _cancel_old_jobs(session: Session, now: datetime) -> None:

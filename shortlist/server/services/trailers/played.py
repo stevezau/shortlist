@@ -12,19 +12,18 @@ the clip.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-import httpx
 from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import MediaType, UserProfile, UserType
+from shortlist.engine.models import UserProfile, UserType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, User, WatchedTitle
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services import jobs
@@ -32,8 +31,6 @@ from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.themes.theme_rotation import audience_users, muted_user_ids
-from shortlist.server.services.trailers import files
-from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.services.watching.identity import LOCAL_OWNER_ACCOUNT_ID
 from shortlist.server.settings_store import SettingsStore
@@ -42,7 +39,7 @@ JOB_KIND = "trailers.unwatch"
 #: How far apart the log and the clip may put the same play, in seconds. They agreed on every play measured.
 _SAME_PLAY_S = 1
 
-#: ``{rating key: (plays, last played)}`` of one account, from `PlexClient.plays_in`.
+#: ``{rating key: (plays, last played)}`` of one account, from `PlexClient.clip_items`.
 Plays = dict[int, tuple[int, int]]
 
 
@@ -120,7 +117,7 @@ def run_unwatch(state: State, payload: dict) -> dict:
     if token is None:
         logger.info("trailers: no server token for person {}, so their play stays", user_id)
         return {"detail": "Skipped. Plex gave no access to that account"}
-    played = _played(ctx, token, {(clip.section_key, clip.media)})
+    played = _played(ctx, token, [clip])
     done = reset(state, ctx, clip, user_id, profile, token, owned=owned, played=played)
     if not done:
         return {"detail": "Nothing to reset"}
@@ -155,14 +152,13 @@ def sweep(state: State, ctx: EngineContext, owned: set[Key]) -> None:
             people = {user.id: user_profile(user) for user in session.query(User).filter(*BUILT_FOR)}
     if not clips:
         return
-    libraries = {(clip.section_key, clip.media) for clip in clips}
     for user_id, profile in people.items():
         try:
             token = ctx.history_source.server_token_for(profile)
             if token is None:
                 logger.info("trailers: no server token for person {}, so their plays were not read", user_id)
                 continue
-            played = _played(ctx, token, libraries)
+            played = _played(ctx, token, clips)
             for clip in clips:
                 if clip.rating_key in played:
                     reset(state, ctx, clip, user_id, profile, token, owned=owned, played=played)
@@ -170,23 +166,14 @@ def sweep(state: State, ctx: EngineContext, owned: set[Key]) -> None:
             logger.warning("trailers: person {}'s played clips were not reset ({})", user_id, describe_error(e))
 
 
-def _played(ctx: EngineContext, token: str, libraries: set[tuple[str, str]]) -> Plays:
-    """What the account has played in these trailer libraries, as Plex counts it."""
+def _played(ctx: EngineContext, token: str, clips: Sequence[_Clip]) -> Plays:
+    """Which of these clips the account has played, as Plex counts it. One it can't open is left out."""
     theirs = ctx.plex.as_account(token)
     try:
-        found: Plays = {}
-        for section_key, media in sorted(libraries):
-            try:
-                found |= theirs.plays_in(section_key, MediaType(media))
-            except SectionNotShared:
-                logger.debug("trailers: trailer library {} is not shared with that account", section_key)
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code != 404:
-                    raise
-                logger.info("trailers: Plex no longer has trailer library {}", section_key)
-        return found
+        listed = theirs.clip_items([clip.rating_key for clip in clips])
     finally:
         theirs.close()
+    return {key: (item.plays, item.last_played) for key, item in listed.items() if item.plays}
 
 
 def _is_the_clips_play(ctx: EngineContext, clip: _Clip, profile: UserProfile, plays: tuple[int, int]) -> bool:
@@ -209,11 +196,10 @@ def _is_the_clips_play(ctx: EngineContext, clip: _Clip, profile: UserProfile, pl
     )
 
 
-def _real_copy_beside(ctx: EngineContext, clip: _Clip) -> bool:
-    """Whether someone put the real title in the trailer library, where `owned_titles` does not look."""
-    media = MediaType(clip.media)
-    listed = ctx.plex.library_files(clip.section_key, media)
-    return any(item.tmdb_id == clip.tmdb_id and not files.is_ours(media, item.file) for item in listed)
+def _real_title_beside(ctx: EngineContext, clip: _Clip) -> bool:
+    """Whether the real title has just landed in the clip's own item, before `owned_titles` knows of it."""
+    item = ctx.plex.clip_items([clip.rating_key]).get(clip.rating_key)
+    return item is None or ctx.plex.holds_real_title(item)
 
 
 def reset(
@@ -243,7 +229,6 @@ def reset(
         Whether the clip was reset, or in safe mode would have been.
     """
     with state.sessions() as session:
-        keys = trailer_state.library_keys(session)
         watched_before = (
             session.query(WatchedTitle.id)
             .filter(
@@ -251,15 +236,12 @@ def reset(
                 WatchedTitle.media_type == clip.media,
                 WatchedTitle.tmdb_id == clip.tmdb_id,
                 # A row read off the clip itself says nothing about the real title.
-                WatchedTitle.section_key.notin_(keys),
                 WatchedTitle.rating_key != clip.rating_key,
             )
             .first()
         )
     why = ""
-    if clip.section_key not in keys:
-        why = "it is not in a trailer library"
-    elif clip.key in owned:
+    if clip.key in owned:
         # Without Plex Pass the clip and the real title share one state, so this would wipe a real watch.
         why = "the server now has the title"
     elif watched_before:
@@ -268,8 +250,8 @@ def reset(
         why = "it shows no play"
     elif not _is_the_clips_play(ctx, clip, profile, played[clip.rating_key]):
         why = "Plex counts more than one play, or one that was not of the clip"
-    elif _real_copy_beside(ctx, clip):
-        why = "the real title is in the trailer library"
+    elif _real_title_beside(ctx, clip):
+        why = "the real title is in the same item"
     if why:
         logger.info("trailers: left the clip of tmdb {} for person {} as it is: {}", clip.tmdb_id, user_id, why)
         return False

@@ -879,8 +879,7 @@ class RowSpec:
     # A "From your watchlist" row: the titles on the person's own Plex watchlist (plex.tv, else Seerr) that are
     # in the library and unwatched. Built from the watchlist ledger, never from the candidate pool.
     watchlist_row: bool = False
-    # A trailer row: stand-in clips of titles the server lacks, from `EngineContext.trailer_ledger`, built only in
-    # the trailer libraries.
+    # A trailer row: stand-in clips of titles the server lacks, from `EngineContext.trailer_ledger`.
     trailer_row: bool = False
     # Owner-written instructions for AI web search on this row (#138); None = use the server's.
     ai_instructions: AiInstructions | None = None

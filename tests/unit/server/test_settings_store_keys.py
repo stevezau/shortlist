@@ -210,7 +210,14 @@ _SHIPPED = {
 }
 
 #: Dropped keys an Alembic migration converts and deletes.
-_REMOVED_BY_MIGRATION = {"recommendations.freshness"}  # 0065
+_REMOVED_BY_MIGRATION = {
+    "recommendations.freshness",  # 0065
+    "trailers.movie_path",  # 0145, with the four below
+    "trailers.movie_plex_path",
+    "trailers.show_path",
+    "trailers.show_plex_path",
+    "trailers.max_titles",
+}
 
 
 def test_every_key_ever_shipped_is_still_known_or_removed_on_upgrade():

@@ -31,9 +31,9 @@ class TrailerTitle:
 def build_trailer_picks(
     policy: RowPolicy, spec: RowSpec, targets: list, k: int, ledger: dict[int, list[TrailerTitle]]
 ) -> dict[str, list[Pick]]:
-    """This person's stand-ins in each trailer library, those they can see.
+    """This person's stand-ins in each library that holds clips, those they can see.
 
-    A title a library now holds is left out. Someone a trailer library is not shared with sees none of it.
+    A title a library now holds is left out. Someone a library is not shared with sees none of it.
 
     Returns:
         ``{str(section.key): picks}`` for every target section.
@@ -56,6 +56,8 @@ def build_trailer_picks(
             }
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda t: t.reason, source=TRAILER_SOURCE)
         out[str(section.key)] = picks
+        if not rows:  # most libraries hold no clips, and a run builds the row in all of them
+            continue
         record_selection(
             policy,
             spec,

@@ -59,7 +59,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
     getTmdbTags: () => Promise.resolve([]),
     getTmdbCompanies: () => Promise.resolve([]),
-    getTrailerStatus: () => Promise.resolve({ rows: 0 }),
+    getTrailerStatus: () => Promise.resolve({ on: false }),
   },
 }));
 

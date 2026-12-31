@@ -29,7 +29,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
       getAssistantStatus: () => Promise.resolve({ enabled: false, address: null, resource: null, sign_in: false, set_by_container: false, configuration_error: null }),
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
-      getTrailerStatus: () => Promise.resolve({ rows: 0, films: 0, shows: 0, preparing: false }),
+      getTrailerStatus: () => Promise.resolve({ on: false, films: 0, shows: 0, preparing: false, removing: false }),
+      getTrailerSetup: () => new Promise(() => {}),
     },
   };
 });

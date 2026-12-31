@@ -19,7 +19,8 @@ import type {
   MailServerLookup,
   MicrosoftCheck,
   MicrosoftCode,
-  TrailerChecks,
+  TrailerLook,
+  TrailerOn,
   TrailerStatus,
   AcceptedSuggestion,
   RowRefresh,
@@ -580,7 +581,12 @@ export const api = {
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
-  checkTrailers: (): Promise<TrailerChecks> => request("/api/trailers/check", { method: "POST" }),
+  /** `libraries` are the ones to check, by key with "" for none. Null asks about the suggested ones. */
+  getTrailerSetup: (folder: string, libraries: { films: string; shows: string } | null): Promise<TrailerLook> =>
+    request(`/api/trailers/setup?${new URLSearchParams({ folder, ...libraries })}`),
+  turnTrailersOn: (body: TrailerOn): Promise<TrailerStatus> =>
+    request("/api/trailers/on", { method: "POST", body: JSON.stringify(body) }),
+  turnTrailersOff: (): Promise<TrailerStatus> => request("/api/trailers/off", { method: "POST" }),
 
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),

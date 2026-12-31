@@ -18,11 +18,10 @@ _ONCE_IN = timedelta(days=60)
 
 
 def load(session: Session) -> dict[int, list[TrailerTitle]] | None:
-    """Plex account id -> their stand-ins that are ready, or None when there is no trailer row or library to
-    speak for."""
+    """Plex account id -> their stand-ins that are ready, or None when the row is off."""
     if session.query(Collection.id).filter(Collection.trailer_row, Collection.enabled).first() is None:
         return None
-    if not trailer_state.library_keys(session):
+    if not trailer_state.setup_of(session).on:
         return None
     rows = (
         session.query(User.plex_account_id, Collection.slug, TrailerPick, TrailerFile)

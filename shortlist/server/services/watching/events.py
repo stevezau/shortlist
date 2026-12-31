@@ -71,7 +71,7 @@ def _trailer_keys(plex) -> frozenset[int]:
     """
     keys: set[int] = set()
     for section in plex.sections():
-        keys |= plex.placeholder_keys(section.key, section_kind(section)) or frozenset()
+        keys |= plex.stand_in_keys(section.key, section_kind(section))
     return frozenset(keys)
 
 

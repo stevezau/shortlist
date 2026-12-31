@@ -284,19 +284,33 @@ because nothing it may do changes who can see a row.
 - It waits for the run lock, and for a `privacy.sync` or `run.promote` job a cut-short run left behind.
 - A row that would need a create, a rebuild, a label or a delete is left for the next run.
 
-## Trailer libraries
+## Trailer clips
 
-`services/trailers/` writes clips to disk and edits the items Plex makes of them. Those are the only items (rather
-than collections) Shortlist writes to. Measured on a throwaway PMS 1.43 on 2026-12-27; shapes in
-`tests/fixtures/pms_trailer_library_*.xml.txt`.
+`services/trailers/` writes clips to disk, adds their folder to the owner's film and TV libraries, and edits the
+items Plex makes of them. Those are the only items (rather than collections) Shortlist writes to. Measured on a
+throwaway PMS 1.43.6; shapes in `tests/fixtures/pms_clip_*.xml.txt`, `pms_browse_*.xml.txt` and
+`pms_sections_folders.xml.txt`.
 
-- An item is edited only when its file is the one this pass wrote, in a library a check proved holds nothing else
-  (`trailers/check.py`). The two edits are the added date, locked, and the `trailer-placeholder` label.
+- A hidden folder added as a library's own extra folder is scanned. A hidden folder is skipped when Plex scans the
+  folder around it, so `.shortlist-clips` can sit beside or inside a library (2026-12-31).
+- Editing a library replaces its whole folder list, so it is written only while Plex can open every folder that stays,
+  read again just before (the owner can add one meanwhile), and a folder Plex then lacks is put back.
+- `GET /library/sections/{key}/refresh?path=…` is ignored while the library holds no titles. A whole refresh works.
+- A real file merges into the clip's item within about 1 s, and the clip's part goes 0.4 s after the file is deleted.
+  `release_item` then unlocks title sort, `originallyAvailableAt`, `addedAt` and ratings and refreshes metadata,
+  which restores them fully (2026-12-31).
+- In a library of 15,000 titles, adding the folder took under 0.1 s and 50 clips were listed within 8 s.
 - A file is deleted only when `trailer_files` records it, in the folder it was made in, while that folder still holds
   the marker file. Never through a link, never recursively, never a file over 5 MB.
-- `GET /library/sections/{key}/refresh?path=…` answers 200 and does nothing in a library that has never held
-  anything, so the whole library is scanned. Two clips were listed, matched, dated and labelled in 7 seconds.
-- `sections()` marks a trailer library, and `content_sections()` leaves it out of every read of what the server
-  holds. The privacy sweep, removals and uninstall walk every library.
-- Overseerr marks a film in any library it scans as available, so the check refuses a library it scans.
-- Not measured: a real Plex Pass server, and a row from a trailer library on someone's Home screen.
+- An item is edited only when it matched the title its clip was written for and holds no real file
+  (`PlexClient.holds_real_title`).
+- A clip is told apart by its item's rating key and files, never by the label alone, which it lacks until it has been
+  held back (`PlexClient.clips`, `stand_in_keys`). A clip Plex matched since the last look is found by its folder.
+- Agregarr's trailer of the same title joins our clip's item in the same library, films and shows alike. When our file
+  goes the item stays with theirs, so it gets its fields back and keeps the label (2026-12-31).
+- An item gets its fields back only while its sort title is the one `hold_back` wrote (`ClipItem.held_back`), so a title
+  of the owner's that a stopped pass never edited keeps its own locks and dates. Both kinds tried on PMS 1.43.6
+  (2026-12-31).
+- Plex keeps a deleted file's title without **Empty trash automatically**, so the row can't be turned on without it.
+- Overseerr marks a film in any library it scans as available, so the row can't use a film library it scans.
+- Not measured: a real Plex Pass server, and a row of clips on someone's Home screen.

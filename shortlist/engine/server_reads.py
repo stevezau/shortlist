@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import content_sections, section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, OwnedRow, RunReport, TitleKey, UserProfile, UserType
 from shortlist.engine.plex.indexes import build_indexes, film_indexes_from_table
@@ -24,7 +24,7 @@ def read_libraries(
 ) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
     """The library indexes and Discover: all that choosing titles needs, without one read per collection."""
     seed_index, library_index = build_indexes(ctx, users, sections)
-    _read_discover(ctx, users, content_sections(sections))
+    _read_discover(ctx, users, sections)
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
     report.library_present = {
@@ -38,7 +38,7 @@ def read_films(
 ) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
     """`read_libraries` for a preview of a row of films, without reading a library the table already holds."""
     sections = ctx.plex.sections()
-    films = [section for section in content_sections(sections) if section_kind(section) is MediaType.MOVIE]
+    films = [section for section in sections if section_kind(section) is MediaType.MOVIE]
     indexes = film_indexes_from_table(ctx, films)
     if indexes is None:
         return read_libraries(ctx, users, sections, report)

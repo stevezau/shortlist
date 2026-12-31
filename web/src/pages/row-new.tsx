@@ -472,7 +472,7 @@ export function RowNewPage() {
             {hasKindExtra && (
               <div ref={kindExtraRef} className={cn("mt-4", SCROLL_TARGET)}>
               {picked.kind === "trailers" && (
-                <RowTrailerNote settings={settings.data} />
+                <RowTrailerNote />
               )}
               {picked.kind === "seasonal" && (
                 <p className="text-sm text-muted-foreground">

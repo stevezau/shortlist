@@ -38,7 +38,7 @@ def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int
     return (
         kind,
         ctx.section_index.get(str(section.key), {}),
-        ctx.plex.placeholder_keys(section.key, kind) or frozenset(),
+        ctx.plex.stand_in_keys(section.key, kind),
     )
 
 

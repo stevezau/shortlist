@@ -8,6 +8,7 @@ because no run revisits a disabled user, so those rows stayed on Plex for ever.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import threading
 import time
@@ -3535,5 +3536,7 @@ def test_a_pass_that_changed_nothing_is_quiet_only_on_the_timer(monkeypatch, kin
     )
 
     result = jobs._HANDLERS[kind](SimpleNamespace(), payload)
+    if inspect.iscoroutine(result):
+        result = asyncio.run(result)
 
     assert result == {"detail": "Done", "quiet": bool(payload) and not changed}

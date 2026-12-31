@@ -576,10 +576,46 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
           : rowName(str(m.slug));
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
+    case "trailers.turn_on": {
+      // services/trailers/setup.py `turn_on`, also how the libraries are changed. `libraries` is names by media.
+      const names = Object.values(record(m.libraries)).map(str).filter(Boolean);
+      return { who: "Row in Plex", what: "", change: names.length ? `On, in ${names.join(" and ")}` : "Turned on" };
+    }
+    case "trailers.turn_off":
+      return { who: "Row in Plex", what: "", change: "Turned off" };
+    case "trailers.folder": {
+      // trailers/prepare.py `_ready_libraries` (added) and removal.py `leave_libraries` (removed).
+      const folder = `\`${str(m.added) || str(m.removed)}\``;
+      const [done, tried] = m.added ? ["added", "add"] : ["removed", "remove"];
+      const change = dry
+        ? `Clips folder would be ${done}: ${folder}`
+        : m.verified === false
+          ? `Tried to ${tried} the clips folder ${folder}, but Plex didn’t confirm it`
+          : `Clips folder ${done}: ${folder}`;
+      return { who: str(m.library), what: "Library", change };
+    }
+    case "trailers.release":
+      // trailers/removal.py `settle`: Plex merged the clip into the real title, which gets its details back.
+      return {
+        who: str(m.title),
+        what: "Clip",
+        change:
+          m.verified === false
+            ? "Tried to remove the clip’s dates from the title in its place, but Plex didn’t confirm it"
+            : "The title in the clip’s place got its own dates back",
+      };
     case "trailers.add":
-      return { who: str(m.title), what: "Clip", change: dry ? "Would be added" : "Added to the clip library" };
+      return {
+        who: str(m.title),
+        what: "Clip",
+        change: dry
+          ? "Would be added"
+          : m.verified === false
+            ? "Tried to set the clip’s dates and label, but Plex didn’t confirm it"
+            : "Added",
+      };
     case "trailers.remove":
-      return { who: str(m.title), what: "Clip", change: dry ? "Would be removed" : "Removed from the clip library" };
+      return { who: str(m.title), what: "Clip", change: dry ? "Would be removed" : "Removed" };
     case "trailers.reword":
       return { who: str(m.title), what: "Clip", change: dry ? "Clip wording would change" : "Clip wording changed" };
     case "trailers.unwatch":

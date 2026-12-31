@@ -41,6 +41,7 @@ from shortlist.engine.plex.privacy import (
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.removal import remove_all
 from shortlist.server.services.trailers.state import Outcome
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
@@ -103,7 +104,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         clips = f"{trailers} clip{'' if trailers == 1 else 's'}"
         done.append(f"It also deletes {clips}." if dry_run else f"It also deleted {clips}.")
     if left := result["trailers_left"]:
-        parts.append(f"Some clips may still be in your clip folders: {'; '.join(left)}.")
+        parts.append(f"Some clips may still be in your clips folder: {'; '.join(left)}.")
 
     if dry_run:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
@@ -158,6 +159,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                 for row in enabled_rows:
                     row.enabled = False
                 SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
+                # So whatever is left of the clips at the end, the nightly job finishes removing.
+                trailer_state.update_in_transaction(session, on=False, first=False, waiting=0)
                 session.commit()
             return len(enabled_rows)
 
@@ -427,7 +430,7 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             await asyncio.wait_for(asyncio.to_thread(remove_all, state, ctx, trailers, stop), _CLIPS_FOR_S)
         except TimeoutError:
             stop.set()  # the thread can't be ended, and must not go on without the writer lock
-            trailers.problems.append("the clip folder took too long to answer")
+            trailers.problems.append("the clips folder took too long to answer")
         except Exception as e:  # clips left on disk are no reason to call the uninstall a failure
             trailers.problems.append(describe_error(e))
         result["trailers_deleted"], result["trailers_left"] = len(trailers.removed), trailers.problems

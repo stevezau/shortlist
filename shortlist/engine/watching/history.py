@@ -23,7 +23,6 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     SectionNotShared,
     WatchedRead,
-    content_sections,
     section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -188,7 +187,7 @@ class ShareTokenWatchSource:
         the cache may still delete what a complete read leaves out — which is how a trailer play already
         cached goes away.
         """
-        trailers = self._plex.placeholder_keys(section.key, media_type)
+        trailers = self._plex.stand_in_keys(section.key, media_type)
         if not trailers:
             return read
         kept = [w for w in read.items if w.rating_key not in trailers]
@@ -245,13 +244,12 @@ class ShareTokenWatchSource:
                 logger.warning("{}: treating them as having watched nothing", user.username)
             return []
         items: list[WatchedItem] = []
-        # A stand-in trailer is never watch history, so its library is not read.
-        for section in content_sections(self._plex.sections()):
+        for section in self._plex.sections():
             media_type = section_kind(section)
             if media is not None and media_type is not media:
                 continue
             try:
-                read = self._plex.watched_titles(section.key, media_type, token)
+                read = self._plex.watched_titles(str(section.key), media_type, token)
                 read = self._without_trailers(user, section, media_type, read)
                 matched = self._note_unmatched(user, section, read).items
                 items.extend(replace(item, section_key=str(section.key)) for item in matched)

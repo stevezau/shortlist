@@ -157,7 +157,7 @@ new list on a schedule and ideas for rows send anything about when something was
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
 then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
 set yourself, including changes made after installing. It deletes Shortlist's collections and the clips
-it wrote (your clip libraries stay), and reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
+it wrote with their folder, and reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
 An account that has left your server can't be changed, because Shortlist can no longer reach its

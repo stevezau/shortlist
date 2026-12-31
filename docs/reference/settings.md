@@ -219,16 +219,11 @@ The picks email sends each person a few titles they'd like. See [Email people th
 
 ### Row in Plex
 
-Where the clips for [**Titles to ask for** rows](../guides/requests.md#show-them-in-plex) go. The assistant can read these
-settings but not change them.
+The words on the clips of [**Titles to ask for** rows](../guides/requests.md#show-them-in-plex). Turn the row on and
+off under Settings → Requests → Row in Plex. The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| <span id="key-trailers-movie-path"></span>`trailers.movie_path` | `""` | The film clips folder, as Shortlist sees it. |
-| <span id="key-trailers-movie-plex-path"></span>`trailers.movie_plex_path` | `""` | The same folder, as Plex sees it. |
-| <span id="key-trailers-show-path"></span>`trailers.show_path` | `""` | The TV clips folder, as Shortlist sees it. |
-| <span id="key-trailers-show-plex-path"></span>`trailers.show_plex_path` | `""` | The same folder, as Plex sees it. |
-| <span id="key-trailers-max-titles"></span>`trailers.max_titles` | `100` | The most clips kept at once (1 to 500). |
 | <span id="key-trailers-clip-heading"></span>`trailers.clip_heading` | `""` | The first line the clip shows, up to 60 characters. Empty is "Not on this server yet". |
 | <span id="key-trailers-clip-line"></span>`trailers.clip_line` | `""` | The line under it, up to 120 characters. Empty is "Add it to your Watchlist to ask for it". |
 
@@ -258,7 +253,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. **Time** or **Custom** under Settings → Requests → Email sets it. Unless `email.when` is `custom`, it sends only on the chosen day. With `custom`, a schedule that fires more than once a week is refused. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
-| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
+| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. While [Row in Plex](../guides/requests.md#show-them-in-plex) is off, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-library-index-cron"></span>`library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each scheduled-list AI row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |

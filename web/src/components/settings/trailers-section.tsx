@@ -1,180 +1,403 @@
-import { useState } from "react";
-import { Link, useLocation } from "react-router";
+import { type FormEvent, type ReactNode, useState } from "react";
+import { useLocation } from "react-router";
 
+import { CopyButton } from "@/components/copy-button";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { useReportUnsaved } from "@/components/settings/unsaved";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
-import { useCheckTrailers, usePrepareTrailers, useSaveSettings, useTrailerStatus } from "@/lib/queries";
-import { watchlistSetup } from "@/lib/requests/watchlist-setup";
-import { DOCS_TRAILER_ROWS_URL } from "@/lib/support";
-import type { Settings, TrailerChecks, TrailerStatus } from "@/lib/types";
-
-const FIELDS = [
-  { key: "trailers.movie_path", label: "Folder for film clips, as Shortlist sees it", example: "/clips/films" },
-  { key: "trailers.movie_plex_path", label: "The same folder, as Plex sees it", example: "/data/clips/films" },
-  { key: "trailers.show_path", label: "Folder for TV clips, as Shortlist sees it", example: "/clips/tv" },
-  { key: "trailers.show_plex_path", label: "The same folder, as Plex sees it", example: "/data/clips/tv" },
-] as const;
+import {
+  useSaveSettings,
+  useTrailerLook,
+  useTrailerStatus,
+  useTurnTrailersOff,
+  useTurnTrailersOn,
+} from "@/lib/queries";
+import type { Settings, TrailerLook, TrailerStatus } from "@/lib/types";
 
 const CLIP_LINES = [
   { key: "trailers.clip_heading", label: "First line", standard: "Not on this server yet", longest: 60 },
   { key: "trailers.clip_line", label: "Second line", standard: "Add it to your Watchlist to ask for it", longest: 120 },
 ] as const;
 
-const ADD_ROW = "/rows/new?template=trailers";
-const MAX_KEY = "trailers.max_titles";
-/** The most the server accepts for `MAX_KEY`. */
-const MAX_LIMIT = 500;
-
-function formFrom(settings: Settings): Record<string, string> {
-  return {
-    ...Object.fromEntries([...FIELDS, ...CLIP_LINES].map((field) => [field.key, String(settings[field.key] ?? "")])),
-    [MAX_KEY]: String(settings[MAX_KEY] ?? 100),
-  };
+/** The libraries picked by key; "" leaves that kind out. */
+interface Choice {
+  films: string;
+  shows: string;
 }
 
-function Result({ check }: { check: TrailerChecks["checks"][number] }) {
+const suggested = (look: TrailerLook): Choice => ({ films: look.film_library ?? "", shows: look.show_library ?? "" });
+
+const titleOf = (libraries: TrailerLook["films"], key: string) => libraries.find((library) => library.key === key)?.title;
+
+const request = (choice: Choice, folder: string) => ({
+  film_library: choice.films || null,
+  show_library: choice.shows || null,
+  folder,
+});
+
+/** "**Movies** and **TV Shows**". */
+function Names({ names }: { names: string[] }) {
+  return names.map((name, index) => (
+    <span key={index}>
+      {index > 0 && " and "}
+      <strong className="font-semibold">{name}</strong>
+    </span>
+  ));
+}
+
+function LibraryLine({ lead, names, open, onToggle }: { lead: string; names: string[]; open: boolean; onToggle: () => void }) {
   return (
-    <div className="space-y-1">
-      <p className="text-sm font-medium">
-        {check.media === "movie" ? "Films" : "TV"}: {check.ok ? "ready" : "not ready"}
-      </p>
-      <ul className="space-y-1">
-        {check.steps.map((step) => (
-          <li key={step.label} className={step.ok ? "text-sm text-muted-foreground" : "text-sm text-destructive-text"}>
-            {step.ok ? "✓" : "✗"} {step.label}
-            {step.message && `. ${step.message}`}
-          </li>
+    <p className="flex flex-wrap items-center gap-x-3 text-sm [overflow-wrap:anywhere]">
+      <span>
+        {lead} <Names names={names} />
+      </span>
+      <Button variant="link" size="sm" className="h-auto p-0" aria-expanded={open} onClick={onToggle}>
+        {open ? "Cancel" : "Change"}
+      </Button>
+    </p>
+  );
+}
+
+function LibrarySelects({ look, choice, onChange }: { look: TrailerLook; choice: Choice; onChange: (next: Choice) => void }) {
+  const kinds = [
+    { kind: "films", label: "Films", libraries: look.films },
+    { kind: "shows", label: "TV", libraries: look.shows },
+  ] as const;
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {kinds.map(({ kind, label, libraries }) => (
+          <div key={kind} className="space-y-2">
+            <Label htmlFor={`trailers-${kind}`}>{label}</Label>
+            <Select
+              id={`trailers-${kind}`}
+              value={choice[kind]}
+              onChange={(event) => onChange({ ...choice, [kind]: event.target.value })}
+            >
+              <option value="">None</option>
+              {libraries.map((library) => (
+                <option key={library.key} value={library.key}>
+                  {library.title}
+                </option>
+              ))}
+            </Select>
+          </div>
         ))}
-      </ul>
-      {check.notes.map((note) => (
-        <p key={note} className="text-sm text-warning">
-          {note}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/** How many clips there are, or what to do to get some, and what the last pass could not do. */
-function OnFile({ status }: { status: TrailerStatus }) {
-  return (
-    <div className="space-y-1">
-      {status.rows === 0 && (
-        <p className="text-sm">
-          Next:{" "}
-          <Link to={ADD_ROW} className="underline underline-offset-4">
-            add the row
-          </Link>
-          . Nobody sees anything until it is switched on.
-        </p>
-      )}
-      <p className="text-sm text-muted-foreground">
-        {status.films + status.shows > 0
-          ? `Clips made: ${status.films} for films, ${status.shows} for TV.`
-          : status.missing_on_file
-            ? "No clips yet. Press Make the clips now."
-            : "No clips yet. They are made for titles your rows found missing, so run your rows first, then press Make the clips now."}
-      </p>
-      {status.no_access > 0 && (
-        <p className="text-sm text-warning">
-          {status.no_access} {status.no_access === 1 ? "person has" : "people have"} no access to a clip library, so
-          they don’t get the row. Share it with them in Plex.
-        </p>
-      )}
-      {status.last?.problems.map((problem) => (
-        <p key={problem} className="text-sm text-destructive-text">
-          {problem}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/** What people get and why it is made of clips, beside the clip as it stands now. */
-function WhatItIs({ form }: { form: Record<string, string> }) {
-  const heading = useDebouncedValue(form["trailers.clip_heading"] ?? "", 400);
-  const line = useDebouncedValue(form["trailers.clip_line"] ?? "", 400);
-  return (
-    <div className="grid gap-4 p-4 sm:grid-cols-2 sm:items-center sm:gap-6 sm:px-5">
-      <img
-        src={api.trailerClipUrl(heading, line)}
-        alt={`The clip: ${heading || CLIP_LINES[0].standard}. ${line || CLIP_LINES[1].standard}`}
-        width={1280}
-        height={720}
-        className="h-auto w-full rounded-lg border"
-      />
-      <div className="space-y-3 text-sm">
-        <p>Each person gets their own row of titles they’d like. Pressing play on one shows this 8-second clip.</p>
-        <p className="text-muted-foreground">
-          Why a clip? Plex only lists a title that has a video file, so Shortlist makes a small one for each. They stay
-          in two Plex libraries of their own, apart from your real films and shows.
-        </p>
       </div>
+      {!choice.films && !choice.shows && <p className="text-sm text-warning">Choose a library for films or for TV.</p>}
     </div>
   );
 }
 
-function SetUpSteps() {
+function Warnings({ needs }: { needs: string[] }) {
+  return needs.map((need) => (
+    <p key={need} className="text-sm text-warning">
+      {need}
+    </p>
+  ));
+}
+
+function Problems({ status }: { status: TrailerStatus }) {
+  return status.last?.problems.map((problem) => (
+    <p key={problem} className="text-sm text-destructive-text [overflow-wrap:anywhere]">
+      {problem}
+    </p>
+  ));
+}
+
+function ClipPicture({ heading, line }: { heading: string; line: string }) {
+  const shownHeading = useDebouncedValue(heading, 400);
+  const shownLine = useDebouncedValue(line, 400);
+  return (
+    <img
+      src={api.trailerClipUrl(shownHeading, shownLine)}
+      alt={`The clip: ${shownHeading || CLIP_LINES[0].standard}. ${shownLine || CLIP_LINES[1].standard}`}
+      width={1280}
+      height={720}
+      className="h-auto w-full rounded-lg border"
+    />
+  );
+}
+
+/** With no folder both can open: the line to add to Docker, or the folder under the name Shortlist has for it. */
+function NoFolder({
+  look,
+  given,
+  checking,
+  onCheck,
+  onGiven,
+}: {
+  look: TrailerLook;
+  given: string;
+  checking: boolean;
+  onCheck: () => void;
+  onGiven: (folder: string) => void;
+}) {
+  const [typed, setTyped] = useState(given);
+  const line = `${look.to_share}:${look.to_share}`;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const folder = typed.trim();
+    if (folder === given) onCheck();
+    else onGiven(folder);
+  };
+  const check = (
+    <Button variant="outline" size="sm" disabled={checking} onClick={onCheck}>
+      {checking ? "Checking…" : "Check again"}
+    </Button>
+  );
+  if (look.films.length + look.shows.length === 0)
+    return (
+      <div className="space-y-3 text-sm">
+        <p>Your Plex server has no film or TV library. Add one in Plex, then check again.</p>
+        {check}
+      </div>
+    );
+  return (
+    <div className="space-y-3 text-sm">
+      {look.to_share ? (
+        <>
+          <p>
+            Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it. Add this line to
+            Shortlist’s Docker setup and restart it:
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 break-all rounded-md border bg-elevated px-2 py-1 font-mono">{line}</code>
+            <CopyButton text={line} />
+          </div>
+          <p className="[overflow-wrap:anywhere]">
+            If Plex runs in Docker too, copy the line Plex has for <code className="font-mono">{look.to_share}</code> instead.
+          </p>
+        </>
+      ) : (
+        <p>Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it.</p>
+      )}
+      {given && !checking && (
+        <p role="status" className="text-warning [overflow-wrap:anywhere]">
+          Plex and Shortlist can’t both use {given}. Check the path.
+        </p>
+      )}
+      {check}
+      <details>
+        <summary className="cursor-pointer text-muted-foreground">Shortlist can already open it under another name</summary>
+        <form onSubmit={submit} className="mt-3 space-y-2">
+          <Label htmlFor="trailers-folder">The folder as Shortlist sees it</Label>
+          <div className="flex flex-wrap gap-2">
+            <Input id="trailers-folder" className="max-w-sm" value={typed} onChange={(event) => setTyped(event.target.value)} />
+            <Button type="submit" variant="outline" disabled={!typed.trim() || checking}>
+              Use this folder
+            </Button>
+          </div>
+        </form>
+      </details>
+    </div>
+  );
+}
+
+/** The row while it is off: what was found, and the one button. */
+function TurnOn({ active }: { active: boolean }) {
+  const [given, setGiven] = useState("");
+  const [picked, setPicked] = useState<Choice | null>(null);
+  const [changing, setChanging] = useState(false);
+  const look = useTrailerLook(given, picked, active);
+  const turnOn = useTurnTrailersOn();
+
+  if (!look.data) {
+    return look.isError ? (
+      <MutationAlert error={look.error} fallback="Couldn’t look at your Plex server." onRetry={() => void look.refetch()} />
+    ) : active ? (
+      <Skeleton className="h-24 w-full" />
+    ) : null;
+  }
+  const found = look.data;
+  const choice = picked ?? suggested(found);
+  const names = [titleOf(found.films, choice.films), titleOf(found.shows, choice.shows)].filter((name) => name !== undefined);
+  const submit = () => turnOn.mutate(request(choice, given));
+  const recheck = () => void look.refetch();
+  const toggle = () => {
+    setChanging(!changing);
+    setPicked(null);
+  };
+
   return (
     <div className="space-y-3">
-      <ol className="max-w-prose list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-        <li>
-          Make two empty folders, one for films and one for TV. Plex must be able to open them. If Shortlist runs in
-          Docker, add both folders to its container as well.
-        </li>
-        <li>
-          In Plex, add a library for each: Films to ask for, and TV to ask for. Share them with the people who should
-          see the row. Switch off their Recently Added shelf, or every clip shows on the Home screen. Don’t let Overseerr scan them.
-        </li>
-        <li>
-          Fill in the folders below, press Save, then press Check. If Shortlist runs in safe mode, first remove the{" "}
-          <code className="font-mono">SHORTLIST_DRY_RUN</code> environment variable and restart it.
-        </li>
-        <li>
-          <Link to={ADD_ROW} className="text-foreground underline underline-offset-4">
-            Add the row
-          </Link>
-          . After your rows have run once, press Make the clips now. The row shows them after its next run.
-        </li>
-      </ol>
-      <a
-        href={DOCS_TRAILER_ROWS_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-block text-sm font-medium underline underline-offset-4"
-      >
-        Set up the two libraries, step by step
-      </a>
+      {found.folder ? (
+        <>
+          <p className="text-sm">✓ Found a folder Plex can open too</p>
+          {names.length > 0 && (
+            <LibraryLine lead="Goes in" names={names} open={changing} onToggle={toggle} />
+          )}
+          {(changing || names.length === 0) && <LibrarySelects look={found} choice={choice} onChange={setPicked} />}
+        </>
+      ) : (
+        <NoFolder look={found} given={given} checking={look.isFetching} onCheck={recheck} onGiven={setGiven} />
+      )}
+      <Warnings needs={found.needs} />
+      {found.folder && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={submit}
+            disabled={look.isPlaceholderData || found.needs.length > 0 || names.length === 0 || turnOn.isPending}
+          >
+            {turnOn.isPending ? "Turning on…" : "Turn on"}
+          </Button>
+          {found.needs.length > 0 && (
+            <Button variant="outline" disabled={look.isFetching} onClick={recheck}>
+              {look.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          )}
+        </div>
+      )}
+      {turnOn.isError && <MutationAlert error={turnOn.error} fallback="Couldn’t turn on Row in Plex." onRetry={submit} />}
+      {look.isError && <MutationAlert error={look.error} fallback="Couldn’t look at your Plex server." onRetry={recheck} />}
     </div>
   );
 }
 
-/** Settings, Requests, Row in Plex: what it is, where its clips go, and the check that the libraries are safe to use. */
+function ClipCount({ status }: { status: TrailerStatus }) {
+  const total = status.films + status.shows;
+  const listed = total - status.waiting;
+  let words: ReactNode = null;
+  if (listed > 0) {
+    // The split counts the waiting clips too, so it only matches the total when none are waiting.
+    const split = status.waiting === 0 && status.films > 0 && status.shows > 0;
+    words =
+      plural(listed, "clip") +
+      " in Plex" +
+      (split ? `: ${plural(status.films, "film")}, ${plural(status.shows, "show")}` : "");
+  } else if (status.preparing) words = "Making the first clips…";
+  else if (total === 0)
+    words = status.missing_on_file
+      ? "No clips yet."
+      : "Clips are made after your rows have run once, for the titles they find missing.";
+  return (
+    <>
+      {words && <p className="text-sm">{words}</p>}
+      {status.waiting > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {status.waiting}
+          {listed > 0 ? " more" : status.waiting === 1 ? " clip" : " clips"} {status.waiting === 1 ? "is" : "are"} waiting for
+          Plex to list {status.waiting === 1 ? "it" : "them"}.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Changes the libraries of a row that is on. Asks Plex only once opened. */
+function OnLibraries({ status, active }: { status: TrailerStatus; active: boolean }) {
+  const [changing, setChanging] = useState(false);
+  const [picked, setPicked] = useState<Choice | null>(null);
+  const current = useTrailerLook("", null, active && changing);
+  const look = useTrailerLook("", picked, active && changing);
+  const turnOn = useTurnTrailersOn();
+  const inUse = current.data ? suggested(current.data) : null;
+  const choice = picked ?? inUse;
+  const changed =
+    changing && picked !== null && inUse !== null && (picked.films !== inUse.films || picked.shows !== inUse.shows);
+  useReportUnsaved(changed);
+  const close = () => {
+    setChanging(false);
+    setPicked(null);
+    turnOn.reset();
+  };
+  const submit = () => {
+    if (choice) turnOn.mutate(request(choice, ""), { onSuccess: close });
+  };
+
+  return (
+    <div className="space-y-3">
+      <LibraryLine lead="In" names={status.libraries} open={changing} onToggle={() => (changing ? close() : setChanging(true))} />
+      {changing && !look.data && !look.isError && <Skeleton className="h-16 w-full" />}
+      {changing && look.isError && (
+        <MutationAlert error={look.error} fallback="Couldn’t look at your Plex server." onRetry={() => void look.refetch()} />
+      )}
+      {changing && look.data && choice && (
+        <>
+          <LibrarySelects look={look.data} choice={choice} onChange={setPicked} />
+          <Warnings needs={look.data.needs} />
+          <Button
+            onClick={submit}
+            disabled={
+              !changed ||
+              look.isPlaceholderData ||
+              look.data.needs.length > 0 ||
+              (!choice.films && !choice.shows) ||
+              turnOn.isPending
+            }
+          >
+            Save
+          </Button>
+        </>
+      )}
+      {turnOn.isError && <MutationAlert error={turnOn.error} fallback="Couldn’t change the libraries." onRetry={submit} />}
+    </div>
+  );
+}
+
+function TurnOff() {
+  const [asking, setAsking] = useState(false);
+  const turnOff = useTurnTrailersOff();
+  const confirm = () => {
+    setAsking(false);
+    turnOff.mutate();
+  };
+  return (
+    <div className="space-y-3 p-4 sm:px-5">
+      <Button variant="outline" className="h-auto whitespace-normal py-2" disabled={turnOff.isPending} onClick={() => setAsking(true)}>
+        Turn off and remove the clips
+      </Button>
+      {turnOff.isError && <MutationAlert error={turnOff.error} fallback="Couldn’t turn off Row in Plex." onRetry={confirm} />}
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Turn off Row in Plex?</DialogTitle>
+            <DialogDescription>
+              The row disappears for everyone, and every clip and the clips folder are removed. People’s Watchlists are not
+              touched.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAsking(false)}>
+              Keep it on
+            </Button>
+            <Button onClick={confirm}>Turn off and remove</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+const formFrom = (settings: Settings): Record<string, string> =>
+  Object.fromEntries(CLIP_LINES.map((field) => [field.key, String(settings[field.key] ?? "")]));
+
+/** Settings, Requests, Row in Plex: one button to turn it on, and what it is doing once it is. */
 export function TrailersSection({ settings }: { settings: Settings }) {
   const [saved, setSaved] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);
   const [justSaved, setJustSaved] = useState(false);
   const save = useSaveSettings();
-  const check = useCheckTrailers();
-  const prepare = usePrepareTrailers();
   // Read only while this tab is showing: every tab stays mounted.
-  const status = useTrailerStatus(useLocation().pathname.startsWith("/settings/requests"));
-  const preparing = status.data?.preparing === true;
-  const needed = watchlistSetup(settings);
-  const foldersSet = FIELDS.some((field) => Boolean(saved[field.key]));
+  const active = useLocation().pathname.startsWith("/settings/requests");
+  const status = useTrailerStatus(active);
+  const data = status.data;
+  const heading = form["trailers.clip_heading"] ?? "";
+  const line = form["trailers.clip_line"] ?? "";
   const reworded = CLIP_LINES.some((field) => Boolean(form[field.key]));
   const dirty = Object.keys(form).some((key) => form[key] !== saved[key]);
   useReportUnsaved(dirty);
-  const max = Number(form[MAX_KEY]);
-  const maxOk = max >= 1 && max <= MAX_LIMIT;
 
   const set = (key: string, value: string) => {
     setJustSaved(false);
@@ -185,7 +408,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
       Object.fromEntries(
         Object.entries(form)
           .filter(([key, value]) => value !== saved[key])
-          .map(([key, value]) => [key, key === MAX_KEY ? Number(value) : value.trim()]),
+          .map(([key, value]) => [key, value.trim()]),
       ) as Settings,
       {
         onSuccess: () => {
@@ -199,104 +422,87 @@ export function TrailersSection({ settings }: { settings: Settings }) {
     <SettingsSection
       id="trailers"
       title="Row in Plex"
-      description="The same idea as the email, but inside Plex: a row of films and shows your server doesn’t have. Use it as well as the email, or instead of it."
+      aside={data && <span className="text-sm text-muted-foreground">{data.on ? "On" : "Off"}</span>}
+      description="A row of films and shows your server doesn’t have. People ask for one by adding it to their Watchlist."
     >
       <SettingsPanel>
-        <WhatItIs form={form} />
-        {needed && (
-          <p className="p-4 text-sm sm:px-5">
-            <Link to={needed.to} className="underline underline-offset-4">
-              {needed.text}
-            </Link>
-          </p>
-        )}
-        <SettingDisclosure title="Set it up" value={foldersSet ? "Folders saved" : "Not set up"}>
-          <div className="space-y-5">
-            <SetUpSteps />
-            <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-              {FIELDS.map((field) => (
-                <div key={field.key} className="space-y-2">
-                  <Label htmlFor={field.key}>{field.label}</Label>
-                  <Input
-                    id={field.key}
-                    value={form[field.key]}
-                    placeholder={field.example}
-                    onChange={(event) => set(field.key, event.target.value)}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="trailers-max">Most clips kept at once</Label>
-              <Input
-                id="trailers-max"
-                className="w-28"
-                inputMode="numeric"
-                value={form[MAX_KEY]}
-                onChange={(event) => set(MAX_KEY, event.target.value.replace(/\D/g, ""))}
-                aria-invalid={!maxOk}
-                aria-describedby={maxOk ? undefined : "trailers-max-problem"}
-              />
-              {!maxOk && (
-                <p id="trailers-max-problem" className="text-sm text-destructive-text">
-                  Enter a number from 1 to {MAX_LIMIT}.
+        {!data ? (
+          <div className="p-4 sm:px-5">
+            {status.isError ? (
+              <MutationAlert error={status.error} fallback="Couldn’t read Row in Plex." onRetry={() => void status.refetch()} />
+            ) : (
+              active && <Skeleton className="h-40 w-full" />
+            )}
+          </div>
+        ) : data.on ? (
+          <>
+            <div className="space-y-3 p-4 sm:px-5">
+              <ClipCount status={data} />
+              <OnLibraries status={data} active={active} />
+              {data.no_access > 0 && (
+                <p className="text-sm text-warning">
+                  {plural(data.no_access, "person", "people")} can’t open {data.libraries.join(" or ")}, so they don’t get the
+                  row. Share a library with them in Plex.
                 </p>
               )}
+              <Problems status={data} />
+              {data.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no clip is added or removed.</p>}
+              {data.paused && <p className="text-sm text-warning">Shortlist is paused, so no clip is added or removed.</p>}
             </div>
-          </div>
-        </SettingDisclosure>
-        <SettingDisclosure title="Change what the clip says" value={reworded ? "Your words" : "Standard"}>
-          <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              {CLIP_LINES.map((field) => (
-                <div key={field.key} className="space-y-2">
-                  <Label htmlFor={field.key}>{field.label}</Label>
-                  <Input
-                    id={field.key}
-                    value={form[field.key]}
-                    maxLength={field.longest}
-                    placeholder={field.standard}
-                    onChange={(event) => set(field.key, event.target.value)}
-                  />
+            <SettingDisclosure title="Change what the clip says" value={reworded ? "Your words" : "Standard"}>
+              <div className="space-y-4">
+                <div className="max-w-sm">
+                  <ClipPicture heading={heading} line={line} />
                 </div>
-              ))}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {CLIP_LINES.map((field) => (
+                    <div key={field.key} className="space-y-2">
+                      <Label htmlFor={field.key}>{field.label}</Label>
+                      <Input
+                        id={field.key}
+                        value={form[field.key]}
+                        maxLength={field.longest}
+                        placeholder={field.standard}
+                        onChange={(event) => set(field.key, event.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p className="text-sm text-muted-foreground">Clips already made change the next time clips are made.</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={submit} disabled={!dirty || save.isPending}>
+                    Save
+                  </Button>
+                  <SavedIndicator show={justSaved} />
+                </div>
+                {save.isError && (
+                  <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." onRetry={submit} />
+                )}
+              </div>
+            </SettingDisclosure>
+            <TurnOff />
+          </>
+        ) : (
+          <>
+            <div className="grid gap-4 p-4 sm:grid-cols-2 sm:items-center sm:gap-6 sm:px-5">
+              <ClipPicture heading={heading} line={line} />
+              <p className="text-sm">
+                Each person gets their own row of titles they’d like. Pressing play on one shows this 8-second clip.
+              </p>
             </div>
-            <p className="text-sm text-muted-foreground">Clips already made change the next time clips are made.</p>
-          </div>
-        </SettingDisclosure>
-        <div className="space-y-4 p-4 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={submit} disabled={!dirty || !maxOk || save.isPending}>
-              Save
-            </Button>
-            {foldersSet && (
-              <>
-                <Button variant="outline" onClick={() => check.mutate()} disabled={dirty || check.isPending}>
-                  {check.isPending ? "Checking…" : "Check"}
-                </Button>
-                <Button variant="outline" onClick={() => prepare.mutate()} disabled={dirty || prepare.isPending || preparing}>
-                  {preparing ? "Making clips…" : "Make the clips now"}
-                </Button>
-              </>
-            )}
-            <SavedIndicator show={justSaved} />
-          </div>
-          {save.isError && (
-            <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." onRetry={submit} />
-          )}
-          {check.isError && <MutationAlert error={check.error} fallback="Couldn’t check the folders." />}
-          {prepare.isError && <MutationAlert error={prepare.error} fallback="Couldn’t start making the clips." />}
-          {foldersSet && status.data?.safe_mode && (
-            <p className="text-sm text-warning">Safe mode is on, so no clip is added or removed.</p>
-          )}
-          {check.data?.checks.length === 0 && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Fill in both folders for films or for TV first.
-            </p>
-          )}
-          {check.data?.checks.map((result) => <Result key={result.media} check={result} />)}
-          {foldersSet && status.data && <OnFile status={status.data} />}
-        </div>
+            <div className="space-y-3 p-4 sm:px-5">
+              {data.removing && (
+                <>
+                  <p role="status" className="text-sm">
+                    {data.paused ? "Shortlist is paused, so the clips are removed after you resume it." : "Removing the clips…"}
+                  </p>
+                  <Problems status={data} />
+                </>
+              )}
+              <TurnOn active={active} />
+            </div>
+          </>
+        )}
       </SettingsPanel>
     </SettingsSection>
   );

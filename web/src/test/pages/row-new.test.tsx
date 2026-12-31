@@ -31,6 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getRequestRowSources: () => getRequestRowSources(),
       getSettings: () => getSettings(),
       listCollections: () => Promise.resolve([]),
+      getTrailerStatus: () => Promise.resolve({ on: false, preparing: false, removing: false }),
       getAgentStatus: () =>
         Promise.resolve({ ai_ready: true, web_search_available: false, trending_available: true, library_indexed: true }),
       getThemeCapabilities: () => Promise.resolve({ ai: true }),
@@ -287,9 +288,9 @@ describe("RowNewPage", () => {
 
   it("says what a trailer row still needs, with the way there", async () => {
     renderPage("/rows/new?template=trailers");
-    expect(await screen.findByRole("link", { name: "Turn on Find missing titles first" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Turn on Row in Plex first" })).toHaveAttribute(
       "href",
-      "/settings/requests#requests",
+      "/settings/requests#trailers",
     );
   });
 

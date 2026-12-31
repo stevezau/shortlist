@@ -62,6 +62,7 @@ def _plex_holding(*tmdb_ids: int, keys: tuple[str, ...] = ("1",), kind: str = "m
     return SimpleNamespace(
         sections=lambda: [SimpleNamespace(key=key, type=kind, title="Library") for key in keys],
         placeholder_keys=lambda _key, _media: frozenset(),
+        stand_in_keys=lambda _key, _media: frozenset(),
         section_signature=lambda _section: signature,
         build_library_index=lambda _section, genre_counts=None: {tmdb: tmdb for tmdb in tmdb_ids},
     )

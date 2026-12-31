@@ -3832,31 +3832,11 @@ export interface paths {
         };
         /**
          * Trailer Status
-         * @description What the Titles to ask for row has on file. Reads Shortlist's own database only.
+         * @description What Row in Plex has on file. Reads Shortlist's own database only.
          */
         get: operations["trailer_status_api_trailers_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/trailers/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check Trailer Setup
-         * @description Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder.
-         */
-        post: operations["check_trailer_setup_api_trailers_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3875,6 +3855,66 @@ export interface paths {
          * @description What the clip shows with this wording. A blank line is the standard one.
          */
         get: operations["clip_picture_api_trailers_clip_png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Trailers Off
+         * @description Turn Row in Plex off. Queues the removal of the row, every clip and the clips folder.
+         */
+        post: operations["turn_trailers_off_api_trailers_off_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Trailers On
+         * @description Turn Row in Plex on, or change its libraries. Queues the first clips.
+         */
+        post: operations["turn_trailers_on_api_trailers_on_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look For Trailer Setup
+         * @description Find a folder Plex and Shortlist can both open, for these libraries or the suggested ones. Writes nothing.
+         */
+        get: operations["look_for_trailer_setup_api_trailers_setup_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5997,7 +6037,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Trailer Row
-             * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library.
+             * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.
              * @default false
              */
             trailer_row: boolean;
@@ -11559,37 +11599,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** TrailerCheckOut */
-        TrailerCheckOut: {
-            /**
-             * Media
-             * @enum {string}
-             */
-            media: "movie" | "show";
-            /** Notes */
-            notes: string[];
-            /** Ok */
-            ok: boolean;
-            /**
-             * Steps
-             * @description In the order proved; stops at the first that failed.
-             */
-            steps: components["schemas"]["TrailerStepOut"][];
-        } & {
-            [key: string]: unknown;
-        };
-        /** TrailerChecksOut */
-        TrailerChecksOut: {
-            /**
-             * Checks
-             * @description One per kind with both folders set.
-             */
-            checks: components["schemas"]["TrailerCheckOut"][];
-            /** Safe Mode */
-            safe_mode: boolean;
-        } & {
-            [key: string]: unknown;
-        };
         /** TrailerLastOut */
         TrailerLastOut: {
             /** Added */
@@ -11603,6 +11612,71 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** TrailerLibraryOut */
+        TrailerLibraryOut: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerLookOut */
+        TrailerLookOut: {
+            /**
+             * Film Library
+             * @description The one in use or suggested, by key.
+             */
+            film_library: string | null;
+            /**
+             * Films
+             * @description The film libraries to choose from.
+             */
+            films: components["schemas"]["TrailerLibraryOut"][];
+            /**
+             * Folder
+             * @description A folder Shortlist and Plex can both open, as Shortlist sees it. Blank for none.
+             */
+            folder: string;
+            /**
+             * Needs
+             * @description What has to be sorted out before the row can be turned on.
+             */
+            needs: string[];
+            /** Show Library */
+            show_library: string | null;
+            /**
+             * Shows
+             * @description The TV libraries to choose from.
+             */
+            shows: components["schemas"]["TrailerLibraryOut"][];
+            /**
+             * To Share
+             * @description With no such folder: one of Plex's to add to Shortlist.
+             */
+            to_share: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerOnIn */
+        TrailerOnIn: {
+            /**
+             * Film Library
+             * @description By key. None leaves films out.
+             */
+            film_library?: string | null;
+            /**
+             * Folder
+             * @description The shared folder as Shortlist sees it, if typed.
+             * @default
+             */
+            folder: string;
+            /**
+             * Show Library
+             * @description By key. None leaves TV out.
+             */
+            show_library?: string | null;
+        };
         /** TrailerStatusOut */
         TrailerStatusOut: {
             /**
@@ -11610,7 +11684,17 @@ export interface components {
              * @description Film clips on disk.
              */
             films: number;
+            /**
+             * Folder
+             * @description The clips folder, as Shortlist sees it.
+             */
+            folder: string;
             last: components["schemas"]["TrailerLastOut"] | null;
+            /**
+             * Libraries
+             * @description The libraries the clips are in, by name.
+             */
+            libraries: string[];
             /**
              * Missing On File
              * @description Rows have found missing titles, which clips are made from.
@@ -11618,19 +11702,26 @@ export interface components {
             missing_on_file: boolean;
             /**
              * No Access
-             * @description People with no access to a clip library, at the last preparation.
+             * @description People who can open none of the libraries, at the last preparation.
              */
             no_access: number;
+            /** On */
+            on: boolean;
+            /**
+             * Paused
+             * @description Shortlist is paused, so no clip is added or removed until it is resumed.
+             */
+            paused: boolean;
             /**
              * Preparing
              * @description A preparation is waiting or running.
              */
             preparing: boolean;
             /**
-             * Rows
-             * @description Titles to ask for rows that are switched on.
+             * Removing
+             * @description The row is off, and its clips are still being taken away.
              */
-            rows: number;
+            removing: boolean;
             /** Safe Mode */
             safe_mode: boolean;
             /**
@@ -11638,17 +11729,11 @@ export interface components {
              * @description TV clips on disk.
              */
             shows: number;
-        } & {
-            [key: string]: unknown;
-        };
-        /** TrailerStepOut */
-        TrailerStepOut: {
-            /** Label */
-            label: string;
-            /** Message */
-            message: string;
-            /** Ok */
-            ok: boolean;
+            /**
+             * Waiting
+             * @description Clips on disk that Plex has not listed yet.
+             */
+            waiting: number;
         } & {
             [key: string]: unknown;
         };
@@ -18270,26 +18355,6 @@ export interface operations {
             };
         };
     };
-    check_trailer_setup_api_trailers_check_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrailerChecksOut"];
-                };
-            };
-        };
-    };
     clip_picture_api_trailers_clip_png_get: {
         parameters: {
             query?: {
@@ -18309,6 +18374,95 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_trailers_off_api_trailers_off_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerStatusOut"];
+                };
+            };
+        };
+    };
+    turn_trailers_on_api_trailers_on_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrailerOnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    look_for_trailer_setup_api_trailers_setup_get: {
+        parameters: {
+            query?: {
+                /** @description The shared folder as Shortlist sees it, if typed. */
+                folder?: string;
+                /** @description The film library to check. Blank leaves films out. */
+                films?: string | null;
+                /** @description The TV library to check. Blank leaves TV out. */
+                shows?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerLookOut"];
                 };
             };
             /** @description Validation Error */

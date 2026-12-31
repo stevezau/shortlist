@@ -142,6 +142,14 @@ describe("ReplaceServerPage", () => {
     expect(screen.getByRole("link", { name: "Go to dashboard" })).toHaveAttribute("href", "/");
   });
 
+  it("names a row that goes off when every library is there", async () => {
+    getServers.mockResolvedValue([server("new")]);
+    replaceServer.mockResolvedValue({ ...PLAN, rows_switched_off: ["Titles to ask for"] });
+    renderWith(<ReplaceServerPage />);
+
+    expect(await screen.findByText("These rows will be switched off: Titles to ask for.")).toBeInTheDocument();
+  });
+
   it.each([
     ["were already off", { rows_off: 2 }],
     ["are switched off", { rows_switched_off: ["Weekend 4K"] }],

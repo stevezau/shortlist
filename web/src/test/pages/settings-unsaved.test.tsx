@@ -19,6 +19,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSsoSettings: () =>
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
+      getTrailerStatus: () =>
+        Promise.resolve({ on: true, libraries: ["Movies"], films: 0, shows: 0, waiting: 0, preparing: false, last: null }),
     },
   };
 });
@@ -59,7 +61,7 @@ describe("leaving Settings", () => {
   });
 
   it.each([
-    ["requests#trailers", "Folder for film clips, as Shortlist sees it"],
+    ["requests#trailers", "First line"],
     ["system", "Provider address"],
   ])("asks first when a form on the %s tab has unsaved changes", async (tab, label) => {
     renderSettings(`/settings/${tab}`);

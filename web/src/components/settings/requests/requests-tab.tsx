@@ -32,7 +32,7 @@ export function RequestsTab({ settings }: { settings: Settings }) {
   const page = resolveSettingsAnchor(hash.slice(1))?.page ?? (introRead ? "requests" : "how-it-works");
   // Read only while this tab is showing, as every tab stays mounted.
   const trailers = useTrailerStatus(pathname.startsWith("/settings/requests"));
-  const trailerRowOn = trailers.data === undefined ? undefined : trailers.data.rows > 0;
+  const trailerRowOn = trailers.data?.on;
   const notes: Partial<Record<RequestPage, string>> = {
     email: settings["email.enabled"] === true ? "On" : "Off",
     trailers: trailerRowOn === undefined ? undefined : trailerRowOn ? "On" : "Off",

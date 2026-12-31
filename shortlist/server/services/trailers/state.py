@@ -1,19 +1,30 @@
-"""What Shortlist remembers about the trailer libraries."""
+"""What Shortlist remembers about its clips: whether the row is on, the clips folder and the libraries it is part of."""
 
 from __future__ import annotations
 
 import errno
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
+from shortlist.engine.clients.plex_clips import ClipsWaiting, folder_below
+from shortlist.engine.models import MediaType
+from shortlist.server.db.models import TrailerFile
+from shortlist.server.services.trailers.files import plex_dir
 from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
 from shortlist.server.text import count_of
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
 Key = tuple[str, int]
+
+#: How far the clocks of Shortlist and Plex may be apart.
+CLOCKS_APART = timedelta(hours=1)
+#: Held while the clips folder is made or taken away, so turning on never meets the end of turning off.
+FOLDER_LOCK = threading.Lock()
 
 #: What the disk said, in the owner's words.
 _DISK_REASONS = {
@@ -36,8 +47,10 @@ class Outcome:
     #: Records a dry run would remove the clip of.
     removing: set[int] = field(default_factory=set)
     no_access: int = 0
-    #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
-    unscanned: set[str] = field(default_factory=set)
+    #: ``(library key, folder as Plex sees it)`` where a clip changed or went since the last scan (`removal.settle`).
+    unscanned: set[tuple[str, str]] = field(default_factory=set)
+    #: Clips are written that Plex had not listed yet, because it is still scanning or there were many.
+    waiting: int = 0
     #: Where in ``problems`` each reason is told, the first title it stopped, and every clip it has stopped.
     _told: dict[str, tuple[int, str, set[object]]] = field(default_factory=dict)
 
@@ -70,6 +83,58 @@ class Outcome:
         return ". ".join([*(part.rstrip(".") for part in before), last])
 
 
+#: The two folders inside the clips folder.
+_SUBFOLDER = {MediaType.MOVIE: "films", MediaType.SHOW: "tv"}
+
+
+@dataclass(frozen=True)
+class Setup:
+    """How the row was turned on."""
+
+    on: bool = False
+    local: str = ""  # the clips folder, as Shortlist sees it
+    plex: str = ""  # the same folder, as the Plex server sees it
+    libraries: Mapping[MediaType, str] = field(default_factory=dict)
+
+    def root(self, media: MediaType) -> str:
+        return str(Path(self.local) / _SUBFOLDER[media])
+
+    def plex_root(self, media: MediaType) -> str:
+        return folder_below(self.plex, _SUBFOLDER[media])
+
+
+def setup_of(session: Session) -> Setup:
+    saved = read(session)
+    folder = saved.get("folder") or {}
+    return Setup(
+        on=bool(saved.get("on")) and bool(folder),
+        local=str(folder.get("local") or ""),
+        plex=str(folder.get("plex") or ""),
+        libraries={MediaType(kind): str(key) for kind, key in (saved.get("libraries") or {}).items() if key},
+    )
+
+
+def clip_keys(session: Session) -> frozenset[int]:
+    """The rating keys of every item in Plex a clip of ours was matched to. It may have left one, or been joined."""
+    listed = session.query(TrailerFile.rating_key).filter(TrailerFile.rating_key.is_not(None))
+    return frozenset(key for (key,) in listed)
+
+
+def clips_waiting(session: Session) -> tuple[ClipsWaiting, ...]:
+    """The clips Plex may list without Shortlist knowing which item each one is, by library and folder."""
+    unknown = session.query(TrailerFile).filter(
+        TrailerFile.state.in_(("new", "leaving")), TrailerFile.rating_key.is_(None)
+    )
+    oldest: dict[tuple[str, str, str], datetime] = {}
+    for record in unknown:
+        place = record.section_key, record.media, record.plex_root
+        oldest[place] = min(record.made_at, oldest.get(place, record.made_at))
+    return tuple(
+        ClipsWaiting(library, MediaType(media), plex_dir(folder), since - CLOCKS_APART)
+        for (library, media, folder), since in oldest.items()
+    )
+
+
 def read(session: Session) -> dict:
     return dict(SettingsStore(session).get(TRAILERS_STATE_KEY) or {})
 
@@ -77,39 +142,3 @@ def read(session: Session) -> dict:
 def update_in_transaction(session: Session, **changes) -> None:
     """Change parts of the stored state. The caller owns the transaction."""
     SettingsStore(session).set_in_transaction(TRAILERS_STATE_KEY, {**read(session), **changes})
-
-
-def library_keys(session: Session) -> frozenset[str]:
-    """Every library that holds, or was accepted to hold, trailer stand-ins.
-
-    A library stays one while any clip of ours is recorded in it, and then until `removal.let_go` has seen it
-    empty, so changing the settings never turns stand-ins back into titles the server holds.
-    """
-    store = SettingsStore(session)
-    saved = read(session)
-    accepted = {
-        kind: key for kind, key in (saved.get("libraries") or {}).items() if store.get(f"trailers.{kind}_plex_path")
-    }
-    holding = session.execute(
-        select(TrailerFile.section_key).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct()
-    ).scalars()
-    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or []), *holding])) - {""}
-
-
-def clip_folders(session: Session, passed: dict[str, str] | None = None) -> dict[str, list[str]]:
-    """Every trailer library not yet handed back, each with every Plex folder our clips were ever in there.
-
-    Folders are only added, so a clip left in one the settings no longer name still keeps its library back.
-
-    Args:
-        session: The database session.
-        passed: The folder each library just passed its check with.
-    """
-    saved = read(session)
-    known = library_keys(session) | {str(key) for key in (saved.get("libraries") or {}).values()} | set(passed or {})
-    folders = {key: set((saved.get("folders") or {}).get(key, [])) for key in known}
-    used = [*session.query(TrailerFile.section_key, TrailerFile.plex_root).distinct(), *(passed or {}).items()]
-    for key, folder in used:
-        if key in folders and folder:
-            folders[key].add(folder)
-    return {key: sorted(paths) for key, paths in folders.items()}

@@ -81,6 +81,11 @@ class FakeMovie:
     guid: str = ""
     #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
     file: str = ""
+    #: Further versions of the same title, such as the real film beside a clip (pms_clip_merged_item.xml.txt).
+    more_files: list[str] = field(default_factory=list)
+    #: Newest-first listings still to come before Plex has matched a scanned item; until then it has no tmdb guid.
+    unmatched: int = 0
+    listed: bool = False
     parent_rating_key: int | None = None  # episodes: the season
     #: A listing serves the first two of each, a read of the item itself all of them (pms_listing_first_tags.json).
     genres: list[str] = field(default_factory=list)
@@ -137,13 +142,22 @@ class FakeSection:
     items: dict[int, FakeMovie] = field(default_factory=dict)
     #: The library's folders as the PMS sees them (its `<Location>` children).
     locations: list[str] = field(default_factory=list)
-    #: The real directory behind `locations[0]`, which a folder scan reads.
-    disk: str = ""
+    agent: str = ""
+    scanning: bool = False
+    #: Plex answers 200 to a folder change and keeps what it had.
+    refuses_folders: bool = False
+    #: A folder the next folder change drops, though it was sent.
+    drops_folder: str = ""
+    #: Newest-first listings a new item is in before Plex matches it.
+    match_delay: int = 1
     #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
     scan_matches: dict[str, int | None] = field(default_factory=dict)
     recently_added: bool = True
     #: `contentChangedAt` (tests/fixtures/pms_sections_change_count.xml.txt); None leaves it out.
     content_changed_at: int | None = None
+
+    def __post_init__(self) -> None:
+        self.agent = self.agent or ("tv.plex.agents.movie" if self.type == "movie" else "tv.plex.agents.series")
 
 
 def _default_sections() -> dict[int, FakeSection]:
@@ -331,8 +345,12 @@ class FakePlexState:
     partial_shows: dict[tuple[int, int], int] = field(default_factory=dict)
     next_rating_key: int = 5000
     plex_pass: bool = True
-    #: Folders a scan was asked for, and edits to library items: {rating_key: {field: value}}.
-    scans: list[int] = field(default_factory=list)
+    #: The media folders the PMS can see: {folder as it names it: the real directory behind it}.
+    mounts: dict[str, str] = field(default_factory=dict)
+    #: `autoEmptyTrash`: without it a deleted file's title stays in the library.
+    empties_trash: bool = True
+    #: Scans asked for, as (library, folder or "" for all of it), and edits to items: {rating_key: {field: value}}.
+    scans: list[tuple[int, str]] = field(default_factory=list)
     item_edits: dict[int, dict[str, str]] = field(default_factory=dict)
     #: Serve `label=`/`label!=` listings as if the filter were not there — what this endpoint does with
     #: a parameter it ignores (the whole library, 200). The real PMS honours both (measured,
@@ -442,6 +460,13 @@ class FakePlexState:
         section = FakeSection(key=key, type=kind, title=title)
         self.sections[key] = section
         return section
+
+    def disk_of(self, path: str) -> Path | None:
+        """The real directory behind a folder as the PMS names it, or None outside every mount."""
+        for mount, disk in self.mounts.items():
+            if path == mount or path.startswith(mount + "/"):
+                return Path(disk) / path[len(mount) :].lstrip("/")
+        return None
 
     def new_rating_key(self) -> int:
         self.next_rating_key += 1
@@ -953,47 +978,91 @@ def _container(**attrs) -> Element:
 
 
 def _part_xml(element: Element, item: FakeMovie) -> None:
-    """`<Media><Part file=...>`, as a listing carries it (pms_trailer_library_films.xml.txt)."""
-    if item.file:
-        _el(_el(element, "Media", id=item.rating_key), "Part", id=item.rating_key, file=item.file)
+    """A `<Media><Part file=...>` for each version, as a listing carries it (pms_clip_merged_item.xml.txt)."""
+    for number, file in enumerate([item.file, *item.more_files] if item.file else []):
+        part_id = item.rating_key * 10 + number
+        _el(_el(element, "Media", id=part_id), "Part", id=part_id, file=file)
 
 
-def _scan(state: FakePlexState, section: FakeSection) -> None:
-    """A library scan: add an item for each new clip, and drop items whose file has gone, with their show."""
-    root = section.locations[0]
+def _scan(state: FakePlexState, section: FakeSection, under: str = "") -> None:
+    """A scan of a whole library, or of the folder ``under``. Hidden folders inside a library folder are skipped,
+    and an empty or missing folder removes nothing (a disk that is not connected)."""
+    for location in section.locations:
+        if under and under != location and not under.startswith(location + "/"):
+            continue
+        base = under or location
+        disk = state.disk_of(base)
+        if disk is None or not disk.is_dir() or not any(disk.iterdir()):
+            continue
+        present = {
+            f"{base}/{path.relative_to(disk).as_posix()}"
+            for path in disk.rglob("*")
+            if path.suffix in (".mp4", ".mkv")
+            and not any(part.startswith(".") for part in path.relative_to(disk).parts)
+        }
+        if state.empties_trash:
+            _empty_trash(section, base, present)
+        known = {file for item in section.items.values() for file in (item.file, *item.more_files)}
+        for file in sorted(present - known):
+            _add_file(state, section, file, file[len(location) + 1 :])
+
+
+def _empty_trash(section: FakeSection, base: str, present: set[str]) -> None:
     for key, item in list(section.items.items()):
-        if item.file and not (Path(section.disk) / item.file[len(root) + 1 :]).is_file():
-            del section.items[key]
-            section.items.pop(item.grandparent_rating_key, None)
-    known = {item.file for item in section.items.values()}
-    for found in sorted(Path(section.disk).rglob("*.mp4")):
-        file = f"{root}/{found.relative_to(section.disk)}"
-        if file in known:
+        files = [f for f in (item.file, *item.more_files) if f]
+        kept = [f for f in files if not f.startswith(base + "/") or f in present]
+        if kept == files:
             continue
-        name = found.relative_to(section.disk).parts[0]
-        matched = re.search(r"\{tmdb-(\d+)\}", name)
-        tmdb_id = section.scan_matches.get(name, int(matched[1]) if matched else None)
-        title = re.sub(r" (\(\d{4}\) )?\{.*$", "", name)
-        owner = state.new_rating_key()
-        movie = FakeMovie(owner, title, 2024, 1_800_000_000, tmdb_id or 0, 7.0, media_type=section.type)
-        section.items[owner] = movie
+        if kept:
+            item.file, item.more_files = kept[0], kept[1:]
+            continue
+        del section.items[key]
+        if show := section.items.get(item.grandparent_rating_key):
+            show.leaf_count -= 1
+            if not any(other.grandparent_rating_key == show.rating_key for other in section.items.values()):
+                del section.items[show.rating_key]
+
+
+def _add_file(state: FakePlexState, section: FakeSection, file: str, relative: str) -> None:
+    """A new file becomes a new item, or joins the one Plex already has for the title: a film whose item has a file
+    (no Plex Pass), a show always."""
+    name = relative.split("/")[0]
+    named = re.search(r"\{tmdb-(\d+)\}", name)
+    tmdb_id = section.scan_matches.get(name, int(named[1]) if named else None)
+    title = re.sub(r" \(\d{4}\)| \{.*?\}|\.(mp4|mkv)$", "", name)
+    owner = next(
+        (
+            item
+            for item in section.items.values()
+            if tmdb_id and item.tmdb_id == tmdb_id and item.media_type == section.type
+            if item.media_type == "show" or item.file
+        ),
+        None,
+    )
+    if owner and section.type == "movie":
+        owner.more_files.append(file)
+        return
+    now = int(time.time())
+    if owner is None:
+        owner = FakeMovie(state.new_rating_key(), title, 2024, now, tmdb_id or 0, 7.0, media_type=section.type)
+        owner.unmatched = section.match_delay if tmdb_id else 10**9
+        section.items[owner.rating_key] = owner
         if section.type == "movie":
-            movie.file = file
-            continue
-        movie.leaf_count = 1
-        season, episode = state.new_rating_key(), state.new_rating_key()
-        section.items[episode] = FakeMovie(
-            episode,
-            "Trailer",
-            2024,
-            1_800_000_000,
-            0,
-            0.0,
-            media_type="episode",
-            grandparent_rating_key=owner,
-            parent_rating_key=season,
-            file=file,
-        )
+            owner.file = file
+            return
+    numbered = re.search(r"S(\d+)E(\d+)", relative.rsplit("/", 1)[-1])
+    season, number = (int(numbered[1]), int(numbered[2])) if numbered else (1, 1)
+    siblings = [e for e in state.episodes_of(owner.rating_key) if e.parent_index == season]
+    if same := next((e for e in siblings if e.index == number and e.file), None):
+        same.more_files.append(file)  # another version of the episode (pms_clip_shared_episode.xml.txt)
+        return
+    sibling = siblings[0] if siblings else None
+    season_key = sibling.parent_rating_key if sibling else state.new_rating_key()
+    episode = FakeMovie(state.new_rating_key(), f"Episode {number}", 2024, now, 0, 0.0, media_type="episode")
+    episode.grandparent_rating_key, episode.parent_rating_key = owner.rating_key, season_key
+    episode.parent_index, episode.index, episode.file = season, number, file
+    section.items[episode.rating_key] = episode
+    owner.leaf_count += 1
 
 
 def _edit_item(state: FakePlexState, rating_key: int, query, labels: list[str]) -> None:
@@ -1002,6 +1071,8 @@ def _edit_item(state: FakePlexState, rating_key: int, query, labels: list[str]) 
     edits.update({key: value for key, value in query.items() if key not in ("type", "id")})
     if item := state.item(rating_key):
         item.labels.extend(label for label in labels if label not in item.labels)
+        removed = query.get(_LABEL_REMOVE_PARAM, "").casefold()
+        item.labels = [label for label in item.labels if label.casefold() != removed]
         if "addedAt.value" in query:
             item.added_at = int(query["addedAt.value"])
 
@@ -1072,6 +1143,11 @@ def _movie_xml(
         librarySectionID=section.key if section else state.section_id,
     )
     element.set("addedAt", str(movie.added_at))
+    edits = state.item_edits.get(movie.rating_key, {})
+    if edits.get("titleSort.locked") == "1":  # left out when it is the title's own (pms_clip_merged_item.xml.txt)
+        element.set("titleSort", edits["titleSort.value"])
+    if released := edits.get("originallyAvailableAt.value"):
+        element.set("originallyAvailableAt", released)
     # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
     if movie.media_type in ("movie", "show"):
         element.set("guid", movie.guid or f"plex://{movie.media_type}/{movie.rating_key:024x}")
@@ -1114,7 +1190,8 @@ def _movie_xml(
     for kind, tags in (("Genre", movie.genres), ("Country", movie.countries)):
         for tag in tags if itself else tags[:2]:
             _el(element, kind, tag=tag)
-    _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
+    if not movie.unmatched:
+        _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
     _part_xml(element, movie)
     return element
 
@@ -1381,12 +1458,53 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 title=section.title,
                 uuid=f"section-uuid-{section.key}",
                 filters="1",
+                agent=section.agent,
+                refreshing="1" if section.scanning else "0",
             )
             if section.content_changed_at is not None:
                 listed_as.set("contentChangedAt", str(section.content_changed_at))
             for number, location in enumerate(section.locations, 1):
                 _el(listed_as, "Location", id=section.key * 100 + number, path=location)
         return _xml(root)
+
+    @app.put("/library/sections/{section_id}")
+    def edit_folders(section_id: int, request: Request) -> Response:
+        # The whole list is replaced by what is sent, what was only in a folder left out goes, and Plex scans.
+        section = state.sections[section_id]
+        if not section.refuses_folders:
+            sent = [path for path in request.query_params.getlist("location") if path != section.drops_folder]
+            before, section.locations, section.drops_folder = section.locations, sent, ""
+            if state.empties_trash:
+                for folder in set(before) - set(section.locations):
+                    _empty_trash(section, folder, set())
+            _scan(state, section)
+        return Response(status_code=200)
+
+    @app.get("/services/browse/{encoded:path}")
+    def browse(encoded: str) -> Response:
+        # Hidden folders are not listed, a missing folder answers none, and a hidden folder's own content is listed
+        # (pms_browse_*.xml.txt).
+        folder = base64.b64decode(encoded).decode()
+        disk = state.disk_of(folder)
+        root = _container()
+        for path in sorted(disk.iterdir()) if disk and disk.is_dir() else []:
+            if path.is_dir() and not path.name.startswith("."):
+                _el(root, "Path", key=path.name, title=path.name, path=f"{folder.rstrip('/')}/{path.name}")
+        root.set("size", str(len(root)))
+        return _xml(root)
+
+    @app.get("/:/prefs")
+    def prefs() -> Response:
+        root = _container(size=1)
+        _el(root, "Setting", id="autoEmptyTrash", type="bool", value="1" if state.empties_trash else "0")
+        return _xml(root)
+
+    @app.put("/library/metadata/{rating_key}/refresh")
+    def refresh_item(rating_key: int) -> Response:
+        edits = state.item_edits.get(rating_key, {})
+        if edits.get("originallyAvailableAt.locked") == "0":  # an unlocked field keeps its value until a refresh
+            edits.pop("originallyAvailableAt.value", None)
+        return Response(status_code=200)
 
     @app.get("/library/sections/{section_id}/all")
     @app.get("/library/sections/{section_id}/collections")
@@ -1395,6 +1513,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             return Response(status_code=404)  # a library deleted in Plex, seen on PMS 1.43.6
         query = request.query_params
         items = state.items_in(section_id)
+        if (query.get("sort") or "").startswith("addedAt"):
+            for item in items.values():
+                if item.unmatched and item.listed:
+                    item.unmatched -= 1
+                item.listed = True
         if query.get("includeMeta") == "1":
             return _xml(_meta_xml(state, section_id, len(items)))
         if query.get("type") == "18" or request.url.path.endswith("/collections"):
@@ -1412,7 +1535,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             account_id = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
             want_episodes = query.get("type") == "4"
             listing = []
-            for item in _sorted_items(list(items.values()), None):
+            for item in _sorted_items(list(items.values()), query.get("sort")):
                 if want_episodes and item.media_type != "episode":
                     continue
                 if not want_episodes and item.media_type != "movie":
@@ -1514,10 +1637,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
 
     @app.get("/library/sections/{section_id}/refresh")
     def scan_library(section_id: int, request: Request) -> Response:
-        # Measured on PMS 1.43: a scan of one folder does nothing in a library that has never held anything.
-        if "path" not in request.query_params:
-            state.scans.append(section_id)
-            _scan(state, state.sections[section_id])
+        section, folder = state.sections[section_id], request.query_params.get("path", "")
+        state.scans.append((section_id, folder))
+        # A scan of one folder does nothing in a library that holds no titles at all.
+        if not folder or section.items:
+            _scan(state, section, folder)
         return Response(status_code=200)
 
     @app.get("/:/scrobble")
@@ -1686,6 +1810,16 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                     element.set("librarySectionTitle", section.title)
         return _xml(root)
 
+    @app.get("/library/metadata/{rating_key}/allLeaves")
+    def episodes_of_a_show(rating_key: int) -> Response:
+        if state.item(rating_key) is None:
+            raise HTTPException(status_code=404)
+        episodes = state.episodes_of(rating_key)
+        root = _container(size=len(episodes))
+        for episode in episodes:
+            _leaf_xml(root, episode, 0, 0, 0)
+        return _xml(root)
+
     @app.get("/library/metadata/{rating_key}/children")
     def metadata_children(rating_key: int, request: Request) -> Response:
         show = state.item(rating_key)
@@ -1798,6 +1932,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 account = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
                 if account is not None and (plays := state.leaf_view(account, key)[0]):
                     element.set("viewCount", str(plays))  # as the account asking, and left out at zero
+                    element.set("lastViewedAt", str(state.last_viewed_at(account, key)))
                 for image, value, kind in item.ratings:
                     _el(element, "Rating", image=image, value=value, type=kind)
                 found += 1

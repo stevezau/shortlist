@@ -575,16 +575,6 @@ def _email_template(value: object) -> str | None:
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
 # reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
 # an earlier one.
-def _folder_path(value: object) -> str | None:
-    if not isinstance(value, str):
-        return "Enter a folder path as text"
-    if len(value) > 500:
-        return "A folder path can be at most 500 characters"
-    if value and not (value.startswith("/") or re.match(r"^[A-Za-z]:\\|^\\\\", value)):
-        return "Enter the folder's full path, or leave it blank"
-    return None
-
-
 VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
@@ -625,11 +615,6 @@ VALIDATORS = {
     "requests.target": _one_of(*REQUEST_TARGETS),
     "requests.watchlist_mode": _one_of(*WATCHLIST_MODES),
     "requests.watchlist_weekly": _bounded_int(1, MAX_WATCHLIST_WEEKLY),
-    **dict.fromkeys(
-        ("trailers.movie_path", "trailers.movie_plex_path", "trailers.show_path", "trailers.show_plex_path"),
-        _folder_path,
-    ),
-    "trailers.max_titles": _bounded_int(1, 500),
     "trailers.clip_heading": _one_line(MAX_HEADING_CHARS),
     "trailers.clip_line": _one_line(MAX_LINE_CHARS),
     "email.enabled": _is_bool,

@@ -106,12 +106,6 @@ DEFAULTS: dict[str, Any] = {
     "email.closing": "",  # the owner's own last words, under the titles
     "email.template_mode": "standard",  # standard | own: which look the email has
     "email.template": "",  # the owner's own HTML template (`services/email/template.py`)
-    # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
-    "trailers.movie_path": "",
-    "trailers.movie_plex_path": "",
-    "trailers.show_path": "",
-    "trailers.show_plex_path": "",
-    "trailers.max_titles": 100,
     # The two lines the clip shows; "" is the standard one (`services/trailers/card.py`).
     "trailers.clip_heading": "",
     "trailers.clip_line": "",
@@ -412,7 +406,7 @@ SECRET_KEYS = {
 #: What the watchlist read remembers between passes: who could not be read and what it already filed.
 WATCHLIST_STATE_KEY = "watchlists.state"
 
-#: The trailer libraries a check accepted, and what the last prepare found (`services/trailers`).
+#: Whether Row in Plex is on, its folder and libraries, and what the last pass did (`services/trailers`).
 TRAILERS_STATE_KEY = "trailers.state"
 
 #: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).

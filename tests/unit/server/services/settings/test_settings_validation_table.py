@@ -156,11 +156,6 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "requests.radarr.quality_profile_id": _ARR_ID,
     "requests.sonarr.quality_profile_id": _ARR_ID,
     "requests.sonarr.monitor": (["all", "none"], ["missing"]),
-    **dict.fromkeys(
-        ("trailers.movie_path", "trailers.movie_plex_path", "trailers.show_path", "trailers.show_plex_path"),
-        (["", "/data/trailers"], ["trailers", 1]),
-    ),
-    "trailers.max_titles": ([1, 500], [0, 501]),
     "requests.season_count": ([1, 99], [0, 100, 2.5, True]),
     "requests.display_language": (["de-DE", "en-US"], ["de", "german", "de-DE\n", "DE-de", None]),
     "row.name_template": (["Picks for {library_name}"], ["", "   "]),

@@ -1206,7 +1206,7 @@ export function RowEditor({
                       sharedDisabledReason="A “Titles to ask for” row is built for each person."
                       seasonal={false}
                     />
-                    <RowTrailerNote settings={settings.data} />
+                    <RowTrailerNote />
                   </>
                 ) : finishedRow ? (
                   <RowFinishedFields input={draft} set={set} />

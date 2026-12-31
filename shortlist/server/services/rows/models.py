@@ -600,12 +600,12 @@ class CollectionIn(StrictRequestModel):
         ),
     )
 
-    # A row of stand-in clips of titles the server lacks, built only in the trailer libraries.
+    # A row of stand-in clips of titles the server lacks, built in the libraries that hold the clips.
     trailer_row: bool = Field(
         default=False,
         description=(
             "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their "
-            "Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library."
+            "Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one."
         ),
     )
 
