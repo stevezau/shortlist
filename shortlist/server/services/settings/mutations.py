@@ -85,9 +85,9 @@ _EMAIL_CONTENT = ("email.count", "email.ready_count", "email.request_in", "email
 
 
 def _require_email_account(proposed: Callable[[str], object], store: SettingsStore) -> None:
-    from shortlist.server.services.email.sender import read_config
+    from shortlist.server.services.email.sender import account_connected
 
-    if read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is None:
+    if not account_connected(proposed, store):
         raise HTTPException(status_code=422, detail=_NO_EMAIL_ACCOUNT)
 
 
@@ -100,9 +100,8 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
         detail = "Choose at least one title for the email, under Settings, Requests, Email."
     elif cfg.count and cfg.ask_problem:
         detail = cfg.ask_problem
-    elif cfg.connected_as is None:
-        detail = _NO_EMAIL_ACCOUNT
     else:
+        _require_email_account(proposed, store)
         return
     raise HTTPException(status_code=422, detail=detail)
 

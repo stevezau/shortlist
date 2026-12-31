@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SwitchRow } from "@/components/settings/email-account";
 import { useSaveSettings } from "@/lib/queries";
-import { REQUEST_EMAILS } from "@/lib/request-emails";
+import { BOTH_REQUEST_EMAILS, REQUEST_EMAILS } from "@/lib/request-emails";
 import type { Settings } from "@/lib/types";
 
 function ConnectFirst() {
@@ -23,7 +23,7 @@ function ConnectFirst() {
 const whoGetsThem = (settings: Settings) =>
   settings["email.audience"] === "chosen"
     ? "They go to the people you chose under Email."
-    : "They go to everyone with an email address on their Plex account.";
+    : "They go to everyone with an email address on their Plex account, except people you switched off.";
 
 /** Before the row is turned on: whether that also switches on both emails. */
 export function RequestEmailsChoice({
@@ -41,7 +41,7 @@ export function RequestEmailsChoice({
   return (
     <SwitchRow
       id="trailers-emails"
-      label="Email people when we get their request, and when it’s ready to watch"
+      label={BOTH_REQUEST_EMAILS}
       hint={whoGetsThem(settings)}
       checked={checked}
       onChange={onChange}
@@ -59,7 +59,7 @@ function EmailSwitch({ id, label, saved }: { id: string; label: string; saved: b
   return (
     <>
       <SwitchRow id={id} label={label} checked={on ?? saved} onChange={change} />
-      {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." />}
+      {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed. Try again." />}
     </>
   );
 }

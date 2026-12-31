@@ -332,6 +332,11 @@ def saved_config(store: SettingsStore) -> EmailConfig:
     return read_config(store.get, signed_in=store.has_secret(account.MICROSOFT_KEY))
 
 
+def account_connected(get: Callable[[str], Any], store: SettingsStore) -> bool:
+    """Whether email can be sent with the settings ``get`` answers, saved or proposed."""
+    return read_config(get, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is not None
+
+
 def _person(user: User) -> Person:
     return Person(
         user.id,

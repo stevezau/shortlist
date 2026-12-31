@@ -6,4 +6,7 @@ export const REQUEST_EMAILS = [
   { key: "email.on_ready", label: "Email them when it’s ready to watch" },
 ] as const;
 
+/** Both, on the one switch beside Turn on. */
+export const BOTH_REQUEST_EMAILS = "Email people when we get their request, and when it’s ready to watch";
+
 export const emailsRequests = (settings: Settings) => REQUEST_EMAILS.some(({ key }) => Boolean(settings[key]));

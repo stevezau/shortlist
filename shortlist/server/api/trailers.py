@@ -16,7 +16,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of
-from shortlist.server.services.email.sender import saved_config
+from shortlist.server.services.email.sender import account_connected
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.trailers import card, setup
 from shortlist.server.services.trailers import state as trailer_state
@@ -104,7 +104,7 @@ def _status_from(session, store: SettingsStore) -> dict:
         "paused": bool(store.get("paused_all")),
         "preparing": preparing.first() is not None,
         "last": saved.get("last"),
-        "email_account": saved_config(store).connected_as is not None,
+        "email_account": account_connected(store.get, store),
     }
 
 

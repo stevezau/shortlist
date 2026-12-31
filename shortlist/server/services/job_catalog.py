@@ -305,7 +305,7 @@ CATALOG: tuple[JobKind, ...] = (
         kind="email.requests",
         label="Email people about their requests",
         description=(
-            "Tells someone that Shortlist has the title they added to their Watchlist, and again when it is ready to "
+            "Tells someone that their request for a title on their Watchlist came in, and again when it is ready to "
             "watch, if you chose those emails. Nothing on Plex changes, and in safe mode nothing is sent."
             "\n\nThere is nothing to schedule or run by hand."
         ),

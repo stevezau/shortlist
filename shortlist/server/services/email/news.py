@@ -98,6 +98,7 @@ def run_news(state: State) -> dict:
         paused = bool(store.get("paused_all"))
         roster = {person.id: person for person in people(session) if gets_news(cfg, person)}
         owed, later = _owed(session, cfg, roster)
+        # What is left after that: titles somebody is still to be told about.
         newest = max((row.first_seen_at for row in arrivals.newly_asked(session)), default=None)
         session.commit()
     if force_dry_run():

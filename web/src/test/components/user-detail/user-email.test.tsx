@@ -79,7 +79,7 @@ describe("A person's email switch", () => {
     });
   });
 
-  it("switches the emails about their requests off while nobody gets the picks email", async () => {
+  it("shows as on for the emails about their requests while nobody gets the picks email, and switches them off", async () => {
     const toggle = show("nobody", { email_picks: null }, { "email.on_ready": true });
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
     await userEvent.click(toggle);

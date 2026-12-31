@@ -602,7 +602,8 @@ on automatically** on the **Users** page.
 - A Plex friend you haven't shared this server with is listed too, and stays off when you share it.
 - [Accounts Plex restricts](#accounts-plex-restricts) stay off.
 - Their rows appear after the next run.
-- If **Who gets it** for the picks email is **Everyone**, they get it too.
+- If **Who gets it** for the picks email is **Everyone**, they get it too. If the
+  [emails about requests](https://shortlistapp.dev/guides/requests/#email-people-about-their-requests) are on, they get those, unless you chose people.
 - If Watchlist requests are on, titles they add to their Watchlist count as requests.
 
 ## Turning people on and off
@@ -4088,7 +4089,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.ask_heading` | `""` | **Section title** over titles to request, one line of up to 60 characters. Empty uses "Request these" or "Request this one", shown only when the email has both parts. |
 | `email.ask_button` | `""` | **Button** on a title to request, one line of up to 60 characters. Empty uses "Open in Plex", or "Request it" for Overseerr. |
 | `email.skip_quiet` | `false` | **Skip people who have gone quiet**: the schedule leaves out anyone who has watched nothing since the day of their last email. **Send now…** ignores it. |
-| `email.on_request` | `false` | **Email people when we get their request**, on the Row in Plex page. Tells someone their Watchlist title was asked for. Needs a connected email account, not `email.enabled`. Not sent while `requests.watchlist_mode` is `off`. |
+| `email.on_request` | `false` | **Email people when we get their request**, on the Row in Plex page. Tells someone their Watchlist title was asked for. Needs a connected email account, not `email.enabled`. Not sent while requests or `requests.watchlist_mode` are off. |
 | `email.on_ready` | `false` | **Email them when it's ready to watch**. Tells someone a title on their Watchlist is in a library they can open. Needs a connected email account, not `email.enabled`. |
 | `email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
 | `email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
@@ -5086,7 +5087,7 @@ GET  /api/trailers/clip.png?heading=&line=
 
 - `GET /api/trailers` -> `{on, libraries, folder, films, shows, waiting, removing, missing_on_file, no_access, safe_mode, paused, preparing, last, email_account}`. `libraries` holds names and `folder` is the clips folder as Shortlist sees it. `waiting` counts clips Plex has not listed yet. `removing` is true while the row is off and clips are still being removed. `paused` is true while Shortlist is paused, so no clip is added or removed. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null. `email_account` is true once an email account is connected.
 - `GET /api/trailers/setup` -> `{films: [{key, title}], shows, film_library, show_library, folder, to_share, needs}`. It writes nothing. `folder` is empty when Shortlist and Plex share none, and `to_share` then names one of Plex's to add. `needs` lists what stops the row being turned on. `?folder=` is the shared folder as Shortlist sees it.
-- `POST /api/trailers/on` with `{film_library, show_library, folder, emails}` turns the row on, or changes its libraries. A null library leaves that kind out. `emails: true` also switches on `email.on_request` and `email.on_ready`, and needs a connected email account. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
+- `POST /api/trailers/on` with `{film_library, show_library, folder, emails}` turns the row on, or changes its libraries. A null library leaves that kind out. `emails: true` also switches on `email.on_request` and `email.on_ready`, and answers 422 without a connected email account. 409 says what has to be sorted out first. Answers as `GET /api/trailers`.
 - `POST /api/trailers/off` turns it off and removes the clips. 409 in safe mode. Answers as `GET /api/trailers`.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.
 
