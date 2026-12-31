@@ -36,11 +36,11 @@ export function UserEmail({ user }: { user: User }) {
       <div className="flex items-start justify-between gap-4">
         <div className="max-w-prose space-y-0.5">
           <div className="flex items-center gap-2">
-            <Label htmlFor="user-email-picks">Email them missing titles</Label>
+            <Label htmlFor="user-email-picks">Send them the email</Label>
             <SavedIndicator show={saved} />
           </div>
           <p className="text-sm text-muted-foreground">
-            A few titles your server doesn’t have, sent by email. Set up under{" "}
+            A few titles they’d like, ready to watch or to request. Set up under{" "}
             <Link to="/settings/requests#email" className="underline underline-offset-4">
               Settings, Requests, Email
             </Link>

@@ -13,7 +13,9 @@ from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Event
 from shortlist.server.services.agents.owner_ai import NoOwnerAI
 from shortlist.server.services.email import template_ai
+from shortlist.server.services.email.message import Design
 from shortlist.server.services.email.template import TITLE_VALUES, VALUES, check
+from shortlist.server.services.email.template_starter import starter
 from shortlist.server.settings_store import EMAIL_TEMPLATE_VERSIONS_KEY, SettingsStore
 
 OWN = "<html><body><h1>OWN {{ headline }}</h1></body></html>"
@@ -137,6 +139,31 @@ def test_what_the_editor_starts_from_uses_the_saved_look(client):
     assert [v["name"] for v in answer["title_values"]] == [v.name for v in TITLE_VALUES]
     assert answer["values"][0]["description"] == VALUES[0].description
     assert answer["versions"] == []
+
+
+def test_what_the_editor_starts_from_is_laid_out_like_the_saved_standard_email(client):
+    save(client, email_descriptions=True)
+    described = client.get("/api/email/template").json()["starter"]
+    save(client, email_descriptions=False)
+
+    assert 'width="106"' in described
+    assert 'width="64"' in client.get("/api/email/template").json()["starter"]
+
+
+def test_what_the_editor_starts_from_takes_a_look_that_is_not_saved(client):
+    save(client, email_style="light", email_button_color="#123456", email_request_button_color="#654321")
+    look = {"style": "dark", "button_color": "", "request_button_color": "#00aa66", "image_position": "right"}
+
+    started = client.get("/api/email/template", params=look | {"descriptions": True}).json()["starter"]
+
+    design = Design("dark", "", image_position="right", request_button_color="#00aa66")
+    assert started == starter(design, descriptions=True)
+    assert held(client, "email.style") == "light"
+
+
+@pytest.mark.parametrize("look", [{"style": "pink"}, {"button_color": "red;x"}, {"image_position": "top"}])
+def test_a_look_that_could_not_be_saved_is_refused(client, look):
+    assert client.get("/api/email/template", params=look).status_code == 422
 
 
 def test_the_preview_draws_an_unsaved_template_with_a_stop_link_that_stops_nobody(client):

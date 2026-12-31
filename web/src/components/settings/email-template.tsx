@@ -276,7 +276,13 @@ export function EmailTemplate({
               >
                 Versions
               </Button>
-              <Button type="button" variant="ghost" size="sm" disabled={!info.data || busy} onClick={template.startAgain}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={!info.data || info.isPlaceholderData || busy}
+                onClick={template.startAgain}
+              >
                 Start from Standard
               </Button>
             </div>

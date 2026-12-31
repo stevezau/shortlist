@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import date
 from html.parser import HTMLParser
@@ -18,6 +19,7 @@ from shortlist.server.services.email.message import (
     MailImage,
     MailTitle,
     box_for_template,
+    html_for,
     words_for,
 )
 from shortlist.server.services.email.template import (
@@ -269,22 +271,43 @@ def test_too_long_a_template_too_much_work_and_too_big_an_email_are_refused():
     assert "too big" in refusal(_LOOPS + "x" * 2000 + _ENDS)
 
 
+@pytest.mark.parametrize("descriptions", [False, True])
 @pytest.mark.parametrize("style", [LIGHT, DARK])
 @pytest.mark.parametrize("position", IMAGE_POSITIONS)
-def test_the_starter_passes_in_every_look(style, position):
+def test_the_starter_passes_in_every_look(style, position, descriptions):
     design = Design(style, "#112233", image=IMAGE, image_position=position, request_button_color="#445566")
-    source = starter(design)
+    source = starter(design, descriptions=descriptions)
 
     check(source)
-    page = render(source, values(design=design))
+    page = render(source, values(design=design, descriptions=descriptions))
 
     assert "#112233" in page and "#445566" in page
     assert page.count("cid:banner") == 1
     assert page.count(STOP_HTML) == 1
 
 
-def test_the_starter_shows_no_broken_picture_year_or_heading_without_them():
-    page = render(starter(Design()), values(ready=(), titles=(ASK,), stop=""))
+@pytest.mark.parametrize("descriptions", [False, True])
+@pytest.mark.parametrize("style", [LIGHT, DARK])
+def test_the_starter_uses_the_colours_and_poster_size_of_the_standard_email(style, descriptions):
+    design = Design(style)
+    words = words_for("Sam", "Den", "wait", (ASK,), ready=(READY,), stop_link=True, descriptions=descriptions)
+    standard = html_for(words, (ASK,), (READY,), stop_url=STOP, design=design)
+    own = render(starter(design, descriptions=descriptions), values(design=design, descriptions=descriptions))
+
+    def look(page: str) -> tuple[set[str], set[str]]:
+        return set(re.findall(r"background:(#\w{6})", page)), set(re.findall(r'<img[^>]* width="(\d+)"', page))
+
+    # Where a title has no poster the standard email draws a blank, and the template nothing.
+    assert look(own)[0] == look(standard)[0] - {design.palette.blank}
+    assert look(own)[1] == look(standard)[1]
+
+
+@pytest.mark.parametrize("descriptions", [False, True])
+def test_the_starter_shows_no_broken_picture_year_or_heading_without_them(descriptions):
+    page = render(
+        starter(Design(), descriptions=descriptions),
+        values(ready=(), titles=(ASK,), stop="", descriptions=descriptions),
+    )
 
     assert "<img" not in page
     assert "None" not in page and "()" not in page and "<h2" not in page
