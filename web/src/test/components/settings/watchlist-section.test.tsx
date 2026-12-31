@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +48,7 @@ const feed = (secondsAgo: number | null, on_schedule_only: string[] = []) => ({
   on_schedule_only,
 });
 const ON: Settings = { "requests.watchlist_mode": "wait" };
-const SCHEDULED = /every 30 minutes/;
+const SCHEDULED = /scheduled read/;
 
 beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
@@ -86,11 +86,11 @@ describe("Settings, Requests, Watchlist requests", () => {
   });
 
   it.each([
-    [["Sam"], "Titles Sam adds are noticed at the next scheduled read, every 30 minutes by default."],
-    [["Sam", "Alex"], "Titles Sam and Alex add are noticed at the next scheduled read, every 30 minutes by default."],
+    [["Sam"], "Titles Sam adds are noticed at the next scheduled read."],
+    [["Sam", "Alex"], "Titles Sam and Alex add are noticed at the next scheduled read."],
     [
       ["A", "B", "C", "D", "E", "F", "G"],
-      "Titles A, B, C and 4 more add are noticed at the next scheduled read, every 30 minutes by default.",
+      "Titles A, B, C and 4 more add are noticed at the next scheduled read.",
     ],
   ])("names who the feeds don't show: %j", async (names, sentence) => {
     getWatchlistStatus.mockResolvedValue(feed(3, names));
@@ -101,18 +101,16 @@ describe("Settings, Requests, Watchlist requests", () => {
   it("says how often the lists are read while the feeds are not watched", async () => {
     getWatchlistStatus.mockResolvedValue(feed(null, ["Sam"]));
     show(ON);
-    expect(await screen.findByText("Watchlists are read on a schedule, every 30 minutes by default.")).toBeInTheDocument();
+    expect(await screen.findByText("New titles are noticed at the next scheduled read.")).toBeInTheDocument();
     expect(screen.queryByText(/Sam/)).not.toBeInTheDocument();
   });
 
   it.each([
-    ["requests from Watchlists are off", {}, "/settings/requests"],
-    ["another tab is showing", ON, "/settings/general"],
-  ])("does not ask while %s", async (_why, settings, path) => {
+    ["requests from Watchlists are off", {}, "/settings/requests", []],
+    ["another tab is showing", ON, "/settings/general", ["idle"]],
+    ["this tab is showing", ON, "/settings/requests", ["fetching"]],
+  ])("asks only while it shows: %s", (_why, settings, path, asking) => {
     const client = show(settings, path);
-    // Long enough for a query that was on to have started.
-    await act(() => new Promise((done) => setTimeout(done, 20)));
-    expect(client.isFetching()).toBe(0);
-    expect(getWatchlistStatus).not.toHaveBeenCalled();
+    expect(client.getQueryCache().getAll().map((query) => query.state.fetchStatus)).toEqual(asking);
   });
 });

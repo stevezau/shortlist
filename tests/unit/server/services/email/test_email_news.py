@@ -238,11 +238,13 @@ def test_nothing_is_sent_in_safe_mode_or_once_switched_off(mailing, monkeypatch,
     assert rows(mailing)[7].asked_told_at is None
 
 
-def test_nothing_to_record_does_not_wait_for_a_busy_database(mailing):
-    with mailing.sessions() as other:
-        other.connection().exec_driver_sql("BEGIN IMMEDIATE")
+def test_nothing_to_record_never_asks_the_database():
+    """It would wait for whoever is writing, and hold up that person's emails."""
+    asked = []
 
-        news._record(mailing.state, [], sent=False)
+    news._record(SimpleNamespace(sessions=lambda: asked.append("a session")), [], sent=False)
+
+    assert asked == []
 
 
 def test_a_mail_server_that_is_down_is_tried_again_and_a_refused_address_is_not(mailing):

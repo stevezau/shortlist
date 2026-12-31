@@ -19,9 +19,10 @@ from shortlist.engine.clients.plex_clips import ClipItem, LibraryFoldersError
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick
+from shortlist.server.services.audit import write_audit
 from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
-from shortlist.server.services.trailers.records import audit, in_place, on_disk, on_record
+from shortlist.server.services.trailers.records import in_place, on_disk, on_record
 from shortlist.server.services.trailers.state import Key, Outcome, Setup
 
 #: How long a clip nobody holds is kept, and a title stays in a row after it was first offered.
@@ -179,7 +180,7 @@ def leave_libraries(
                 continue
             details = {"removed": folder, "section": str(section.key), "library": section.title}
             if outcome.dry_run:
-                audit(state, "trailers.folder", **details, dry_run=True)
+                write_audit(state, "trailers.folder", "info", **details, dry_run=True)
                 continue
             try:
                 take_out = functools.partial(ctx.plex.remove_library_folder, section.key, folder)
@@ -213,8 +214,14 @@ def take_away(
     with state.sessions() as session:
         session.get(TrailerFile, record.id).state = "leaving"
         session.commit()
-    audit(
-        state, "trailers.remove", title=record.title, tmdb_id=record.tmdb_id, section=record.section_key, dry_run=False
+    write_audit(
+        state,
+        "trailers.remove",
+        "info",
+        title=record.title,
+        tmdb_id=record.tmdb_id,
+        section=record.section_key,
+        dry_run=False,
     )
     outcome.removed.append(record.title)
 

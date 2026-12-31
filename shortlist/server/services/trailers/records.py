@@ -8,7 +8,7 @@ from starlette.datastructures import State
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
-from shortlist.server.services.audit import Level, add_audit
+from shortlist.server.services.audit import write_audit
 from shortlist.server.services.trailers.state import Setup
 
 
@@ -19,17 +19,10 @@ def on_record(state: State, scope: str, write: Callable[[], object], **details) 
         changed = write() is not False
     except Exception as e:
         if getattr(e, "sent", True):
-            audit(state, scope, level="warning", **details, verified=False, dry_run=False)
+            write_audit(state, scope, "warning", **details, verified=False, dry_run=False)
         raise
     if changed:
-        audit(state, scope, **details, dry_run=False)
-
-
-def audit(state: State, scope: str, *, level: Level = "info", **details) -> None:
-    """Write one audit event in its own transaction."""
-    with state.sessions() as session:
-        add_audit(session, scope, level, **details)
-        session.commit()
+        write_audit(state, scope, "info", **details, dry_run=False)
 
 
 def in_place(record: TrailerFile, setup: Setup) -> bool:

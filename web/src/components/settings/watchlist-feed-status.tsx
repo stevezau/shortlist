@@ -3,8 +3,6 @@ import { useLocation } from "react-router";
 import { useWatchlistStatus } from "@/lib/queries";
 import { nameList } from "@/lib/runs/run-privacy";
 
-const SCHEDULE = "every 30 minutes by default";
-
 /** Whose new titles wait for the scheduled read of the Watchlists: everyone's without Plex's feeds, or those of the
  *  people the feeds don't show. Nothing while every title is noticed within seconds. */
 export function WatchlistFeedStatus() {
@@ -17,8 +15,8 @@ export function WatchlistFeedStatus() {
   return (
     <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {status.data.feed_checked_at
-        ? `Titles ${nameList(slower)} ${slower.length === 1 ? "adds" : "add"} are noticed at the next scheduled read, ${SCHEDULE}.`
-        : `Watchlists are read on a schedule, ${SCHEDULE}.`}
+        ? `Titles ${nameList(slower)} ${slower.length === 1 ? "adds" : "add"} are noticed at the next scheduled read.`
+        : "New titles are noticed at the next scheduled read."}
     </p>
   );
 }
