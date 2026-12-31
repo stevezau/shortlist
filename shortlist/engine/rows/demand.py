@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from loguru import logger
+
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import (
     Candidate,
@@ -14,6 +16,7 @@ from shortlist.engine.models import (
 from shortlist.engine.picking import limits as limits_mod
 from shortlist.engine.picking import ranking
 from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.engine.rows import placeholders
 from shortlist.engine.rows.pools import RowPolicy
 from shortlist.engine.rows.settings import is_muted
@@ -46,7 +49,11 @@ def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate],
         for c in wanted.values()
         if not is_blocked(user.blocked_seeds, c.tmdb_id, c.media_type) and not excluded & {g.lower() for g in c.genres}
     ]
-    offerable.sort(key=lambda c: (-ranking.score(c), -c.rating, c.title))
+    # `offers.choose` never offers these, so they would only take places from titles it can.
+    voted = [c for c in offerable if c.vote_count >= MIN_VOTES]
+    if len(voted) < len(offerable):
+        logger.debug("demand: left out {} missing titles with too few votes", len(offerable) - len(voted))
+    offerable = sorted(voted, key=lambda c: (-ranking.score(c), -c.rating, c.title))
     titles = [
         PoolTitle(
             tmdb_id=c.tmdb_id,

@@ -6,7 +6,7 @@ import pytest
 
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import PickOffer, User
-from shortlist.server.services.email import sender, transport
+from shortlist.server.services.email import recipients, sender, transport
 from shortlist.server.services.email.transport import MAX_ADDRESSES, joined_addresses, split_addresses
 from tests.log_support import captured_messages
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, SAM, world
@@ -63,7 +63,7 @@ def test_splitting_alone_says_nothing_about_what_a_part_is():
     [(JOE, "j***@example.com"), (f"{JOE}; {DEBRA}", "j***@example.com, d***@example.com"), ("", "")],
 )
 def test_every_address_is_masked(address, masked):
-    assert sender.mask(address) == masked
+    assert recipients.mask(address) == masked
 
 
 @pytest.fixture
@@ -164,9 +164,9 @@ def test_the_test_email_goes_to_every_address_the_owner_typed_for_themselves(mai
 def test_the_page_masks_each_address_and_never_shows_one_whole(mailing):
     type_address(mailing, ALEX, f"{JOE}; {DEBRA}")
     with mailing.sessions() as session:
-        people = sender.people(session)
+        people = recipients.people(session)
 
-    found = sender.addresses(mailing.state, "token", people, for_page=True)
+    found = recipients.addresses(mailing.state, "token", people, for_page=True)
 
     assert found[ALEX] == MailContact(f"{JOE}; {DEBRA}")
-    assert sender.mask(found[ALEX].address) == "j***@example.com, d***@example.com"
+    assert recipients.mask(found[ALEX].address) == "j***@example.com, d***@example.com"

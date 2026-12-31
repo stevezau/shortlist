@@ -221,9 +221,12 @@ def run_watchlists(state: State, accounts: Sequence[int] = ()) -> dict:
         detail += f" ({', '.join(f'{unread[why]} {words}' for why, words in _UNREAD_WORDS.items() if unread[why])})"
     detail += f"; {added} added, {gone} taken off"
     filed = sent = 0
-    overseerr.put_right(state)  # first, or a film Overseerr takes for available is never asked for
+    seen = _seen(people, reads)
+    # First, or a film Overseerr takes for available is never asked for. The feed can queue a read of a few people every
+    # few seconds, and Overseerr lists all it has for this, so theirs asks only about the titles they list.
+    overseerr.put_right(state, only=set().union(*seen.values()) if accounts else None)
     if mode != "off":
-        filed, sent, note = _request(state, people, mode, _seen(people, reads), everyone=not accounts)
+        filed, sent, note = _request(state, people, mode, seen, everyone=not accounts)
         detail += f"; {filed} added to Requests, {sent} sent"
         if note:
             detail += f". {note}"

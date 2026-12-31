@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWatchlistForm } from "@/components/settings/requests/use-watchlist-form";
 import { WatchlistSection } from "@/components/settings/watchlist-section";
 import type * as Api from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
 const putSettings = vi.fn();
@@ -47,7 +48,7 @@ const feed = (secondsAgo: number | null, on_schedule_only: string[] = []) => ({
   on_schedule_only,
 });
 const ON: Settings = { "requests.watchlist_mode": "wait" };
-const CHECKED = /Watchlists checked/;
+const SCHEDULED = /scheduled read/;
 
 beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
@@ -77,23 +78,20 @@ describe("Settings, Requests, Watchlist requests", () => {
     expect(screen.queryByLabelText(WEEKLY)).not.toBeInTheDocument();
   });
 
-  it("says how long ago the Watchlists were checked", async () => {
+  it("says nothing while every title is noticed within seconds", async () => {
     getWatchlistStatus.mockResolvedValue(feed(6));
-    show(ON);
-    expect(await screen.findByText(/^Watchlists checked [67] seconds ago\.$/)).toBeInTheDocument();
-    expect(screen.queryByText(/scheduled read/)).not.toBeInTheDocument();
-  });
-
-  it("uses minutes once a check is older than a minute", async () => {
-    getWatchlistStatus.mockResolvedValue(feed(5 * 60 + 5));
-    show(ON);
-    expect(await screen.findByText("Watchlists checked 5m ago.")).toBeInTheDocument();
+    const client = show(ON);
+    await waitFor(() => expect(client.getQueryData([...queryKeys.requests, "watchlists"])).toBeDefined());
+    expect(screen.queryByText(SCHEDULED)).not.toBeInTheDocument();
   });
 
   it.each([
-    [["Sam"], "Sam is only checked at each scheduled read."],
-    [["Sam", "Alex"], "Sam and Alex are only checked at each scheduled read."],
-    [["A", "B", "C", "D", "E", "F", "G"], "A, B, C and 4 more are only checked at each scheduled read."],
+    [["Sam"], "Titles Sam adds are noticed at the next scheduled read."],
+    [["Sam", "Alex"], "Titles Sam and Alex add are noticed at the next scheduled read."],
+    [
+      ["A", "B", "C", "D", "E", "F", "G"],
+      "Titles A, B, C and 4 more add are noticed at the next scheduled read.",
+    ],
   ])("names who the feeds don't show: %j", async (names, sentence) => {
     getWatchlistStatus.mockResolvedValue(feed(3, names));
     show(ON);
@@ -103,16 +101,16 @@ describe("Settings, Requests, Watchlist requests", () => {
   it("says how often the lists are read while the feeds are not watched", async () => {
     getWatchlistStatus.mockResolvedValue(feed(null, ["Sam"]));
     show(ON);
-    expect(await screen.findByText("Watchlists are read on a schedule, every 30 minutes by default.")).toBeInTheDocument();
-    expect(screen.queryByText(CHECKED)).not.toBeInTheDocument();
-    expect(screen.queryByText(/scheduled read/)).not.toBeInTheDocument();
+    expect(await screen.findByText("New titles are noticed at the next scheduled read.")).toBeInTheDocument();
+    expect(screen.queryByText(/Sam/)).not.toBeInTheDocument();
   });
 
   it.each([
-    ["requests from Watchlists are off", {}, "/settings/requests"],
-    ["another tab is showing", ON, "/settings/general"],
-  ])("does not ask while %s", (_why, settings, path) => {
-    show(settings, path);
-    expect(getWatchlistStatus).not.toHaveBeenCalled();
+    ["requests from Watchlists are off", {}, "/settings/requests", []],
+    ["another tab is showing", ON, "/settings/general", ["idle"]],
+    ["this tab is showing", ON, "/settings/requests", ["fetching"]],
+  ])("asks only while it shows: %s", (_why, settings, path, asking) => {
+    const client = show(settings, path);
+    expect(client.getQueryCache().getAll().map((query) => query.state.fetchStatus)).toEqual(asking);
   });
 });

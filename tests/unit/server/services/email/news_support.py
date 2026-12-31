@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 from shortlist.engine.library.table import LibraryTable
 from shortlist.server.db.models import RequestCandidate, Server, User, WatchlistTitle
-from shortlist.server.services.email import news
 from shortlist.server.services.requests import arrivals
 from tests.unit.server.services.email.email_support import ALEX, SAM, world
 from tests.unit.server.services.email.ready_support import film
@@ -26,22 +25,39 @@ def news_world(sessions, secrets, monkeypatch, tmp_path):
     box.state.run_service.library_table = table
     box.state.run_service.build_tmdb_only().poster_path = lambda tmdb_id, media: f"/poster-{tmdb_id}.jpg"
     box.access = {ALEX: {"1"}, SAM: {"1"}}
-    monkeypatch.setattr(news, "library_keys", lambda ctx, user: box.access[user.plex_account_id])
     #: What the owner hides from each person in a library they can open, None when Plex could not say.
     box.hidden = {ALEX: set(), SAM: set()}
 
-    def visible_items(ctx, user, rating_keys):
-        hidden = box.hidden[user.plex_account_id]
-        return None if hidden is None else set(rating_keys) - {1000 + n for n in hidden}
+    class Account:
+        """The server read as one person."""
 
-    monkeypatch.setattr(news, "visible_items", visible_items)
+        def __init__(self, who: int) -> None:
+            self.who = who
+
+        def sections(self):
+            if box.access[self.who] is None:
+                raise ConnectionError("Plex did not answer")
+            return [SimpleNamespace(key=int(key)) for key in box.access[self.who]]
+
+        def close(self) -> None:
+            pass
+
+    def visible_to(token: int, keys: list[int]) -> set[int]:
+        if box.hidden[token] is None:
+            raise ConnectionError("Plex did not answer")
+        return set(keys) - {1000 + n for n in box.hidden[token]}
+
     box.swapped = set()  # items Plex has given a new key since the library was read
     plex = SimpleNamespace(
         server_name="Den",
         clip_items=lambda keys: {key: True for key in keys if key not in box.swapped},
         holds_real_title=lambda item: item,
+        as_account=Account,
+        visible_to=visible_to,
     )
-    box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex)
+    # Each person's token is their account id, so the reads above know whose they are.
+    history = SimpleNamespace(server_token_for=lambda profile: profile.plex_account_id)
+    box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex, history_source=history)
     with sessions() as session:
         session.add(Server(machine_id=MACHINE, url="http://plex.example"))
         session.commit()

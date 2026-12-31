@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from shortlist.server.db.models import RequestCandidate, User, WatchlistTitle
-from shortlist.server.services.email import image, news, request_emails, sender
+from shortlist.server.services.email import image, news, recipients, request_emails, sender
 from shortlist.server.services.email.message import Design
 from shortlist.server.services.email.template import TemplateProblem, always_empty, check, render, values_in
 from shortlist.server.services.email.template_starter import starter
@@ -63,11 +63,11 @@ def test_with_nothing_written_both_say_the_standard_words(mailing):
 
     told = by_address(mailing)
     assert body(told[ADDRESSES[ALEX]]).startswith(
-        "alex, we got your request\n\nYou added this to your Plex Watchlist, so Den will try to get it.\n"
+        "alex, we got your request\n\nYou added this to your Watchlist, so Den will try to get it.\n"
     )
     assert "You'll get another email when it's ready to watch." in body(told[ADDRESSES[ALEX]])
     assert body(told[ADDRESSES[SAM]]).startswith(
-        "sam, Held 8 is ready to watch\n\nIt was on your Plex Watchlist, and is now on Den.\n\nHeld 8"
+        "sam, Held 8 is ready to watch\n\nIt was on your Watchlist, and is now on Den.\n\nHeld 8"
     )
 
 
@@ -287,7 +287,7 @@ def test_nobody_has_no_preview_and_no_test(mailing):
 class TestSendThisToMe:
     @pytest.fixture(autouse=True)
     def owner_address(self, monkeypatch):
-        monkeypatch.setattr(sender, "plextv_account", lambda *_, **__: {"email": "owner@example.com"})
+        monkeypatch.setattr(recipients, "plextv_account", lambda *_, **__: {"email": "owner@example.com"})
 
     def test_it_is_that_persons_email_with_the_owners_stop_link(self, mailing):
         mailing.set("email.public_url", PUBLIC)

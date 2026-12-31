@@ -18,13 +18,17 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import hashlib
 import io
+import json
 import os
 import re
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import format_datetime
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -286,6 +290,21 @@ class FakeHistoryEntry:
     history_id: int = field(default=0, init=False, compare=False)
 
 
+@dataclass(frozen=True)
+class FakeWatchlisted:
+    """One title on somebody's Watchlist."""
+
+    tmdb_id: int
+    title: str
+    year: int
+    media_type: str = "movie"
+    added_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    @property
+    def discover_key(self) -> str:
+        return f"5d{self.tmdb_id:022d}"
+
+
 @dataclass
 class FakePlexState:
     """Shared in-memory truth for both fake servers; tests assert on it directly."""
@@ -370,6 +389,13 @@ class FakePlexState:
     #: The clock `write_gap_s` and `apply_lag_s` are measured on; a test hands the engine and the fake the same one.
     clock: Callable[[], float] = time.monotonic
     last_filter_write_at: float | None = None
+    #: Each account's Watchlist by plex.tv account id, the owner's under `owner_account_id`.
+    watchlists: dict[int, list[FakeWatchlisted]] = field(default_factory=dict)
+    #: The owner's Plex friends: {plex.tv account id: community id}.
+    friends: dict[int, str] = field(default_factory=dict)
+    #: The https address the Watchlist feeds are served from. None refuses them, as without Plex Pass: the client
+    #: takes no http address, and the fake's own port is http.
+    watchlist_feed_url: str | None = None
 
     def filter_written(self, user: FakeUser, applied_before: dict[str, str]) -> None:
         """A plex.tv filter write for `user` was just stored: push it to the PMS, or leave it unpushed."""
@@ -2189,17 +2215,114 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
 def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """Send every call Shortlist makes to plex.tv to ``url``: the app and the engine read the one constant."""
     monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", url)
-    # The Watchlist hosts, which the fake answers with a 404. A test must never reach the real ones.
+    # The Watchlist hosts (`_watchlist_routes`). A test must never reach the real ones.
     monkeypatch.setattr("shortlist.engine.clients.plextv.DISCOVER", url)
     monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.DISCOVER", url)
     monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.COMMUNITY", f"{url}/api")
     monkeypatch.setattr("shortlist.engine.clients.plex_watchlist_feed.DISCOVER", url)
 
 
+def _watchlist_routes(app: FastAPI, state: FakePlexState) -> None:
+    """Discover, community.plex.tv and the Watchlist feeds, as far as Shortlist reads them.
+
+    Shapes: `plextv_watchlist_feed.json`, `plex_community_*.json` and `plex_discover_watchlist*.json`.
+    """
+
+    def owner_only(request: Request) -> None:
+        if request.headers.get("X-Plex-Token") != state.owner_token:
+            raise HTTPException(status_code=401, detail="bad token")
+
+    def page(items: list, start: int, size: int) -> tuple[list, bool]:
+        return items[start : start + size], start + size < len(items)
+
+    @app.post("/api")
+    async def community(request: Request) -> JSONResponse:
+        owner_only(request)
+        body = await request.json()
+        if "allFriendsV2" in body["query"]:
+            rows = [{"user": {"id": community_id, "idRaw": account}} for account, community_id in state.friends.items()]
+            return JSONResponse({"data": {"allFriendsV2": rows}})
+        asked = body["variables"]
+        account = next((a for a, c in state.friends.items() if c == asked["user"]["id"]), None)
+        if account is None:
+            return JSONResponse({"data": {"userV2": None}})
+        start = int(asked.get("after") or 0)
+        items, more = page(state.watchlists.get(account, []), start, asked["first"])
+        listing = {
+            "nodes": [{"id": item.discover_key, "type": item.media_type.upper()} for item in items],
+            "pageInfo": {"hasNextPage": more, "endCursor": str(start + len(items)) if more else None},
+        }
+        return JSONResponse({"data": {"userV2": {"watchlist": listing}}})
+
+    @app.get("/library/sections/watchlist/all")
+    def own_watchlist(request: Request) -> JSONResponse:
+        owner_only(request)
+        listed = state.watchlists.get(state.owner_account_id, [])
+        start = int(request.headers.get("X-Plex-Container-Start", 0))
+        items, _ = page(listed, start, int(request.headers.get("X-Plex-Container-Size", 100)))
+        metadata = [{"ratingKey": item.discover_key, "type": item.media_type} for item in items]
+        return JSONResponse(
+            {"MediaContainer": {"offset": start, "totalSize": len(listed), "size": len(items), "Metadata": metadata}}
+        )
+
+    @app.get("/library/metadata/{keys}")
+    def discover_metadata(keys: str, request: Request) -> JSONResponse:
+        owner_only(request)
+        listed = {item.discover_key: item for items in state.watchlists.values() for item in items}
+        metadata = [
+            {
+                "ratingKey": item.discover_key,
+                "type": item.media_type,
+                "title": item.title,
+                "year": item.year,
+                "Guid": [{"id": f"tmdb://{item.tmdb_id}"}],
+            }
+            for item in (listed.get(key) for key in keys.split(","))
+            if item is not None
+        ]
+        if not metadata:
+            raise HTTPException(status_code=404)
+        return JSONResponse({"MediaContainer": {"Metadata": metadata}})
+
+    @app.post("/rss")
+    async def feed_address(request: Request) -> JSONResponse:
+        owner_only(request)
+        if state.watchlist_feed_url is None:
+            raise HTTPException(status_code=404)
+        kind = (await request.json())["feedType"]
+        return JSONResponse({"RSSInfo": [{"url": f"{state.watchlist_feed_url}/rss-feed/{kind}"}]})
+
+    @app.get("/rss-feed/{kind}")
+    def feed(kind: str, request: Request) -> Response:
+        """No token: the real address opens without signing in."""
+        authors = {state.owner_account_id: "c-owner"} if kind == "watchlist" else state.friends
+        added = sorted(
+            ((item, author) for account, author in authors.items() for item in state.watchlists.get(account, [])),
+            key=lambda pair: pair[0].added_at,
+            reverse=True,
+        )
+        items = [
+            {
+                "author": author,
+                "category": item.media_type,
+                "guids": [f"tmdb://{item.tmdb_id}"],
+                "pubDate": format_datetime(item.added_at, usegmt=True),
+                "title": f"{item.title} ({item.year})",
+            }
+            for item, author in added[:50]
+        ]
+        body = json.dumps({"title": "Plex Watchlist", "items": items})
+        etag = f'"{hashlib.sha256(body.encode()).hexdigest()}"'
+        if request.headers.get("If-None-Match") == etag:
+            return Response(status_code=304, headers={"etag": etag})
+        return Response(content=body, media_type="application/json", headers={"etag": etag})
+
+
 def make_fake_plextv(state: FakePlexState) -> FastAPI:
     """plex.tv surface — mounted as its own app because the engine hits absolute plex.tv URLs."""
     app = FastAPI()
     _log_writes(app, state, "plextv")
+    _watchlist_routes(app, state)
 
     @app.get("/api/users")
     def list_users() -> Response:

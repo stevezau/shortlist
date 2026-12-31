@@ -699,7 +699,7 @@ def asked_words(
     one = total == 1
     server = _line(server_name) or "your Plex server"
     intro = (
-        f"You added {'this' if one else 'these'} to your Plex Watchlist, so {server} will try to get "
+        f"You added {'this' if one else 'these'} to your Watchlist, so {server} will try to get "
         f"{'it' if one else 'them'}."
     )
     if again:
@@ -721,7 +721,7 @@ def arrived_words(name: str, server_name: str, titles: Sequence[MailTitle], *, t
         subject=f"{what} ready to watch",
         heading=f"{_line(name)}, {what} ready to watch",
         intro=(
-            f"{'It was' if one else 'They were'} on your Plex Watchlist, and {'is' if one else 'are'} now on "
+            f"{'It was' if one else 'They were'} on your Watchlist, and {'is' if one else 'are'} now on "
             f"{_line(server_name) or 'your Plex server'}.{_rest(titles, total)}"
         ),
         button="",

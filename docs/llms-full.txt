@@ -2610,7 +2610,7 @@ The two switches are also under **Settings → Requests → Row in Plex**.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
-- An email waits until nothing was added for 30 seconds, so titles added together share one.
+- An email waits until that person has added nothing for 30 seconds, so titles added together share one.
 - The first email goes once the title is on the Requests page or sent. It says when a title may still need approval.
 - The second goes as soon as the title is there, but each person gets at most one every 30 minutes. Titles that arrive
   in between share the next one.
@@ -2692,8 +2692,8 @@ If Plex also runs in Docker, copy the line Plex has for that folder instead. The
 computer. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
 another name, enter it under **Shortlist can already open it under another name**.
 
-To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups with
-the same path on the right side, such as `/home/me/clips:/clips`.
+To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups, with
+the same path after the colon in each, such as `/home/me/clips:/clips`.
 
 ### What people see
 
@@ -4139,8 +4139,8 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | `email.ask_heading` | `""` | **Section title** over titles to request, one line of up to 60 characters. Empty uses "Request these" or "Request this one", shown only when the email has both parts. |
 | `email.ask_button` | `""` | **Button** on a title to request, one line of up to 60 characters. Empty uses "Open in Plex", or "Request it" for Overseerr. |
 | `email.skip_quiet` | `false` | **Skip people who have gone quiet**: the schedule leaves out anyone who has watched nothing since the day of their last email. **Send now…** ignores it. |
-| `email.on_request` | `false` | **Email people when we get their request**. Tells someone their Watchlist title was asked for. Needs a connected email account, not `email.enabled`. Not sent while requests or `requests.watchlist_mode` are off. |
-| `email.on_ready` | `false` | **Email them when it's ready to watch**. Tells someone a title on their Watchlist is in a library they can open. Needs a connected email account, not `email.enabled`. |
+| `email.on_request` | `false` | **Email people when we get their request**. Tells someone their Watchlist title was asked for. Works with a connected email account, whatever `email.enabled` says. Not sent while requests or `requests.watchlist_mode` are off. |
+| `email.on_ready` | `false` | **Email them when it's ready to watch**. Tells someone a title on their Watchlist is in a library they can open. Works with a connected email account, whatever `email.enabled` says. |
 | `email.asked_subject` | `""` | **Subject** of the **We got your request** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
 | `email.asked_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
 | `email.asked_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](https://shortlistapp.dev/guides/requests/#write-your-own-words). |

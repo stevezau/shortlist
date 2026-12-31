@@ -26,12 +26,12 @@ from shortlist.server.services.email.message import (
     in_their_words,
 )
 from shortlist.server.services.email.ready import ReadyTitle
+from shortlist.server.services.email.recipients import Person
 from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.sender import (
     EmailConfig,
     Letter,
     Page,
-    Person,
     RequestEmail,
     TmdbFacts,
     linked_machine_id,

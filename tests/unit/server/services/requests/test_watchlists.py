@@ -372,11 +372,11 @@ class TestRecording:
             session.add(Collection(slug="clips", name="Clips", enabled=True, trailer_row=True))
             session.commit()
         asked = []
-        monkeypatch.setattr(overseerr, "put_right", asked.append)
+        monkeypatch.setattr(overseerr, "put_right", lambda state, only: asked.append((state, only)))
 
         _run(world)
 
-        assert asked == [world.state]
+        assert asked == [(world.state, None)]
 
     @pytest.mark.parametrize("mode", ["wait", "off"])
     def test_only_what_was_there_at_the_first_read_has_no_date(self, world, mode):
@@ -1202,9 +1202,25 @@ def test_overseerr_is_put_right_before_a_send_and_the_clips_of_what_was_asked_fo
     ]
 
 
-def test_a_title_that_lands_after_it_was_listed_is_noticed_and_one_listed_again_starts_over(world, monkeypatch):
+def _libraries(world) -> set[tuple[str, int]]:
+    """Give the server libraries to look arrivals up in. Returns what they hold, for the test to fill."""
     held: set[tuple[str, int]] = set()
-    monkeypatch.setattr(watchlists.arrivals, "_held", lambda _state, keys: held & set(keys))
+    plex = SimpleNamespace(
+        sections=lambda: [SimpleNamespace(key=1)],
+        clip_items=lambda keys: {key: key for key in keys},
+        holds_real_title=lambda _item: True,
+    )
+
+    def by_tmdb(media, ids, _libraries):
+        return [SimpleNamespace(rating_key=n, tmdb_id=n, media=media) for n in ids if (media.value, n) in held]
+
+    table = SimpleNamespace(by_tmdb=by_tmdb, section_keys=lambda: {"1"})
+    world.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex, library_table=table)
+    return held
+
+
+def test_a_title_that_lands_after_it_was_listed_is_noticed_and_one_listed_again_starts_over(world):
+    held = _libraries(world)
     world.lists[ALEX] = [1]
     _run(world)
     assert _listed(world, "alex")[1].arrival == "awaited"
@@ -1240,8 +1256,8 @@ def test_a_title_that_drops_out_of_an_overseerr_list_and_returns_is_no_new_reque
     assert again.gone_at is None and again.asked_told_at is not None
 
 
-def test_nothing_is_awaited_once_nobody_reads_the_watchlists(world, monkeypatch):
-    monkeypatch.setattr(watchlists.arrivals, "owned_titles", lambda *_args, **_: set())
+def test_nothing_is_awaited_once_nobody_reads_the_watchlists(world):
+    _libraries(world)
     world.lists[ALEX] = [1]
     _run(world)
     assert _listed(world, "alex")[1].arrival == "awaited"

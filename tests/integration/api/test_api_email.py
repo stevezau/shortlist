@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from shortlist.engine.clients.plextv import MailContact
-from shortlist.server.services.email import sender
+from shortlist.server.services.email import recipients, sender
 from shortlist.server.settings_store import SettingsStore
 
 _READY = {
@@ -60,14 +60,14 @@ def test_the_page_opens_quickly_while_plex_tv_is_down(client, monkeypatch):
             asked.append(options)
             raise httpx.ConnectTimeout("no answer")
 
-    monkeypatch.setattr(sender, "PlexTvClient", Down)
+    monkeypatch.setattr(recipients, "PlexTvClient", Down)
     save(client, **{"plex.token": "tok"})
 
     page = client.get("/api/email").json()
 
     assert page["addresses_read"] is False
     assert page["people"]
-    assert asked == [{"timeout": sender._PAGE_TIMEOUT_S}, {"attempts": 1}]
+    assert asked == [{"timeout": recipients._PAGE_TIMEOUT_S}, {"attempts": 1}]
 
 
 def test_a_metadata_address_is_refused(client):
@@ -88,7 +88,7 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
     with client.app.state.sessions() as session:
         SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
     monkeypatch.setattr(
-        sender,
+        recipients,
         "addresses",
         lambda state, token, wanted, **_: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
     )
@@ -104,7 +104,9 @@ def test_someone_without_an_address_has_none_and_keeps_their_age_limit(client, m
     with client.app.state.sessions() as session:
         SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
     monkeypatch.setattr(
-        sender, "addresses", lambda state, token, wanted, **_: {p.account_id: MailContact("", rated) for p in wanted}
+        recipients,
+        "addresses",
+        lambda state, token, wanted, **_: {p.account_id: MailContact("", rated) for p in wanted},
     )
 
     person = client.get("/api/email").json()["people"][0]

@@ -31,6 +31,7 @@ from shortlist.server.services.email import (
     lookup,
     microsoft,
     providers,
+    recipients,
     request_emails,
     sender,
     stop,
@@ -321,7 +322,7 @@ async def email_status(request: Request) -> dict:
             store = SettingsStore(session, state.secrets)
             cfg = sender.saved_config(store)
             token = store.get("plex.token")
-            everyone = sender.people(session)
+            everyone = recipients.people(session)
             sent = sender.last_sent(store)
             tried = sender.scheduled_on(store)
             paused = bool(store.get("paused_all"))
@@ -329,7 +330,7 @@ async def email_status(request: Request) -> dict:
         read_ok = False
         if token:
             try:
-                found = sender.addresses(state, token, everyone, for_page=True)
+                found = recipients.addresses(state, token, everyone, for_page=True)
                 read_ok = True
             except RuntimeError:
                 pass  # said by `addresses_read`
@@ -352,7 +353,7 @@ async def email_status(request: Request) -> dict:
                     "name": p.name,
                     "chosen": p.chosen,
                     "restricted": p.restricted or bool(contact and contact.rated),
-                    "address": sender.mask(contact.address) if contact and contact.address else None,
+                    "address": recipients.mask(contact.address) if contact and contact.address else None,
                     "stopped": p.stopped,
                     "last_sent": sent.get(p.id),
                 }
@@ -604,7 +605,7 @@ async def email_send(request: Request, body: EmailSendIn) -> dict:
     def refusal() -> str:
         with state.sessions() as session:
             cfg = sender.saved_config(SettingsStore(session, state.secrets))
-            known = {p.id for p in sender.people(session)}
+            known = {p.id for p in recipients.people(session)}
         if not cfg.connected_as:
             return "Connect your email account first."
         return "" if known.issuperset(body.user_ids) else "One of those people can't be emailed now. Reload the page."

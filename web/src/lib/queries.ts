@@ -1434,7 +1434,7 @@ export function useRequestsPage(params: RequestListParams) {
   });
 }
 
-export function useWatchlistStatus(options: { enabled?: boolean; refetchInterval?: number | false } = {}) {
+export function useWatchlistStatus(options: { enabled?: boolean } = {}) {
   // Under the inbox's key, so an action there reads it again.
   return useQuery({
     queryKey: [...queryKeys.requests, "watchlists"] as const,

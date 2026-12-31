@@ -114,7 +114,11 @@ class WatchlistFeedWatch:
                 self._close()  # so the next look starts from the last full read, and nothing seen here is lost
                 self._working = False
                 wait = RETRY_S
-            await asyncio.sleep(wait)
+            await self._wait(wait)
+
+    async def _wait(self, seconds: float) -> None:
+        """The pause between looks; a method so a test can run the loop without sleeping."""
+        await asyncio.sleep(seconds)
 
     def check(self) -> bool:
         """Ask both feeds once. Returns whether anybody's list is to be read."""
