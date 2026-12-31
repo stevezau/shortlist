@@ -2,12 +2,15 @@ import { joinList } from "@/lib/format";
 import type { CollectionInput, Placement, PlexLibrary, User } from "@/lib/types";
 import { personName } from "@/lib/people/user-names";
 
-/** A row targets a library when it lists it, or (when it lists none) any library of its media type. */
+/** A row targets a library when it lists it, or (when it lists none) any library of its media type. A Titles to ask
+ *  for row lists none and builds only where its clips are. */
 export function targetsLibrary(
   library: PlexLibrary,
   libraryKeys: string[],
   media: CollectionInput["media"],
+  trailerRow = false,
 ): boolean {
+  if (trailerRow) return library.has_clips;
   const mediaMatch = media === "both" || library.type === media;
   return libraryKeys.length === 0
     ? mediaMatch

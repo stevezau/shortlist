@@ -11,7 +11,7 @@ import type * as ApiModule from "@/lib/api";
 import type { PlexLibrary } from "@/lib/types";
 import { fullCollection } from "@/test/support/collection-builders";
 
-const LIBRARIES: PlexLibrary[] = [{ key: "1", title: "Movies", type: "movie" }];
+const LIBRARIES: PlexLibrary[] = [{ key: "1", title: "Movies", type: "movie", has_clips: false }];
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),

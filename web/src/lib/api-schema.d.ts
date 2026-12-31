@@ -8025,6 +8025,11 @@ export interface components {
         };
         /** LibraryOut */
         LibraryOut: {
+            /**
+             * Has Clips
+             * @description Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it.
+             */
+            has_clips: boolean;
             /** Key */
             key: string;
             /** Title */

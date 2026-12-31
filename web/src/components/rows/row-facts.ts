@@ -34,12 +34,14 @@ export function mediaLabel(media: CollectionInput["media"]): string {
   return media === "movie" ? "movies" : media === "show" ? "shows" : "movies and shows";
 }
 
-/** The libraries a row lands in: the ones it names, or every library of its type when it names none. */
+type Targets = Pick<CollectionInput, "library_keys" | "media"> & Partial<Pick<CollectionInput, "trailer_row">>;
+
+/** The libraries a row lands in. */
 export function rowLibraries(
-  row: Pick<CollectionInput, "library_keys" | "media">,
+  row: Targets,
   libraries: PlexLibrary[],
 ): PlexLibrary[] {
-  return libraries.filter((library) => targetsLibrary(library, row.library_keys, row.media));
+  return libraries.filter((library) => targetsLibrary(library, row.library_keys, row.media, row.trailer_row));
 }
 
 /** When a row was last built, in the app's one timestamp format, lower-cased to sit mid-sentence:
@@ -52,7 +54,7 @@ export function builtAt(iso: string, now: Date = new Date()): string {
 /** The row's libraries in words, to fill `{library_name}` where one name stands for all of them; undefined
  *  while the library list is unknown, so the placeholder is left for `RowName` to word. */
 export function libraryWords(
-  row: Pick<CollectionInput, "library_keys" | "media">,
+  row: Targets,
   libraries: PlexLibrary[] | undefined,
 ): string | undefined {
   const titles = rowLibraries(row, libraries ?? []).map((library) => library.title);

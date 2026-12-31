@@ -5,9 +5,9 @@ import type { PlexLibrary } from "@/lib/types";
 import { fullCollection } from "@/test/support/collection-builders";
 
 const LIBRARIES: PlexLibrary[] = [
-  { key: "1", title: "Movies", type: "movie" },
-  { key: "2", title: "4K Movies", type: "movie" },
-  { key: "3", title: "TV Shows", type: "show" },
+  { key: "1", title: "Movies", type: "movie", has_clips: false },
+  { key: "2", title: "4K Movies", type: "movie", has_clips: false },
+  { key: "3", title: "TV Shows", type: "show", has_clips: false },
 ];
 
 describe("hasUnsavedChanges", () => {
