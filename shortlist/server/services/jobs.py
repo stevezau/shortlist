@@ -1792,7 +1792,8 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
     """
     from shortlist.engine.pipeline import identity_map
     from shortlist.server.db.models import Delivery, User
-    from shortlist.server.services.people.user_profiles import user_profile
+    from shortlist.server.services.people import names
+    from shortlist.server.services.people.user_profiles import row_user_profile
     from shortlist.server.services.runs.context_builder import ContextBuilder
     from shortlist.server.services.runs.pick_history import latest_delivered
 
@@ -1802,9 +1803,9 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
             # Re-queued after a crash but the world moved on (deleted, disabled, paused again). Doing
             # nothing is right: this handler only ever makes rows visible.
             return None
-        profile = user_profile(
+        profile = row_user_profile(
             user,
-            nickname=user.nickname or user.friendly_name,
+            names.row_choice(session),
             # Their own row-name override, resolved the way `resolve_row_template` does. Without it the
             # GLOBAL template renders here and the per-library titles built below match nothing, so
             # every one of this person's collections falls to `_promote_one`'s no-spec branch and lands

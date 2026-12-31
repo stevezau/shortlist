@@ -63,7 +63,7 @@ The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `s
 ```
 GET    /api/users
 GET    /api/users/{id}/avatar
-PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, seerr_user_id?, prefs?}
+PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, shown_name?, seerr_user_id?, prefs?}
 DELETE /api/users/{id}
 POST   /api/users/sync
 POST   /api/users/set-enabled {enabled}
@@ -71,8 +71,13 @@ POST   /api/users/set-enabled {enabled}
 
 - `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`. Choosing an account (any nonzero value, including the one already chosen) reads Overseerr first and returns 409 when Overseerr is not connected, 502 when it cannot be reached (nothing is saved), and 400 when it has no such account.
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
-- `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
+- `nickname` (string, max 255) is what Shortlist calls this person on your screens. `{user}` in a row name
+  uses it only when they have no `shown_name` and `row.user_name` is `shortlist`. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
+- `shown_name` (string, max 60, one line) is the name they see on rows and in emails, over `row.user_name` and
+  `email.user_name`. `""` clears it. Each user in a response has `called: {screens, rows, emails}`, each
+  `{name, source, order}`, `order` being the sources in use there. See
+  [what people are called](../guides/people-and-sharing.md#what-people-are-called).
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `GET /api/users/{id}/avatar` answers 200 with this person's Plex profile picture (WebP, at most 96x96), or 204 with no body when they have none of their own, are unknown or were removed.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. Their user record and saved share-filter snapshot stay, for uninstall.
@@ -823,7 +828,7 @@ GET  /api/support/surfaces -> {rows[{library, title, label, marked, rating_key, 
 GET  /api/support/drift -> {ledger_count, plex_count, marked_count, missing_on_plex[], orphans_on_plex[], error, text}
 GET  /api/support/pick?user=&title= -> {picks[{row, rank, seed_title, sources, affinity, reason}], past[{title, row, until}], text}
 GET  /api/support/missing?user=&title= -> {verdict, in_row, hits[], run_id, text}
-GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, text}
+GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, row_user, text}
 GET  /api/support/ai?user= -> {provider, model, llm_tokens, by_step{}, error, text}
 GET  /api/support/timeline?user= -> {entries[{at_utc, at_local, kind, what}], text}
 GET  /api/support/settings-history -> {changes[], last_build_at, change_after_last_build, text}

@@ -75,3 +75,5 @@ class OwnerUserPatch(UserPatch):
     # Where to send their email instead of the Plex address; "" clears it. Checked in `prepare_person_in_session`,
     # so a refusal never echoes what was typed. Never log or audit the value.
     email_address: str | None = None
+    # The name they see on their rows and in emails; "" clears it. Characters checked in `prepare_person_in_session`.
+    shown_name: str | None = Field(default=None, max_length=60)

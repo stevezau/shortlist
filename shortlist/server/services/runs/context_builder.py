@@ -93,9 +93,10 @@ from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER, gets_rows
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.agents import records as agent_records
+from shortlist.server.services.people import names
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, usable_override_values
-from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.people.user_profiles import row_user_profile, user_profile
 from shortlist.server.services.plans.plan import NOT_SIGNED_IN, UnusablePlan, plan_curator
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
@@ -907,7 +908,7 @@ class ContextBuilder:
         user = session.get(User, user_id)
         if user is None:
             raise LookupError("user not found")
-        profile = self._profile(user, {})
+        profile = self._profile(user, {}, names.row_choice(session))
         session.commit()
         connection = self._connect()
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
@@ -1220,6 +1221,7 @@ class ContextBuilder:
                 return []
             query = query.filter(User.id.in_(user_ids))
         overrides = self.row_overrides(session)
+        row_choice = names.row_choice(session)
         profiles = []
         for user in query.all():
             # A parental PROFILE, not the `restricted` flag: plex.tv sets that for every Plex Home
@@ -1239,7 +1241,7 @@ class ContextBuilder:
             # person can see anything.
             if not gets_rows(user):
                 continue
-            profiles.append(self._profile(user, overrides))
+            profiles.append(self._profile(user, overrides, row_choice))
         return profiles
 
     def all_profiles(self, session: Session) -> list[UserProfile]:
@@ -1253,18 +1255,19 @@ class ContextBuilder:
         asks the ledger for the people it builds for.
         """
         overrides = self.row_overrides(session)
-        return [self._profile(user, overrides) for user in session.query(User).filter(*ON_SERVER).all()]
+        row_choice = names.row_choice(session)
+        return [self._profile(user, overrides, row_choice) for user in session.query(User).filter(*ON_SERVER).all()]
 
     @staticmethod
-    def _profile(user: User, overrides: dict[int, dict[str, RowOverride]]) -> UserProfile:
+    def _profile(user: User, overrides: dict[int, dict[str, RowOverride]], row_choice: str) -> UserProfile:
         prefs = user.prefs or {}
         # The tag the owner typed on this person, if any. The AUTOMATIC alternative — their slug,
         # under `requests.auto_user_tag` — is applied in the engine, not here: it is overridable
         # per row, so it cannot be baked into one value that every row then shares.
         request_tag = (user.request_tag or "").strip()
-        return user_profile(
+        return row_user_profile(
             user,
-            nickname=user.nickname or user.friendly_name,
+            row_choice,
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
             # older install and records on a newer one, and the engine only wants ids.

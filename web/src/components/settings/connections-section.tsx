@@ -1,4 +1,5 @@
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
+import { Link } from "react-router";
 import type { ReactNode } from "react";
 
 import { AssistantAccessCard } from "@/components/settings/assistant-access-card";
@@ -353,7 +354,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionCard
           service="tautulli"
           title="Tautulli"
-          purpose="Gives people’s names, so rows say “Sarah” instead of an email address."
+          purpose={
+            <>
+              Gives people’s names, so rows say “Sarah” instead of an email address.{" "}
+              <Link to="/settings/defaults#names" className="underline underline-offset-4">
+                Choose which name rows and emails use
+              </Link>
+            </>
+          }
           settings={settings}
           summary={at("tautulli.url")}
           glyph={<TautulliGlyph />}

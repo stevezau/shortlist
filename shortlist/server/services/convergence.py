@@ -40,7 +40,8 @@ class _PersonPayload(_StrictModel):
 
 
 class _NicknamePayload(_StrictModel):
-    was_called: dict[str, str] = Field(min_length=1, max_length=500)
+    #: One entry per person whose name moved: no limit, or a large server could not save the setting.
+    was_called: dict[str, str] = Field(min_length=1)
 
 
 class _VisibilityPayload(_StrictModel):
@@ -55,6 +56,8 @@ class _RenamePayload(_StrictModel):
     new_template: str = Field(max_length=MAX_TITLE_CHARS)
     old_template: str = Field(max_length=MAX_TITLE_CHARS)
     scope: str = Field(min_length=1, max_length=120)
+    #: {user slug -> the name their titles still hold}, when what `{user}` renders to changed in the same save.
+    old_display_names: dict[str, str] | None = Field(default=None, exclude_if=lambda value: not value)
 
 
 class _ScopePayload(_StrictModel):
@@ -199,11 +202,24 @@ def visibility_step(slug: str | None = None, *, dry_run: bool = False) -> dict:
 
 
 def row_rename_step(
-    slug: str, *, build: Literal["per_person", "shared"], new_template: str, old_template: str, scope: str
+    slug: str,
+    *,
+    build: Literal["per_person", "shared"],
+    new_template: str,
+    old_template: str,
+    scope: str,
+    old_display_names: dict[str, str] | None = None,
 ) -> dict:
     return _step(
         "row.rename",
-        {"slug": slug, "build": build, "new_template": new_template, "old_template": old_template, "scope": scope},
+        {
+            "slug": slug,
+            "build": build,
+            "new_template": new_template,
+            "old_template": old_template,
+            "scope": scope,
+            "old_display_names": old_display_names,
+        },
     )
 
 

@@ -9,7 +9,7 @@ import { RecentRuns } from "@/components/user-detail/recent-runs";
 import { OffBanner } from "@/components/user-detail/off-banner";
 import { ProfileExposureBanner } from "@/components/user-detail/profile-exposure-banner";
 import { UserDetailHeader } from "@/components/user-detail/user-detail-header";
-import { UserNickname } from "@/components/user-detail/user-nickname";
+import { UserNames } from "@/components/user-detail/user-names";
 import { UserRequestTag } from "@/components/user-detail/user-request-tag";
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
@@ -93,7 +93,10 @@ export function UserDetailBody({ user }: { user: User }) {
       {tab === "settings" && (
         <div className="space-y-3">
           <Card className="divide-y">
-            <UserNickname user={user} />
+            <section aria-labelledby="user-names-heading" className="space-y-3 px-4 py-4 sm:px-6">
+              <h2 id="user-names-heading" className="font-semibold">Names</h2>
+              <UserNames user={user} />
+            </section>
             <UserSeerrAccount user={user} />
             <section aria-labelledby="user-tags-heading" className="space-y-3 px-4 py-4 sm:px-6">
               <h2 id="user-tags-heading" className="font-semibold">Sonarr and Radarr tags</h2>

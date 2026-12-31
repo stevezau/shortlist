@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectionsSection } from "@/components/settings/connections-section";
@@ -72,9 +73,11 @@ function renderSection(settings: Settings) {
     defaultOptions: { queries: { retry: false } },
   });
   const ui = (s: Settings) => (
-    <QueryClientProvider client={client}>
-      <ConnectionsSection settings={s} />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ConnectionsSection settings={s} />
+      </QueryClientProvider>
+    </MemoryRouter>
   );
   const { rerender } = render(ui(settings));
   // The settings page re-renders its children when the settings query refreshes after a save; a

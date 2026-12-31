@@ -29,6 +29,7 @@ SETTING_VALUES = {
     "curator.agent_model": "synthetic-agent-model",
     "curator.image_model": "synthetic-image-model",
     "row.name_template": "SDK {library_name} recommendations",
+    "row.user_name": "username",
     "row.size": 12,
     "row.language": "da",
     "rows.manage_shelf_order": False,

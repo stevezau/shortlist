@@ -678,7 +678,7 @@ These names work in the subject, inbox line, headline and every message box:
 
 | You type | Each person sees |
 | --- | --- |
-| `{user}` | their Plex username, never the nickname or Tautulli name you see |
+| `{user}` | [what emails call them](#what-emails-call-people) |
 | `{title}` | their first pick |
 | `{titles}` | their picks, like "Heat, Alien and 3 more" |
 | `{date}` | the day it is sent, like Jan 8 |
@@ -704,6 +704,11 @@ You can also type the marks:
 | a line of only links, such as `[Watch](https://example.com) [News](https://example.com/news)` | buttons |
 
 Each line you type is its own paragraph. Anything else stays as you typed it, and nothing you type is read as HTML.
+
+### What emails call people
+
+All three emails use the same name for a person. [What people are called](people-and-sharing.md#what-people-are-called)
+says which one, and how to choose it.
 
 ### Change how the email looks
 

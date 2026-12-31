@@ -28,6 +28,8 @@ export interface ChangeDescription {
 export interface NameLookup {
   row?: (slug: string) => string | undefined;
   person?: (slug: string) => string | undefined;
+  /** What `{user}` is in that person's row titles. */
+  personOnRows?: (slug: string) => string | undefined;
   /** The theme events name their row and person by database id. */
   rowById?: (id: number) => string | undefined;
   personById?: (id: number) => string | undefined;
@@ -67,7 +69,7 @@ const RENAME_CAUSES: Record<string, string> = {
   "collection.rename": "Renamed",
   "settings.rename": "Name changed in Settings",
   "settings.language": "Language changed",
-  "user.nickname": "Nickname changed",
+  "user.nickname": "Name changed",
 };
 
 /** `PosterOut.mode`, as the poster the owner chose. */
@@ -445,7 +447,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
   const { who, what, change } = describeAsRecorded(event, names);
   const m = event.message;
   const person = str(m.user) || str(m.username);
-  const known = { library: str(m.library), user: person ? (names.person?.(person) ?? person) : "their" };
+  const known = { library: str(m.library), user: person ? (names.personOnRows?.(person) ?? names.person?.(person) ?? person) : "their" };
   // A writer can record a row by its name as configured, so any field may still hold a placeholder.
   const filled = (text: string) =>
     text.split(PLACEHOLDER_SPLIT).length > 1 ? resolveRowName(text, known) : text;
@@ -568,7 +570,7 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
     case "settings.rename":
     case "settings.language":
     case "user.nickname": {
-      // collection_reconcile.py `run_row_rename_from_plex` — for a nickname the person is the subject, not the row.
+      // collection_reconcile.py `run_row_rename_from_plex` — for a name change the person is the subject, not the row.
       const first = records(m.renames)[0];
       const who =
         event.scope === "user.nickname" && first

@@ -1190,6 +1190,8 @@ class TestExplainers:
         with client.app.state.sessions() as session:
             session.query(Collection).filter(Collection.slug == "picked").update({"media": "movie"})
             user = session.query(User).filter(User.slug == "sarah").one()
+            user.nickname = "Sal"
+            SettingsStore(session, client.app.state.secrets).set("row.user_name", "username")
             run = Run(trigger="manual", status="ok", finished_at=datetime.now(UTC))
             session.add(run)
             session.flush()
@@ -1208,6 +1210,7 @@ class TestExplainers:
         body = client.get("/api/support/funnel", params={"user": "sarah"}).json()
 
         assert [row["reason"] for row in body["empty_rows"]] == ["no_movies"]
+        assert body["row_user"] == "sarah", "their rows show the Plex username, whatever the owner calls them"
         assert "they have watched no films, and it is built from them" in " ".join(body["text"].split())
         assert "no_movies" not in body["text"]
 

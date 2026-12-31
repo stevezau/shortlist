@@ -202,6 +202,16 @@ describe("RowNewPage", () => {
     expect(preview.getByText("mike's picks")).toBeInTheDocument();
   });
 
+  it("fills {user} with the name their rows show, not the one the owner calls them", async () => {
+    getUsers.mockResolvedValue([person(1, "sarah", { display_name: "Sarah H", called: { rows: { name: "Sal" } } })]);
+    renderPage();
+    const field = await screen.findByRole("textbox", { name: "Row name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "{{user}'s picks");
+    const preview = within(screen.getByText("What each person sees").closest("div")!);
+    expect(await preview.findByText("Sal's picks")).toBeInTheDocument();
+  });
+
   it("lists a name that is the same for everyone once per library, not once per person", async () => {
     renderPage();
     const field = await screen.findByRole("textbox", { name: "Row name" });

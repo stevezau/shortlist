@@ -9,6 +9,7 @@ export function makeUser(patch: Partial<User> = {}): User {
     manage_sharing: true,
     email_picks: null,
     email_address: "",
+    shown_name: "",
     id: 1,
     username: "sarah",
     slug: "sarah",
@@ -32,6 +33,17 @@ export function makeUser(patch: Partial<User> = {}): User {
     unhidden_rows: 0,
     departed: false,
     prefs: {},
+    called: calledFrom(patch.username ?? "sarah", patch.display_name ?? ""),
     ...patch,
+  };
+}
+
+/** What the server would answer with the two settings as they start: rows "shortlist", emails "username". */
+function calledFrom(username: string, displayName: string): User["called"] {
+  const owner = { name: displayName || username, source: "username" };
+  return {
+    screens: { ...owner, order: ["nickname", "tautulli", "username"] },
+    rows: { ...owner, order: ["shown_name", "nickname", "tautulli", "username"] },
+    emails: { name: username, source: "username", order: ["shown_name", "username"] },
   };
 }

@@ -84,7 +84,7 @@ def _fill(template: str, profile: UserProfile, top_seed: str, library_name: str)
     """Substitute the placeholders and tidy the spacing. No fallbacks, no opinions."""
     rendered = (
         template.replace(placeholders.TOP_SEED, top_seed)
-        .replace(placeholders.USER, profile.display_name)
+        .replace(placeholders.USER, profile.row_user_name)
         .replace(placeholders.LIBRARY_NAME, library_name)
     )
     # A {library_name} title with no (or a padding-adjacent) library leaves double spaces where the

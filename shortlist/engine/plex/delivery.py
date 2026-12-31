@@ -424,7 +424,7 @@ def render_description(template: str, profile: UserProfile, picks: list[Pick], l
         return ""
     return (
         template.replace(placeholders.TOP_SEED, top_seed)
-        .replace(placeholders.USER, profile.display_name)
+        .replace(placeholders.USER, profile.row_user_name)
         .replace(placeholders.LIBRARY_NAME, library_name)
         .strip()
     )

@@ -1927,6 +1927,54 @@
         "title": "BulkEnabledOut",
         "type": "object"
       },
+      "CalledNameOut": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Order",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "order"
+        ],
+        "title": "CalledNameOut",
+        "type": "object"
+      },
+      "CalledOut": {
+        "additionalProperties": true,
+        "properties": {
+          "emails": {
+            "$ref": "#/components/schemas/CalledNameOut"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/CalledNameOut"
+          },
+          "screens": {
+            "$ref": "#/components/schemas/CalledNameOut"
+          }
+        },
+        "required": [
+          "screens",
+          "rows",
+          "emails"
+        ],
+        "title": "CalledOut",
+        "type": "object"
+      },
       "CapabilitiesOut": {
         "additionalProperties": true,
         "properties": {
@@ -5441,7 +5489,7 @@
                 "type": "null"
               }
             ],
-            "description": "{user} is their Plex username.",
+            "description": "{user} is what the email calls them.",
             "title": "Heading"
           },
           "image_position": {
@@ -9797,6 +9845,18 @@
               }
             ],
             "title": "Seerr User Id"
+          },
+          "shown_name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Name"
           }
         },
         "title": "OwnerUserPatch",
@@ -18065,6 +18125,9 @@
             "title": "Avatar Url",
             "type": "string"
           },
+          "called": {
+            "$ref": "#/components/schemas/CalledOut"
+          },
           "cold_start": {
             "title": "Cold Start",
             "type": "boolean"
@@ -18178,6 +18241,10 @@
             "title": "Seerr User Id",
             "type": "integer"
           },
+          "shown_name": {
+            "title": "Shown Name",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -18210,6 +18277,8 @@
           "manage_sharing",
           "email_picks",
           "email_address",
+          "shown_name",
+          "called",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -18232,6 +18301,9 @@
           "avatar_url": {
             "title": "Avatar Url",
             "type": "string"
+          },
+          "called": {
+            "$ref": "#/components/schemas/CalledOut"
           },
           "cold_start": {
             "title": "Cold Start",
@@ -18350,6 +18422,10 @@
             "title": "Seerr User Id",
             "type": "integer"
           },
+          "shown_name": {
+            "title": "Shown Name",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -18382,6 +18458,8 @@
           "manage_sharing",
           "email_picks",
           "email_address",
+          "shown_name",
+          "called",
           "cold_start",
           "request_tag",
           "requested_by_tag",

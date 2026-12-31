@@ -511,11 +511,13 @@ class UserProfile:
     plex_account_id: int
     user_type: UserType
     slug: str = ""
-    # What a human should be called in a row title: their Shortlist nickname, else the friendly name
+    # What the owner calls them: their Shortlist nickname, else the friendly name
     # Tautulli knows them by, else their Plex username. Purely cosmetic — the SLUG (and therefore the
     # `shortlist_<slug>` label every share filter excludes) is derived from the username and never
     # moves, so renaming someone can't strand the exclusions that keep their row private.
     nickname: str = ""
+    # What `{user}` renders as, chosen by the caller; "" means `display_name`.
+    shown_name: str = ""
     history: list[WatchedItem] = field(default_factory=list)
     #: Shows they played whose watched episodes are no longer in the library (`WatchedItem.only_played_earlier`).
     #: Kept OUT of `history`, which feeds taste, seeds and finished-title rules, and read only to mark
@@ -566,8 +568,13 @@ class UserProfile:
 
     @property
     def display_name(self) -> str:
-        """What `{user}` renders as — the nickname when they have one, else their Plex username."""
+        """What the owner calls them: the nickname when they have one, else their Plex username."""
         return self.nickname.strip() or self.username
+
+    @property
+    def row_user_name(self) -> str:
+        """What `{user}` renders as on Plex."""
+        return self.shown_name.strip() or self.display_name
 
     @property
     def label(self) -> str:

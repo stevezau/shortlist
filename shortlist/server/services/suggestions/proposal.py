@@ -56,7 +56,7 @@ class Trending:
 def scrub(session: Session, text: str) -> str:
     """``text`` with every person's name replaced, for a row the owner named after somebody."""
     names = set()
-    for user in session.execute(select(User.username, User.nickname, User.friendly_name, User.slug)):
+    for user in session.execute(select(User.username, User.nickname, User.friendly_name, User.slug, User.shown_name)):
         for name in user:
             names.update({name, *_NAME_PARTS.split(name)} if name else ())
     # Longest first, so a full name goes before its parts.

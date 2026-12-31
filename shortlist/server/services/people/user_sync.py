@@ -25,9 +25,10 @@ from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.engine.rows import placeholders
 from shortlist.server.db.adapters import unique_slug
-from shortlist.server.db.models import User
+from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.people import names
 from shortlist.server.services.people.new_person import add_new_person
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -74,14 +75,14 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
     """Re-render every per-person row's titles so a name change lands on Plex now, not next run.
 
     Reuses the row-rename reconcile with each row's UNCHANGED template. What moved is not the template
-    but what `{user}` renders to, so `was_called` ({user slug -> their PREVIOUS display name}) is how
+    but what `{user}` renders to, so `was_called` ({user slug -> the PREVIOUS name in their titles}) is how
     the collection already on Plex is recognised: rendering the CURRENT name on both sides would match
     nothing, leave the old-titled collection in place, and let the next run build a second one beside
     it. Best-effort and privacy-neutral — titles move, the label (and every filter excluding it) doesn't.
 
     Args:
         state: The app state.
-        was_called: {user slug -> the display name their collections are still titled with}.
+        was_called: {user slug -> the name their collections are still titled with}.
 
     Returns:
         The failures asking again may cure (see `RenameResult.passing_error`), or None. They are returned
@@ -104,9 +105,13 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
             (c.slug, row_template(session, c.slug, state.secrets))
             for c in session.query(Collection).filter_by(enabled=True, build="per_person").all()
         ]
+        # A person's own name for the default row may mention them when the row's does not.
+        overridden = any(
+            placeholders.USER in ((user.prefs or {}).get("row_name_tpl") or "") for user in session.query(User)
+        )
     passing: list[str] = []
     for slug, template in rows:
-        if placeholders.USER not in (template or ""):
+        if placeholders.USER not in (template or "") and not (overridden and slug == DEFAULT_SLUG):
             continue  # this row's title doesn't mention them, so a name change can't have moved it
         result = await run_row_rename_from_plex(
             state,
@@ -122,8 +127,8 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
     return "; ".join(passing) or None
 
 
-def _display_names_drifted(session: Session, before: dict[int, str]) -> dict[str, str]:
-    """{slug -> their PREVIOUS display name} for every EXISTING user whose `{user}` name just changed.
+def _row_names_drifted(session: Session, before: dict[int, str], choice: str) -> dict[str, str]:
+    """{slug -> their PREVIOUS row name} for every EXISTING user whose `{user}` name just changed.
 
     The previous name, not merely the fact that one changed: it is what their collections on Plex are
     still titled with, and therefore the only way to find them. New users are excluded deliberately —
@@ -132,7 +137,7 @@ def _display_names_drifted(session: Session, before: dict[int, str]) -> dict[str
     return {
         user.slug: before[user.id]
         for user in session.query(User)
-        if user.id in before and user.display_name != before[user.id]
+        if user.id in before and names.name_for(user, choice) != before[user.id]
     }
 
 
@@ -221,7 +226,7 @@ class _RosterChanges:
     refilter: list[str] = field(default_factory=list)
     #: Slugs of the enabled users who left the share, now switched off and owed a cleanup.
     departed: list[str] = field(default_factory=list)
-    #: {slug -> previous display name} for everyone whose `{user}` name moved.
+    #: {slug -> previous row name} for everyone whose `{user}` name moved.
     renamed: dict[str, str] = field(default_factory=dict)
 
 
@@ -409,13 +414,14 @@ def _save_users(
     progress(0)
     with sessions() as session:
         users = {u.plex_account_id: u for u in session.query(User)}
-        before = {u.id: u.display_name for u in users.values()}
+        choice = names.row_choice(session)
+        before = {u.id: names.name_for(u, choice) for u in users.values()}
         _save_roster(session, users, roster, friendly_names, profiles_known, progress, changes)
         # A Tautulli rename changes what `{user}` renders to, exactly like a nickname edit — and the
         # rows already on Plex still carry the old title. Without the same reconcile `patch_user`
         # does, a multi-row user keeps the stale copy alongside the new one forever: `remove_row`
         # matches by rendered title, so no sweep ever collects it.
-        changes.renamed = _display_names_drifted(session, before)
+        changes.renamed = _row_names_drifted(session, before, choice)
         changes.departed = _sweep_departed(session, roster, owner_account_id)
         session.commit()
 
@@ -438,7 +444,7 @@ def _save_users(
     changes.total = len(roster) + (1 if owner else 0)
     progress(total)
     with sessions() as session:  # the owner's own name can drift on the same sync
-        changes.renamed.update(_display_names_drifted(session, before))
+        changes.renamed.update(_row_names_drifted(session, before, choice))
     return changes
 
 

@@ -9,7 +9,7 @@ import type { User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** The free-text columns of a user that save from their own card on the person's page. */
-type BlurSaveKey = "nickname" | "request_tag" | "requested_by_tag" | "email_address";
+type BlurSaveKey = "nickname" | "request_tag" | "requested_by_tag" | "email_address" | "shown_name";
 
 /**
  * One text input that PATCHes the user when the field loses focus.

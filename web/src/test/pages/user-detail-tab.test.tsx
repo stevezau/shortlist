@@ -47,7 +47,7 @@ describe("UserDetailBody — which tab the URL selects", () => {
     const section = screen.getByRole("region", { name: "Blocked titles" });
     expect(within(section).getByRole("textbox", { name: "Search a title to block" })).toBeVisible();
     expect(within(section).getByRole("button", { name: "Search" })).toBeVisible();
-    expect(screen.getByLabelText("Nickname (optional)")).toBeVisible();
+    expect(screen.getByLabelText("Nickname")).toBeVisible();
     expect(screen.getByLabelText("Manage their Plex sharing settings")).toBeVisible();
   });
 

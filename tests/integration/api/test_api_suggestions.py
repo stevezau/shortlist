@@ -422,3 +422,15 @@ def test_the_weekly_job_is_scheduled(client: TestClient):
 
     trigger = str(build_scheduler(client.app).get_job("rows-suggest").trigger)
     assert "day_of_week='mon'" in trigger or "day_of_week='1'" in trigger, trigger
+
+
+def test_a_name_they_see_is_masked_in_a_row_name(client: TestClient, ai):
+    with client.app.state.sessions() as session:
+        session.add(User(plex_account_id=9001, username="someone99", slug="someone", shown_name="Kate"))
+        session.commit()
+    seed_row(client, name="Kate's horror night", played=1)
+    curator = ai(NEW)
+
+    check(client)
+
+    assert "{user}'s horror night" in curator.prompts[0]

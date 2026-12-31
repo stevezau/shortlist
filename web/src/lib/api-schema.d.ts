@@ -5419,6 +5419,25 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CalledNameOut */
+        CalledNameOut: {
+            /** Name */
+            name: string;
+            /** Order */
+            order: string[];
+            /** Source */
+            source: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CalledOut */
+        CalledOut: {
+            emails: components["schemas"]["CalledNameOut"];
+            rows: components["schemas"]["CalledNameOut"];
+            screens: components["schemas"]["CalledNameOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** CapabilitiesOut */
         CapabilitiesOut: {
             /** Ai */
@@ -6920,7 +6939,7 @@ export interface components {
             genres?: boolean | null;
             /**
              * Heading
-             * @description {user} is their Plex username.
+             * @description {user} is what the email calls them.
              */
             heading?: string | null;
             /** Image Position */
@@ -8678,6 +8697,8 @@ export interface components {
             requested_by_tag?: string | null;
             /** Seerr User Id */
             seerr_user_id?: number | null;
+            /** Shown Name */
+            shown_name?: string | null;
         };
         /** PendingRestore */
         PendingRestore: {
@@ -12133,6 +12154,7 @@ export interface components {
         UserOut: {
             /** Avatar Url */
             avatar_url: string;
+            called: components["schemas"]["CalledOut"];
             /** Cold Start */
             cold_start: boolean;
             /** Departed */
@@ -12177,6 +12199,8 @@ export interface components {
             restriction_profile: string;
             /** Seerr User Id */
             seerr_user_id: number;
+            /** Shown Name */
+            shown_name: string;
             /** Slug */
             slug: string;
             /** Unhidden Rows */
@@ -12194,6 +12218,7 @@ export interface components {
         UserPatchOut: {
             /** Avatar Url */
             avatar_url: string;
+            called: components["schemas"]["CalledOut"];
             /** Cold Start */
             cold_start: boolean;
             /** Departed */
@@ -12240,6 +12265,8 @@ export interface components {
             restriction_profile: string;
             /** Seerr User Id */
             seerr_user_id: number;
+            /** Shown Name */
+            shown_name: string;
             /** Slug */
             slug: string;
             /** Unhidden Rows */

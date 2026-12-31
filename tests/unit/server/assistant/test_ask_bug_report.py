@@ -110,3 +110,11 @@ def test_each_part_is_cut_to_its_length(state):
     assert len(report.title) <= ask_bug_report.TITLE_MAX
     assert len(report.what_happened) == ask_bug_report.TEXT_MAX
     assert len(report.error) == ask_bug_report.ERROR_MAX
+
+
+def test_the_name_they_see_is_masked(state):
+    with state.sessions() as session:
+        session.get(User, 2).shown_name = "Quinn"
+        session.commit()
+
+    assert _write(state, what_happened="Quinn got nothing.").what_happened == "(person) got nothing."

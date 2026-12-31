@@ -450,6 +450,7 @@ def test_every_person_column_is_classified_as_owner_controlled_or_written_by_a_r
         "avatar_url",
         "nickname",
         "friendly_name",
+        "shown_name",
         "user_type",
         "restricted",
         "restriction_profile",

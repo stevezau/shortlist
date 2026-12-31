@@ -134,7 +134,7 @@ export function ConnectionCard({
       for a key they cannot create (issue #73). */
   requires?: string;
   /** One sentence on what the service is for, shown whether or not it is set up. */
-  purpose: string;
+  purpose: ReactNode;
   /** The service's brand mark, shown in the logo tile. */
   glyph: ReactNode;
   settings: Settings;

@@ -12,6 +12,7 @@ import { ApiAccessCard } from "@/components/settings/api-access-card";
 import { ConnectionsSection } from "@/components/settings/connections-section";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 import { DefaultsSection } from "@/components/settings/defaults-section";
+import { NamesSection } from "@/components/settings/names-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
 import { RequestsTab } from "@/components/settings/requests/requests-tab";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
@@ -33,6 +34,7 @@ function DefaultsTab({ settings }: { settings: Settings }) {
       <SectionsWithJumps tab="defaults" label="Defaults sections" sections={DEFAULTS_SECTIONS}>
         <RecommendationsSection settings={settings} />
         <DefaultsSection settings={settings} />
+        <NamesSection settings={settings} />
         <RowPlacementSection settings={settings} />
       </SectionsWithJumps>
       <SaveBar />
