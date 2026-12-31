@@ -88,17 +88,17 @@ describe("RunProgress", () => {
   });
   const asking = () => running({ id: 8, stats: { users_ok: 0, users_error: 0, requested } });
 
-  it("says how long the last run like this took", () => {
+  it("says how long the last run of the same people and rows took", () => {
     show(asking(), [], [earlier]);
 
-    expect(screen.getByText(/The last run like this took 6m 0s\./)).toBeInTheDocument();
+    expect(screen.getByText(/The last run of the same people and rows took 6m 0s\./)).toBeInTheDocument();
   });
 
   it("says nothing about a last run when there is none like it", () => {
     show(asking(), [], [{ ...earlier, dry_run: true }]);
 
     expect(screen.getByText(/so far\./)).toBeInTheDocument();
-    expect(screen.queryByText(/last run like this/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/last run of the same/)).not.toBeInTheDocument();
   });
 
   it("says it is on the shared row once everyone is done", () => {

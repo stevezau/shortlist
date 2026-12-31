@@ -36,7 +36,7 @@ function rowLine(row: PersonRowProgress): string | null {
 function hint(latest: RunLogEntry | undefined): string {
   const delivery = latest && deliveryPhase(latest.stage, latest.counts ?? {});
   if (delivery === "writing") return "On a large TV library, removing several titles from a row can take a few minutes.";
-  if (delivery === "waiting") return "Plex takes one change at a time, so people queue here.";
+  if (delivery === "waiting") return "Shortlist writes to Plex one row at a time, so people queue here.";
   return "Their titles show here once all their rows are built.";
 }
 

@@ -157,7 +157,7 @@ describe("liveCounts", () => {
   it("matches the headings the list shows", () => {
     const headings = groupPeople(run.users, livePeople(run, [started("jess")]));
 
-    expect(headings.find((group) => group.label === "Done")?.people).toHaveLength(
+    expect(headings.find((group) => group.key === "done")?.people).toHaveLength(
       liveCounts(run, [started("jess")])!.done,
     );
   });

@@ -54,7 +54,7 @@ function LiveStrip({ run, entries }: { run: RunDetail; entries: RunLogEntry[] })
           {elapsed !== null && (
             <p className="text-sm text-muted-foreground tabular-nums">
               <span className="font-medium text-foreground">{formatDuration(elapsed)}</span> so far.
-              {lastTook !== null && ` The last run like this took ${formatDuration(lastTook)}.`}
+              {lastTook !== null && ` The last run of the same people and rows took ${formatDuration(lastTook)}.`}
             </p>
           )}
         </div>

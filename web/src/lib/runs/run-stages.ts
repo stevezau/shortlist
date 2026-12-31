@@ -343,8 +343,8 @@ export function personRowsSoFar(entries: RunLogEntry[]): PersonRowProgress[] {
     if (stage !== "curating" && stage !== "delivering" && stage !== "delivered") continue;
     const writing = deliveryPhase(stage, counts) === "writing";
     let row = rows.at(-1);
-    // A write line names the row as Plex shows it (`plex/delivery.py`), the others by its template, so a write
-    // always belongs to the row being built.
+    // A row's write lines always arrive between its waiting line and its `delivered` line, so order decides which
+    // row a write belongs to, never the name.
     if (!row || row.state === "done" || (!writing && counts.row !== row.key)) {
       if (row && row.state !== "done") row.state = "nothing";
       row = { key: counts.row, name: rowName(counts.row), state: "choosing", writes: [] };

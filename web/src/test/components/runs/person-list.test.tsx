@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PersonList } from "@/components/runs/person-list";
 import type { RunLogEntry, RunUserResult } from "@/lib/types";
@@ -36,6 +36,8 @@ const many = Array.from({ length: 11 }, (_, i) =>
 );
 
 describe("PersonList", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("moves through people with Up, Down, Home and End, wrapping", () => {
     const { onSelect } = show(results, "mike");
     tab(/mike/).focus();
@@ -151,6 +153,5 @@ describe("PersonList", () => {
 
     expect(tab(/sarah/).textContent).toBe(`sarahChoosing titles${timer}`);
     expect(tab(/mike/).textContent).toBe("mike");
-    vi.useRealTimers();
   });
 });

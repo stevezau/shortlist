@@ -241,9 +241,6 @@ export function peopleProgress(
   return { done, total: roster.size };
 }
 
-/** One person the run is working on right now, and their newest log line. */
-type InFlightPerson = { slug: string; name: string; entry: RunLogEntry };
-
 /** Each person's newest log line once the run has started on them, keyed by slug. `queued` is
  *  written for everyone at the start, so it is not a start. The one rule for "has the run reached
  *  them", shared by the live card, the row cards and the person panel so they never disagree. */
@@ -253,23 +250,6 @@ export function startedLatest(entries: RunLogEntry[], slugs: Set<string>): Map<s
     if (slugs.has(entry.user) && entry.stage !== "queued") latest.set(entry.user, entry);
   }
   return latest;
-}
-
-/** Everyone started but not finished, each with their newest line, sorted by name.
- *
- *  "43 of 46 people done" says how far the run has got, not what it is doing, and a run's last three
- *  people are exactly when the owner is watching and wondering why it is slow. Roster-filtered like
- *  `peopleProgress`, so a library index or a shared row is never mistaken for a person. */
-export function inFlight(run: RunDetail, entries: RunLogEntry[]): InFlightPerson[] {
-  const latest = startedLatest(entries, rosterOf(run));
-  return run.users
-    .filter((user) => user.status === "pending" && latest.has(user.slug))
-    .map((user) => ({
-      slug: user.slug,
-      name: personName(user) || user.slug,
-      entry: latest.get(user.slug)!,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const sameIds = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b);

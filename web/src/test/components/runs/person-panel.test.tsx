@@ -138,7 +138,7 @@ describe("PersonPanel — why there is nothing to show", () => {
 
   it.each<[string, string, Record<string, number | string>, string]>([
     ["a write", "delivering", { library: "Movies" }, "On a large TV library, removing several titles from a row can take a few minutes."],
-    ["a wait for Plex", "delivering", { row: "Picked" }, "Plex takes one change at a time, so people queue here."],
+    ["a wait for Plex", "delivering", { row: "Picked" }, "Shortlist writes to Plex one row at a time, so people queue here."],
     ["anything else", "history", {}, "Their titles show here once all their rows are built."],
   ])("gives the one hint for %s", (_, stage, counts, text) => {
     show({ status: "pending" }, { run: running, started: true, log: [line(stage, counts)] });
