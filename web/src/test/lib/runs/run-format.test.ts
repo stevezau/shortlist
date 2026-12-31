@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   currentPhase,
-  inFlight,
+  lastRunLikeThis,
   startedLatest,
   errorBucket,
   friendlyError,
@@ -11,6 +11,7 @@ import {
   tokenSteps,
 } from "@/lib/runs/run-format";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
+import { makeRun } from "@/test/support/run-fixtures";
 
 describe("friendlyError", () => {
   it("recognises a 500, a timeout and a 429 with their own sentence", () => {
@@ -499,51 +500,6 @@ describe("run polling fallback", () => {
   });
 });
 
-describe("inFlight — who the run is on right now, and what it is doing for each", () => {
-  function runWithPending(slugs: string[], finished: string[]): RunDetail {
-    return {
-      stats: { expected_users: slugs.map((slug) => ({ slug })) },
-      users: slugs.map((slug) => ({
-        slug,
-        username: slug,
-        display_name: slug === "sam" ? "Samantha" : "",
-        status: finished.includes(slug) ? "ok" : "pending",
-      })),
-      shared_rows: [],
-    } as unknown as RunDetail;
-  }
-
-  it("lists each started, unfinished person with their newest line", () => {
-    const people = inFlight(runWithPending(["sam", "mike", "zoe", "ann"], ["ann"]), [
-      entry({ user: "sam", stage: "queued" }),
-      entry({ user: "mike", stage: "queued" }),
-      entry({ user: "zoe", stage: "queued" }),
-      entry({ user: "sam", stage: "delivering" }),
-      entry({
-        user: "sam",
-        stage: "delivering",
-        counts: { row: "Picked", library: "TV Shows", adding: 1, removing: 0 },
-      }),
-      entry({ user: "mike", stage: "curating", counts: { row: "Picked" } }),
-      entry({ user: "ann", stage: "delivering", counts: { row: "Picked", library: "Movies", creating: 2 } }),
-    ]);
-    // zoe is still queued: not started, so not "in progress"; ann has finished.
-    expect(people.map((p) => [p.slug, p.name, p.entry.stage, p.entry.counts])).toEqual([
-      ["mike", "mike", "curating", { row: "Picked" }],
-      ["sam", "Samantha", "delivering", { row: "Picked", library: "TV Shows", adding: 1, removing: 0 }],
-    ]);
-  });
-
-  it("names no shared row or library subject as a person", () => {
-    expect(
-      inFlight(runWithPending(["sam"], []), [
-        entry({ user: "Movies", stage: "indexing" }),
-        entry({ user: "shared_popular", stage: "delivering", counts: { creating: 5 } }),
-      ]),
-    ).toEqual([]);
-  });
-});
-
 describe("startedLatest", () => {
   it("keeps each person's newest line, ignoring queued and anyone not asked about", () => {
     const latest = startedLatest(
@@ -566,5 +522,51 @@ describe("friendlyError when AI names similar titles fails", () => {
     expect(
       friendlyError("RuntimeError: every candidate source failed, so no candidates were gathered (ai_similar: ReadTimeout: x)"),
     ).toContain("from your AI provider,");
+  });
+});
+
+describe("lastRunLikeThis", () => {
+  const requested = { user_ids: null, collection_ids: null, dry_run: false };
+  const stats = { users_ok: 0, users_error: 0, requested };
+  const current = makeRun({ id: 10, status: "running", finished_at: null, stats });
+  const earlier = (id: number, day: number, patch: Partial<RunDetail> = {}) =>
+    makeRun({
+      id,
+      began_at: `2026-08-${day}T04:00:00Z`,
+      finished_at: `2026-08-${day}T04:06:00Z`,
+      stats,
+      ...patch,
+    });
+
+  it("picks the newest one asked for the same thing", () => {
+    const runs = [earlier(1, 10), earlier(2, 12), earlier(10, 17)];
+
+    expect(lastRunLikeThis(runs, current)?.id).toBe(2);
+  });
+
+  it("counts the same people and rows asked for in another order as the same thing", () => {
+    const asked = (user_ids: number[], collection_ids: number[]) => ({
+      users_ok: 0,
+      users_error: 0,
+      requested: { user_ids, collection_ids, dry_run: false },
+    });
+    const now = makeRun({ id: 10, status: "running", finished_at: null, stats: asked([3, 1, 2], [9, 8]) });
+
+    expect(lastRunLikeThis([earlier(1, 10, { stats: asked([1, 2, 3], [8, 9]) })], now)?.id).toBe(1);
+    expect(lastRunLikeThis([earlier(1, 10, { stats: asked([1, 2], [8, 9]) })], now)).toBeUndefined();
+  });
+
+  it("passes over itself, a dry run, another scope, another trigger and an unfinished one", () => {
+    const runs = [
+      earlier(10, 16),
+      earlier(2, 15, { dry_run: true }),
+      earlier(3, 14, { stats: { ...stats, requested: { ...requested, user_ids: [1] } } }),
+      earlier(4, 13, { finished_at: null }),
+      earlier(5, 12, { trigger: "schedule" }),
+      earlier(6, 11, { status: "error" }),
+      earlier(7, 10, { stats: { ...stats, requested: { ...requested, collection_ids: [3] } } }),
+    ];
+
+    expect(lastRunLikeThis(runs, current)).toBeUndefined();
   });
 });

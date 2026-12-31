@@ -90,6 +90,13 @@ export function formatDuration(ms: number | null, style: "short" | "words" = "sh
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** A ticking timer: whole seconds, so it never reads "44.0s". "" under a second. */
+export function formatTimer(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 1) return "";
+  return seconds < 60 ? `${seconds}s` : formatDuration(seconds * 1000);
+}
+
 /** Wall-clock a run took: finished − started in ms, or null while it's still running / unparseable. */
 export function runElapsedMs(
   startedAt: string | null,

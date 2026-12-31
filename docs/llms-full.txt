@@ -397,8 +397,10 @@ In the summary strip:
 
 A finished run with its summary strip and one line for each row it built (https://shortlistapp.dev/images/preview-run-live.webp)
 
-While a run is going you can open a person to see each step. The **Log** tab streams the run; warnings and
-errors appear there when the run finishes or you reload. Errors have copy-for-GitHub buttons.
+While a run is going you can open a person to see each step and their rows so far. The panel at the top counts the
+people done, in progress and waiting, and says how long the last successful run of the same people and rows took. The **Log**
+tab streams the run; warnings and errors appear there when the run finishes or you reload. Errors have
+copy-for-GitHub buttons.
 
 ### How we picked
 
@@ -2786,8 +2788,8 @@ In the [`:dev` image](https://shortlistapp.dev/getting-started/#release-channels
 Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
 one out:
 
-- **Titles ready to watch** come from the top of that person's own rows. **Watch on Plex** opens the title on your
-  server, or the Plex app on a phone.
+- **Titles ready to watch** come from that person's own rows, favouring the libraries they watched lately. **Watch on
+  Plex** opens the title on your server, or the Plex app on a phone.
 - **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
   their Watchlist, or opens it in Overseerr.
 

@@ -6,9 +6,12 @@ import {
   describeStage,
   isTailStage,
   matchesLogFilter,
+  personRowsSoFar,
   personStatus,
   personSteps,
+  stepPosition,
   writeChange,
+  writtenChange,
 } from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 
@@ -112,7 +115,7 @@ describe("personSteps", () => {
     expect(steps[2]?.ts).toBeUndefined();
   });
 
-  it("shows the choosing step only once the person's log has it, with its row", () => {
+  it("shows the choosing step only once the person's log has it", () => {
     const steps = personSteps([
       line("history", "t1"),
       line("candidates", "t2"),
@@ -120,19 +123,19 @@ describe("personSteps", () => {
     ]);
     const active = steps.find((s) => s.state === "active");
     expect(active?.label).toBe("Choose titles");
-    expect(active?.detail).toBe("Picked for …");
+    expect(active?.detail).toBeUndefined();
   });
 
   it("says a row waiting on the write lock is waiting for Plex, not writing", () => {
     const steps = personSteps([line("delivering", "t1", { row: "Picked", picks: 20 })]);
-    expect(steps.at(-1)).toMatchObject({ state: "active", detail: "Waiting for Plex: Picked" });
+    expect(steps.at(-1)).toMatchObject({ state: "active", detail: "Waiting for Plex" });
   });
 
-  it("spells out what a write changes", () => {
+  it("names the library being written", () => {
     const steps = personSteps([
       line("delivering", "t1", { row: "Picked", library: "TV Shows", adding: 10, removing: 3 }),
     ]);
-    expect(steps.at(-1)?.detail).toBe("Picked in TV Shows: adding 10 titles, removing 3 titles");
+    expect(steps.at(-1)?.detail).toBe("Writing to TV Shows");
   });
 
   it("goes back to an earlier step when the person starts their next row", () => {
@@ -187,5 +190,97 @@ describe("matchesLogFilter", () => {
     expect(matchesLogFilter("people", "indexing", "Movies", people)).toBe(false);
     expect(matchesLogFilter("people", "delivering", "shared_popular", people)).toBe(false);
     expect(matchesLogFilter("people", "warning", "", people)).toBe(false);
+  });
+});
+
+describe("a row finished", () => {
+  const line = (stage: string, counts: Record<string, number | string> = {}) =>
+    ({ stage, counts, ts: "2026-08-18T04:20:00Z" }) as RunLogEntry;
+
+  it("says whether another row is coming", () => {
+    expect(personStatus("delivered", { row: "Picked", left: 2 })).toBe("Moving to the next row");
+    expect(personStatus("delivered", { row: "Picked", left: 0 })).toBe("All rows built");
+  });
+
+  it("keeps the write step active and says what a done step found", () => {
+    const steps = personSteps([
+      line("history"),
+      line("candidates", { history: 212, seeds: 14 }),
+      line("delivering", { row: "Picked" }),
+      { ...line("delivered", { row: "Picked", left: 1 }), ts: "2026-08-18T04:21:00Z" },
+    ]);
+
+    expect(steps.map((step) => [step.stage, step.state, step.detail])).toEqual([
+      ["history", "done", undefined],
+      ["candidates", "done", "212 watched titles, 14 used to find similar titles"],
+      ["delivering", "active", "Moving to the next row"],
+    ]);
+    expect(steps.at(-1)?.ts).toBe("2026-08-18T04:21:00Z");
+  });
+
+  it("places each person stage on its step", () => {
+    expect(["history", "candidates", "curating", "delivering", "delivered", "done"].map(stepPosition)).toEqual([
+      0, 1, 2, 3, 3, -1,
+    ]);
+  });
+
+  it("follows two rows, one written in two libraries under its rendered name", () => {
+    expect(
+      personRowsSoFar([
+        line("history"),
+        line("curating", { row: "Because you watched {top_seed}", candidates: 40 }),
+        line("delivering", { row: "Because you watched {top_seed}", picks: 10 }),
+        line("delivering", { row: "Because you watched Fargo", library: "Movies", creating: 10 }),
+        line("delivering", { row: "Because you watched Dark", library: "TV Shows", adding: 6, removing: 3 }),
+        line("delivered", { row: "Because you watched {top_seed}", left: 1 }),
+        line("delivering", { row: "Picked", picks: 10 }),
+        line("delivered", { row: "Picked", left: 0 }),
+      ]),
+    ).toEqual([
+      {
+        name: "Because you watched …",
+        state: "done",
+        candidates: 40,
+        writes: [
+          expect.objectContaining({ library: "Movies" }),
+          expect.objectContaining({ library: "TV Shows" }),
+        ],
+      },
+      { name: "Picked", state: "done", writes: [] },
+    ]);
+  });
+
+  it("calls a row that was only chosen for, then passed over, nothing", () => {
+    const rows = personRowsSoFar([line("curating", { row: "One" }), line("curating", { row: "Two" })]);
+
+    expect(rows.map((row) => [row.name, row.state])).toEqual([
+      ["One", "nothing"],
+      ["Two", "choosing"],
+    ]);
+  });
+
+  it("keeps one entry for a library whose write was retried, and tracks the newest one", () => {
+    const retried = [
+      line("delivering", { row: "Picked", picks: 10 }),
+      line("delivering", { row: "Picked", library: "Movies", adding: 6, removing: 3 }),
+      line("delivering", { row: "Picked", library: "Movies", adding: 2, removing: 0 }),
+    ];
+
+    expect(personRowsSoFar(retried)[0]).toMatchObject({
+      writes: [{ library: "Movies", counts: { adding: 6, removing: 3 } }],
+      current: { library: "Movies", counts: { adding: 2, removing: 0 } },
+    });
+    expect(personRowsSoFar([...retried, line("delivered", { row: "Picked", left: 0 })])[0]?.current).toBeUndefined();
+  });
+
+  it("words the rows still to go in the log, leaving none out", () => {
+    expect(describeCounts({ row: "Picked", left: 2 })).toBe("Picked, 2 rows to go");
+    expect(describeCounts({ row: "Picked", left: 0 })).toBe("Picked");
+  });
+
+  it("says what a write changed, leaving zeros out", () => {
+    expect(writtenChange({ creating: 10 })).toBe("new row, 10 titles");
+    expect(writtenChange({ adding: 6, removing: 3 })).toBe("6 added, 3 removed");
+    expect(writtenChange({ adding: 0, removing: 3 })).toBe("3 removed");
   });
 });

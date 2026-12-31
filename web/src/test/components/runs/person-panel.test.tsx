@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -100,6 +100,52 @@ describe("PersonPanel — why there is nothing to show", () => {
 
     expect(screen.getByText(/removing several titles from a row can take a few minutes/)).toBeInTheDocument();
     expect(screen.queryByText("Their titles show here once all their rows are built.")).not.toBeInTheDocument();
+  });
+
+  const line = (stage: string, counts: Record<string, number | string>) =>
+    ({ user: "sarah", stage, counts }) as unknown as RunLogEntry;
+
+  it("says what each of their rows is doing or came to", () => {
+    const log = [
+      line("curating", { row: "Empty row", candidates: 4 }),
+      line("delivering", { row: "Quiet row", picks: 10 }),
+      line("delivered", { row: "Quiet row", left: 3 }),
+      line("delivering", { row: "Picked", picks: 10 }),
+      line("delivering", { row: "Picked", library: "Movies", creating: 10 }),
+      line("delivering", { row: "Picked", library: "TV Shows", adding: 6, removing: 3 }),
+      line("delivered", { row: "Picked", left: 1 }),
+      line("curating", { row: "Latest", candidates: 160 }),
+    ];
+    show({ status: "pending" }, { run: running, started: true, log });
+
+    const rows = within(screen.getByRole("list", { name: "Rows so far" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Empty rowNothing to build",
+      "Quiet row",
+      "PickedMovies: new row, 10 titles. TV Shows: 6 added, 3 removed.",
+      "LatestChoosing from 160 candidates",
+    ]);
+  });
+
+  it.each<[string, Record<string, number | string>, string]>([
+    ["waiting", { row: "Picked", picks: 10 }, "Waiting for Plex"],
+    ["writing", { row: "Picked", library: "Movies", adding: 2 }, "Writing to Movies: adding 2 titles"],
+    ["writing a change that is not counted", { row: "Picked", library: "Movies" }, "Writing to Movies"],
+  ])("shows a row that is %s", (_, counts, text) => {
+    show({ status: "pending" }, { run: running, started: true, log: [line("delivering", counts)] });
+
+    expect(within(screen.getByRole("list", { name: "Rows so far" })).getByText(text)).toBeInTheDocument();
+  });
+
+  it.each<[string, string, Record<string, number | string>, string]>([
+    ["a write", "delivering", { library: "Movies" }, "On a large TV library, removing several titles from a row can take a few minutes."],
+    ["a wait for Plex", "delivering", { row: "Picked" }, "Shortlist writes to Plex one row at a time, so people queue here."],
+    ["anything else", "history", {}, "Their titles show here once all their rows are built."],
+  ])("gives the one hint for %s", (_, stage, counts, text) => {
+    show({ status: "pending" }, { run: running, started: true, log: [line(stage, counts)] });
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getAllByText(/a few minutes\.|queue here\.|rows are built\./)).toHaveLength(1);
   });
 
   it("falls back to the one list of picks on a run recorded before per-row results", () => {

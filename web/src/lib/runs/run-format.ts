@@ -1,4 +1,4 @@
-import type { RunDetail, RunLogEntry } from "@/lib/types";
+import type { Run, RunDetail, RunLogEntry } from "@/lib/types";
 import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
 import {
@@ -241,9 +241,6 @@ export function peopleProgress(
   return { done, total: roster.size };
 }
 
-/** One person the run is working on right now, and their newest log line. */
-type InFlightPerson = { slug: string; name: string; entry: RunLogEntry };
-
 /** Each person's newest log line once the run has started on them, keyed by slug. `queued` is
  *  written for everyone at the start, so it is not a start. The one rule for "has the run reached
  *  them", shared by the live card, the row cards and the person panel so they never disagree. */
@@ -255,21 +252,31 @@ export function startedLatest(entries: RunLogEntry[], slugs: Set<string>): Map<s
   return latest;
 }
 
-/** Everyone started but not finished, each with their newest line, sorted by name.
- *
- *  "43 of 46 people done" says how far the run has got, not what it is doing, and a run's last three
- *  people are exactly when the owner is watching and wondering why it is slow. Roster-filtered like
- *  `peopleProgress`, so a library index or a shared row is never mistaken for a person. */
-export function inFlight(run: RunDetail, entries: RunLogEntry[]): InFlightPerson[] {
-  const latest = startedLatest(entries, rosterOf(run));
-  return run.users
-    .filter((user) => user.status === "pending" && latest.has(user.slug))
-    .map((user) => ({
-      slug: user.slug,
-      name: personName(user) || user.slug,
-      entry: latest.get(user.slug)!,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+/** Null means everyone, or every row. The order the ids were asked in says nothing. */
+const sameIds = (a: number[] | null, b: number[] | null) =>
+  JSON.stringify(a && [...a].sort((x, y) => x - y)) === JSON.stringify(b && [...b].sort((x, y) => x - y));
+
+/** The newest other successful run that was asked for the same thing, started the same way: the one whose
+ *  duration says something about this one. */
+export function lastRunLikeThis(runs: Run[] | undefined, run: RunDetail): Run | undefined {
+  const asked = run.stats?.requested;
+  if (!asked) return undefined;
+  const alike = (runs ?? []).filter((other) => {
+    const theirs = other.stats?.requested;
+    return (
+      other.id !== run.id &&
+      other.status === "ok" &&
+      other.began_at !== null &&
+      other.finished_at !== null &&
+      other.dry_run === run.dry_run &&
+      other.trigger === run.trigger &&
+      theirs !== undefined &&
+      theirs.dry_run === asked.dry_run &&
+      sameIds(theirs.user_ids, asked.user_ids) &&
+      sameIds(theirs.collection_ids, asked.collection_ids)
+    );
+  });
+  return alike.sort((a, b) => Date.parse(b.began_at!) - Date.parse(a.began_at!))[0];
 }
 
 /** The stage the run is in RIGHT NOW, phrased for the header.
