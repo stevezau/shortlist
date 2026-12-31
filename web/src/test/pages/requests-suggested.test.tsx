@@ -123,16 +123,13 @@ describe("Requests page while people can ask on their Watchlists", () => {
     expect(screen.queryByRole("button", { name: /Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("can dismiss a title a run found, alone or with others ticked", async () => {
+  it("can dismiss a title a run found, from its own menu", async () => {
     const remove = vi.spyOn(api, "deleteRequests").mockResolvedValue({ deleted: 1 });
     const found = { ...TITLE, id: 2, title: "Alien", status: "pending", in_rows: [] };
     renderPage({ suggested: [TITLE, found], entry: "/requests?tab=suggested" });
 
     await userEvent.click(await screen.findByLabelText("More actions for Alien"));
-    expect(screen.getAllByRole("button", { name: /^Dismiss/ })).toHaveLength(2); // the bar's and this menu's
-    await userEvent.click(screen.getByRole("checkbox", { name: "Select Alien" }));
-    const actions = screen.getByRole("group", { name: "Actions for the selected titles" });
-    await userEvent.click(within(actions).getByRole("button", { name: "Dismiss" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Dismiss/ }));
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith([2]));
   });
@@ -164,5 +161,6 @@ describe("Requests page while Watchlist requests are off", () => {
     const { lastAsked } = renderPage({ mode: "off", sent: 0, suggested: [TITLE] });
     await waitFor(() => expect(lastAsked()).toMatchObject({ status: "pending" }));
     expect(await screen.findByText("Nothing waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Go to Settings/ })).toBeInTheDocument();
   });
 });

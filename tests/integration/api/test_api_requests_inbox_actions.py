@@ -66,7 +66,7 @@ class TestRequestsApi:
         client.post(f"/api/requests/{action}", json={"ids": [1, 3]})
 
         with client.app.state.sessions() as session:
-            queued = [job.payload["asked"] for job in session.query(Job).filter_by(kind="trailers.remove")]
+            queued = [job.payload["rejected"] for job in session.query(Job).filter_by(kind="trailers.remove")]
         assert queued == ([removed] if removed else [])
 
     def test_reject_leaves_a_sent_title_sent_and_does_not_count_it(self, client: TestClient):

@@ -2327,9 +2327,9 @@ with the reason shown.
 
 - **Reject** is permanent. The title leaves people's rows and emails, and no later run lists or sends it. **Allow
   again** on the **Rejected** tab puts it back on the list.
-- **Dismiss** means not now. The title can come back if your people's taste turns
-  it up again. A title from a Watchlist comes back when someone else adds it to theirs. A title that is in somebody's
-  row or email now has no **Dismiss**: it leaves the list once nobody is shown it.
+- **Dismiss** takes a title off the list for now. It comes back when a run finds it again, when someone else adds it to
+  their Watchlist, or while it is still in somebody's row or email. A title that is listed only because people are
+  shown it has no **Dismiss**: it leaves the list once nobody is.
 
 A title already in the library drops off on its own. The **Sent** tab logs what went, when, and the
 app's answer. **Clear** hides an entry, and the title is never re-requested. **Request again** puts it

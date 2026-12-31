@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from shortlist.server.db.models import Event, Job, TrailerFile
+from shortlist.server.db.models import Event, Job, RequestCandidate, TrailerFile, TrailerPick
 from shortlist.server.services import jobs
 from shortlist.server.services.trailers import prepare
 from shortlist.server.services.trailers import state as trailer_state
@@ -93,6 +93,37 @@ def test_a_removal_queued_before_a_pause_waits_for_the_next_preparation(app):
     app.set("paused_all", False)
     app.prepare()
     assert app.records()[FILM].state == "gone"
+
+
+@pytest.mark.parametrize(("status", "clips"), [("rejected", 1), ("pending", 2)])
+def test_a_rejected_title_leaves_every_row_unless_it_was_allowed_again(app, status, clips):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.add(RequestCandidate(tmdb_id=FILM, media_type="movie", title="Far Away", status=status))
+        session.commit()
+
+    prepare.run_remove(app.state, {"rejected": [["movie", FILM]]})
+
+    with app.state.sessions() as session:
+        held = session.query(TrailerPick).filter_by(tmdb_id=FILM).count()
+    assert (len(app.clips()), bool(held)) == (clips, status == "pending")
+
+
+def test_no_clip_is_made_for_a_title_rejected_since_it_was_chosen(app, monkeypatch):
+    make_video = prepare._video
+
+    def reject_meanwhile(*args):
+        with app.state.sessions() as session:
+            session.add(RequestCandidate(tmdb_id=FILM, media_type="movie", title="Far Away", status="rejected"))
+            session.commit()
+        return make_video(*args)
+
+    monkeypatch.setattr(prepare, "_video", reject_meanwhile)
+
+    app.prepare()
+
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    assert FILM not in app.records()
 
 
 def test_safe_mode_takes_no_clip_away(app):

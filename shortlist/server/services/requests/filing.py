@@ -53,15 +53,13 @@ def missing_title(tmdb, key: Key, year: int | None, wanted_by: dict) -> MissingT
 
 
 def why_json(w: RequestWhy) -> dict:
-    """One reason as a request keeps it."""
-    return {
-        "user": w.user,
-        "row": w.row,
-        "seed": w.seed,
-        "source": w.source,
-        "row_slug": w.row_slug,
-        "account_id": w.account_id,
-    }
+    """One reason as a request keeps it, with `account_id` when the reason records whose account it is.
+
+    `row` is the name the person sees. `row_slug` is what finds the row's Radarr or Sonarr when the owner approves
+    months later.
+    """
+    kept = {"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug}
+    return kept | ({"account_id": w.account_id} if w.account_id else {})
 
 
 def as_missing(row: RequestCandidate) -> MissingTitle:
@@ -113,8 +111,11 @@ def put_on_file(
 
 def _join(waiting: RequestCandidate, who: dict, wanted_by: dict) -> None:
     """Record that one more list asks for a title already waiting. A JSON column is replaced, never appended to."""
-    asked_before = {(why.get("account_id"), why.get("row_slug")) for why in waiting.why or []}
-    if (who["account_id"], who["row_slug"]) in asked_before:
+
+    def asker(why: dict) -> tuple[int, str | None]:
+        return why.get("account_id") or 0, why.get("row_slug")  # a list for everyone names no account
+
+    if asker(who) in map(asker, waiting.why or []):
         return
     waiting.why = [*(waiting.why or []), who]
     new = wanted_by["wanters"] - set(waiting.wanters or [])

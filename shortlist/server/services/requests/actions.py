@@ -119,7 +119,8 @@ def apply_inbox_action(
             row.hidden = True
         else:
             row.status = outcome
-    queue_removal(session, [(row.media_type, row.tmdb_id) for row, outcome in outcomes if outcome == "rejected"])
+    rejected = [(row.media_type, row.tmdb_id) for row, outcome in outcomes if outcome == "rejected"]
+    queue_removal(session, rejected, because="rejected")
     return changed
 
 

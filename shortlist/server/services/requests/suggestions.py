@@ -96,10 +96,13 @@ def sync(state: State) -> None:
     """Bring the suggestions on the Requests page in line with what people are shown now.
 
     A title sent, rejected or waiting keeps its place, and so does one whose send is under way. Nothing is suggested
-    while people can't ask for a title. When the libraries can't be read, everything stays as it is.
+    while people can't ask for a title. While Shortlist is paused, or when the libraries can't be read, everything stays
+    as it is.
     """
     cfg, tmdb = state.run_service.build_requests_context()
     with state.sessions() as session:
+        if SettingsStore(session).get("paused_all"):
+            return  # `put_right` is paused too, so Overseerr may be counting our clips as the titles
         offered = effective_mode(SettingsStore(session).get) != "off"
         shown = shown_titles(session) if cfg and offered else {}
         held = on_file(session)

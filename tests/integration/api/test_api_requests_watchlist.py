@@ -84,7 +84,8 @@ def test_a_title_says_who_is_shown_it_while_people_can_ask(client: TestClient, m
         store.set("requests.watchlist_mode", mode)
         sarah = session.query(User).filter_by(username="sarah").one()
         row = Collection(slug="get_more", name="Get More", media="both", enabled=True, trailer_row=True)
-        session.add_all([row, TrailerFile(tmdb_id=2, media="movie", section_key="1", folder="f", state="ready")])
+        in_plex = {"section_key": "1", "folder": "f", "state": "ready", "rating_key": 1}
+        session.add_all([row, TrailerFile(tmdb_id=2, media="movie", **in_plex)])
         session.flush()
         session.add(TrailerPick(collection_id=row.id, user_id=sarah.id, tmdb_id=2, media="movie"))
         session.query(PickOffer).update({"offered_at": datetime.now(UTC)})

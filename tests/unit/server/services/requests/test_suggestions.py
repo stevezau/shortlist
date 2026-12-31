@@ -205,6 +205,18 @@ def test_a_title_filed_during_the_lookups_keeps_its_place(world, status):
     assert listed(world)[7].status == status
 
 
+def test_the_suggestions_stay_as_they_are_while_shortlist_is_paused(world):
+    put_in_row(world, "alex")
+    suggestions.sync(world.state)
+    with world.sessions() as session:
+        SettingsStore(session, world.state.secrets).set("paused_all", True)
+    world.in_apps.add(7)  # Overseerr takes our clip for the film, and nothing puts it right during a pause
+
+    suggestions.sync(world.state)
+
+    assert set(listed(world)) == {7}
+
+
 def test_nothing_is_suggested_when_watchlist_requests_go_off_during_the_lookups(world):
     put_in_row(world, "alex")
 

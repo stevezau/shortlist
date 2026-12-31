@@ -363,8 +363,9 @@ export function WaitingSection({
             <X aria-hidden="true" />
             Reject
           </Button>
-          {/* A title people are shown stays listed until they no longer are; only one a run found can go. */}
-          {items.some((item) => item.status !== "suggested") && (
+          {/* Most suggestions are listed because people are shown them, and stay until they no longer are. One a run
+              found has Dismiss in its own menu. */}
+          {list !== "suggested" && (
             <Button
               variant="ghost"
               size="sm"

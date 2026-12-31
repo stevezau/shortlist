@@ -486,6 +486,27 @@ def test_a_list_for_everyone_files_with_no_person(sessions, tmp_path, monkeypatc
     assert (filed.wanters, filed.tags, filed.why[0]["user"]) == ([], [], "")
 
 
+@pytest.mark.parametrize(
+    ("known", "reasons"),
+    [
+        ({"user": "sam", "row_slug": "thrillers", "account_id": 7}, ["thrillers", "agent"]),
+        ({"user": "", "row_slug": "agent"}, ["agent"]),
+        ({"user": "", "row_slug": "agent", "account_id": 0}, ["agent"]),
+    ],
+)
+def test_a_list_for_everyone_is_named_once_on_a_title_already_waiting(sessions, tmp_path, monkeypatch, known, reasons):
+    row_id, _user = seed(sessions, agent_ask_missing=True)
+    with sessions() as s:
+        s.add(RequestCandidate(tmdb_id=901, media_type="movie", title="Heat", status="pending", why=[known]))
+        s.commit()
+
+    make(asking(sessions, tmp_path, monkeypatch, wants("Heat", "Brazil")), sessions, row_id)
+
+    heat, brazil = requests_filed(sessions)
+    assert [why["row_slug"] for why in heat.why] == reasons
+    assert brazil.title == "Brazil"
+
+
 def test_a_try_files_nothing(sessions, tmp_path, monkeypatch):
     row_id, _user = seed(sessions, agent_ask_missing=True)
     made = asking(sessions, tmp_path, monkeypatch, wants("Heat"))

@@ -34,6 +34,7 @@ from shortlist.server.db.models import (
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
 from shortlist.server.services.requests.actions import UNDECIDED
+from shortlist.server.services.requests.filing import why_json
 from shortlist.server.services.requests.pool import save_pool
 from shortlist.server.services.rows.delivery_snapshots import (
     close_snapshots,
@@ -107,20 +108,6 @@ def _forget_removed_deliveries(session: Session, user_slug: str, removed: list[d
             session.delete(row)
 
 
-def _why_json(why) -> list[dict]:
-    """Serialize a missing title's provenance for storage + the API: [{user, row, seed, source, row_slug}], and
-    `account_id` when the reason records whose account it is.
-
-    `row` is the RENDERED name the person sees; `row_slug` is the stable identity beside it, which is
-    what resolves the row's Sonarr/Radarr target when the owner approves months later.
-    """
-    return [
-        {"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug}
-        | ({"account_id": w.account_id} if w.account_id else {})
-        for w in why
-    ]
-
-
 #: Reasons a run never records itself, so its own list of reasons says nothing about them.
 _KEPT_SOURCES = {"agent", "watchlist"}
 
@@ -152,7 +139,7 @@ def _refresh_pending(row: RequestCandidate, m, slugs: dict[int, str]) -> None:
     # A person is tagged only while the owner has that on, which their tag from before says.
     row.tags = sorted(m.tags | ({slugs.get(why.get("account_id", 0), "") for why in kept} & set(row.tags or [])))
     row.wanters = sorted(m.wanters | asked)
-    row.why = _why_json(m.why) + kept
+    row.why = [why_json(w) for w in m.why] + kept
     # Keep the newest claim: that is the row whose target an approval would use now.
     row.row_slug = _row_slug(m) or row.row_slug
     # A queued title now always carries a reason ("over your per-run limit of 5"), so a plain
@@ -180,7 +167,7 @@ def _candidate_row(m, run_id: int, *, status: str) -> RequestCandidate:
         demand=m.demand,
         tags=sorted(m.tags),
         wanters=sorted(m.wanters),
-        why=_why_json(m.why),
+        why=[why_json(w) for w in m.why],
         status=status,
         detail=m.detail,  # why it is not here yet: a threshold, or a real send failure
         send_failed=m.send_failed,

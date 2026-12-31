@@ -93,5 +93,5 @@ def _title_key(key: Key) -> TitleKey:
 def drop_clips(state: State, asked: Iterable[Key]) -> None:
     """Queue the removal of the clips of titles that have been asked for."""
     with state.sessions() as session:
-        queue_removal(session, asked)
+        queue_removal(session, asked, because="asked")
         session.commit()
