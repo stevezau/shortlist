@@ -166,6 +166,7 @@ async def turn_trailers_off(request: Request, auth: Annotated[dict, Depends(requ
 
 async def _after(state, reason: str) -> dict:
     jobs.drain_in_background(state, reason)
+    jobs.drain_kind_in_background(state, "trailers.choose")
     return _status(state)
 
 

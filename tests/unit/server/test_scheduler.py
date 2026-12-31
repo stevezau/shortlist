@@ -376,7 +376,22 @@ class TestSchedulerLateness:
         assert job.payload["item"]["event"] == "job.skipped"
         assert "Sync watch history" in job.payload["item"]["title"]
 
-    @pytest.mark.parametrize("job_id", ["jobs.drain", "library.drain", "jobs.sweep", "request-landings"])
+    def test_the_slow_reads_have_ticks_of_their_own(self, app: SimpleNamespace, monkeypatch) -> None:
+        """A share-filter fix waiting to be tried again must not wait out the AI choosing everyone's titles."""
+        whole, narrow = AsyncMock(), AsyncMock()
+        monkeypatch.setattr(jobs, "run_pending", whole)
+        monkeypatch.setattr(jobs, "drain_kind", narrow)
+        scheduler = build_scheduler(app)
+
+        for job_id in ("jobs.drain", "library.drain", "trailers.drain"):
+            asyncio.run(scheduler.get_job(job_id).func())
+
+        whole.assert_awaited_once_with(app.state, leave=jobs.SLOW_READS)
+        assert {call.args[1] for call in narrow.await_args_list} == jobs.SLOW_READS
+
+    @pytest.mark.parametrize(
+        "job_id", ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings"]
+    )
     def test_a_drain_tick_missed_or_skipped_writes_nothing(self, app: SimpleNamespace, job_id: str) -> None:
         """The worker ticks every minute; `jobs.drain` hit max_instances 27 times in 8 days on a live server."""
         from apscheduler.events import (

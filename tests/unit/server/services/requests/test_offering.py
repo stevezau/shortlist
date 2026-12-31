@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import httpx
 import pytest
+import respx
 
-from shortlist.engine.models import HoldFilter, MediaType, PoolTitle, RequestConfig
+from shortlist.engine.models import ArrTarget, HoldFilter, MediaType, PoolTitle, RequestConfig
 from shortlist.server.db.models import MissingPick, RequestCandidate, User
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
 from shortlist.server.settings_store import SettingsStore
 
 OLD, NEW = 1, 2
+RADARR = ArrTarget("http://radarr.test", "key", 1, "/movies")
+SONARR = ArrTarget("http://sonarr.test", "key", 1, "/tv")
 
 
 @pytest.fixture
@@ -81,27 +85,51 @@ def films(*tmdb_ids: int) -> list[PoolTitle]:
     return [PoolTitle(tmdb_id=tmdb_id, media_type=MediaType.MOVIE, title="A film") for tmdb_id in tmdb_ids]
 
 
-def test_the_download_apps_are_asked_about_each_title_once_and_about_everyones_at_the_first(monkeypatch):
-    asked = []
+def shows(*tmdb_ids: int) -> list[PoolTitle]:
+    return [PoolTitle(tmdb_id=tmdb_id, media_type=MediaType.SHOW, title="A show") for tmdb_id in tmdb_ids]
 
-    def all_but_the_old_one(_cfg, _tmdb, titles):
-        asked.append(sorted(title.tmdb_id for title in titles))
-        return [title for title in titles if title.tmdb_id != OLD]
 
-    monkeypatch.setattr(offering, "drop_what_apps_have", all_but_the_old_one)
-    old, new, other, late = films(OLD, NEW, 3, 4)
-    allow = AppCheck(RequestConfig(), None, "wait", [new, other])
+class FakeTmdb:
+    """Every show's TVDB id is its TMDB id plus 1000."""
 
-    assert allow([old, new]) == [new]
-    assert allow([other, old]) == [other]
-    assert asked == [[OLD, NEW, 3]]
-    assert allow([late]) == [late]
-    assert asked == [[OLD, NEW, 3], [4]]
+    def __init__(self) -> None:
+        self.looked_up: list[int] = []
+
+    def tvdb_id(self, tmdb_id: int, _media_type) -> int:
+        self.looked_up.append(tmdb_id)
+        return tmdb_id + 1000
+
+
+@respx.mock
+def test_a_pass_reads_each_download_app_once_and_looks_up_only_the_shows_it_is_asked_about():
+    films_read = respx.get(f"{RADARR.url}/api/v3/movie").respond(json=[{"tmdbId": OLD}])
+    films_refused = respx.get(f"{RADARR.url}/api/v3/exclusions").respond(json=[{"tmdbId": 5}])
+    shows_read = respx.get(f"{SONARR.url}/api/v3/series").respond(json=[{"tvdbId": 1007}])
+    shows_refused = respx.get(f"{SONARR.url}/api/v3/importlistexclusion").respond(json=[{"tvdbId": 1008}])
+    tmdb = FakeTmdb()
+    allow = AppCheck(RequestConfig(radarr=RADARR, sonarr=SONARR), tmdb, "wait")
+
+    assert [t.tmdb_id for t in allow([*films(OLD, NEW, 5), *shows(7, 8, 9)])] == [NEW, 9]
+    assert [t.tmdb_id for t in allow(films(OLD, 3))] == [3]
+    assert [read.call_count for read in (films_read, films_refused, shows_read, shows_refused)] == [1, 1, 1, 1]
+    assert tmdb.looked_up == [7, 8, 9]
+
+
+@respx.mock
+def test_a_download_app_that_could_not_be_read_for_one_person_is_read_again_for_the_next():
+    respx.get(f"{RADARR.url}/api/v3/exclusions").respond(json=[])
+    respx.get(f"{RADARR.url}/api/v3/movie").mock(
+        side_effect=[httpx.Response(401), httpx.Response(200, json=[{"tmdbId": OLD}])]
+    )
+    allow = AppCheck(RequestConfig(radarr=RADARR), None, "wait")
+
+    assert [t.tmdb_id for t in allow(films(OLD))] == [OLD]
+    assert allow(films(OLD)) == []
 
 
 @pytest.mark.parametrize(("mode", "kept"), [("send_suggested", [NEW]), ("send_all", [NEW]), ("wait", [OLD, NEW])])
 def test_a_held_title_is_left_out_only_when_adding_it_would_send_it(monkeypatch, mode, kept):
-    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles: titles)
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: titles)
     looked_up = []
 
     def held(_tmdb, title, _holds):

@@ -317,8 +317,8 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         assert _job(state.sessions, late).status == "done"
 
-    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
-    def test_a_request_leaves_a_library_read_for_the_worker(self, state, kind):
+    @pytest.mark.parametrize("kind", ["library.index", "library.update", "trailers.choose"])
+    def test_a_request_leaves_a_slow_read_for_its_own_tick(self, state, kind):
         jobs._HANDLERS[kind] = lambda st, payload: {}
         jobs._HANDLERS["backup.take"] = lambda st, payload: {}
         read, other = jobs.enqueue(state.sessions, kind), jobs.enqueue(state.sessions, "backup.take")
@@ -330,11 +330,12 @@ class TestAJobQueuedDuringADrainStillRuns:
         assert _job(state.sessions, read).status == "done"
 
     @pytest.mark.parametrize("background", [False, True])
-    def test_a_library_read_started_by_hand_runs_at_once(self, state, background):
-        jobs._HANDLERS["library.index"] = lambda st, payload: {"detail": f"full: {payload['full']}"}
+    @pytest.mark.parametrize(("kind", "says"), [("library.index", "{'full': True}"), ("trailers.choose", "{}")])
+    def test_a_slow_read_started_by_hand_runs_at_once(self, state, kind, says, background):
+        jobs._HANDLERS[kind] = lambda st, payload: {"detail": str(payload)}
 
         async def start() -> int:
-            report = await jobs.run_now(state, "library.index", background=background)
+            report = await jobs.run_now(state, kind, background=background)
             if not background:
                 assert report.status == "done"
             await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
@@ -342,7 +343,7 @@ class TestAJobQueuedDuringADrainStillRuns:
             return report.id
 
         job = _job(state.sessions, asyncio.run(start()))
-        assert (job.status, job.detail) == ("done", "full: True")
+        assert (job.status, job.detail) == ("done", says)
 
     def test_a_library_read_that_cannot_start_is_reported_as_still_queued(self, state, monkeypatch):
         async def locked(state, kind):
@@ -354,8 +355,9 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         assert report.status == "queued"
 
-    def test_other_reads_do_not_wait_for_a_library_read_when_only_one_may_run(
-        self, app_sessions, sessions_state_with_cap
+    @pytest.mark.parametrize("kind", ["library.index", "trailers.choose"])
+    def test_other_reads_do_not_wait_for_a_slow_read_when_only_one_may_run(
+        self, app_sessions, sessions_state_with_cap, kind
     ):
         started, release = threading.Event(), threading.Event()
 
@@ -364,12 +366,12 @@ class TestAJobQueuedDuringADrainStillRuns:
             release.wait(10)
             return {}
 
-        jobs._HANDLERS["library.index"] = read
+        jobs._HANDLERS[kind] = read
         jobs._HANDLERS["backup.take"] = lambda st, payload: {}
-        jobs.enqueue(app_sessions, "library.index")
+        jobs.enqueue(app_sessions, kind)
 
         async def scenario() -> int:
-            reading = asyncio.create_task(jobs.drain_kind(sessions_state_with_cap, "library.index"))
+            reading = asyncio.create_task(jobs.drain_kind(sessions_state_with_cap, kind))
             try:
                 assert await asyncio.to_thread(started.wait, 5)
                 backup = jobs.enqueue(app_sessions, "backup.take")
@@ -869,6 +871,8 @@ class TestHandlers:
             # Reads Plex and plex.tv, writes Shortlist's database and sends mail.
             "email.send",
             "email.requests",
+            # Asks the AI for titles and saves them; `trailers.prepare` makes the clips.
+            "trailers.choose",
             # Decides which rows a finished playback owes a refresh; a run does the writing.
             "rows.watch_refresh",
             # Starts a run for the people a title arrived for; the run does the writing.

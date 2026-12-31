@@ -13,11 +13,14 @@ Sonarr/Radarr versions instead of guessing at required metadata fields.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import cached_property
+from typing import Any
 
 from loguru import logger
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget, RequestStatus
@@ -111,6 +114,32 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
     refused = ArrRefusedError
 
     _existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
+
+    @cached_property
+    def _lists(self) -> dict[str, Any]:
+        return {}
+
+    @cached_property
+    def _list_reads(self) -> Breaker:
+        return Breaker()
+
+    def _once[T](self, path: str, read: Callable[[list[dict]], T]) -> T:
+        """What ``read`` makes of the list at ``path``, kept as long as this client: the app answers with its whole
+        library, which takes seconds. A read that fails is tried again the next time, up to five in a row.
+
+        Raises:
+            ArrError: The list could not be read.
+        """
+        if path not in self._lists:
+            if self._list_reads.open:
+                raise ArrError(f"{self.app_name} has stopped answering, so it was not asked again")
+            try:
+                self._lists[path] = read(self._records(path))
+            except ArrError:
+                self._list_reads.failed()
+                raise
+            self._list_reads.succeeded()
+        return self._lists[path]
 
     def _get(self, path: str, **params: object) -> object:
         r = self._send_get(path, params)
@@ -273,11 +302,11 @@ class RadarrClient(_ArrClient):
     def library_tmdb_ids(self) -> set[int]:
         """Every tmdbId Radarr already tracks — so a title it has (or is still downloading) isn't
         re-surfaced as 'missing' just because it isn't in Plex yet."""
-        return self._ids_from(self._records("/api/v3/movie"), "tmdbId")
+        return self._once("/api/v3/movie", lambda movies: self._ids_from(movies, "tmdbId"))
 
     def excluded_tmdb_ids(self) -> set[int]:
         """tmdbIds on Radarr's import-exclusion list (usually left by a past delete)."""
-        return self._ids_from(self._records("/api/v3/exclusions"), "tmdbId")
+        return self._once("/api/v3/exclusions", lambda titles: self._ids_from(titles, "tmdbId"))
 
     def status_by_tmdb(self) -> dict[int, str]:
         """Every movie Radarr tracks, as ``{tmdbId: status}``.
@@ -357,12 +386,13 @@ class SonarrClient(_ArrClient):
         puts ``tmdbId`` on every series; empty on v3) lets callers reconcile tmdb-keyed records —
         the request inbox — against Sonarr without a per-title TVDB lookup.
         """
-        data = self._records("/api/v3/series")
-        return self._ids_from(data, "tvdbId"), self._ids_from(data, "tmdbId")
+        return self._once(
+            "/api/v3/series", lambda shows: (self._ids_from(shows, "tvdbId"), self._ids_from(shows, "tmdbId"))
+        )
 
     def excluded_tvdb_ids(self) -> set[int]:
         """tvdbIds on Sonarr's import-exclusion list (usually left by a past delete)."""
-        return self._ids_from(self._records("/api/v3/importlistexclusion"), "tvdbId")
+        return self._once("/api/v3/importlistexclusion", lambda titles: self._ids_from(titles, "tvdbId"))
 
     def status_by_ids(self) -> tuple[dict[int, str], dict[int, str]]:
         """Every series Sonarr tracks, as ``({tvdbId: status}, {tmdbId: status})``.

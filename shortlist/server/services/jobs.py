@@ -141,6 +141,10 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
 #: listing would overwrite an update's newer titles, and two copies of the model would take twice the memory.
 LIBRARY_READS = frozenset({"library.index", "library.update"})
 
+#: Kinds that only read and can take most of an hour. They have ticks of their own (`scheduler._register_jobs_worker`)
+#: and take no job slot, so nothing else waits for them: a share-filter fix that has to be tried again least of all.
+SLOW_READS = LIBRARY_READS | {"trailers.choose"}
+
 #: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
 #: plex.tv for every list twice, and two passes of either email job could tell one person the same thing twice. Two
 #: choosing the trailer row's titles would ask the AI about everyone twice.
@@ -156,14 +160,14 @@ _ONE_AT_A_TIME = (
 async def drain_now(state, reason: str) -> None:
     """Run whatever is queued, right now, without letting a failure reach the request.
 
-    The library reads are left for the worker's next tick.
+    The slow reads are left for their own next tick.
 
     The queue is the SAFETY NET, not a delay: an operator who just changed something should see it
     take effect, and only when that is impossible (Plex down, a run mid-write) does the work fall back
     to the worker's retry-with-backoff. Nothing is lost either way — the jobs stay queued.
     """
     try:
-        await run_pending(state, leave=LIBRARY_READS)
+        await run_pending(state, leave=SLOW_READS)
     except Exception as e:
         # Named loudly: until these succeed the excludes are stale, which is the leak direction.
         logger.warning("{}: queued work could not run now ({}), retrying", reason, describe_error(e))
@@ -347,7 +351,7 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     add = _enqueue_alone if kind == "email.send" and (payload or {}).get("send") else enqueue
     job_id = await asyncio.to_thread(add, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
-    if kind in LIBRARY_READS:
+    if kind in SLOW_READS:
         reading = drain_kind_in_background(state, kind)
         if reading and not background:
             await asyncio.wait({reading})  # a failure is logged there, and the job stays queued
@@ -853,9 +857,8 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
 
 
 async def _run_reader(sem: asyncio.Semaphore, state, sessions, job_id: int, kind: str) -> None:
-    # A library read takes no slot, or with one slot everything else would wait minutes for it. `_claim` already
-    # allows only one.
-    async with contextlib.nullcontext() if kind in LIBRARY_READS else sem:
+    # A slow read takes no slot, or with one slot everything else would wait for it. `_claim` already allows only one.
+    async with contextlib.nullcontext() if kind in SLOW_READS else sem:
         await _execute(state, sessions, job_id, kind)
 
 

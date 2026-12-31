@@ -20,6 +20,7 @@ def connected(client, monkeypatch):
     monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
     monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **_: MagicMock())
     monkeypatch.setattr(jobs, "drain_in_background", lambda *_: None)
+    monkeypatch.setattr(jobs, "drain_kind_in_background", lambda *_: None)
     return client
 
 
@@ -128,6 +129,16 @@ def test_turning_on_passes_the_chosen_libraries_and_folder(connected, monkeypatc
     assert asked["emails"] is False
     connected.post("/api/trailers/on", json={"film_library": "1", "emails": True})
     assert asked["emails"] is True
+
+
+def test_turning_on_starts_choosing_titles_at_once(connected, monkeypatch):
+    started = []
+    monkeypatch.setattr(setup, "turn_on", lambda *_args, **_given: [])
+    monkeypatch.setattr(jobs, "drain_kind_in_background", lambda _state, kind: started.append(kind))
+
+    connected.post("/api/trailers/on", json={"film_library": "1"})
+
+    assert started == ["trailers.choose"]
 
 
 def test_the_status_says_whether_people_can_be_emailed(client):

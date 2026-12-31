@@ -26,7 +26,7 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.people.library_access import library_keys
 from shortlist.server.services.people.person_row_overrides import usable_override_values
-from shortlist.server.services.requests.offering import AppCheck, offers_for, pools_together, waiting_for
+from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
 from shortlist.server.services.requests.title_state import handled_titles, waiting_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.themes.theme_rotation import rotating_users
@@ -152,10 +152,14 @@ def standing(state: State, owned: set[Key]) -> Standing:
         )
 
 
-def accessible(ctx: EngineContext, user: User, libraries: dict[MediaType, str]) -> set[MediaType] | None:
-    """Which of the libraries that hold clips this person can open, or None when Plex could not say."""
-    listed = library_keys(ctx, user)
-    return None if listed is None else {media for media, key in libraries.items() if key in listed}
+def access_of(ctx: EngineContext, now: Standing, libraries: dict[MediaType, str]) -> dict[int, set[MediaType] | None]:
+    """Per person in a row, which of the libraries that hold clips they can open, or None when Plex could not say."""
+    everyone = {user.id: user for users in now.people.values() for user in users} if libraries else {}
+    listed = {user_id: library_keys(ctx, user) for user_id, user in everyone.items()}
+    return {
+        user_id: None if found is None else {media for media, key in libraries.items() if key in found}
+        for user_id, found in listed.items()
+    }
 
 
 def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
@@ -166,12 +170,7 @@ def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
 def app_check(state: State, now: Standing) -> AppCheck | None:
     """The check of the download apps one pass shares, or None when nothing can be asked for."""
     cfg, tmdb = state.run_service.build_requests_context()
-    if cfg is None:
-        return None
-    with state.sessions() as session:
-        everyone = pools_together(session, {user.id for users in now.people.values() for user in users})
-    gone = now.leaving
-    return AppCheck(cfg, tmdb, now.mode, [t for t in everyone if (t.media_type.value, t.tmdb_id) not in gone])
+    return AppCheck(cfg, tmdb, now.mode) if cfg else None
 
 
 def picked_by_ai(choice: TrailerChoice | None, lean: float) -> dict[Key, str]:
@@ -213,8 +212,7 @@ def choose(
     refused: set[Key] = set()
 
     allow, dry_run = app_check(state, now), outcome.dry_run
-    everyone = {u.id: u for users in now.people.values() for u in users} if libraries else {}
-    access = {user_id: accessible(ctx, user, libraries) for user_id, user in everyone.items()}
+    access = access_of(ctx, now, libraries)
     outcome.no_access = sum(1 for found in access.values() if found is not None and not found)
 
     for row in now.rows:

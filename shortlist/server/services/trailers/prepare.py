@@ -70,10 +70,10 @@ def idle_reason(state: State) -> str:
         setup = trailer_state.setup_of(session)
         held = session.query(TrailerFile).filter(TrailerFile.state.in_((*TRAILER_ON_DISK, "leaving"))).count()
         if not (setup.on or setup.local or held):
-            return "Row in Plex is off, so nothing was prepared"
+            return "Row in Plex is off, so there was nothing to do"
         if not store.get("plex.token"):
             return "Skipped. Plex is not connected yet"
-        return "Shortlist is paused, so nothing was prepared" if store.get("paused_all") else ""
+        return "Skipped. Shortlist is paused" if store.get("paused_all") else ""
 
 
 def run_prepare(state: State) -> dict:

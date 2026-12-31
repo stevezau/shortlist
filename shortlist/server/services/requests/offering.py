@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime, timedelta
 
@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
 from shortlist.engine.requests.holds import hold_reason
-from shortlist.engine.requests.missing import drop_what_apps_have
-from shortlist.engine.requests.offers import MIN_VOTES, Offer, choose, offerable
+from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
+from shortlist.engine.requests.offers import Offer, choose, offerable
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.requests.pool import pool_of
@@ -91,40 +91,24 @@ def can_offer(
     return {(t.media_type.value, t.tmdb_id) for t in offerable(pool, **limits, media=media)}
 
 
-def pools_together(session: Session, user_ids: Iterable[int]) -> list[PoolTitle]:
-    """Every title in the pools of these people with votes enough to be offered, once each."""
-    titles = {(t.tmdb_id, t.media_type): t for user_id in user_ids for t in pool_of(session, user_id)}
-    return [t for t in titles.values() if t.votes >= MIN_VOTES]
-
-
 class AppCheck:
     """Leaves out what the download apps already have or exclude and, when adding would send it, what is held.
 
-    One check for a whole pass: an app answers with its full library each time, which takes seconds, so every title is
-    asked about once.
+    One check for a whole pass: an app answers with its full library each time, which takes seconds, so it is read
+    once.
 
     Args:
         cfg: The request settings.
         tmdb: The TMDB client.
         mode: ``requests.watchlist_mode``.
-        others: Titles that may come up later, asked about along with the first ones that do.
     """
 
-    def __init__(self, cfg: RequestConfig, tmdb, mode: str, others: Iterable[PoolTitle] = ()) -> None:
+    def __init__(self, cfg: RequestConfig, tmdb, mode: str) -> None:
         self._cfg, self._tmdb, self._sends = cfg, tmdb, mode in _SENDING
-        self._others = list(others)
-        self._asked: set[tuple[int, MediaType]] = set()
-        self._free: dict[tuple[int, MediaType], MissingTitle] = {}
+        self._apps = DownloadApps(cfg)
         self._held: dict[tuple[int, MediaType], bool] = {}
 
     def __call__(self, titles: list[PoolTitle]) -> list[PoolTitle]:
-        if any((t.tmdb_id, t.media_type) not in self._asked for t in titles):
-            self._ask([*titles, *self._others])
-            self._others = []
-        return [t for t in titles if (key := (t.tmdb_id, t.media_type)) in self._free and not self._is_held(key)]
-
-    def _ask(self, titles: list[PoolTitle]) -> None:
-        new = {key: t for t in titles if (key := (t.tmdb_id, t.media_type)) not in self._asked}
         wanted = [
             MissingTitle(
                 tmdb_id=t.tmdb_id,
@@ -134,18 +118,18 @@ class AppCheck:
                 rating=t.rating,
                 vote_count=t.votes,
             )
-            for t in new.values()
+            for t in titles
         ]
-        self._asked |= new.keys()
-        found = drop_what_apps_have(self._cfg, self._tmdb, wanted)
-        self._free |= {(m.tmdb_id, m.media_type): m for m in found if not m.excluded}
+        found = drop_what_apps_have(self._cfg, self._tmdb, wanted, self._apps)
+        free = {(m.tmdb_id, m.media_type) for m in found if not m.excluded and not self._is_held(m)}
+        return [t for t in titles if (t.tmdb_id, t.media_type) in free]
 
-    def _is_held(self, key: tuple[int, MediaType]) -> bool:
-        holds = self._cfg.holds_for(key[1])
+    def _is_held(self, title: MissingTitle) -> bool:
+        holds, key = self._cfg.holds_for(title.media_type), (title.tmdb_id, title.media_type)
         if not (self._sends and holds.picked):
             return False
         if key not in self._held:
-            self._held[key] = bool(hold_reason(self._tmdb, self._free[key], holds))
+            self._held[key] = bool(hold_reason(self._tmdb, title, holds))
         return self._held[key]
 
 

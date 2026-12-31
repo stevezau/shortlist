@@ -7,8 +7,12 @@ from datetime import UTC, datetime
 
 import pytest
 
+from shortlist.engine.models import RequestConfig
 from shortlist.server.db.models import Collection, Job, MissingPick, RequestCandidate, TrailerChoice, TrailerPick, User
+from shortlist.server.services.jobs import JobPostponed
+from shortlist.server.services.requests import offering
 from shortlist.server.services.trailers import ask_ai
+from shortlist.server.services.trailers import state as trailer_state
 from tests.integration.trailers.prepare_support import trailer_rows
 
 #: Best score first. The AI below likes them the other way round.
@@ -176,12 +180,28 @@ def test_a_changed_lean_has_the_ai_choose_again(app, people, ai):
     assert held_by(app, people[0]) == [16, 21]
 
 
+def test_a_changed_lean_the_ai_did_not_answer_for_is_put_to_it_again(app, people, ai):
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    app.set("recommendations.recency", 1.0)
+    ai.fails = True
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert held_by(app, people[0]) == [11, 12]
+
+    ai.fails = False
+    ask_ai.run_choose(app.state)
+    app.prepare()
+
+    assert held_by(app, people[0]) == [16, 15]
+
+
 def test_when_the_ai_does_not_answer_the_row_is_filled_by_score_and_put_right_next_time(app, people, ai):
     ai.fails = True
     result = ask_ai.run_choose(app.state)
     app.prepare()
     assert result == {
-        "detail": f"The AI chose titles for 0 people and didn't get to {len(people)}, who get their best matches",
+        "detail": f"Best matches instead for {len(people)} people, as the AI didn't answer in time",
         "quiet": False,
     }
     assert held_by(app, people[0]) == [11, 12]
@@ -191,6 +211,14 @@ def test_when_the_ai_does_not_answer_the_row_is_filled_by_score_and_put_right_ne
     app.prepare()
 
     assert held_by(app, people[0]) == [16, 15]
+
+
+def test_titles_the_download_apps_have_are_not_put_to_the_ai(app, people, ai, monkeypatch):
+    app.state.run_service.build_requests_context = lambda: (RequestConfig(), None)
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda *_args: [])
+
+    assert ask_ai.run_choose(app.state) == {"detail": "Nobody needed new titles", "quiet": True}
+    assert ai.asked == []
 
 
 def test_with_no_time_for_everyone_whoever_was_left_out_goes_first_next_time(app, people, ai, monkeypatch):
@@ -209,18 +237,72 @@ def test_with_no_time_for_everyone_whoever_was_left_out_goes_first_next_time(app
     assert second != served
 
 
-def test_turning_the_row_off_stops_the_asking(app, people, ai):
+def turn_off(app) -> None:
+    with app.state.sessions() as session:
+        [row] = trailer_rows(session)
+        row.size = 5  # the fewest a row may hold when it is saved
+        session.commit()
+    app.turn_off()
+
+
+def while_the_ai_answers(ai, happens) -> None:
+    """Have ``happens`` take place while the AI picks for the first person."""
     answer = ai.complete
 
-    def turned_off_meanwhile(*args, **kwargs):
-        app.turn_off()
+    def complete(*args, **kwargs):
+        if not ai.asked:
+            happens()
         return answer(*args, **kwargs)
 
-    ai.complete = turned_off_meanwhile
+    ai.complete = complete
+
+
+def test_turning_the_row_off_stops_the_asking(app, people, ai):
+    while_the_ai_answers(ai, lambda: turn_off(app))
 
     ask_ai.run_choose(app.state)
 
     assert len(ai.asked) == 1
+
+
+def test_someone_switched_off_meanwhile_is_not_put_to_the_ai(app, people, ai):
+    def switch_off_the_last() -> None:
+        with app.state.sessions() as session:
+            session.get(User, people[-1]).enabled = False
+            session.commit()
+
+    while_the_ai_answers(ai, switch_off_the_last)
+
+    result = ask_ai.run_choose(app.state)
+
+    assert len(ai.asked) == len(people) - 1
+    assert result["detail"] == f"The AI chose titles for {len(people) - 1} people"
+
+
+def test_a_row_deleted_meanwhile_ends_the_asking_and_the_clips_still_come_next(app, people, ai):
+    def delete_the_row() -> None:
+        with app.state.sessions() as session:
+            [row] = trailer_rows(session)
+            session.delete(row)
+            session.commit()
+
+    while_the_ai_answers(ai, delete_the_row)
+
+    assert ask_ai.run_choose(app.state)["detail"] == "Nobody needed new titles"
+    assert len(ai.asked) == 1
+    assert [kind for kind, _payload in queued(app)] == ["trailers.prepare"]
+
+
+def test_closing_shortlist_stops_the_asking_and_leaves_the_rest_for_when_it_is_back(app, people, ai):
+    while_the_ai_answers(ai, lambda: setattr(app.state, "shutting_down", True))
+    with pytest.raises(JobPostponed):
+        ask_ai.run_choose(app.state)
+    assert len(ai.asked) == 1
+
+    app.state.shutting_down = False
+    ask_ai.run_choose(app.state)
+
+    assert len(ai.asked) == len(people)
 
 
 def test_someone_who_leaves_the_row_leaves_nothing_the_ai_picked_behind(app, people, ai):
@@ -243,6 +325,19 @@ def test_the_clips_come_next_once(app, people, ai, scheduled):
     assert queued(app) == [("trailers.prepare", {"scheduled": True} if scheduled else {})]
 
 
+def test_titles_chosen_while_the_last_clips_are_being_finished_get_a_pass_of_their_own(app, people, ai):
+    """The pass already in the queue only finishes those clips."""
+    with app.state.sessions() as session:
+        trailer_state.update_in_transaction(session, waiting=3)
+        session.add(Job(kind="trailers.prepare", payload={}))
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+    ask_ai.run_choose(app.state)
+
+    assert [kind for kind, _payload in queued(app)] == ["trailers.prepare"] * 2
+
+
 def _no_ai(app, monkeypatch):
     monkeypatch.setattr(ask_ai, "saved_curator", lambda *_args, **_how: None)
 
@@ -259,7 +354,7 @@ def _safe_mode(app, monkeypatch):
 
 
 def _row_off(app, monkeypatch):
-    app.turn_off()
+    turn_off(app)
     with app.state.sessions() as session:
         session.query(Job).delete()
         session.commit()
@@ -290,6 +385,21 @@ def test_a_paused_server_asks_nothing_and_queues_nothing(app, people, ai):
     assert ai.asked == [] and queued(app) == []
 
 
+def test_someone_the_ai_reached_in_one_row_only_counts_once_as_left_out(app, people, ai, monkeypatch):
+    monkeypatch.setattr(ask_ai, "_ASK_FOR_S", 15.0)
+    with app.state.sessions() as session:
+        session.query(User).filter(User.id != people[0]).update({"enabled": False})
+        session.add(
+            Collection(slug="more", name="More", size=1, trailer_row=True, media="both", enabled=True, recency=1.0)
+        )
+        session.commit()
+
+    result = ask_ai.run_choose(app.state)
+
+    assert len(ai.asked) == 1
+    assert result["detail"] == "Best matches instead for 1 person, as the AI didn't answer in time"
+
+
 def test_each_row_has_picks_of_its_own(app, people, ai):
     with app.state.sessions() as session:
         [row] = trailer_rows(session)
@@ -298,8 +408,9 @@ def test_each_row_has_picks_of_its_own(app, people, ai):
         )
         session.commit()
 
-    ask_ai.run_choose(app.state)
+    result = ask_ai.run_choose(app.state)
 
+    assert result["detail"] == f"The AI chose titles for {len(people)} people"
     with app.state.sessions() as session:
         choices = {(c.collection_id, c.user_id, c.recency) for c in session.query(TrailerChoice)}
         [other] = [found.id for found in trailer_rows(session) if found.id != row.id]
