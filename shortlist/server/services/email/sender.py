@@ -712,7 +712,13 @@ class TmdbFacts(LookupGuard):
 
 def listed_scores(state: State, cfg: EmailConfig, *, cached_only: bool = False) -> ListedScores:
     """The scores of titles to request, for one pass. None are looked up for an email that leaves them out."""
-    return ListedScores(state.run_service.build_mdblist_only() if cfg.imdb_links else None, cached_only=cached_only)
+    client = None
+    if cfg.imdb_links:
+        try:
+            client = state.run_service.build_mdblist_only()
+        except Exception as e:  # a saved key this server cannot read, say: no score is worth an email
+            logger.warning("email: scores of titles to request were left out ({})", describe_error(e))
+    return ListedScores(client, cached_only=cached_only)
 
 
 def _with_links(

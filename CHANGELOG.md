@@ -45,7 +45,7 @@ All notable changes to this project are documented here. This project follows
 - The picks email can be **Light** or **Dark**, with your own button colours and a banner or a logo. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - You can write the picks email's **Headline**, **Inbox line**, **How to watch**, **Closing line**, section titles and button words, or leave the standard words out. **Your message** can be 1500 characters long. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - `{user}`, `{title}`, `{titles}`, `{date}` and `{month}` work in the picks email's subject, inbox line, headline and message boxes. ([#404](https://github.com/stevezau/shortlist/issues/404))
-- Each title in the picks email shows its IMDb and Rotten Tomatoes scores, each a link. Scores of titles to request need a free MDBList key. ([#404](https://github.com/stevezau/shortlist/issues/404))
+- Titles in the picks email show their IMDb and Rotten Tomatoes scores where there are any, each a link. Scores of titles to request need a free MDBList key. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email's message boxes take bold, italic, links, lists, headings and buttons. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - The picks email can use your own HTML template, which you edit yourself or change by telling your AI what you want. Earlier versions are kept, and a template with a mistake can't be saved. ([#404](https://github.com/stevezau/shortlist/issues/404))
 - **Send this to me**, under the picks email's preview, sends you what is on screen for the person chosen, before you save. ([#404](https://github.com/stevezau/shortlist/issues/404))

@@ -98,7 +98,7 @@ DEFAULTS: dict[str, Any] = {
     "email.style": "light",  # light | dark
     "email.button_color": "",  # #rrggbb; "" is the style's own
     "email.request_button_color": "",  # #rrggbb, for the button of a title to request; "" is the style's own
-    "email.imdb_links": True,  # each title links to its IMDb page
+    "email.imdb_links": True,  # each title has its IMDb and Rotten Tomatoes scores, and links to them
     "email.image_position": "full",  # full (a banner) | left | center | right (a logo)
     "email.image_url": "",  # where the image is online; "" puts it inside each message
     "email.heading": "",  # the owner's own headline, where {user} is the person's name; "" is the standard one

@@ -87,14 +87,11 @@ class TestMdbListRating:
             return_value=httpx.Response(200, json=RATINGS)
         )
         client = MdbListClient("k", cache=DictCache())
-        client.cached_only = True
-        assert client.rating(273481, MediaType.MOVIE, "imdb") is None and not route.called
+        assert client.rating(273481, MediaType.MOVIE, "imdb", cached_only=True) is None and not route.called
 
-        client.cached_only = False
         client.rating(273481, MediaType.MOVIE, "imdb")
-        client.cached_only = True
 
-        assert client.rating(273481, MediaType.MOVIE, "tomatoes")[0] == 9.2
+        assert client.rating(273481, MediaType.MOVIE, "tomatoes", cached_only=True)[0] == 9.2
         assert route.call_count == client.live_lookups == 1
 
     @respx.mock

@@ -617,9 +617,9 @@ On the **What's in it** tab:
   buttons, and each of its two parts in a panel.
 - **Why it was picked** and **Genres** show under each title. Both are on until you turn them off.
 - **Movie or Show label** marks each title, in an email that holds both.
-- **Scores and links** shows each title's IMDb score and its Rotten Tomatoes critics' score. Each opens that site. Scores
-  of titles to request come from MDBList, so add its free API key under **Settings → Connections**. Without it, those
-  titles have the IMDb link and no scores.
+- **Scores and links** shows each title's IMDb score and its Rotten Tomatoes critics' score. Each opens that site. Titles
+  ready to watch show the scores Plex has. Scores of titles to request come from MDBList, so add its free API key under
+  **Settings → Connections**. Without it, those titles have the IMDb link and no scores.
 
 ### Write your own words
 
