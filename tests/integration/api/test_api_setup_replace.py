@@ -272,6 +272,7 @@ class TestTrailersAndAfterwards:
         monkeypatch.setattr(client.app.state.run_service._ctx, "_library_table", table)
         monkeypatch.setattr(client.app.state, "watch_stream", Listener("playback"), raising=False)
         monkeypatch.setattr(client.app.state, "new_accounts", Listener("new accounts"), raising=False)
+        monkeypatch.setattr(client.app.state, "watchlist_feed", Listener("watchlist feed"), raising=False)
         monkeypatch.setattr(server_replace.library_index, "forget", lambda: done.append("index"))
         monkeypatch.setattr(setup_api, "rebuild_schedule", lambda app: done.append("schedule"))
         monkeypatch.setattr(server_replace.jobs, "enqueue", lambda sessions, kind, payload=None: done.append(kind))
@@ -290,6 +291,7 @@ class TestTrailersAndAfterwards:
             "schedule",
             "reconnect playback",
             "reconnect new accounts",
+            "reconnect watchlist feed",
         ]
 
 

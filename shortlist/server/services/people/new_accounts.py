@@ -11,8 +11,6 @@ Plex documents none of this and an owner can turn debug logging off, so the sche
 from __future__ import annotations
 
 import asyncio
-import contextlib
-from collections.abc import Callable
 from typing import Any
 
 import websockets
@@ -23,6 +21,7 @@ from shortlist.engine.plex.privacy import lacks_our_excludes
 from shortlist.server.db.models import Collection, Delivery, RestrictionSnapshotRow, User
 from shortlist.server.services import jobs
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.threads import in_thread
 from shortlist.server.text import count_of
 
 #: In the log line of every sharing change. Only looked for, never parsed or logged: the socket carries every line the
@@ -33,8 +32,6 @@ SHARING_CHANGE = "notifySharingChange"
 CHECK_EVERY_S = 5
 #: The wait before starting again after a dropped connection or a failed check.
 RETRY_S = 30
-#: The longest a stop waits for a read already running. One stuck on a Plex that does not answer is let go.
-STOP_WAIT_S = 5
 
 
 class NewAccountWatch:
@@ -64,23 +61,11 @@ class NewAccountWatch:
         self._asked = set()
         self.start()
 
-    @staticmethod
-    async def _in_thread[T](call: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-        """`asyncio.to_thread`, except that a cancel waits for the thread. Cancelling does not end it, and a shutdown
-        closes the database next: a thread that reads it after that opens it again and leaves it open."""
-        running = asyncio.create_task(asyncio.to_thread(call, *args, **kwargs))
-        try:
-            return await asyncio.shield(running)
-        except asyncio.CancelledError:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.gather(running, return_exceptions=True), STOP_WAIT_S)
-            raise
-
     async def _run(self) -> None:
         while True:
             try:
                 # Built again each time, so a changed address or token is picked up.
-                ctx = await self._in_thread(self._state.run_service.build_context, dry_run=True, plex_only=True)
+                ctx = await in_thread(self._state.run_service.build_context, dry_run=True, plex_only=True)
                 # The token goes in the header: this URL reaches logs and exceptions (plex-safety rule 9).
                 async with websockets.connect(
                     f"{ctx.plex.notification_socket_url()}?filters=log",
@@ -119,7 +104,7 @@ class NewAccountWatch:
         while True:
             await changed.wait()
             changed.clear()
-            exposed = await self._in_thread(self._queue_for_new_accounts, ctx, self._asked)
+            exposed = await in_thread(self._queue_for_new_accounts, ctx, self._asked)
             if exposed - self._asked:
                 jobs.drain_in_background(self._state, "a new Plex account")
             self._asked = exposed

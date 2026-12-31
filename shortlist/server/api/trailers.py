@@ -101,20 +101,13 @@ def _status(session) -> dict:
 async def look_for_trailer_setup(
     request: Request,
     folder: str = Query(default="", max_length=500, description="The shared folder as Shortlist sees it, if typed."),
-    films: str | None = Query(
-        default=None, max_length=64, description="The film library to check. Blank leaves films out."
-    ),
-    shows: str | None = Query(default=None, max_length=64, description="The TV library to check. Blank leaves TV out."),
 ) -> dict:
-    """Find a folder Plex and Shortlist can both open, for these libraries or the suggested ones. Writes nothing."""
+    """Find the libraries and a folder Plex and Shortlist can both open. Writes nothing."""
     state = request.app.state
-    given = {MediaType.MOVIE: films, MediaType.SHOW: shows}
-    # With neither, the ones in use or suggested.
-    chosen = None if films is None and shows is None else {media: key for media, key in given.items() if key}
 
     def read() -> dict:
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-        found = setup.look(state, ctx, chosen=chosen, given=folder)
+        found = setup.look(state, ctx, given=folder)
         listed = {media: [{"key": k, "title": t} for k, t in found.libraries[media]] for media in MediaType}
         return {
             "films": listed[MediaType.MOVIE],

@@ -30,12 +30,26 @@ def test_runs_are_told_to_stop_before_anything_is_waited_on(monkeypatch):
         async def stop(self) -> None:
             calls.append("new accounts")
 
+    class Feed:
+        async def stop(self) -> None:
+            calls.append("watchlist feed")
+
     monkeypatch.setattr(jobs, "shutdown_background", stop_jobs)
     runs = SimpleNamespace(request_stop=lambda: calls.append("request_stop"), shutdown=stop_runs)
     app = SimpleNamespace(state=SimpleNamespace(run_service=runs))
     bus = SimpleNamespace(close=lambda: calls.append("bus"))
     engine = SimpleNamespace(dispose=lambda: calls.append("disposed"))
 
-    asyncio.run(main._shutdown_services(app, bus, None, Stream(), None, None, engine, NewAccounts()))
+    asyncio.run(main._shutdown_services(app, bus, None, Stream(), None, None, engine, [NewAccounts(), Feed()]))
 
-    assert calls == ["request_stop", "bus", "stream", "new accounts", "stream closed", "jobs", "runs", "disposed"]
+    assert calls == [
+        "request_stop",
+        "bus",
+        "stream",
+        "new accounts",
+        "watchlist feed",
+        "stream closed",
+        "jobs",
+        "runs",
+        "disposed",
+    ]

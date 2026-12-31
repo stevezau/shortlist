@@ -223,7 +223,8 @@ CATALOG: tuple[JobKind, ...] = (
             "Reads the Watchlist of everyone switched on. If Watchlist requests are on, it adds the titles your "
             "libraries don't have to Requests, and sends them if you chose that. No Watchlist is changed, and "
             "nothing on Plex changes."
-            "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
+            "\n\nRuns every 30 minutes by default, and with Plex Pass as soon as you or a Plex friend adds a title. "
+            "It only runs while a row or watchlist requests need it."
         ),
         manual=True,
         writes_plex=False,  # reads Plex; writes the database and, when chosen, asks the download apps

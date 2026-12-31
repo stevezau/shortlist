@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from tests.fakes.fake_plex import FakePlexState
+from tests.fakes.fake_plex import DEMO_REQUESTABLE, FakePlexState
 
 
 @dataclass(frozen=True)
@@ -241,6 +241,8 @@ def make_fake_tmdb(
         if (item := _catalog(kind).get(tmdb_id)) is not None:
             detail = {**_listed(kind, tmdb_id, item.title, item.year), **detail}
             del detail["genre_ids"]  # a detail payload carries `genres`, never `genre_ids`
+        elif (kind, tmdb_id) == ("movie", DEMO_REQUESTABLE[0]):  # the one title TMDB has and the library doesn't
+            detail |= {"title": DEMO_REQUESTABLE[1], "release_date": f"{DEMO_REQUESTABLE[2]}-08-23"}
         if discover is not None:
             detail["genres"] = [{"id": 1, "name": "Drama"}]
         return detail

@@ -46,7 +46,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.watchlists import effective_mode, waiting_reasons
+from shortlist.server.services.requests.watchlists import effective_mode, read_for, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -442,6 +442,9 @@ class WatchlistsOut(PassthroughModel):
     active: bool  # watchlist requests are switched on
     read_at: str | None  # the last pass, null before the first
     unread: list[UnreadWatchlistOut]  # people the last pass could not read
+    #: When Plex's Watchlist feeds last answered; null while they are not being watched.
+    feed_checked_at: str | None
+    on_schedule_only: list[str]  # people the feeds don't show, by name; empty while they are not being watched
 
 
 @router.get("/watchlists", response_model=WatchlistsOut)
@@ -450,6 +453,8 @@ def watchlist_status(request: Request) -> WatchlistsOut:
     one, which look the same.
     """
     state = request.app.state
+    feed = getattr(state, "watchlist_feed", None)
+    checked_at = feed.checked_at if feed else None
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         saved = store.get(WATCHLIST_STATE_KEY) or {}
@@ -462,6 +467,15 @@ def watchlist_status(request: Request) -> WatchlistsOut:
             active=effective_mode(store.get) != "off",
             read_at=saved.get("read_at"),
             unread=sorted(people, key=lambda p: p.name.lower()),
+            feed_checked_at=iso_utc(checked_at) if checked_at else None,
+            on_schedule_only=sorted(
+                (
+                    u.display_name or u.username
+                    for u in read_for(session)
+                    if checked_at and not feed.covers(u.plex_account_id)
+                ),
+                key=str.lower,
+            ),
         )
 
 

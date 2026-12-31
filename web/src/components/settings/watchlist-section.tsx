@@ -1,6 +1,7 @@
 import { NumberInput } from "@/components/fields/number-input";
 import { ANCHOR } from "@/components/settings/requests/shared";
 import type { WatchlistFormState } from "@/components/settings/requests/use-watchlist-form";
+import { WatchlistFeedStatus } from "@/components/settings/watchlist-feed-status";
 import { Label } from "@/components/ui/label";
 import { WATCHLIST_MODES } from "@/lib/requests/watchlist-modes";
 import { cn } from "@/lib/utils";
@@ -59,10 +60,10 @@ export function WatchlistSection({ watchlist }: { watchlist: WatchlistFormState 
       )}
       {form.mode !== "off" && (
         <p className="max-w-prose text-sm text-muted-foreground">
-          Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and titles you
-          deleted before are left out.
+          Titles already on a Watchlist when you change this wait for you, and titles you deleted before are left out.
         </p>
       )}
+      {form.mode !== "off" && <WatchlistFeedStatus />}
     </div>
   );
 }

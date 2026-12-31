@@ -1,0 +1,63 @@
+{
+  "id": 57243,
+  "name": "Doctor Who",
+  "mediaInfo": {
+    "downloadStatus": [],
+    "downloadStatus4k": [],
+    "id": 14,
+    "mediaType": "tv",
+    "tmdbId": 57243,
+    "tvdbId": 78804,
+    "imdbId": null,
+    "status": 4,
+    "status4k": 1,
+    "createdAt": "2026-12-31T00:08:06.000Z",
+    "updatedAt": "2026-12-31T00:08:06.000Z",
+    "lastSeasonChange": "2026-12-31T00:08:06.000Z",
+    "mediaAddedAt": "2026-12-31T00:08:06.000Z",
+    "serviceId": null,
+    "serviceId4k": null,
+    "externalServiceId": null,
+    "externalServiceId4k": null,
+    "externalServiceSlug": null,
+    "externalServiceSlug4k": null,
+    "ratingKey4k": null,
+    "jellyfinMediaId": null,
+    "jellyfinMediaId4k": null,
+    "requests": [
+      {
+        "id": 8,
+        "status": 2,
+        "createdAt": "2026-12-31T00:08:06.000Z",
+        "updatedAt": "2026-12-31T00:08:06.000Z",
+        "type": "tv",
+        "is4k": false,
+        "serverId": null,
+        "profileId": null,
+        "rootFolder": null,
+        "languageProfileId": null,
+        "tags": null,
+        "isAutoRequest": false,
+        "ignoreQuota": false,
+        "requestedBy": {
+          "id": 1
+        },
+        "modifiedBy": {
+          "id": 1
+        },
+        "seasons": [
+          {
+            "id": 2,
+            "seasonNumber": 1,
+            "status": 2,
+            "createdAt": "2026-12-31T00:08:06.000Z",
+            "updatedAt": "2026-12-31T00:08:06.000Z"
+          }
+        ],
+        "seasonCount": 1
+      }
+    ],
+    "issues": [],
+    "seasons": []
+  }
+}

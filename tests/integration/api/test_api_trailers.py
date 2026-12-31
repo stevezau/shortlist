@@ -101,7 +101,7 @@ def test_what_was_found_is_told_with_a_folder_to_share_only_when_none_is(connect
 
     found = connected.get("/api/trailers/setup", params={"folder": "/typed"}).json()
 
-    assert asked == {"chosen": None, "given": "/typed"}
+    assert asked == {"given": "/typed"}
     assert found == {
         "films": [{"key": "1", "title": "Movies"}],
         "shows": [],
@@ -111,24 +111,6 @@ def test_what_was_found_is_told_with_a_folder_to_share_only_when_none_is(connect
         "to_share": "" if shared else "/data",
         "needs": ["Switch on Empty trash"],
     }
-
-
-@pytest.mark.parametrize(
-    ("picked", "chosen"),
-    [
-        ({"films": "7", "shows": ""}, {MediaType.MOVIE: "7"}),
-        ({"films": "", "shows": "2"}, {MediaType.SHOW: "2"}),
-        ({"films": "", "shows": ""}, {}),
-    ],
-)
-def test_the_libraries_picked_are_the_ones_looked_at(connected, monkeypatch, picked, chosen):
-    asked = {}
-    look = setup.Look(libraries={media: [] for media in MediaType}, chosen=chosen, shared=[], to_share="")
-    monkeypatch.setattr(setup, "look", lambda _state, _ctx, **given: asked.update(given) or look)
-
-    assert connected.get("/api/trailers/setup", params=picked).status_code == 200
-
-    assert asked["chosen"] == chosen
 
 
 def test_turning_on_passes_the_chosen_libraries_and_folder(connected, monkeypatch):

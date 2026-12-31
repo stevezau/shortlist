@@ -10,6 +10,7 @@ import pytest
 
 from shortlist.engine.models import MediaType
 from shortlist.server.services.trailers import card, files
+from tests.integration.trailers.trailer_support import plays
 
 MOVIE = MediaType.MOVIE
 
@@ -34,10 +35,22 @@ def test_a_clip_is_written_where_plex_reads_it_and_deleted_with_its_empty_folder
 
     files.write(str(root), media, folder)
 
-    assert (root / file).read_bytes() == files.CLIP.read_bytes()
+    assert plays(root / file, files.CLIP.read_bytes())
     assert files.file_in(media, folder) == file
     files.delete(str(root), media, folder)
     assert [p.name for p in root.iterdir()] == [files.MARKER]
+
+
+def test_no_two_titles_have_the_same_file_and_only_new_wording_renews_one(root):
+    names = ["Heat (1995) {tmdb-949} {edition-Trailer}", "Jaws (1975) {tmdb-578} {edition-Trailer}"]
+    for name in names:
+        files.write(root, MOVIE, name)
+
+    first, second = (Path(root, files.file_in(MOVIE, name)).read_bytes() for name in names)
+
+    assert first != second and len(first) == len(second)
+    assert all(files.holds_clip(root, MOVIE, name) for name in names)
+    assert not files.renew(root, MOVIE, names[0], files.CLIP.read_bytes())
 
 
 def test_a_name_loses_path_characters_and_leading_dots_and_is_cut():
@@ -150,7 +163,7 @@ def test_only_a_clip_of_ours_is_given_new_words(root):
     files.write(str(root), MOVIE, folder)
 
     assert files.renew(str(root), MOVIE, folder, video)
-    assert place.read_bytes() == video
+    assert plays(place, video)
     assert not files.renew(str(root), MOVIE, folder, video)
 
     # One changed byte, or a clip with something after it, is somebody's own file.
