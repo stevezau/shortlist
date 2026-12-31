@@ -19,6 +19,7 @@ from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW
 
 BASE = "http://overseerr.test/api/v1"
 FIXTURES = Path(__file__).parents[2] / "fixtures"
+TITLE = json.loads((FIXTURES / "overseerr_title.json").read_text())
 AVAILABLE, PARTLY, REQUESTED = 5, 4, 3
 CLIP_OF_FILM = ("movie", FILM)
 
@@ -40,17 +41,27 @@ def seerr(app):
         page = {"pageInfo": {"pages": 1, "results": len(app.seerr_media)}, "results": app.seerr_media}
         return httpx.Response(200, json=page)
 
+    def title(request):
+        kind, tmdb_id = request.url.path.split("/")[-2:]
+        row = next(r for r in app.seerr_media if (r["mediaType"], r["tmdbId"]) == (kind, int(tmdb_id)))
+        changed = {key: row[key] for key in ("id", "status")}
+        return httpx.Response(
+            200, json={"mediaInfo": {**TITLE["mediaInfo"], "requests": app.seerr_requests, **changed}}
+        )
+
+    app.seerr_requests = []
     with respx.mock(assert_all_called=False) as router:
         router.route(host="127.0.0.1").pass_through()
+        router.get(url__regex=rf"{BASE}/(movie|tv)/\d+", name="title").mock(side_effect=title)
         router.get(url__startswith=f"{BASE}/media", name="media").mock(side_effect=media)
-        router.post(url__regex=rf"{BASE}/media/\d+/unknown", name="unknown").mock(
+        router.post(url__regex=rf"{BASE}/media/\d+/\w+", name="put back").mock(
             return_value=httpx.Response(200, json=_row(11, "movie", FILM, 1))  # the media record
         )
         yield router
 
 
 def _put_back(seerr) -> list[str]:
-    return [call.request.url.path for call in seerr["unknown"].calls]
+    return [call.request.url.path for call in seerr["put back"].calls]
 
 
 def _removals(app) -> list[dict]:
@@ -78,6 +89,27 @@ def test_a_show_partly_available_for_its_clip_is_put_back_and_not_taken_for_a_re
     overseerr.put_right(app.state)
 
     assert _put_back(seerr) == ["/api/v1/media/12/unknown"] and _removals(app) == []
+
+
+def test_a_show_already_asked_for_there_keeps_its_request_and_loses_its_clip(app, seerr):
+    app.seerr_media = [_row(12, "tv", SHOW, PARTLY)]
+    app.seerr_requests = TITLE["mediaInfo"]["requests"]
+
+    overseerr.put_right(app.state)
+
+    assert _put_back(seerr) == ["/api/v1/media/12/processing"] and _removals(app) == [{"asked": [["show", SHOW]]}]
+
+
+def test_a_film_asked_for_while_the_libraries_were_read_is_left_as_requested(app, seerr, monkeypatch):
+    def owned(*args, **kwargs):
+        app.seerr_media = [_row(11, "movie", FILM, REQUESTED)]
+        return set()
+
+    monkeypatch.setattr(overseerr, "owned_titles", owned)
+
+    overseerr.put_right(app.state)
+
+    assert _put_back(seerr) == [] and _audited(app) == []
 
 
 def test_a_film_that_landed_a_moment_ago_stays_available_before_the_libraries_are_read_again(app, seerr):
@@ -173,7 +205,7 @@ def test_a_film_overseerr_will_not_put_back_holds_up_no_other(app, seerr):
         _row(13, "movie", other, AVAILABLE),
         _row(12, "tv", SHOW, REQUESTED),
     ]
-    seerr["unknown"].mock(
+    seerr["put back"].mock(
         side_effect=lambda request: httpx.Response(404 if "/11/" in request.url.path else 200, json=app.seerr_media[1])
     )
 

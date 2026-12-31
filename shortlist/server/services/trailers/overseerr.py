@@ -3,14 +3,13 @@
 Overseerr's full scan of Plex marks every film it finds as available, the film of a clip included. It then answers a
 request for that film without sending it on. A show's clip is a special, which it counts only with its "special
 episodes" setting on, and the show is then partly available. Each one is put back to "unknown", which leaves it open to
-ask for.
+ask for, or to what its open request makes it.
 
 A request already waiting in Overseerr is closed by the same scan, so a clip goes as soon as its title is asked for.
 """
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
@@ -59,26 +58,33 @@ def _put_right(state: State, only: set[Key] | None) -> None:
         return
     client = SeerrClient(sources.overseerr)
     held = client.media_state()
-    marked = {key: media_id for key in clips if (media_id := client.available_id(_title_key(key))) is not None}
+    marked = {key for key in clips if client.on_the_server(_title_key(key))}
+    asked = {key for key in clips if key not in marked and held.get(_title_key(key)) in _ASKED}
     if marked and force_dry_run():
         logger.info("trailers: safe mode, so Overseerr still takes {} for the title", count_of(len(marked), "clip"))
     elif marked:
-        _put_back(state, client, marked, clips)
-    drop_clips(state, [key for key in clips if key not in marked and held.get(_title_key(key)) in _ASKED])
+        asked |= _put_back(state, client, marked, clips)
+    drop_clips(state, asked)
 
 
-def _put_back(state: State, client: SeerrClient, marked: dict[Key, int], clips: dict[Key, TrailerFile]) -> None:
-    """Put back the marked titles no library holds."""
+def _put_back(state: State, client: SeerrClient, marked: set[Key], clips: dict[Key, TrailerFile]) -> set[Key]:
+    """Put back the marked titles no library holds. Returns those with an open request."""
+    asked: set[Key] = set()
     owned = owned_titles(state, marked, followed=library_index.is_followed(state))
-    if owned is None:
-        return
-    for key in marked.keys() - owned:
+    for key in marked - owned if owned is not None else ():
         record = clips[key]
-        write = functools.partial(client.mark_unknown, marked[key])
+
+        def write(key: Key = key) -> bool:
+            status = client.put_back(_title_key(key))
+            if status in ("pending", "processing"):
+                asked.add(key)
+            return bool(status)
+
         try:
             on_record(state, "trailers.overseerr", write, title=record.title, tmdb_id=record.tmdb_id)
         except Exception as e:  # the others still get theirs
             logger.warning("trailers: Overseerr may still have '{}' as available ({})", record.title, describe_error(e))
+    return asked
 
 
 def _title_key(key: Key) -> TitleKey:

@@ -117,18 +117,37 @@ class TestMediaState:
         with respx.mock:
             route = respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
             client = _client()
-            ids = {r["status"]: client.available_id(TitleKey(r["tmdbId"], MediaType.MOVIE)) for r in films}
+            counted = {r["status"]: client.on_the_server(TitleKey(r["tmdbId"], MediaType.MOVIE)) for r in films}
             client.media_state()
-        assert ids[5] == next(r["id"] for r in films if r["status"] == 5)
-        assert len(ids) > 1 and {found for status, found in ids.items() if status != 5} == {None}
+        assert len(counted) > 1 and [status for status, found in counted.items() if found] == [5]
         assert route.call_count == 1
 
-    def test_putting_a_title_back_to_unknown_posts_to_its_media_record(self):
+    @pytest.mark.parametrize(
+        ("media", "request_status", "is4k", "posted"),
+        [
+            (4, 2, False, "processing"),
+            (4, 1, False, "pending"),
+            (4, 5, False, "unknown"),  # finished when Overseerr took the clip for the title
+            (5, 2, True, "unknown"),
+            (3, 2, False, ""),  # put back or synced since the list was read
+        ],
+    )
+    def test_a_title_is_put_back_to_what_its_open_request_makes_it(self, media, request_status, is4k, posted):
+        title = json.loads((FIXTURES / "overseerr_title.json").read_text())
+        title["mediaInfo"]["status"] = media
+        title["mediaInfo"]["requests"][0] |= {"status": request_status, "is4k": is4k}
         with respx.mock:
+            respx.get(f"{BASE}/tv/57243").mock(return_value=httpx.Response(200, json=title))
             record = _media_page()["results"][0]  # the reply is the media record itself
-            route = respx.post(f"{BASE}/media/26948/unknown").mock(return_value=httpx.Response(200, json=record))
-            _client().mark_unknown(26948)
-        assert json.loads(route.calls.last.request.content) == {"is4k": False}
+            route = respx.post(url__startswith=f"{BASE}/media/14/").mock(return_value=httpx.Response(200, json=record))
+            assert _client().put_back(TitleKey(57243, MediaType.SHOW)) == posted
+        assert [call.request.url.path.rsplit("/", 1)[-1] for call in route.calls] == ([posted] if posted else [])
+        assert all(json.loads(call.request.content) == {"is4k": False} for call in route.calls)
+
+    def test_a_title_this_instance_has_no_record_of_is_left(self):
+        with respx.mock:
+            respx.get(f"{BASE}/movie/949").mock(return_value=httpx.Response(200, json={"id": 949, "title": "Heat"}))
+            assert _client().put_back(TitleKey(949, MediaType.MOVIE)) == ""
 
     def test_maps_overseerr_status_codes_to_the_inbox_vocabulary(self):
         with respx.mock:

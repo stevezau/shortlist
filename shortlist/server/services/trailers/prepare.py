@@ -162,6 +162,7 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     # Before a new library gets the folder: the clips still in it would become titles there that nobody has on record.
     leave_old_places(state, ctx, setup, outcome)
     leave_libraries(state, ctx, setup, outcome, keep=dict(setup.libraries))
+    _lose_track(state, ctx)
     ready = _ready_libraries(state, ctx, setup, outcome)
     wanted = choose(state, ctx, ready, owned | _others_trailers(ctx, ready), outcome)
     made = _make(state, ctx, setup, ready, wanted, outcome) if ready else None
@@ -169,6 +170,20 @@ def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> N
     if made:  # after the removals, so a clip on its way out is not written first
         _reword(state, setup, made, outcome)
     settle(state, ctx, outcome)
+
+
+def _lose_track(state: State, ctx: EngineContext) -> None:
+    """Have each finished clip Plex no longer lists start again. Its folder may be put back next, and Plex then lists
+    the clip as a new title: one still wanted is held back again, and the others go."""
+    if ctx.config.dry_run:
+        return
+    with state.sessions() as session:
+        clips = session.query(TrailerFile).filter_by(state="ready").all()
+        listed = ctx.plex.clip_items([clip.rating_key for clip in clips if clip.rating_key])
+        for clip in clips:
+            if clip.rating_key not in listed:
+                clip.state, clip.rating_key = "new", None
+        session.commit()
 
 
 def _others_trailers(ctx: EngineContext, ready: dict[MediaType, str]) -> set[Key]:

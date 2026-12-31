@@ -223,6 +223,21 @@ def test_clips_whose_folder_was_taken_out_of_plex_by_hand_come_back_or_go(app, t
     assert {record.state for record in app.records().values()} == {"gone" if turned_off else "ready"}
 
 
+def test_a_clip_nobody_wants_now_is_no_title_once_its_folder_is_back(app, monkeypatch):
+    app.prepare()
+    for section in (FILMS, TV):  # Plex scans by itself, so it forgets both clips
+        app.context().plex.remove_library_folder(section, app.folders(section)[-1])
+        app.context().plex.scan_library(section)
+    choose = prepare.choose
+    monkeypatch.setattr(prepare, "choose", lambda *a, **k: {x: t for x, t in choose(*a, **k).items() if x[1] != FILM})
+
+    app.prepare()
+
+    assert app.records()[FILM].state == "gone" and app.records()[SHOW].state == "ready"
+    assert FILM not in {item.tmdb_id for item in app.server.sections[FILMS].items.values()}
+    assert app.records()[SHOW].rating_key in app.context().plex.clips()
+
+
 def test_a_show_plex_drops_between_two_reads_is_gone_in_the_same_pass(app, monkeypatch):
     """Real Plex 1.43.6 did this: the show was in the first read, and its episodes answered 404."""
     app.prepare()
