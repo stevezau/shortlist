@@ -38,8 +38,8 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
 )
-from shortlist.engine.requests.holds import held_detail, hold_reason
-from shortlist.engine.requests.missing import drop_what_apps_have
+from shortlist.engine.requests.holds import hold_reason
+from shortlist.engine.requests.missing import drop_what_apps_have, reason_to_wait, shows_without_tvdb
 from shortlist.engine.rows.watchlist import collect_watchlists
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import (
@@ -61,6 +61,7 @@ from shortlist.server.services.requests.actions import (
     request_configs_by_row,
 )
 from shortlist.server.services.requests.filing import Key, candidate, missing_title
+from shortlist.server.services.requests.pool import row_that_found
 from shortlist.server.services.requests.send import send_inbox_requests
 from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
 from shortlist.server.services.trailers import overseerr
@@ -459,6 +460,19 @@ def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Pe
     return out
 
 
+def asked_for(session: Session, secrets) -> dict[TitleKey, set[str]]:
+    """Whose Watchlist holds each title now, by username, for a run to count as people who want it.
+
+    Nobody's while Watchlist requests are off. A title listed before they were switched on waits for the owner, so it
+    counts for nobody.
+    """
+    if effective_mode(SettingsStore(session, secrets).get) == "off":
+        return {}
+    listed = _listed(session, _people(session))
+    asked = {key: {p.username for p, entry in wanting if not entry.before_switch} for key, wanting in listed.items()}
+    return {TitleKey(tmdb_id, MediaType(media)): names for (media, tmdb_id), names in asked.items() if names}
+
+
 def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]) -> dict:
     """The fields of a filed title that say who has it listed."""
     return {
@@ -554,7 +568,9 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             wanting = [entry for entry in listed[key] if entry[0].id in eligible]
             if title.excluded or key in on_file or not wanting:
                 continue
-            session.add(candidate(replace(title, **_wanted_by(cfg, wanting))))
+            filing = candidate(replace(title, **_wanted_by(cfg, wanting)))
+            filing.row_slug = row_that_found(session, *key, [person.id for person, _ in wanting])
+            session.add(filing)
             filed.add(key)
             added += 1
         if not everyone:
@@ -656,9 +672,14 @@ def _send(
         person = who(key)
         if title.key not in still or person is None:
             continue
-        holds = row_cfg.holds_for(title.media_type)
-        if holds.picked and (reason := hold_reason(tmdb, title, holds)):
-            held[candidate_id] = held_detail(reason)
+        reason = reason_to_wait(
+            row_cfg,
+            title,
+            no_tvdb=bool(shows_without_tvdb(tmdb, [title])),
+            hold=hold_reason(tmdb, title, row_cfg.holds_for(title.media_type)),
+        )
+        if reason:
+            held[candidate_id] = reason
             continue
         notes[candidate_id] = {"watchlist_user_id": person.id}
         used[person.id] = used.get(person.id, 0) + 1

@@ -2290,6 +2290,7 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
                 _rows_to_request(ctx, demand),
                 dry_run=ctx.config.dry_run,
                 already_handled=ctx.handled_requests,
+                asked=ctx.asked_requests,
                 mdblist=ctx.mdblist,
                 acquisition_guard=ctx.acquisition_guard,
                 recently_refused=ctx.refused_requests,

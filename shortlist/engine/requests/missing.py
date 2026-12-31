@@ -406,6 +406,53 @@ def _gate_rows(
     return gated
 
 
+def _count_who_asked(rows: list[RowRequest], asked: dict[TitleKey, set[str]]) -> None:
+    for row in rows:
+        for title in row.demand.values():
+            new = asked.get(title.key, set()) - title.wanters
+            title.wanters |= new
+            title.demand += len(new)
+
+
+def reason_to_wait(
+    cfg: RequestConfig, title: MissingTitle, *, no_tvdb: bool = False, hold: str = "", refusal: Refusal | None = None
+) -> str:
+    """Why this title waits for the owner whoever wants it, or "" when nothing keeps it from being sent.
+
+    The one answer for a title a run found and for one somebody asked for. How many people want it, and how well it
+    has to be rated, count only for a title nobody asked for (`_auto_eligible`).
+
+    Args:
+        cfg: The settings of the row that found it.
+        title: The title, checked against the app (``excluded``).
+        no_tvdb: Whether it is a show with no TheTVDB id (`shows_without_tvdb`).
+        hold: What the owner's genre and tag filter matched (`holds.hold_reason`).
+        refusal: A send of it refused lately with a `STANDING_REFUSALS` status.
+    """
+    via_arr, movie = cfg.target != "overseerr", title.media_type is MediaType.MOVIE
+    if via_arr and movie and cfg.radarr is None:
+        return "Radarr isn't fully set up. Connect it and pick a quality profile and root folder"
+    if via_arr and not movie and cfg.sonarr is None:
+        return "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
+    if not via_arr and cfg.overseerr is None:
+        return "Overseerr isn't connected. Add its address and API key"
+    if no_tvdb:
+        return "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
+    if not via_arr and not movie and cfg.sonarr_monitor in _OVERSEERR_UNSUPPORTED_MODES:
+        return "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
+    if refusal and SendSetup.of(cfg, title.media_type).repeats(refusal.target):
+        return f"refused when last sent, tried again in a week: {refusal.detail}"
+    if title.excluded:
+        # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a blocklist, and a
+        # reason that names the wrong one sends the owner to the wrong app to undo it.
+        return "on the blocklist" if not via_arr else "on an Arr exclusion list"
+    if hold:
+        return held_detail(hold)
+    if not language_allowed(cfg, title.language):
+        return "not in a language you request"
+    return ""
+
+
 def _auto_eligible(
     cfg: RequestConfig,
     survivors: list[MissingTitle],
@@ -427,7 +474,7 @@ def _auto_eligible(
     A title that can never land is held here, BEFORE allocation, rather than skipped at the send: a
     skip is recorded nowhere, so the same title qualified again the next night and took a slot again.
     That covers a route or media type with no app to send to, and ``no_tvdb`` — the shows Sonarr
-    can never be sent (see :func:`_shows_without_tvdb`), and a show on the *seerr route set to a mode it
+    can never be sent (see :func:`shows_without_tvdb`), and a show on the *seerr route set to a mode it
     cannot take. ``refused`` are titles a send was refused for lately with a `STANDING_REFUSALS` status,
     keyed like ``already_handled``; each is held while the row would still send it the same way.
     ``holds`` are the titles the owner's genre/tag filter keeps out of auto-send (see :mod:`requests.holds`),
@@ -436,29 +483,18 @@ def _auto_eligible(
     eligible: list[MissingTitle] = []
     held_back: list[MissingTitle] = []
     other_bar = other_language_bar(cfg)
-    via_arr = cfg.target != "overseerr"
     for m in survivors:  # already ranked best-first by the gate
+        waits = reason_to_wait(
+            cfg,
+            m,
+            no_tvdb=m.key in (no_tvdb or set()),
+            hold=(holds or {}).get(m.key, ""),
+            refusal=(refused or {}).get(m.key),
+        )
         if not cfg.auto_send:
             reason = "auto-send is off"
-        elif via_arr and m.media_type is MediaType.MOVIE and cfg.radarr is None:
-            reason = "Radarr isn't fully set up. Connect it and pick a quality profile and root folder"
-        elif via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr is None:
-            reason = "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
-        elif not via_arr and cfg.overseerr is None:
-            reason = "Overseerr isn't connected. Add its address and API key"
-        elif m.key in (no_tvdb or set()):
-            reason = "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
-        elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in _OVERSEERR_UNSUPPORTED_MODES:
-            reason = "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
-        elif (refusal := (refused or {}).get(m.key)) and SendSetup.of(cfg, m.media_type).repeats(refusal.target):
-            reason = f"refused when last sent, tried again in a week: {refusal.detail}"
-        elif m.excluded:
-            # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
-            # blocklist, and a reason line that names the wrong one sends the owner to the wrong app
-            # to undo it.
-            reason = "on the blocklist" if cfg.target == "overseerr" else "on an Arr exclusion list"
-        elif hold := (holds or {}).get(m.key):
-            reason = held_detail(hold)
+        elif waits:
+            reason = waits
         elif m.demand < cfg.auto_min_demand:
             reason = f"wanted by fewer than {cfg.auto_min_demand} people, your minimum for automatic sending"
         elif m.rating < cfg.auto_min_rating:
@@ -490,6 +526,7 @@ def request_missing(
     dry_run: bool,
     min_write_interval: float = 1.0,
     already_handled: set[TitleKey] | None = None,
+    asked: dict[TitleKey, set[str]] | None = None,
     mdblist: MdbListClient | None = None,
     acquisition_guard: AcquisitionGuard | None = None,
     recently_refused: dict[TitleKey, Refusal] | None = None,
@@ -503,6 +540,8 @@ def request_missing(
 
     The two ceilings stay global and come from ``base_cfg``: ``max_per_run`` (the run's request cap)
     and the lookup budget derived from it. A row may only make itself more restrictive.
+
+    Whoever ``asked`` for a title counts as one more person who wants it, in every row that found it.
 
     One title's failure never stops the rest: each is caught and recorded as its own outcome. Once
     ``cancelled`` answers True nothing more is sent, and the titles left go to the inbox.
@@ -519,6 +558,7 @@ def request_missing(
     # Before any gate: "only" mode drops at the base gate, so a row holding a copy with no language
     # would otherwise request a title another row knows is excluded.
     _agree_on_language(rows)
+    _count_who_asked(rows, asked or {})
     gated = _gate_rows(rows, handled, report, mdblist=mdblist, budget=budget)
 
     apps = DownloadApps(base_cfg, min_write_interval=min_write_interval)
@@ -665,7 +705,7 @@ def _split_rows(
         _enrich(tmdb, survivors, cfg.display_language, card_guard)
         # Both routes end at Sonarr for a show: the *seerr passes it on by TVDB id, and deletes it when
         # it has none (see `_request_one_seerr`).
-        no_tvdb = _shows_without_tvdb(tmdb, survivors) if cfg.target == "overseerr" or cfg.sonarr else set()
+        no_tvdb = shows_without_tvdb(tmdb, survivors) if cfg.target == "overseerr" or cfg.sonarr else set()
         holds = _holds(tmdb, survivors, cfg, hold_memo)
         eligible, held_back = _auto_eligible(cfg, survivors, blocked, no_tvdb, holds, recently_refused)
         report.queued.extend(held_back)
@@ -1185,7 +1225,7 @@ def _fetch_or_empty[T](fetch: Callable[[], T], empty: T) -> T:
         return empty
 
 
-def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[TitleKey]:
+def shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[TitleKey]:
     """The shows TMDB answered for and has no TheTVDB id — which Sonarr can never be asked for.
 
     Decided BEFORE allocation, not left to the send: a show skipped at the send lands in neither `sent`

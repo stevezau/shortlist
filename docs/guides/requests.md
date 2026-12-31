@@ -122,7 +122,8 @@ app's answer. **Clear** hides an entry, and the title is never re-requested. **R
 back to Waiting, for example after you removed it from Radarr or Sonarr. If auto-send is on, the next
 run may send it.
 
-Three people wanting the same title make one entry, and more demand ranks it higher. A title already in
+Three people wanting the same title make one entry, and more demand ranks it higher. Someone who has it on their
+Plex Watchlist counts as one of them, while [Watchlist requests](#titles-from-plex-watchlists) are on. A title already in
 Radarr or Sonarr is never added again. A dry run sends nothing. **Activity → Changes on Plex** lists
 each run's requests.
 
@@ -380,7 +381,9 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
-- Genres and tags you keep out of auto-send wait as well.
+- Genres and tags you keep out of auto-send wait as well. So does a language outside your list, with **Only these** under
+  **Language**. The minimum rating, votes, year and **Wanted by at least** don't hold back a title someone asked for.
+- A title one of your rows found is sent the way that row's requests are, with its own folder, quality and language.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.

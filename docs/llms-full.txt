@@ -2325,7 +2325,8 @@ app's answer. **Clear** hides an entry, and the title is never re-requested. **R
 back to Waiting, for example after you removed it from Radarr or Sonarr. If auto-send is on, the next
 run may send it.
 
-Three people wanting the same title make one entry, and more demand ranks it higher. A title already in
+Three people wanting the same title make one entry, and more demand ranks it higher. Someone who has it on their
+Plex Watchlist counts as one of them, while [Watchlist requests](#titles-from-plex-watchlists) are on. A title already in
 Radarr or Sonarr is never added again. A dry run sends nothing. **Activity → Changes on Plex** lists
 each run's requests.
 
@@ -2583,7 +2584,9 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
-- Genres and tags you keep out of auto-send wait as well.
+- Genres and tags you keep out of auto-send wait as well. So does a language outside your list, with **Only these** under
+  **Language**. The minimum rating, votes, year and **Wanted by at least** don't hold back a title someone asked for.
+- A title one of your rows found is sent the way that row's requests are, with its own folder, quality and language.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.
@@ -4103,7 +4106,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.min_rating_other` | unset | Auto-send floor for a title not in a preferred language, when the mode is `prefer`. Unset (`null`) follows `requests.min_rating` + 1.5, so a 6.0 server starts at 7.5 and an 8.0 server at 9.5. Set a number to pin it. `0` lets every title through. |
 | `requests.display_language` | `en-US` | Language of the title, description and poster on the Requests page, as a language and region code such as `de-DE` or `pt-BR`. English where TMDB has nothing in that language, from any region. Display only: it changes nothing about what is requested or matched. See [Requests](https://shortlistapp.dev/guides/requests/#show-requests-in-your-language). |
 | `requests.min_votes` | `100` | Vote-count floor on the chosen source. |
-| `requests.min_demand` | `1` | Request only titles wanted by at least N distinct people within one row. Counted per row, so a title one person wants in three rows counts 1 in each. |
+| `requests.min_demand` | `1` | Request only titles wanted by at least N distinct people within one row. Counted per row, so a title one person wants in three rows counts 1 in each. Someone who has it on their Plex Watchlist counts too, while `requests.watchlist_mode` is on. |
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | `requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |

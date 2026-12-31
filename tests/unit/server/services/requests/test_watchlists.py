@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from shortlist.engine.clients.plex_watchlist import PersonRead, WatchlistEntry
-from shortlist.engine.models import MediaType, RequestConfig, RequestOutcome, RequestReport
+from shortlist.engine.models import (
+    ArrTarget,
+    HoldFilter,
+    MediaType,
+    RequestConfig,
+    RequestOutcome,
+    RequestReport,
+    TitleKey,
+)
 from shortlist.engine.rows.watchlist import WatchlistLedger
 from shortlist.engine.rows.watchlist import WatchlistTitle as SeerrTitle
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
@@ -16,6 +25,7 @@ from shortlist.server.db.models import (
     Collection,
     Event,
     Job,
+    MissingPick,
     PickOffer,
     PickRow,
     RequestCandidate,
@@ -35,7 +45,17 @@ ALEX, SAM = 101, 102
 
 class _Tmdb:
     def details(self, tmdb_id, media_type):
-        return {"title": f"Film {tmdb_id}", "release_date": "2001-01-01", "vote_average": 7.0, "vote_count": 500}
+        return {
+            "title": f"Film {tmdb_id}",
+            "release_date": "2001-01-01",
+            "vote_average": 7.0,
+            "vote_count": 500,
+            "original_language": "sv",
+            "genres": [{"id": 18, "name": "Drama"}],
+        }
+
+    def tvdb_id(self, tmdb_id, media_type):
+        return None
 
 
 @pytest.fixture
@@ -57,6 +77,7 @@ def world(sessions, secrets, monkeypatch):
     partial: set[int] = set()
     unknown: set[int] = set()
     during_read: list = []
+    shows: dict[int, MediaType] = {}
 
     class _Plex:
         def __init__(self, token, *, known=None):
@@ -66,7 +87,7 @@ def world(sessions, secrets, monkeypatch):
             out = {}
             for account, _owner in people:
                 ids = lists.get(account, [])
-                entries = [WatchlistEntry(i, MediaType.MOVIE, f"Film {i}") for i in ids]
+                entries = [WatchlistEntry(i, shows.get(i, MediaType.MOVIE), f"Film {i}") for i in ids]
                 out[account] = PersonRead(entries, complete=bool(ids), why="" if ids else "private")
                 if account in whys:
                     out[account] = PersonRead(why=whys[account])
@@ -84,15 +105,22 @@ def world(sessions, secrets, monkeypatch):
         outcome = RequestOutcome(title.tmdb_id, title.title, title.media_type, status, "Sent")
         return RequestReport(outcomes=[outcome])
 
-    cfg = RequestConfig(enabled=True, max_per_run=50)
+    cfg = RequestConfig(
+        enabled=True,
+        max_per_run=50,
+        radarr=ArrTarget("http://radarr.test", "key", 1, "/movies"),
+        sonarr=ArrTarget("http://sonarr.test", "key", 1, "/tv"),
+    )
     state = SimpleNamespace(
         sessions=sessions,
         secrets=secrets,
         run_service=SimpleNamespace(
             build_request_sources_only=lambda: (None, [], {}),
-            build_requests_context=lambda: (cfg, _Tmdb()),
+            build_requests_context=lambda: (state.requests, _Tmdb()),
         ),
+        requests=cfg,
     )
+    monkeypatch.setattr(watchlists, "drop_what_apps_have", lambda _cfg, _tmdb, titles: titles)
     monkeypatch.setattr(watchlists, "PlexWatchlistClient", _Plex)
     monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys, *, followed: owned & set(keys))
     monkeypatch.setattr(request_send, "request_titles_by_row", request)
@@ -116,6 +144,7 @@ def world(sessions, secrets, monkeypatch):
         partial=partial,
         unknown=unknown,
         during_read=during_read,
+        shows=shows,
     )
 
 
@@ -869,6 +898,118 @@ class TestSending:
         _run(world)
 
         assert world.sent == []
+
+
+DRAMA = HoldFilter(genres=frozenset({18}))
+
+
+@pytest.mark.parametrize(
+    ("media", "settings", "reason"),
+    [
+        (MediaType.MOVIE, {"language_mode": "only", "preferred_languages": ("en",)}, "not in a language you request"),
+        (MediaType.MOVIE, {"hold_movies": DRAMA}, "held by your request filter: genre Drama"),
+        (MediaType.MOVIE, {"radarr": None}, "Radarr isn't fully set up."),
+        (MediaType.SHOW, {}, "no TheTVDB id on TMDB"),
+        (MediaType.MOVIE, {"language_mode": "prefer", "preferred_languages": ("en",), "min_rating": 9.9}, ""),
+    ],
+    ids=["language", "genre", "no app", "no tvdb id", "below a number for titles nobody asked for"],
+)
+def test_what_someone_asked_for_waits_for_the_same_reasons_as_a_title_a_run_found(world, media, settings, reason):
+    _switch_on(world, "send_all")
+    _run(world)
+    world.state.requests = replace(world.state.requests, **settings)
+    world.shows[2] = media
+    world.lists[ALEX] = [2]
+
+    _run(world)
+
+    assert world.sent == ([] if reason else [2])
+    with world.sessions() as session:
+        [row] = session.query(RequestCandidate).filter_by(tmdb_id=2)
+        assert row.detail.startswith(reason) if reason else row.status == "sent"
+
+
+class TestWhoAskedCountsInARun:
+    @staticmethod
+    def _asked(world) -> dict:
+        with world.sessions() as session:
+            return watchlists.asked_for(session, world.secrets)
+
+    def test_everyone_who_added_a_title_since_the_switch_is_named(self, world):
+        _switch_on(world, "wait")
+        world.lists.update({ALEX: [1], SAM: [1]})
+        _run(world)
+        assert self._asked(world) == {}, "listed before, so it waits for the owner"
+
+        world.lists.update({ALEX: [1, 2, 3], SAM: [1, 2]})
+        _run(world)
+
+        assert self._asked(world) == {
+            TitleKey(2, MediaType.MOVIE): {"alex", "sam"},
+            TitleKey(3, MediaType.MOVIE): {"alex"},
+        }
+
+        world.lists[SAM] = [1]
+        _run(world)
+        assert self._asked(world)[TitleKey(2, MediaType.MOVIE)] == {"alex"}
+
+    def test_nobody_counts_while_watchlist_requests_are_off(self, world):
+        _switch_on(world, "wait")
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+        world.mode("off")
+
+        assert self._asked(world) == {}
+
+
+class TestTheRowThatFoundATitle:
+    @staticmethod
+    def _found(world, username: str, tmdb_id: int, row_slug: str) -> None:
+        user_id = _user_id(world, username)
+        with world.sessions() as session:
+            session.add(MissingPick(user_id=user_id, tmdb_id=tmdb_id, media="movie", row_slug=row_slug))
+            session.commit()
+
+    def test_a_request_is_filed_under_the_askers_row_then_anyones(self, world):
+        self._found(world, "sam", 1, "sams")
+        self._found(world, "alex", 1, "alexs")
+        self._found(world, "sam", 2, "sams")
+        world.lists[ALEX] = [1, 2, 3]
+
+        _run(world)
+
+        with world.sessions() as session:
+            assert {row.tmdb_id: row.row_slug for row in session.query(RequestCandidate)} == {
+                1: "alexs",
+                2: "sams",
+                3: None,
+            }
+
+    def test_a_request_goes_by_that_rows_own_settings(self, world):
+        with world.sessions() as session:
+            session.add(
+                Collection(
+                    slug="kids",
+                    name="Kids",
+                    enabled=True,
+                    media="movies",
+                    req_language_mode="only",
+                    req_preferred_languages=["en"],
+                )
+            )
+            session.commit()
+        self._found(world, "alex", 2, "kids")
+        _switch_on(world, "send_all")
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3]
+
+        _run(world)
+
+        assert world.sent == [3]
+        assert _inbox(world)[2] == "pending"
 
 
 class TestOnlyAWholeReadFromOneSourceIsABaseline:

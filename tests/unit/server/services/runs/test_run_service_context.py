@@ -18,9 +18,9 @@ from sqlalchemy.orm import sessionmaker
 import shortlist.server.services.runs.context_builder as context_builder_mod
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngClient
-from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
+from shortlist.engine.models import HoldFilter, MediaType, TitleKey, UserProfile, UserType
 from shortlist.engine.watching.history import ShareTokenWatchSource
-from shortlist.server.db.models import Collection, PickRow, User
+from shortlist.server.db.models import Collection, PickRow, User, WatchlistTitle
 from shortlist.server.services.runs.context_builder import ContextBuilder, make_search_client
 from shortlist.server.services.runs.service import RunService
 from shortlist.server.services.settings.secrets import SecretBox
@@ -192,6 +192,19 @@ class TestBuildContext:
         assert isinstance(ctx.history_source, ShareTokenWatchSource)
         assert ctx.curator.name == "none"
         assert ctx.config.dry_run is True
+
+    def test_a_run_is_told_who_asked_for_a_title_on_their_watchlist(self, service, configured, seeded_sessions):
+        with seeded_sessions() as session:
+            store = SettingsStore(session)
+            store.set("requests.enabled", True)
+            store.set("requests.watchlist_mode", "wait")
+            person = User(plex_account_id=101, username="alex", slug="alex", enabled=True)
+            session.add(person)
+            session.flush()
+            session.add(WatchlistTitle(user_id=person.id, tmdb_id=7, media="movie"))
+            session.commit()
+
+        assert service.build_context(dry_run=True).asked_requests == {TitleKey(7, MediaType.MOVIE): {"alex"}}
 
     def test_the_leave_alone_flag_reaches_the_engine_and_is_not_confused_with_disabled(
         self, service, configured, seeded_sessions

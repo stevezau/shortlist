@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.models import MediaType, PickPool, PoolTitle, UserRunReport
 from shortlist.server.db.models import MissingPick, Run, User
-from shortlist.server.services.requests.pool import POOL_SIZE, pool_of, save_pool
+from shortlist.server.services.requests.pool import POOL_SIZE, pool_of, row_that_found, save_pool
 from shortlist.server.services.runs import persistence
 
 
@@ -37,6 +37,18 @@ def test_a_full_run_replaces_only_that_persons_pool(session):
 
     assert held(session, alex) == {2, 4}
     assert held(session, sam) == {3}
+
+
+def test_a_title_keeps_the_row_that_found_it(session):
+    alex, sam = add_users(session)
+    for person, slug in ((alex, "picked"), (sam, "hidden")):
+        save_pool(session, person, PickPool([PoolTitle(1, MediaType.MOVIE, "Film 1", row_slug=slug)]))
+    session.commit()
+
+    assert [t.row_slug for t in pool_of(session, alex)] == ["picked"]
+    assert row_that_found(session, "movie", 1, [sam, alex]) == "hidden"
+    assert row_that_found(session, "movie", 1, [99]) == "picked"
+    assert row_that_found(session, "show", 1, [alex]) is None
 
 
 def test_a_partial_run_adds_and_only_old_titles_age_out(session):

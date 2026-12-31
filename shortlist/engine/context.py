@@ -238,6 +238,8 @@ class EngineContext:
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
     # auto-send for a while instead of taking a slot every night (`requests.missing.STANDING_REFUSALS`).
     refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
+    # Titles people asked for themselves, each with their usernames. Each counts as one person who wants the title.
+    asked_requests: dict[TitleKey, set[str]] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server

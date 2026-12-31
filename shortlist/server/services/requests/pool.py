@@ -1,10 +1,12 @@
 """Each person's pool of missing titles, as their last runs found them.
 
-One person's pool is never read for another.
+One person's pool is never read for another. Only the name of the row that found a title is (`row_that_found`), to
+send a request where that row's requests go.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -33,7 +35,7 @@ def save_pool(session: Session, user_id: int, pool: PickPool) -> None:
         row.title, row.year = title.title[:512], title.year
         row.rating, row.votes, row.score = title.rating, title.votes, title.score
         row.poster_path, row.overview = title.poster_path[:255], title.overview
-        row.genres, row.seed_title = list(title.genres), title.seed_title[:512]
+        row.genres, row.seed_title, row.row_slug = list(title.genres), title.seed_title[:512], title.row_slug
         row.seen_at = now
     kept = []
     for key, row in held.items():
@@ -62,6 +64,19 @@ def pool_of(session: Session, user_id: int) -> list[PoolTitle]:
             genres=tuple(r.genres or ()),
             seed_title=r.seed_title,
             score=r.score,
+            row_slug=r.row_slug,
         )
         for r in session.query(MissingPick).filter_by(user_id=user_id)
     ]
+
+
+def row_that_found(session: Session, media: str, tmdb_id: int, user_ids: Sequence[int]) -> str | None:
+    """The slug of the row that found a title for the first of ``user_ids`` it was found for, else for anybody. None
+    when no run found it."""
+    found = dict(
+        session.query(MissingPick.user_id, MissingPick.row_slug)
+        .filter(MissingPick.media == media, MissingPick.tmdb_id == tmdb_id, MissingPick.row_slug != "")
+        .order_by(MissingPick.id)
+        .all()
+    )
+    return next((found[user_id] for user_id in (*user_ids, *found) if user_id in found), None)
