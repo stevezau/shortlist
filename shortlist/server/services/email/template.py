@@ -96,7 +96,7 @@ VALUES: tuple[Value, ...] = (
     Value("closing", "Your closing words.", True),
     Value("banner", "The address of your image. Empty without one.", True),
     Value("server", "The name of your Plex server."),
-    Value("user", "The person's name."),
+    Value("user", "The person's Plex username."),
     Value("date", "The day it is sent, like 31 December 2026."),
     Value("month", "The month it is sent, like December."),
     Value("stop_link", "The person's link that stops the emails. Empty without a public address.", True),
@@ -775,7 +775,7 @@ def values_for(
         design: The saved look, for the buttons the owner typed.
         image_src: Where the design's image is read from, or "".
         server: The Plex server's name.
-        user: The person's name.
+        user: The person's Plex username.
         today: The day it is sent.
         poster_src: Where a title's poster is read from, or "".
         imdb_href: Where a title's link to IMDb goes, or "".

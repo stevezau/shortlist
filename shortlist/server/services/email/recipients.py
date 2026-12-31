@@ -27,7 +27,10 @@ _PAGE_TIMEOUT_S = 8.0
 class Person:
     id: int
     account_id: int
+    #: What the owner calls them, for the owner's eyes only: it can hold a private note, like "Luke (Eric's mate)".
     name: str
+    #: Their Plex username, which is what an email calls them.
+    username: str
     owner: bool
     chosen: bool | None  # None follows `email.audience`, False is never
     restricted: bool
@@ -41,6 +44,7 @@ def person_of(user: User) -> Person:
         user.id,
         user.plex_account_id,
         user.display_name,
+        user.username,
         user.user_type == UserType.OWNER.value,
         user.email_picks,
         bool(user.restriction_profile),

@@ -954,7 +954,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.subject",
         "Email subject",
-        "The subject of the email, where {user} is the person's name and {date} the day it is sent. "
+        "The subject of the email, where {user} is the person's Plex username and {date} the day it is sent. "
         "Blank writes one from the titles.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
@@ -963,7 +963,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.heading",
         "Headline",
-        "The line at the top of the email, where {user} is the person's name and {date} the day it is sent. "
+        "The line at the top of the email, where {user} is the person's Plex username and {date} the day it is sent. "
         "Blank uses the standard one.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,

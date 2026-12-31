@@ -189,7 +189,7 @@ def preview(
         user = session.get(User, user_id)
         if user is None:
             return None
-        name = user.display_name
+        name = user.username
     # As the picks email's: a page looks nothing up.
     scores = listed_scores(state, cfg, cached_only=True)
     title = _their_title(state, user_id, kind, TmdbFacts(None), scores) or _SAMPLES[kind]
@@ -225,6 +225,6 @@ def send_test(
             who, has = ("you", "have") if whose_own else (person.name, "has")
             why = f"{who} {has} no request waiting" if kind == ASKED else f"nothing {who} asked for has arrived yet"
             note = f" It shows a sample title, because {why}."
-        return letter_for(cfg, kind, person.name, server, [title or _SAMPLES[kind]], total=1), note
+        return letter_for(cfg, kind, person.username, server, [title or _SAMPLES[kind]], total=1), note
 
     return send_to_owner(state, user_id, lambda saved: _with_draft(saved, kind, own, draft), letter)

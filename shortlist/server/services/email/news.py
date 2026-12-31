@@ -272,7 +272,7 @@ class _Post:
         return out
 
     def _news(self, kind: str, person: Person, titles: list[_Title], shown: list[MailTitle]) -> _News:
-        letter = request_emails.letter_for(self._cfg, kind, person.name, self._server, shown, total=len(titles))
+        letter = request_emails.letter_for(self._cfg, kind, person.username, self._server, shown, total=len(titles))
         return _News(titles, letter)
 
     def _in_their_libraries(self, person: Person, titles: list[_Title]) -> list[tuple[_Title, ReadyTitle]]:
