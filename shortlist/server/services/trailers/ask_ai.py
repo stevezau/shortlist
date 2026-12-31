@@ -17,8 +17,8 @@ from starlette.datastructures import State
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
-from shortlist.engine.models import MediaType
-from shortlist.engine.requests.offers import MAX_CONSIDERED
+from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.requests.offers import MAX_LOOKED_THROUGH
 from shortlist.server.db.models import Collection, Job, TrailerChoice, User
 from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import can_offer, offers_for
@@ -29,6 +29,7 @@ from shortlist.server.services.trailers.choose import (
     Standing,
     access_of,
     app_check,
+    limits_of,
     only_kind,
     picked_by_ai,
     standing,
@@ -58,6 +59,9 @@ class _Need:
     #: Titles they hold that may be picked again, because their whole row is chosen again.
     held: frozenset[Key]
     whole_row: bool
+    limits: RowLimits
+    #: What the owner asks the AI to pick, in their own words.
+    look_for: str
 
 
 def run_choose(state: State, *, scheduled: bool = False) -> dict:
@@ -135,7 +139,7 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
             offers = offers_for(
                 session,
                 session.get(User, need.user_id),
-                MAX_CONSIDERED,
+                MAX_LOOKED_THROUGH,  # all it was shown, so none of its picks is cut off behind the waiting titles
                 owned=owned | now.failed | need.skip,
                 allow=allow,
                 curator=curator,
@@ -143,6 +147,8 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
                 ask_for=need.size * 2,
                 recency=need.lean,
                 held=need.held,
+                limits=need.limits,
+                look_for=need.look_for,
             )
             if not offers:
                 left[need.user_id] -= 1  # the download apps have the rest, so the AI was not asked
@@ -176,9 +182,9 @@ def _still_on(state: State) -> bool:
 
 
 def _still_theirs(session: Session, need: _Need) -> bool:
-    """Whether the row is still there and on, and still builds for this person."""
+    """Whether the row is still there and on, still asks for the same and still builds for this person."""
     row = session.query(Collection).filter_by(id=need.row_id, enabled=True, trailer_row=True).one_or_none()
-    if row is None:
+    if row is None or row.agent_prompt.strip() != need.look_for:
         return False
     return any(user.id == need.user_id and not user.restriction_profile for user in rotating_users(session, row))
 
@@ -194,10 +200,10 @@ def _needs(
         for user in now.people[row.id]:
             if not (usable := access.get(user.id)):
                 continue
-            size, lean, media = now.size(row, user), now.leans[row.id], only_kind(usable)
+            size, lean, media, limits = now.size(row, user), now.leans[row.id], only_kind(usable), limits_of(row)
             with state.sessions() as session:
                 place = now.place(session, row, user, usable=usable, libraries=libraries.keys(), dry_run=True)
-                # Filled by score: the AI never picked for them, or not since the row's lean changed.
+                # Filled by score: the AI never picked for them, or not since what the row asks for changed.
                 without_ai = place.choice is None or place.choice.recency != lean
                 whole_row = place.again or (place.in_reach and without_ai)
                 places = size if whole_row else place.free(size)
@@ -205,9 +211,12 @@ def _needs(
                     continue
                 kept, last = frozenset(place.kept), place.choice.chosen_at if place.choice else _NEVER
                 skip, held = (frozenset(), kept) if whole_row else (kept, frozenset())
-                person = session.get(User, user.id)
-                possible = can_offer(session, person, owned=owned | now.failed | skip, media=media, held=held)
+                person, out = session.get(User, user.id), owned | now.failed | skip
+                possible = can_offer(session, person, owned=out, media=media, held=held, limits=limits)
                 still_good = possible & picked_by_ai(place.choice, lean).keys()
                 if len(still_good) < places and possible - still_good:
-                    needs.append(_Need(last, row.id, user.id, size, lean, media, skip, held, whole_row))
+                    look_for = row.agent_prompt.strip()
+                    needs.append(
+                        _Need(last, row.id, user.id, size, lean, media, skip, held, whole_row, limits, look_for)
+                    )
     return sorted(needs, key=lambda need: need.last_asked)

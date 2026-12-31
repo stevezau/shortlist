@@ -747,7 +747,7 @@ export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
   // Plex can only shuffle clips, which all have the same release date and no rating. Which titles get a clip does
   // follow the real release date, so "recency" stays.
   const unused = new Set<RowSettingKey>(["kind", "libraries", "pick_order"]);
-  return new Set<RowSettingKey>([...ALWAYS_VISIBLE.filter((key) => !unused.has(key)), "recency"]);
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE.filter((key) => !unused.has(key)), "recency", "limits"]);
 }
 
 /** A row Shortlist keeps in one order of its own, so it offers none to choose while Shortlist sorts it. */

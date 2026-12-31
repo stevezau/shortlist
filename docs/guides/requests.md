@@ -529,12 +529,20 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   the one that person has had longest.
 - Titles outside **Limits for every title** aren't offered. **Rules for titles your rows find** don't apply, because the
   person asks for each one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
+- The row can have its own limits, under **What goes in** in its editor: **Released between** and **Lowest rating
+  (out of 10)**, which is TMDB's. A title outside them leaves the row the next time titles are chosen, and stays on the
+  Requests page.
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](title-sources.md#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
-  After a change, everyone's titles are chosen again the next night, at 02:00 by default. To do it sooner, run
-  **Choose titles to ask for** under **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+  After a change, everyone's titles are chosen again.
 - With [an AI connected](ai.md), it picks the titles for each person and words the reasons. With many people that can
   take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
+- **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
+  winners and big new shows. Nothing scary." It picks from the titles your rows found, so a row can still hold others
+  when too few fit. Leave it empty to go by what each person watches. After a change, everyone's titles are chosen again.
+
+Titles are chosen every night, at 02:00 by default. To see a change sooner, run **Choose titles to ask for** under
+**Activity → Jobs**, wait for **Make clips** to finish, then run the row.
 
 ### What people see
 
