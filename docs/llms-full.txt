@@ -645,11 +645,11 @@ You see the first of these that is filled in:
 They see the first of these:
 
 1. **Name they see**, which you type on their page.
-2. What you chose under **Settings → Defaults → What people are called**: **Plex username**, or **Name in Shortlist**,
-   which is the name you see.
+2. The name you chose for that place under **Settings → Defaults → What people are called**: **Plex username**, or
+   **Name in Shortlist**, which is the name you see.
 
-There are two choices there. **Name on rows and posters** starts as **Name in Shortlist**, and **Name in emails** starts as
-**Plex username**.
+There are two places to choose for. **Name on rows and posters** starts as **Name in Shortlist**, and **Name in emails**
+starts as **Plex username**.
 
 To stop people reading your notes, such as "Quinn (Otto's mate)", set both choices to **Plex username**. To give one
 person a proper name and keep your note, type it under **Name they see**.

@@ -84,10 +84,9 @@ describe("UserRowCard", () => {
   });
 
   it("names a {user} row as it shows on their Plex, not as the owner calls them", async () => {
-    const rows = { ...USER.called.rows, name: "Sal" };
-    getUsers.mockResolvedValue([{ ...USER, display_name: "Sarah H", called: { ...USER.called, rows } }]);
+    const called = { ...USER.called, rows: { ...USER.called.rows, name: "Sal" } };
     getUserRows.mockResolvedValue([row({ name: "{user}'s picks" })]);
-    renderWithProviders(<UserRowsSection user={{ ...USER, display_name: "Sarah H", called: { ...USER.called, rows } }} />);
+    renderWithProviders(<UserRowsSection user={{ ...USER, display_name: "Sarah H", called }} />);
 
     expect(await screen.findByRole("switch", { name: "Show Sal's picks for this person" })).toBeInTheDocument();
     expect(screen.getByText("Sal's picks")).toBeVisible();

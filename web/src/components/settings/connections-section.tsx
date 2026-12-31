@@ -358,7 +358,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             <>
               Gives people’s names, so rows say “Sarah” instead of an email address.{" "}
               <Link to="/settings/defaults#names" className="underline underline-offset-4">
-                Choose who sees these names
+                Choose which name rows and emails use
               </Link>
             </>
           }
