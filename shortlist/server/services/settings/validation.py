@@ -64,6 +64,8 @@ from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
 from shortlist.server.settings_store import (
     DEFAULTS,
+    EMAIL_TEMPLATE_KEYS,
+    EMAIL_TEMPLATES,
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
@@ -91,7 +93,7 @@ def _audit_value(key: str, value: object) -> object:
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
     # The log says that it changed and how long it is.
-    if key == "email.template":
+    if key in EMAIL_TEMPLATE_KEYS:
         return template_summary(value)
     if key in FETCHED_URL_KEYS and isinstance(value, str):
         value = without_url_credentials(value)
@@ -560,16 +562,25 @@ _TEXT_KEYS = (
 )
 
 
-def _email_template(value: object) -> str | None:
-    if not isinstance(value, str):
-        return "Enter the template as text."
-    if not value.strip():
+def _email_template(email: str) -> Callable[[object], str | None]:
+    """``email`` is the one it is for, as `EMAIL_TEMPLATES` names them."""
+    name = EMAIL_TEMPLATES[email].name
+
+    def wrong(value: object) -> str | None:
+        if not isinstance(value, str):
+            return "Enter the template as text."
+        if not value.strip():
+            return None
+        try:
+            check_template(value, email)
+        except TemplateProblem as problem:
+            if not name:
+                return str(problem)
+            line = f", line {problem.line}" if problem.line else ""
+            return f"“{name}” template{line}: {problem.message}"
         return None
-    try:
-        check_template(value)
-    except TemplateProblem as problem:
-        return str(problem)
-    return None
+
+    return wrong
 
 
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
@@ -642,7 +653,7 @@ VALIDATORS = {
     "email.inbox_line": _one_line(MAX_SUBJECT_CHARS),
     "email.closing": _text_up_to(MAX_MESSAGE_CHARS),
     "email.template_mode": _one_of("standard", "own"),
-    "email.template": _email_template,
+    "email.template": _email_template("picks"),
     "email.request_in": _one_of("plex", "overseerr"),
     "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
@@ -662,6 +673,20 @@ VALIDATORS = {
     "email.skip_quiet": _is_bool,
     "email.on_request": _is_bool,
     "email.on_ready": _is_bool,
+    **{
+        f"email.{kind}_{name}": check
+        for kind in ("asked", "arrived")
+        for name, check in (
+            ("subject", _one_line(MAX_SUBJECT_CHARS)),
+            ("heading", _one_line(MAX_SUBJECT_CHARS)),
+            ("note", _text_up_to(MAX_MESSAGE_CHARS)),
+            ("text", _text_up_to(MAX_NOTE_CHARS)),
+            ("closing", _text_up_to(MAX_MESSAGE_CHARS)),
+            ("template_mode", _one_of("standard", "own")),
+            ("template", _email_template(kind)),
+        )
+    },
+    "email.arrived_button": _one_line(MAX_SECTION_CHARS),
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,
@@ -880,7 +905,7 @@ def check_settings_change(
     if set(values) & set(resets):
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
-    validate_values(dict(values), stored=stored, unnamed=("email.template",))
+    validate_values(dict(values), stored=stored, unnamed=EMAIL_TEMPLATE_KEYS)
     _refuse_email_more_than_weekly(store, values, resets)
     address = values.get("plex.url")
     if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():

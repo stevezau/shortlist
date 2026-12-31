@@ -13,6 +13,7 @@ from loguru import logger
 
 from shortlist.engine.curator.base import Curator, advice_for
 from shortlist.server.services.email import template as email_template
+from shortlist.server.services.email.template import always_empty
 from shortlist.server.services.setup.plex_reachability import log_failure
 
 _SPARE_TOKENS = 8_000
@@ -40,7 +41,26 @@ def _in_words(names: list[str]) -> str:
     return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def _system_prompt() -> str:
+#: What each email is, for the first line of the prompt, and the part it holds.
+_EMAILS = {
+    "picks": "an email that lists films and shows for one person",
+    "asked": "an email that tells one person their request for a film or show came in",
+    "arrived": "an email that tells one person a film or show they asked for is ready to watch",
+}
+_PART = {"asked": "ask", "arrived": "ready"}
+
+
+def _parts_rule(email: str) -> str:
+    if email not in _PART:
+        return "- Keep both parts, ready and ask, unless the request says otherwise."
+    return (
+        f"- This email's titles are in {_PART[email]}. Keep the loop over it.\n"
+        f"- These are always empty in this email, so add none of them: {', '.join(always_empty(email))}.\n"
+        "  Leave the ones already in the template alone, unless the request is about them."
+    )
+
+
+def _system_prompt(email: str) -> str:
     # The check's own lists, so the AI is never told of something the check refuses.
     filters = ", ".join(email_template.FILTER_NAMES)
     tests = ", ".join(email_template.TEST_NAMES)
@@ -48,7 +68,7 @@ def _system_prompt() -> str:
     boxes = _in_words(list(email_template.BOXES))
     can_be_empty = ", ".join(value.name for value in email_template.VALUES if value.can_be_empty)
     title_can_be_empty = ", ".join(f"t.{value.name}" for value in email_template.TITLE_VALUES if value.can_be_empty)
-    return f"""You change the HTML template of an email that lists films and shows for one person.
+    return f"""You change the HTML template of {_EMAILS[email]}.
 
 What an email can use:
 - Tables or inline-block for layout, 560px wide.
@@ -94,7 +114,7 @@ Rules:
 {{% else %}}{{{{ stop_text }}}}{{% endif %}}
 - Where a title has two buttons, t.link with class "computer" and t.phone_link with class "phone", keep both and
   the <style> that swaps them. They look alike, but the phone one keeps display:none;mso-hide:all in its style.
-- Keep both parts, ready and ask, unless the request says otherwise.
+{_parts_rule(email)}
 - Never write a film, show or person's name into the template, real or made up. Use the values.
 - Change only what the request asks for. Keep the rest exactly as it is.
 
@@ -102,7 +122,7 @@ Answer with one plain sentence of at most 25 words saying what you changed, then
 block."""
 
 
-_SYSTEM = _system_prompt()
+_SYSTEM = {email: _system_prompt(email) for email in _EMAILS}
 
 
 class TemplateAIError(RuntimeError):
@@ -154,17 +174,17 @@ def _read(raw: str) -> _Answer:
     return _Answer(f"{block}\n", said, "")
 
 
-def _ask(curator: Curator, user: str, template: str) -> _Answer:
+def _ask(curator: Curator, email: str, user: str, template: str) -> _Answer:
     """One call, sized so that ``template`` fits in the answer again."""
     try:
-        raw = curator.complete(_SYSTEM, user, max_tokens=len(template) // _CHARS_PER_TOKEN + _SPARE_TOKENS)
+        raw = curator.complete(_SYSTEM[email], user, max_tokens=len(template) // _CHARS_PER_TOKEN + _SPARE_TOKENS)
     except Exception as exc:
         log_failure("email template: AI call failed", exc, "WARNING", with_message=False)
         raise TemplateAIError(advice_for(exc)) from None
     return _read(raw or "")
 
 
-def _problem_with(answer: _Answer, current: str) -> str:
+def _problem_with(answer: _Answer, current: str, email: str) -> str:
     """What is wrong with the answer's template, or "".
 
     Raises:
@@ -175,19 +195,20 @@ def _problem_with(answer: _Answer, current: str) -> str:
     if answer.template.replace("\r\n", "\n").strip() == current.replace("\r\n", "\n").strip():
         raise TemplateAIError(_UNCHANGED)
     try:
-        email_template.check(answer.template)
+        email_template.check(answer.template, email)
     except email_template.TemplateProblem as problem:
         return str(problem)
     return ""
 
 
-def change(curator: Curator, template: str, wanted: str) -> Changed:
+def change(curator: Curator, template: str, wanted: str, *, email: str = "picks") -> Changed:
     """The owner's template with the change they asked for.
 
     Args:
         curator: The owner's AI.
         template: The template as it is now.
         wanted: What the owner asked for, in their words.
+        email: Which email it is for: "picks", "asked" or "arrived".
 
     Returns:
         A template that passes `template.check`, and one sentence saying what changed.
@@ -198,15 +219,15 @@ def change(curator: Curator, template: str, wanted: str) -> Changed:
     if not curator.can_complete:
         raise TemplateAIError(_NO_AI)
     request = f"<request>\n{wanted.strip()}\n</request>\n\n<current_template>\n{template}\n</current_template>"
-    answer = _ask(curator, request, template)
-    problem = _problem_with(answer, template)
+    answer = _ask(curator, email, request, template)
+    problem = _problem_with(answer, template, email)
     if problem:
         logger.info("email template: asking the AI again, its answer did not work: {}", problem)
         again = f"{request}\n\nYour last answer did not work. {problem}\nAnswer again with the whole template."
         if answer.template:
             again += f"\n\n<your_last_template>\n{answer.template}</your_last_template>"
-        answer = _ask(curator, again, max(template, answer.template, key=len))
-        problem = _problem_with(answer, template)
+        answer = _ask(curator, email, again, max(template, answer.template, key=len))
+        problem = _problem_with(answer, template, email)
     if problem:
         logger.warning("email template: the AI's template did not work twice: {}", problem)
         if answer.problem:

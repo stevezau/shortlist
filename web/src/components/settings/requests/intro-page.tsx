@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
+import { emailsRequests } from "@/lib/request-emails";
 import { WATCHLIST_MODES } from "@/lib/requests/watchlist-modes";
 import type { Settings } from "@/lib/types";
 
@@ -66,7 +67,7 @@ export function IntroPage({
   const mode =
     WATCHLIST_MODES.find((entry) => entry.value === settings["requests.watchlist_mode"]) ?? WATCHLIST_MODES[0]!;
   const watching = findOn && mode.value !== "off";
-  const emailOn = settings["email.enabled"] === true;
+  const emailOn = settings["email.enabled"] === true || emailsRequests(settings);
   const onOff = (on: boolean) => (on ? "On" : "Off");
   const features: Feature[] = [
     {
@@ -84,7 +85,13 @@ export function IntroPage({
       anchor: findOn ? "watchlist-requests" : "requests",
       on: watching,
     },
-    { name: "Email", state: onOff(emailOn), line: "Emails the people you choose a few titles they’d like.", anchor: "email", on: emailOn },
+    {
+      name: "Email",
+      state: onOff(emailOn),
+      line: "Sends people a few titles they’d like, and tells them about their requests.",
+      anchor: "email",
+      on: emailOn,
+    },
     {
       name: "Row in Plex",
       state: trailerRowOn === undefined ? undefined : onOff(trailerRowOn),

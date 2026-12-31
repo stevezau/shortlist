@@ -1,9 +1,11 @@
-"""Ask your AI to change the picks email's own template.
+"""Ask your AI to change your own template for an email.
 
 Owner browser session only, since it can spend your AI plan.
 """
 
 from __future__ import annotations
+
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
@@ -21,6 +23,7 @@ router = APIRouter(prefix="/email/template", tags=["email"], dependencies=[Depen
 class EmailTemplateAskIn(StrictRequestModel):
     template: str = Field(max_length=MAX_TEMPLATE_CHARS)
     change: str = Field(min_length=1, max_length=1000, description="What to change, in your own words.")
+    email: Literal["picks", "asked", "arrived"] = Field(default="picks", description="Which email it is for.")
 
 
 class EmailTemplateAskOut(PassthroughModel):
@@ -39,7 +42,7 @@ async def email_template_ask(request: Request, body: EmailTemplateAskIn) -> dict
 
     def ask() -> template_ai.Changed:
         try:
-            return template_ai.change(owner_curator(state), body.template, body.change)
+            return template_ai.change(owner_curator(state), body.template, body.change, email=body.email)
         except NoOwnerAI as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
         except template_ai.TemplateAIError as e:

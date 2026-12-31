@@ -38,7 +38,7 @@ from shortlist.server.services.rows.views import ai_instructions_view, live_avoi
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS, template_summary
 from shortlist.server.services.setup.workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
 from shortlist.server.services.themes.season_catalogue import row_language
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import EMAIL_TEMPLATE_KEYS, SettingsStore
 
 
 def revision_token(value: object) -> str:
@@ -275,8 +275,8 @@ class DiscoveryService:
                     }
         # Taken first, so an edit that keeps the template's length still changes it.
         revision = revision_token(values)
-        if template := values.get("email.template"):
-            template["value"] = template_summary(template["value"])
+        for key in EMAIL_TEMPLATE_KEYS & values.keys():
+            values[key]["value"] = template_summary(values[key]["value"])
         return ToolResult(
             summary=f"Effective {group} settings, with provenance and secret presence only.",
             data={"group": group, "values": values, "revision": revision},

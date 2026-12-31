@@ -1,25 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Field } from "@/components/settings/email-account";
 import type { Form } from "@/components/settings/email-form";
-import type { usePreview } from "@/components/settings/use-email-preview";
+import type { PreviewChoice, PreviewWidth, usePreview } from "@/components/settings/use-email-preview";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
 import { queryKeys, useRecentRuns, useSchedule, useSendEmailDraft, useStartRun } from "@/lib/queries";
 import type { findMissingSetup, SetupStep } from "@/lib/requests/watchlist-setup";
-import type { EmailPreview, EmailStatus } from "@/lib/types";
+import type { EmailStatus, EmailTemplateProblem, EmailTestResult } from "@/lib/types";
 import { problemText } from "@/lib/template-problem";
 import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
-
-/** How wide the preview draws the email. */
-type Width = "computer" | "phone";
 
 const TALLEST_PX = 20_000;
 
@@ -71,6 +68,13 @@ function EmailFrame({ html, title }: { html: string; title: string }) {
   );
 }
 
+/** What every preview answer has. Only the picks email has an inbox line of its own. */
+export interface ShownEmail {
+  subject: string;
+  html: string;
+  inbox_line?: string;
+}
+
 /** One person's email: who it is from in this page's own words, then the email as it would be sent. */
 export function PreviewCard({
   preview,
@@ -78,10 +82,10 @@ export function PreviewCard({
   address,
   width,
 }: {
-  preview: EmailPreview;
+  preview: ShownEmail;
   sender: string;
   address: string | null;
-  width: Width;
+  width: PreviewWidth;
 }) {
   return (
     <div className={cn("overflow-hidden rounded-xl border bg-card", width === "phone" && "mx-auto max-w-[360px]")}>
@@ -159,32 +163,55 @@ function missingTitles(name: string, form: Form, held: { ask: number; ready: num
   return null;
 }
 
-/** Settings, Email, beside the form: whose email is shown, how wide, and the email. */
-export function Preview({
+/** What a sent test says, whichever email it was. */
+interface TestSend {
+  isPending: boolean;
+  data?: EmailTestResult;
+  variables?: { userId: number };
+  isError: boolean;
+  error: unknown;
+}
+
+/**
+ * Settings, Email, beside the form, for any of the three: whose email is shown, how wide, what is wrong with the
+ * template, the email, and Send this to me.
+ */
+export function PreviewFrame({
   status,
-  form,
+  previewFor,
   shown,
-  findMissing,
-  leftOut,
+  fromName,
+  showEmail = true,
+  test,
+  onSend,
+  below,
+  after,
 }: {
   status: EmailStatus;
-  form: Form;
-  shown: ReturnType<typeof usePreview>;
-  /** What must be switched on before a run looks for titles the server lacks. */
-  findMissing: ReturnType<typeof findMissingSetup>;
-  /** What must be switched on before the titles to request go too, while the email goes without them. */
-  leftOut: SetupStep | null;
+  previewFor: PreviewChoice;
+  shown: {
+    preview: { isLoading: boolean; isError: boolean; error: unknown };
+    email: ShownEmail | undefined;
+    mistake: EmailTemplateProblem | null;
+    unfilled: EmailTemplateProblem | null;
+    checking: boolean;
+  };
+  /** The Sender name box as it stands. */
+  fromName: string;
+  /** False where the email would not be sent, so there is none to draw. */
+  showEmail?: boolean;
+  test: TestSend;
+  onSend: (userId: number) => void;
+  /** Shown under the email. */
+  below?: ReactNode;
+  /** Shown under Send this to me. */
+  after?: ReactNode;
 }) {
-  const [width, setWidth] = useState<Width>("computer");
-  const { candidates, person, preview, choose, live, email, mistake, unfilled, checking } = shown;
-  const test = useSendEmailDraft();
+  const { candidates, person, choose, width, setWidth } = previewFor;
+  const { preview, email, mistake, unfilled, checking } = shown;
   // Spaces collapsed as the message's own header has them.
-  const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
+  const sender = fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
-  const wantsAsk = form.count !== "0";
-  const wantsReady = form.readyCount !== "0";
-  const held = email && { ask: email.titles.length, ready: email.ready.length };
-  const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
   const choice = candidates.length > 1;
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
@@ -208,7 +235,7 @@ export function Preview({
             </Select>
           </Field>
         )}
-        <Segmented<Width>
+        <Segmented<PreviewWidth>
           ariaLabel="Preview width"
           value={width}
           options={[
@@ -231,19 +258,10 @@ export function Preview({
         ) : (
           <p className="text-sm text-destructive-text">{problemText(mistake)}</p>
         ))}
-      {email && held && held.ask + held.ready > 0 && (
+      {email && showEmail && (
         <PreviewCard preview={email} sender={sender} address={status.connected_as} width={width} />
       )}
-      {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
-      {leftOut?.to && (
-        <p className="text-sm">
-          The titles to request are left out for now.{" "}
-          <Link to={leftOut.to} className="underline underline-offset-4">
-            {leftOut.text}
-          </Link>
-          .
-        </p>
-      )}
+      {below}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
       <div className="space-y-2">
         <Button
@@ -252,24 +270,79 @@ export function Preview({
           size="sm"
           loading={test.isPending}
           disabled={!status.connected_as || mistake !== null || checking}
-          onClick={() => test.mutate({ userId: person.user_id, draft: live })}
+          onClick={() => onSend(person.user_id)}
         >
           Send this to me
         </Button>
         {/* An answer about one person is not shown under another's email. */}
-        {test.data && test.variables.userId === person.user_id && (
+        {test.data && test.variables?.userId === person.user_id && (
           <p role="status" className={cn("text-sm", test.data.ok ? "text-muted-foreground" : "text-destructive-text")}>
             {test.data.message}
           </p>
         )}
         {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send it. Try again." />}
       </div>
-      {wantsAsk && (
-        <p className="text-sm text-muted-foreground">
-          With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched
-          lately, never who they are.
-        </p>
-      )}
+      {after}
     </section>
+  );
+}
+
+/** The picks email beside its form. */
+export function Preview({
+  status,
+  previewFor,
+  form,
+  shown,
+  findMissing,
+  leftOut,
+}: {
+  status: EmailStatus;
+  previewFor: PreviewChoice;
+  form: Form;
+  shown: ReturnType<typeof usePreview>;
+  /** What must be switched on before a run looks for titles the server lacks. */
+  findMissing: ReturnType<typeof findMissingSetup>;
+  /** What must be switched on before the titles to request go too, while the email goes without them. */
+  leftOut: SetupStep | null;
+}) {
+  const { email, live } = shown;
+  const { person } = previewFor;
+  const test = useSendEmailDraft();
+  const wantsAsk = form.count !== "0";
+  const wantsReady = form.readyCount !== "0";
+  const held = email && { ask: email.titles.length, ready: email.ready.length };
+  const missing = person && held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
+  return (
+    <PreviewFrame
+      status={status}
+      previewFor={previewFor}
+      shown={shown}
+      fromName={form.fromName}
+      showEmail={Boolean(held && held.ask + held.ready > 0)}
+      test={test}
+      onSend={(userId) => test.mutate({ userId, draft: live })}
+      below={
+        <>
+          {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
+          {leftOut?.to && (
+            <p className="text-sm">
+              The titles to request are left out for now.{" "}
+              <Link to={leftOut.to} className="underline underline-offset-4">
+                {leftOut.text}
+              </Link>
+              .
+            </p>
+          )}
+        </>
+      }
+      after={
+        wantsAsk && (
+          <p className="text-sm text-muted-foreground">
+            With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched
+            lately, never who they are.
+          </p>
+        )
+      }
+    />
   );
 }

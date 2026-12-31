@@ -52,6 +52,8 @@ export function RequestEmailsChoice({
 function EmailSwitch({ id, label, saved }: { id: string; label: string; saved: boolean }) {
   const [on, setOn] = useState<boolean>();
   const save = useSaveSettings();
+  // The Email page switches these too, so what was pressed here is forgotten once the saved value agrees.
+  if (on !== undefined && on === saved && !save.isPending) setOn(undefined);
   const change = (next: boolean) => {
     setOn(next);
     save.mutate({ [id]: next }, { onError: () => setOn(undefined) });

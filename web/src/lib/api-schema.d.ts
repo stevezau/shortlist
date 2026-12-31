@@ -914,6 +914,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email/requests/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Request Preview
+         * @description One of the two emails about a title someone asked for, as one person would get it. Everything but ``user_id``
+         *     and ``email`` is what is chosen and not saved yet; left out, the saved one is used.
+         */
+        post: operations["email_request_preview_api_email_requests_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/requests/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Request Test
+         * @description Send one of the two emails about a title someone asked for to your own address, as that person would get it,
+         *     with what you have not saved. Its stop link is your own.
+         */
+        post: operations["email_request_test_api_email_requests_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/send": {
         parameters: {
             query?: never;
@@ -969,7 +1011,7 @@ export interface paths {
         };
         /**
          * Email Template
-         * @description What the template editor needs. `starter` has the look you name, and the saved one for the rest.
+         * @description What the template editor needs for one email. `starter` has the look you name, and the saved one for the rest.
          */
         get: operations["email_template_api_email_template_get"];
         put?: never;
@@ -7004,6 +7046,102 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmailRequestPreviewIn */
+        EmailRequestPreviewIn: {
+            /** Button Color */
+            button_color?: string | null;
+            /**
+             * Email
+             * @description "asked" says a request came in, "arrived" that a title is ready to watch.
+             * @enum {string}
+             */
+            email: "asked" | "arrived";
+            /** From Name */
+            from_name?: string | null;
+            /** Genres */
+            genres?: boolean | null;
+            /** Image Position */
+            image_position?: ("full" | "left" | "center" | "right") | null;
+            /** Image Url */
+            image_url?: string | null;
+            /** Imdb Links */
+            imdb_links?: boolean | null;
+            /**
+             * On Ready
+             * @description Whether "asked" can promise an email when the title is ready to watch.
+             */
+            on_ready?: boolean | null;
+            /** @description That email's own words and template. */
+            own: components["schemas"]["EmailRequestWordsIn"];
+            /**
+             * Public Url
+             * @description Only whether there is one shows.
+             */
+            public_url?: string | null;
+            /** Ready Button */
+            ready_button?: string | null;
+            /** Style */
+            style?: ("light" | "dark") | null;
+            /** User Id */
+            user_id: number;
+        };
+        /** EmailRequestPreviewOut */
+        EmailRequestPreviewOut: {
+            /** Heading */
+            heading: string;
+            /**
+             * Html
+             * @description The email as it would be sent. Its image and library posters are read from this server. "" when `template_problem.refused`.
+             */
+            html: string;
+            /** Standard Button */
+            standard_button: string;
+            /** Standard Heading */
+            standard_heading: string;
+            /**
+             * Standard Subject
+             * @description What the email says where you leave a box empty.
+             */
+            standard_subject: string;
+            /** Standard Text */
+            standard_text: string;
+            /**
+             * Stop Line Added
+             * @description Your own template left out the link that stops the emails, so its line was added.
+             */
+            stop_line_added: boolean;
+            /** Subject */
+            subject: string;
+            /** @description What is wrong with your own template; null without a problem, and with the standard look. */
+            template_problem: components["schemas"]["EmailTemplateProblemOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailRequestWordsIn */
+        EmailRequestWordsIn: {
+            /**
+             * Button
+             * @description Only for "arrived".
+             */
+            button?: string | null;
+            /** Closing */
+            closing?: string | null;
+            /** Heading */
+            heading?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Template */
+            template?: string | null;
+            /** Template Mode */
+            template_mode?: ("standard" | "own") | null;
+            /**
+             * Text
+             * @description In place of the standard lines under the headline.
+             */
+            text?: string | null;
+        };
         /** EmailSendIn */
         EmailSendIn: {
             /** User Ids */
@@ -7068,6 +7206,13 @@ export interface components {
              * @description What to change, in your own words.
              */
             change: string;
+            /**
+             * Email
+             * @description Which email it is for.
+             * @default picks
+             * @enum {string}
+             */
+            email: "picks" | "asked" | "arrived";
             /** Template */
             template: string;
         };
@@ -14225,6 +14370,72 @@ export interface operations {
             };
         };
     };
+    email_request_preview_api_email_requests_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailRequestPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailRequestPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_request_test_api_email_requests_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailRequestPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     email_send_api_email_send_post: {
         parameters: {
             query?: never;
@@ -14323,6 +14534,7 @@ export interface operations {
     email_template_api_email_template_get: {
         parameters: {
             query?: {
+                email?: "picks" | "asked" | "arrived";
                 style?: ("light" | "dark") | null;
                 button_color?: string | null;
                 request_button_color?: string | null;

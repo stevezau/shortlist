@@ -248,15 +248,15 @@ def ask(client, **body):
     return client.post("/api/email/template/ask", json={"template": OWN, "change": "Blue", **body})
 
 
-def never_asked(*args):
+def never_asked(*args, **kwargs):
     raise AssertionError("the AI was asked")
 
 
 def test_the_ai_changes_the_template_and_saves_nothing(client, monkeypatch):
     asked = []
 
-    def change(curator, template, wanted):
-        asked.append((curator, template, wanted))
+    def change(curator, template, wanted, *, email):
+        asked.append((curator, template, wanted, email))
         return template_ai.Changed("<p>new</p>", "Made it blue.")
 
     curator = stub_ai(monkeypatch, change)
@@ -264,12 +264,12 @@ def test_the_ai_changes_the_template_and_saves_nothing(client, monkeypatch):
     answer = ask(client)
 
     assert answer.json() == {"template": "<p>new</p>", "said": "Made it blue."}
-    assert asked == [(curator, OWN, "Blue")]
+    assert asked == [(curator, OWN, "Blue", "picks")]
     assert held(client, "email.template") == ""
 
 
 def test_the_ai_says_why_it_could_not(client, monkeypatch):
-    def change(curator, template, wanted):
+    def change(curator, template, wanted, *, email):
         raise template_ai.TemplateAIError("The AI changed nothing. Say it another way.")
 
     stub_ai(monkeypatch, change)

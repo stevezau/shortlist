@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from cryptography.fernet import InvalidToken
 from loguru import logger
@@ -109,6 +109,23 @@ DEFAULTS: dict[str, Any] = {
     # Emails about a title someone added to their Watchlist (`services/email/news.py`), sent whatever `enabled` says.
     "email.on_request": False,
     "email.on_ready": False,
+    # What each of the two says, "asked" when the request came in and "arrived" when it is ready to watch
+    # (`services/email/request_emails.py`). "" is the standard words.
+    "email.asked_subject": "",
+    "email.asked_heading": "",
+    "email.asked_note": "",
+    "email.asked_text": "",
+    "email.asked_closing": "",
+    "email.asked_template_mode": "standard",
+    "email.asked_template": "",
+    "email.arrived_subject": "",
+    "email.arrived_heading": "",
+    "email.arrived_note": "",
+    "email.arrived_text": "",
+    "email.arrived_button": "",  # "" is `email.ready_button`, or the standard one
+    "email.arrived_closing": "",
+    "email.arrived_template_mode": "standard",
+    "email.arrived_template": "",
     # The two lines the clip shows; "" is the standard one (`services/trailers/card.py`).
     "trailers.clip_heading": "",
     "trailers.clip_line": "",
@@ -418,6 +435,36 @@ EMAIL_STATE_KEY = "email.state"
 #: Earlier versions of ``email.template``, newest first, as ``{saved_at, template}``.
 EMAIL_TEMPLATE_VERSIONS_KEY = "email.template_versions"
 
+
+class EmailTemplateKeys(NamedTuple):
+    """The settings of one email's own template."""
+
+    mode: str
+    template: str
+    versions: str
+    #: What a refused save calls the email. The picks email's mistakes are named by line alone.
+    name: str = ""
+
+
+#: The owner's own templates, by which email each is for (`services/email/sender.py`, `request_emails.py`).
+EMAIL_TEMPLATES = {
+    "picks": EmailTemplateKeys("email.template_mode", "email.template", EMAIL_TEMPLATE_VERSIONS_KEY),
+    "asked": EmailTemplateKeys(
+        "email.asked_template_mode",
+        "email.asked_template",
+        "email.asked_template_versions",
+        "We got your request",
+    ),
+    "arrived": EmailTemplateKeys(
+        "email.arrived_template_mode",
+        "email.arrived_template",
+        "email.arrived_template_versions",
+        "Ready to watch",
+    ),
+}
+#: The settings that hold a whole template: pages of HTML, which a log or an assistant is not shown.
+EMAIL_TEMPLATE_KEYS = frozenset(keys.template for keys in EMAIL_TEMPLATES.values())
+
 #: The names the owner gave the built-in seasons, by slug (`services/themes/season_catalogue.py`).
 SEASON_NAMES_KEY = "seasons.names"
 
@@ -439,9 +486,9 @@ PEOPLE_JOINED_KEY = "notify.webhook.people_joined"
 # NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
     EMAIL_STATE_KEY,
-    # Written by a save of `email.template`, read by `GET /api/email/template`. Ten templates would swamp every
-    # settings answer.
-    EMAIL_TEMPLATE_VERSIONS_KEY,
+    # Written by a save of a template, read by `GET /api/email/template`. Ten templates would swamp every settings
+    # answer.
+    *(keys.versions for keys in EMAIL_TEMPLATES.values()),
     # Only the Microsoft sign-in writes it (`api/email.py`).
     "email.microsoft",
     # The ChatGPT plan (`services/chatgpt`): consent and which account is signed in must never come from a

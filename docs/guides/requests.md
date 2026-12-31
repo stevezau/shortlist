@@ -401,14 +401,15 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Go to **Settings → Requests → Row in Plex**.
-   - If the row is off, leave **Email people when we get their request, and when it's ready to watch** on and press
-     **Turn on**.
-   - If the row is on, switch on **Email people when we get their request**, **Email them when it's ready to watch**,
-     or both.
+2. Switch on **Find missing titles** and choose what happens under [Watchlist requests](#titles-from-plex-watchlists).
+   Then go to **Settings → Requests → Email** and choose **We got your request**.
+3. Turn on **Email people when we get their request**.
+4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
+5. Press **Save email**.
 
-- They don't need the picks email to be on. They have its colours, image, genres, scores and links, and never use your
-  own template.
+Once the row is on, the two switches are also under **Settings → Requests → Row in Plex**.
+
+- They don't need the picks email to be on.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
@@ -418,6 +419,25 @@ one with a **Watch on Plex** button when the title is in your libraries.
   in between share the next one.
 - Nobody is told about a title you hide from them in Plex, or one in a library they can't open.
 - Turning the row off leaves the emails on. Their switches stay on the card.
+
+#### Change what these two say and how they look
+
+Choose **We got your request** or **Ready to watch** on the Email page. For **We got your request** the preview shows
+the newest title that person is still waiting for. For **Ready to watch** it shows the newest of theirs that arrived,
+which can be one they can't open and are never sent. Without a title it shows a sample. **Send this to me** sends what
+you see to your own address.
+
+On **Words**, an empty **Subject**, **Headline**, **What happens next**, **What it says** or **Button** box uses the
+standard words, shown in grey. An empty **Your message** or **Closing line** is left out. The
+[names and formatting](#write-your-own-words) are those of the picks email, except that `{title}` is the title they
+asked for, or the first of several, and `{titles}` is all of them.
+
+On **Look**:
+
+- **Standard** has the picks email's style, colours, image, scores and links, and **Ready to watch** has its genres
+  too. To change them for all three emails, choose **Picks**.
+- **Own template** draws this email from [a template of its own](#use-your-own-template). **Start from** copies in the
+  Standard look or your picks template.
 
 ### See who asked
 
@@ -533,11 +553,10 @@ one out:
 Most titles also show their IMDb and Rotten Tomatoes scores, each a link. The email is off until you set it up, and
 starts with three titles to request.
 
-The settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a preview of one
-person's email.
+With **Picks** chosen, the settings sit in four tabs, **What's in it**, **Words**, **Look** and **Sending**, beside a
+preview of one person's email.
 
-1. Open **Settings → Requests → Email** and, on **Sending**, [connect the account](#connect-an-email-account) it sends
-   from.
+1. Open **Settings → Requests → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. On **Sending**, choose **Who gets it** and **When**: **Every week**, **Every 2 weeks** or **First of the month**, at
    the **Time** you set. **Custom** takes a schedule of your own, like "tuesdays at 7pm" or a cron. It goes once a
    week at most.
@@ -564,15 +583,16 @@ If the preview has no titles yet, your rows may not have run since you set this 
 **Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1650" loading="lazy"
-       alt="The Email settings in four tabs, What's in it, Words, Look and Sending, beside a preview of one person's email with titles to watch and one to request.">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1802" loading="lazy"
+       alt="The Email settings: the account it sends from, a card for each of the three emails, and the picks email's four tabs beside a preview of one person's email.">
   <figcaption><strong>Settings → Requests → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
 ### Connect an email account
 
-Under **Send from**, pick **Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address
-and an app password, which is a separate password the provider makes for one app.
+All three emails go from one account, at the top of **Settings → Requests → Email**. Under **Send from**, pick
+**Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address and an app password, which is a
+separate password the provider makes for one app.
 
 For Gmail:
 
@@ -591,8 +611,8 @@ nothing, type the server, port, encryption and user name yourself.
 
 Outlook and Hotmail no longer accept a password here, so use another account for now.
 
-The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
-turns every email off.
+The account is saved only once it signs in. The page then says **Sending from** with your address. To replace or remove
+it, press **Change**. **Disconnect** also turns every email off.
 
 What to know:
 
@@ -690,7 +710,8 @@ To change it yourself, edit the **HTML**:
 
 - **Insert a value** lists every value you can use, with what it holds.
 - **Versions** goes back to an earlier template. The last 10 you replaced are kept.
-- **Start from Standard** begins again.
+- **Start from Standard** begins again. On the other two emails, press **Standard** or **Your picks template** under
+  **Start from**.
 
 A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
 under the preview and open the email in the mail apps your people use: each one draws a page differently.
@@ -713,6 +734,8 @@ A value goes in double braces, and `{% for %}` repeats a part for each title:
 - `ready` holds the titles to watch and `ask` the ones to request. `{% for t in ready[0:1] %}` takes the first one and
   `{% for t in ready[1:] %}` the rest.
 - `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
+- In **We got your request**, `ask` holds the titles they asked for and `ready` is empty. In **Ready to watch**, `ready`
+  holds the titles that arrived and `ask` is empty.
 - `{{ banner }}` is your image's address, for an `<img>`.
 - Put quotes around every value inside a tag, as above.
 - Write styles in each tag's own `style`, except the ones for phones below. Mail apps drop scripts, and many drop web

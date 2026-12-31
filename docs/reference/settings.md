@@ -168,7 +168,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Email
 
-The picks email sends each person a few titles they'd like. See [Email people their picks](../guides/requests.md#email-people-their-picks). The assistant can read these settings but not change them.
+The picks email sends each person a few titles they'd like. See [Email people their picks](../guides/requests.md#email-people-their-picks). The `email.asked_*` and `email.arrived_*` settings are for the [two emails about a request](../guides/requests.md#email-people-about-their-requests). The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | <span id="key-email-ready-text"></span>`email.ready_text` | `""` | **How to watch**: your own words above the titles ready to watch, up to 600 characters, with the same names and formatting. Empty uses the standard words. With no titles to request it follows the opening line. Left out of an email with no titles ready to watch. |
 | <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. It takes the same names and formatting. |
 | <span id="key-email-closing"></span>`email.closing` | `""` | **Closing line**: your own words under the titles, up to 1500 characters, with the same names and formatting. |
-| <span id="key-email-template-mode"></span>`email.template_mode` | `standard` | `standard` or `own`. `own` draws the email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
+| <span id="key-email-template-mode"></span>`email.template_mode` | `standard` | `standard` or `own`. `own` draws the picks email from `email.template`, which must not be empty. The plain-text copy and the subject stay as they are. |
 | <span id="key-email-template"></span>`email.template` | `""` | Your own HTML template, up to 100,000 characters. A save is refused while it has a mistake. The last 10 templates you replaced are kept. |
 | <span id="key-email-style"></span>`email.style` | `light` | **Style**: `light` or `dark`. |
 | <span id="key-email-button-color"></span>`email.button_color` | `""` | **Watch button** colour, as `#rrggbb`, such as `#d92b40`. Empty uses the standard amber. |
@@ -212,8 +212,23 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | <span id="key-email-ask-heading"></span>`email.ask_heading` | `""` | **Section title** over titles to request, one line of up to 60 characters. Empty uses "Request these" or "Request this one", shown only when the email has both parts. |
 | <span id="key-email-ask-button"></span>`email.ask_button` | `""` | **Button** on a title to request, one line of up to 60 characters. Empty uses "Open in Plex", or "Request it" for Overseerr. |
 | <span id="key-email-skip-quiet"></span>`email.skip_quiet` | `false` | **Skip people who have gone quiet**: the schedule leaves out anyone who has watched nothing since the day of their last email. **Send now…** ignores it. |
-| <span id="key-email-on-request"></span>`email.on_request` | `false` | **Email people when we get their request**, on the Row in Plex page. Tells someone their Watchlist title was asked for. Works with a connected email account, whatever `email.enabled` says. Not sent while requests or `requests.watchlist_mode` are off. |
+| <span id="key-email-on-request"></span>`email.on_request` | `false` | **Email people when we get their request**. Tells someone their Watchlist title was asked for. Works with a connected email account, whatever `email.enabled` says. Not sent while requests or `requests.watchlist_mode` are off. |
 | <span id="key-email-on-ready"></span>`email.on_ready` | `false` | **Email them when it's ready to watch**. Tells someone a title on their Watchlist is in a library they can open. Works with a connected email account, whatever `email.enabled` says. |
+| <span id="key-email-asked-subject"></span>`email.asked_subject` | `""` | **Subject** of the **We got your request** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
+| <span id="key-email-asked-heading"></span>`email.asked_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
+| <span id="key-email-asked-note"></span>`email.asked_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](../guides/requests.md#write-your-own-words). |
+| <span id="key-email-asked-text"></span>`email.asked_text` | `""` | **What happens next**: replaces the standard lines under the headline, including the one that promises a second email, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
+| <span id="key-email-asked-closing"></span>`email.asked_closing` | `""` | **Closing line** of that email, up to 1500 characters, with the same names and formatting. |
+| <span id="key-email-asked-template-mode"></span>`email.asked_template_mode` | `standard` | `standard` or `own`. `own` draws that email from `email.asked_template`, which must not be empty. |
+| <span id="key-email-asked-template"></span>`email.asked_template` | `""` | Your own HTML template for that email, up to 100,000 characters. A save is refused while it has a mistake. The last 10 you replaced are kept. |
+| <span id="key-email-arrived-subject"></span>`email.arrived_subject` | `""` | **Subject** of the **Ready to watch** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
+| <span id="key-email-arrived-heading"></span>`email.arrived_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
+| <span id="key-email-arrived-note"></span>`email.arrived_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](../guides/requests.md#write-your-own-words). |
+| <span id="key-email-arrived-text"></span>`email.arrived_text` | `""` | **What it says**: replaces the line that says where the title came from, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
+| <span id="key-email-arrived-button"></span>`email.arrived_button` | `""` | **Button** in that email, one line of up to 60 characters. Empty uses `email.ready_button`, or "Watch on Plex" when that is empty too. |
+| <span id="key-email-arrived-closing"></span>`email.arrived_closing` | `""` | **Closing line** of that email, up to 1500 characters, with the same names and formatting. |
+| <span id="key-email-arrived-template-mode"></span>`email.arrived_template_mode` | `standard` | `standard` or `own`. `own` draws that email from `email.arrived_template`, which must not be empty. |
+| <span id="key-email-arrived-template"></span>`email.arrived_template` | `""` | Your own HTML template for that email, up to 100,000 characters. A save is refused while it has a mistake. The last 10 you replaced are kept. |
 | <span id="key-email-ready-count"></span>`email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
 | <span id="key-email-count"></span>`email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
 | <span id="key-email-request-in"></span>`email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |

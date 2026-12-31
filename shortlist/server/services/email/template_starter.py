@@ -5,6 +5,7 @@ from __future__ import annotations
 from string import Template
 
 from shortlist.server.services.email.message import FULL, IMAGE_POSITIONS, Design
+from shortlist.server.services.email.template import always_empty
 
 _TITLES = Template("""        {% for t in $part %}
         $over
@@ -72,6 +73,11 @@ $titles      </div>
     {% endif %}
 """)
 
+#: The one part of an email about a person's own request, which has no heading or words over its titles.
+_ALONE = Template("""    <div style="color:$muted">
+$titles    </div>
+""")
+
 _BANNER = '  {% if banner %}<img src="{{ banner }}" alt="{{ server }}" style="display:block;width:100%">{% endif %}\n'
 _LOGO = Template(
     '    {% if banner %}<p align="$position" style="margin:0 0 16px">'
@@ -109,23 +115,32 @@ $ready$ask    {{ closing }}
 """)
 
 
-def starter(design: Design, *, descriptions: bool = False) -> str:
+def _used(text: str, email: str) -> str:
+    """``text`` without the lines that show what this email never has."""
+    shown = [f"{{{{ {name} }}}}" for name in always_empty(email)]
+    return "".join(line for line in text.splitlines(keepends=True) if not any(value in line for value in shown))
+
+
+def starter(design: Design, *, descriptions: bool = False, email: str = "picks") -> str:
     """The template "Start from Standard" copies in.
 
     Args:
         design: The saved look. Its colours, button colours and image place are written into the text.
         descriptions: The email says what each title is about, which the standard email lays out on panels with
-            bigger posters.
+            bigger posters. Only the picks email can.
+        email: Which email it is for: "picks", "asked" or "arrived".
 
     Returns:
         A template that passes `template.check`.
     """
     c = design.palette
+    alone = email != "picks"
+    descriptions = descriptions and not alone
     colours = {"page": c.page, "card": c.card, "text": c.text, "muted": c.muted, "chip_text": c.chip_text}
     colours |= {"imdb": c.imdb, "imdb_text": c.imdb_text}
 
     def part(name: str, button: str, button_text: str) -> str:
-        on_panel = descriptions or name == "ask"
+        on_panel = descriptions or (name == "ask" and not alone)
         rule = c.panel_rule if on_panel else c.rule
         line = f'<div style="border-top:1px solid {rule};padding:0 0 16px"></div>'
         titles = _TITLES.substitute(
@@ -139,6 +154,8 @@ def starter(design: Design, *, descriptions: bool = False) -> str:
             chip=c.panel_chip if on_panel else c.chip,
             go=(_BUTTONS if name == "ready" else _BUTTON).substitute(button=button, button_text=button_text),
         )
+        if alone:
+            return _ALONE.substitute(colours, titles=_used(titles, email))
         if descriptions:
             return _STRIP_PANEL.substitute(colours, part=name, titles=titles, panel=c.panel, head=c.panel_head)
         box = f"background:{c.panel};border-radius:12px;padding:20px 20px 4px;margin:8px 0 24px"
@@ -150,6 +167,6 @@ def starter(design: Design, *, descriptions: bool = False) -> str:
         rule=c.rule,
         banner=_BANNER if position == FULL else "",
         logo="" if position == FULL else _LOGO.substitute(position=position),
-        ready=part("ready", c.button, c.button_text),
-        ask=part("ask", c.quiet, c.quiet_text),
+        ready="" if email == "asked" else part("ready", c.button, c.button_text),
+        ask="" if email == "arrived" else part("ask", c.quiet, c.quiet_text),
     )

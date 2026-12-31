@@ -6,6 +6,9 @@ import type {
   EmailDraft,
   EmailLook,
   EmailPreview,
+  EmailRequestDraft,
+  EmailRequestPreview,
+  RequestEmailKind,
   EmailStatus,
   EmailTemplate,
   EmailTemplateAnswer,
@@ -547,9 +550,16 @@ export const api = {
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
   sendEmailDraft: (userId: number, draft: EmailDraft): Promise<EmailTestResult> =>
     request("/api/email/test", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
-  getEmailTemplate: (look: EmailLook): Promise<EmailTemplate> =>
-    request(`/api/email/template?${new URLSearchParams({ ...look, descriptions: String(look.descriptions) })}`),
-  askEmailTemplate: (body: { template: string; change: string }): Promise<EmailTemplateAnswer> =>
+  getRequestEmailPreview: (userId: number, draft: EmailRequestDraft): Promise<EmailRequestPreview> =>
+    request("/api/email/requests/preview", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
+  sendRequestEmailDraft: (userId: number, draft: EmailRequestDraft): Promise<EmailTestResult> =>
+    request("/api/email/requests/test", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
+  /** `email` is left out for the picks email. */
+  getEmailTemplate: (look: EmailLook, email?: RequestEmailKind): Promise<EmailTemplate> => {
+    const query = new URLSearchParams({ ...look, descriptions: String(look.descriptions), ...(email && { email }) });
+    return request(`/api/email/template?${query}`);
+  },
+  askEmailTemplate: (body: { template: string; change: string; email?: RequestEmailKind }): Promise<EmailTemplateAnswer> =>
     request("/api/email/template/ask", { method: "POST", body: JSON.stringify(body) }),
   sendEmailNow: (userIds: number[]): Promise<EmailSendStarted> =>
     request("/api/email/send", { method: "POST", body: JSON.stringify({ user_ids: userIds }) }),

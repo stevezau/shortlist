@@ -5,12 +5,12 @@ whose own email switch is not off, or only to the people chosen for email when t
 nobody with an age limit gets one, addresses are read when a message is about to go, and what a person was told is
 recorded before the message is handed over.
 
-They have the owner's colours, image and buttons, and never the owner's own template, which is written for picks.
+What they say and look like is in `request_emails`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
@@ -19,31 +19,29 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.models import MediaType
-from shortlist.server.db.models import RequestCandidate, User, WatchlistTitle
+from shortlist.server.db.models import User, WatchlistTitle
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.email import transport
-from shortlist.server.services.email.message import MailTitle, Words, arrived_words, asked_words, build_message
+from shortlist.server.services.email import request_emails, template, transport
+from shortlist.server.services.email.message import MailTitle
 from shortlist.server.services.email.ready import ReadyTitle
 from shortlist.server.services.email.recipients import Person, addresses, people, wants_email
 from shortlist.server.services.email.sender import (
     EmailConfig,
+    Letter,
     TmdbFacts,
     design_of,
     linked_machine_id,
     listed_scores,
+    message_for,
     ready_mail_title,
     saved_config,
-    sender_name,
     server_name,
 )
-from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.people.library_access import library_keys, visible_items
 from shortlist.server.services.requests import arrivals
-from shortlist.server.services.requests.title_state import Key, handled_titles
-from shortlist.server.services.requests.watchlists import titles_apps_have
+from shortlist.server.services.requests.title_state import Key
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
 
@@ -55,7 +53,6 @@ _ARRIVED_GAP = timedelta(minutes=30)
 _ARRIVED_WITHIN = timedelta(days=1)
 #: The most titles one email shows.
 _SHOWN = 8
-_SENT, _WAITING = "We're looking for it now.", "It may need approval first."
 
 
 @dataclass(frozen=True)
@@ -74,6 +71,9 @@ class _Counts:
     asked: int = 0
     arrived: int = 0
     refused: int = 0
+    #: Sent with the standard look, as the owner's own template could not be filled in, and why for the last one.
+    standard_instead: int = 0
+    template_problem: str = ""
 
 
 def gets_news(cfg: EmailConfig, person: Person) -> bool:
@@ -201,24 +201,28 @@ def _send_to(state: State, cfg: EmailConfig, reachable: list[tuple[Person, list[
     try:
         for person, titles, address in reachable:
             try:
-                letters = [(letter, post.write(person, letter, address)) for letter in post.letters(person, titles)]
+                letters = [(news, *post.write(person, news, address)) for news in post.letters(person, titles)]
             except Exception as e:
                 logger.warning("email: person {}'s news could not be prepared ({})", person.id, describe_error(e))
                 continue
-            for letter, message in letters:
-                if not _still_wanted(state, person, letter.kind):
+            for news, message, problem in letters:
+                if not _still_wanted(state, person, news.letter.email):
                     continue
                 mail = post.connected()
-                _record(state, letter.titles)
+                _record(state, news.titles)
                 try:
                     mail.send(message)
                 except transport.NotSent:
                     counts.refused += 1
                 except transport.ServerUnreachable:
-                    _record(state, letter.titles, undo=True)
+                    _record(state, news.titles, undo=True)
                     raise
                 else:
-                    setattr(counts, letter.kind, getattr(counts, letter.kind) + 1)
+                    kind = news.letter.email
+                    setattr(counts, kind, getattr(counts, kind) + 1)
+                    if problem:
+                        counts.standard_instead += 1
+                        counts.template_problem = str(problem)
     except transport.MailError as e:
         # One that may have arrived stays recorded: better missed than sent twice.
         return str(e)
@@ -228,11 +232,11 @@ def _send_to(state: State, cfg: EmailConfig, reachable: list[tuple[Person, list[
 
 
 @dataclass(frozen=True)
-class _Letter:
-    kind: str
+class _News:
+    """One email, and the titles it tells them about."""
+
     titles: list[_Title]
-    words: Words
-    shown: list[MailTitle]
+    letter: Letter
 
 
 class _Post:
@@ -249,50 +253,27 @@ class _Post:
         self._mail: transport.Connection | None = None
         with state.sessions() as session:
             self._machine_id = linked_machine_id(session)
-            status: dict[str, set[Key]] = {}
-            for row in session.query(RequestCandidate).filter_by(excluded=False):
-                status.setdefault(row.status, set()).add((row.media_type, row.tmdb_id))
-            self._waiting = status.get("pending", set())
-            taken = handled_titles(session) | titles_apps_have(session)
-            self._sent = taken - self._waiting - status.get("rejected", set())
+            self._told = request_emails.requests_told(session)
 
-    def letters(self, person: Person, titles: list[_Title]) -> list[_Letter]:
+    def letters(self, person: Person, titles: list[_Title]) -> list[_News]:
         """What to send this person. A title nothing is known about yet is left for the next pass."""
-        out, stop = [], bool(self._cfg.public_url)
-        asked = [t for t in titles if t.kind == "asked" and t.key in self._sent | self._waiting]
+        out = []
+        asked = [t for t in titles if t.kind == request_emails.ASKED and t.key in self._told]
         if asked:
-            shown = [self._asked(title) for title in asked[:_SHOWN]]
-            words = asked_words(
-                person.name, self._server, shown, total=len(asked), again=self._cfg.on_ready, stop_link=stop
-            )
-            out.append(_Letter("asked", asked, self._as_set(words), shown))
-        arrived = [title for title in titles if title.kind == "arrived"]
+            shown = [
+                self._told.mail_title(title.key, title.title, title.year, self._facts, self._scores)
+                for title in asked[:_SHOWN]
+            ]
+            out.append(self._news(request_emails.ASKED, person, asked, shown))
+        arrived = [title for title in titles if title.kind == request_emails.ARRIVED]
         if arrived and (found := self._in_their_libraries(person, arrived)):
             shown = [ready_mail_title(ready, self._machine_id, self._facts) for _, ready in found[:_SHOWN]]
-            words = arrived_words(person.name, self._server, shown, total=len(found), stop_link=stop)
-            out.append(_Letter("arrived", [title for title, _ in found], self._as_set(words), shown))
+            out.append(self._news(request_emails.ARRIVED, person, [title for title, _ in found], shown))
         return out
 
-    def _as_set(self, words: Words) -> Words:
-        """``words`` with what the owner chose for every title in an email."""
-        return replace(
-            words,
-            scores=self._cfg.imdb_links,
-            genres=self._cfg.genres,
-            watch_button=self._cfg.ready_button or words.watch_button,
-        )
-
-    def _asked(self, title: _Title) -> MailTitle:
-        media, tmdb_id = title.key
-        return MailTitle(
-            title.title,
-            title.year,
-            media,
-            _SENT if title.key in self._sent else _WAITING,
-            self._facts.poster_path(tmdb_id, MediaType(media)),
-            imdb_id=self._facts.imdb_id(tmdb_id, MediaType(media)),
-            scores=self._scores.of(tmdb_id, MediaType(media)),
-        )
+    def _news(self, kind: str, person: Person, titles: list[_Title], shown: list[MailTitle]) -> _News:
+        letter = request_emails.letter_for(self._cfg, kind, person.name, self._server, shown, total=len(titles))
+        return _News(titles, letter)
 
     def _in_their_libraries(self, person: Person, titles: list[_Title]) -> list[tuple[_Title, ReadyTitle]]:
         """Those of ``titles`` this person can open, as their library has them. They are never told of the others."""
@@ -325,19 +306,28 @@ class _Post:
             self._mail = self._cfg.connect(self._state)
         return self._mail
 
-    def write(self, person: Person, letter: _Letter, address: str) -> EmailMessage:
-        ready = letter.kind == "arrived"
-        link = stop_url(self._state, self._cfg.public_url, person.account_id) if self._cfg.public_url else ""
-        return build_message(
-            letter.words,
-            [] if ready else letter.shown,
-            ready=letter.shown if ready else (),
-            to=", ".join(transport.split_addresses(address)),
-            from_name=sender_name(self._cfg.from_name, self._server),
-            from_address=self._cfg.from_address,
-            stop_url=link,
-            design=self._design,
+    def write(self, person: Person, news: _News, address: str) -> tuple[EmailMessage, template.TemplateProblem | None]:
+        """The message, and why the owner's template could not be filled in for it, if it could not."""
+        problems: list[template.TemplateProblem] = []
+        message = message_for(
+            self._state,
+            self._cfg,
+            self._server,
+            news.letter,
+            address,
+            self._design,
+            stop_for=person,
+            on_template_problem=problems.append,
         )
+        if not problems:
+            return message, None
+        logger.warning(
+            "email: person {} gets the standard “{}” email, as its template could not be filled in: {}",
+            person.id,
+            news.letter.email,
+            problems[0],
+        )
+        return message, problems[0]
 
     def close(self) -> None:
         self._facts.warn_failures()
@@ -353,6 +343,11 @@ def _finish(state: State, counts: _Counts, stopped: str) -> dict:
         parts.append(f"Told {count_of(counts.arrived, 'person', 'people')} a title is ready to watch")
     if counts.refused:
         parts.append(f"{count_of(counts.refused, 'email')} refused by the mail server")
+    if counts.standard_instead:
+        parts.append(
+            f"{counts.standard_instead} got the Standard email because your template could not be filled in: "
+            f"{counts.template_problem.rstrip('.')}"
+        )
     detail = ". ".join(parts) or "Nobody to tell"
     if parts or stopped:
         with state.sessions() as session:
