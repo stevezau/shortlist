@@ -31,6 +31,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 import shortlist
+from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
@@ -306,6 +307,10 @@ class RunService:
     def build_tmdb_only(self) -> TmdbClient | None:
         """A TMDB client, or None without an API key — for the season editor (issue #137)."""
         return self._ctx.build_tmdb_only()
+
+    def build_mdblist_only(self) -> MdbListClient | None:
+        """An MDBList client, or None without an API key, for the scores in an email."""
+        return self._ctx.build_mdblist_only()
 
     def engine_config(
         self, session: Session, store: SettingsStore, *, dry_run: bool = False, collection_ids: list[int] | None = None

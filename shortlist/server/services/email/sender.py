@@ -34,9 +34,11 @@ from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, image, microsoft, mix, providers, template, transport
 from shortlist.server.services.email.message import (
+    NO_SCORES,
     STANDARD_WATCH_BUTTON,
     Design,
     MailTitle,
+    Scores,
     Words,
     build_message,
     html_for,
@@ -49,6 +51,7 @@ from shortlist.server.services.email.message import (
     words_for,
 )
 from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_recent
+from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import owned_titles
@@ -81,6 +84,7 @@ _SAMPLES = (
         url="https://watch.plex.tv",
         genres=("Adventure", "Comedy"),
         summary="In a real email, this says what the film is about, in a sentence or two.",
+        scores=Scores(7.4, 8.4),
     ),
     MailTitle(
         "A sample show",
@@ -90,6 +94,7 @@ _SAMPLES = (
         url="https://watch.plex.tv",
         genres=("Drama", "Mystery"),
         summary="In a real email, this says what the show is about, in a sentence or two.",
+        scores=Scores(8.1, 9.2),
     ),
 )
 #: A second of each, for an email that holds only films or only shows.
@@ -136,7 +141,7 @@ class EmailConfig:
     image_position: str = "full"
     #: Where the image is online, "" to put it inside each message.
     image_url: str = ""
-    #: ``email.request_button_color``, and ``email.imdb_links``: each title links to IMDb.
+    #: ``email.request_button_color``, and ``email.imdb_links``: each title has its scores and links to them.
     request_button_color: str = ""
     imdb_links: bool = True
     #: The owner's own words over the titles ready to watch; "" is the standard ones.
@@ -705,8 +710,13 @@ class TmdbFacts(LookupGuard):
             )
 
 
+def listed_scores(state: State, cfg: EmailConfig, *, cached_only: bool = False) -> ListedScores:
+    """The scores of titles to request, for one pass. None are looked up for an email that leaves them out."""
+    return ListedScores(state.run_service.build_mdblist_only() if cfg.imdb_links else None, cached_only=cached_only)
+
+
 def _with_links(
-    cfg: EmailConfig, plextv: PlexTvClient, offers: list[Offer], count: int, facts: TmdbFacts
+    cfg: EmailConfig, plextv: PlexTvClient, offers: list[Offer], count: int, facts: TmdbFacts, scores: ListedScores
 ) -> list[tuple[Offer, MailTitle]]:
     """At most ``count`` of the offers, each with the page its button opens. One with no page is left out."""
 
@@ -720,7 +730,8 @@ def _with_links(
                 logger.info("email: TMDB {} has no watch.plex.tv page, left out", t.tmdb_id)
                 return None
             url = watch_url(t.media_type.value, slug)
-        return offer, _mail_title(offer, url, facts.imdb_id(t.tmdb_id, t.media_type))
+        listed = scores.of(t.tmdb_id, t.media_type)
+        return offer, _mail_title(offer, url, facts.imdb_id(t.tmdb_id, t.media_type), listed)
 
     return mix.top(offers, count, kind=lambda offer: offer.title.media_type, usable=linked, mix=cfg.mixes)
 
@@ -731,7 +742,7 @@ def _candidates(cfg: EmailConfig, count: int) -> int:
     return MAX_CONSIDERED if cfg.mixes and count >= 2 else count
 
 
-def _mail_title(offer: Offer, url: str, imdb_id: str = "") -> MailTitle:
+def _mail_title(offer: Offer, url: str, imdb_id: str = "", scores: Scores = NO_SCORES) -> MailTitle:
     t = offer.title
     return MailTitle(
         t.title,
@@ -744,6 +755,7 @@ def _mail_title(offer: Offer, url: str, imdb_id: str = "") -> MailTitle:
         imdb_id,
         summary=t.overview,
         watched=t.seed_title,
+        scores=scores,
     )
 
 
@@ -762,6 +774,7 @@ def ready_mail_title(ready: ReadyTitle, machine_id: str, facts: TmdbFacts) -> Ma
         phone_url=watch_url(t.media.value, t.slug) if t.slug else "",
         rating_key=t.rating_key,
         summary=t.summary,
+        scores=Scores(t.imdb, t.rt_critic),
     )
 
 
@@ -1042,6 +1055,7 @@ def _send_to(
     plextv = PlexTvClient(token, "")
     curator = None if dry_run or not cfg.ask_count else _curator(state)
     facts = TmdbFacts(None if dry_run else tmdb)
+    scores = ListedScores(None) if dry_run else listed_scores(state, cfg)
     name = server_name(state)
     design = design_of(state, cfg)
 
@@ -1069,7 +1083,7 @@ def _send_to(
                 else []
             )
         return _Contents(
-            _with_links(cfg, plextv, offers, cfg.ask_count, facts),
+            _with_links(cfg, plextv, offers, cfg.ask_count, facts, scores),
             [(title, ready_mail_title(title, machine_id, facts)) for title in ready],
         )
 
@@ -1348,13 +1362,14 @@ def _test_titles(
     ready: list[MailTitle] = []
     try:
         facts = TmdbFacts(state.run_service.build_tmdb_only())
+        scores = listed_scores(state, cfg)
         offers = _local_offers(state, person.id, asks, cfg)
         with state.sessions() as session:
             machine_id = linked_machine_id(session)
             user = session.get(User, person.id)
             table = state.run_service.library_table
             found = ready_for(session, table, user, cfg.ready_count, media=cfg.only, mixed=cfg.mixes) if user else []
-        titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts)]
+        titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts, scores)]
         ready = [ready_mail_title(title, machine_id, facts) for title in found]
         facts.warn_failures()
     except Exception as e:
@@ -1413,11 +1428,15 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
             return None
         name = user.display_name
         found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg)
+    # A page asks MDBList nothing, so a title it never answered for shows no score here.
+    scores = listed_scores(state, cfg, cached_only=True)
     titles = mix.top(
         _local_offers(state, user_id, cfg.count, cfg),
         cfg.count,
         kind=lambda offer: offer.title.media_type,
-        usable=lambda offer: _mail_title(offer, ""),
+        usable=lambda offer: _mail_title(
+            offer, "", scores=scores.of(offer.title.tmdb_id, MediaType(offer.title.media_type))
+        ),
         mix=cfg.mixes,
     )
     ready = [ready_mail_title(title, "", TmdbFacts(None)) for title in found]
@@ -1488,7 +1507,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         words,
         titles,
         ready,
-        standard_intro(server, cfg.mode, overseerr=cfg.overseerr, with_ready=bool(cfg.ready_count)),
+        standard_intro(server, cfg.mode, overseerr=cfg.overseerr, one=cfg.count == 1, button=cfg.ask_button),
         ready_heading,
         STANDARD_WATCH_BUTTON,
         ask_heading,

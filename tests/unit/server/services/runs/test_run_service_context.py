@@ -16,6 +16,7 @@ import requests
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.runs.context_builder as context_builder_mod
+from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngClient
 from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
 from shortlist.engine.watching.history import ShareTokenWatchSource
@@ -291,6 +292,16 @@ class TestBuildContext:
         assert ctx.trakt is None and ctx.search is None and ctx.mdblist is None and ctx.poster_artist is None
         assert studios == []
         assert ctx.config.dry_run is True
+
+    def test_the_emails_mdblist_needs_the_key_and_not_the_rating_source(self, service, configured, seeded_sessions):
+        assert service.build_mdblist_only() is None
+        with seeded_sessions() as session:
+            store = SettingsStore(session, configured)
+            store.set("requests.rating_source", "tmdb")
+            store.set("requests.mdblist.apikey", "mdblist-key")
+
+        assert isinstance(service.build_mdblist_only(), MdbListClient)
+        assert service.build_context(dry_run=True).mdblist is None
 
     def test_plex_only_carries_the_run_concurrency(self, service, seeded_sessions, configured):
         """The watch sync builds its context here and reads people `ctx.concurrency` at a time; left

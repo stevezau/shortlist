@@ -29,9 +29,11 @@ from shortlist.engine.models import title_and_year
 from shortlist.server.services.email.about import brief_reason
 from shortlist.server.services.email.message import (
     COUNTS,
+    NO_SCORES,
     Design,
     MailImage,
     MailTitle,
+    Scores,
     Words,
     box_for_template,
     html_inbox_line,
@@ -109,6 +111,9 @@ TITLE_VALUES: tuple[Value, ...] = (
     Value("why", "Why it was picked.", True),
     Value("kind", "Movie or Show.", True),
     Value("imdb", "The address of its IMDb page.", True),
+    Value("imdb_score", "Its IMDb score, like 7.4.", True),
+    Value("tomatoes", "The address of a Rotten Tomatoes search for it.", True),
+    Value("tomatoes_score", "The critics' score on Rotten Tomatoes, like 84%.", True),
     Value("link", "Where the button goes."),
     Value("button", "The words of the button."),
 )
@@ -725,7 +730,10 @@ def values_for(
             "about": title.about if words.descriptions else "",
             "why": why if words.reasons else "",
             "kind": title.kind_label if words.kind_labels else "",
-            "imdb": imdb_href(title) if words.more else "",
+            "imdb": imdb_href(title) if words.scores else "",
+            "imdb_score": title.imdb_score if words.scores else "",
+            "tomatoes": title.tomatoes_url if words.scores else "",
+            "tomatoes_score": title.tomatoes_score if words.scores else "",
             "link": title.phone_url or title.url,
             "button": button,
         }
@@ -764,6 +772,7 @@ def _sample_titles(full: bool, ready: bool) -> list[MailTitle]:
                 "tt0000001" if full else "",
                 rating_key=at + 1 if ready else 0,
                 summary="A made up line about this title." if full else "",
+                scores=Scores(7.4, 8.4) if full else NO_SCORES,
             )
         )
     return titles
@@ -816,7 +825,7 @@ _UNQUOTED_SAID = 'Put quotes around every value inside a tag, like alt="{{ t.tit
 
 
 #: Never marked: none holds a space, and a template may compare them, as in `{% if t.kind == "Show" %}`.
-_ONE_WORD = ("kind", "month")
+_ONE_WORD = ("kind", "month", "imdb_score", "tomatoes_score")
 
 
 def _spaced(values: Mapping[str, object]) -> dict[str, object]:

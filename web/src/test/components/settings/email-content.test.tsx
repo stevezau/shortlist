@@ -73,7 +73,6 @@ function built(draft: EmailDraft, has = { ready: 1, ask: 1 }) {
     ready_text: both ? "Press play any time." : "",
     ask_heading: both ? "Request this one" : "",
     ask_text: both ? "Tap it." : "",
-    more: "More on IMDb",
     footer: "Reply to stop.",
     titles,
     ready,
@@ -219,7 +218,7 @@ describe("Settings, Email: what each email holds", () => {
     await openTab("Look");
     fireEvent.input(screen.getByLabelText("Request button"), { target: { value: "#4f46e5" } });
     await openTab("What’s in it");
-    for (const name of ["Link to IMDb", "Movie or Show label", "What it’s about", "Why it was picked", "Genres"]) {
+    for (const name of ["Scores and links", "Movie or Show label", "What it’s about", "Why it was picked", "Genres"]) {
       await userEvent.click(screen.getByRole("switch", { name }));
     }
 

@@ -161,8 +161,9 @@ def test_the_preview_is_the_email_itself_in_the_design_chosen_and_not_saved(clie
     assert "background:#4f46e5;color:#ffffff" in chosen["html"]
     assert chosen["subject"] == f"{name}, look" and f"<title>{name}, look</title>" in chosen["html"]
     assert chosen["standard_ready_text"] == "Press play any time." and "IMDb" not in chosen["html"]
-    assert '<a href="#"' in saved and "More on IMDb</a>" in saved
-    assert "Picked for you" in saved and "Picked for you" not in preview(standard_words=False).json()["html"]
+    assert '<a href="#"' in saved and ">IMDb</span>" in saved
+    bare = preview(standard_words=False).json()["html"]
+    assert "Based on what you watch" in saved and "Based on what you watch" not in bare
     assert preview(ready_text="x" * 601).status_code == 422
     assert preview(request_button_color="blue").status_code == preview(imdb_links="x").status_code == 422
     for refused in (

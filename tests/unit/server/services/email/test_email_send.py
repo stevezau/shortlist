@@ -323,7 +323,7 @@ def test_a_title_links_to_imdb_and_still_goes_when_tmdb_does_not_answer(mailing)
     alex = next(m for m in mailing.mail.sent if m["To"] == ADDRESSES[ALEX])
     plain = alex.get_body(("plain",)).get_content()
     assert plain.count("Open in Plex: ") == 3
-    assert plain.count("More on IMDb: ") == 1
+    assert plain.count("IMDb: ") == 1
     assert "https://www.imdb.com/title/tt0113277/" in plain
 
 
@@ -424,9 +424,18 @@ def test_the_preview_is_that_persons_titles(mailing):
     one = sender.preview(mailing.state, sam, {"count": 1}).words
 
     assert one.heading == "sam, want this one?"
-    # The owner can start from these words and save them, so they have to suit one title as well as several.
-    assert one.intro == preview.words.intro == preview.standard_intro
-    assert "Tap Open in Plex, then Add to Watchlist." in one.intro
+    # The owner can start from the standard words and save them, so what they are given suits the most they send.
+    assert preview.words.intro == preview.standard_intro
+    assert one.intro == sender.preview(mailing.state, sam, {"count": 1}).standard_intro
+    assert one.intro.startswith("Based on what you watch, you might like this one. It's not on Den yet.\n**To get it, ")
+
+
+def test_the_steps_name_the_button_people_see():
+    several, one = standard_intro("Den", "wait", button="Get it"), standard_intro("", "wait", one=True, overseerr=True)
+
+    assert "these. They're not on Den yet.\n**To get one, add it" in several and "\n1. Tap **Get it**.\n" in several
+    assert "this one. It's not on your Plex server yet.\n**To get it, request it:**\n1. Tap **Request it**." in one
+    assert "2. On the page that opens, tap **Request**.\n" in one
 
 
 def test_the_preview_promises_no_automatic_request_while_watchlist_requests_are_off():

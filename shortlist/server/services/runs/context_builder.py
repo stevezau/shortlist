@@ -786,10 +786,11 @@ class ContextBuilder:
         }
         if wants == {"tmdb"}:
             return None
+        return self._mdblist_client(store)
+
+    def _mdblist_client(self, store: SettingsStore) -> MdbListClient | None:
         key = store.get("requests.mdblist.apikey")
-        if not key:
-            return None
-        return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist"))
+        return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist")) if key else None
 
     @staticmethod
     def _handled_requests(session: Session) -> set[TitleKey]:
@@ -859,6 +860,12 @@ class ContextBuilder:
         with self._sessions() as session:
             api_key = SettingsStore(session, self._secrets).get("tmdb.apikey")
         return TmdbClient(api_key, cache=DbCache(self._sessions)) if api_key else None
+
+    def build_mdblist_only(self) -> MdbListClient | None:
+        """An MDBList client on the shared cache, or None when no API key is set. Unlike a run's, it does not depend on
+        which rating source the owner chose. Touches no network."""
+        with self._sessions() as session:
+            return self._mdblist_client(SettingsStore(session, self._secrets))
 
     def build_plex_reader(self) -> PlexClient | None:
         """The owner's PMS for the season editor's reads, or None before setup has connected one.

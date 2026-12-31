@@ -16,8 +16,10 @@ from email import policy
 from email.header import Header
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
+from itertools import zip_longest
+from urllib.parse import quote
 
-from shortlist.engine.models import title_with_year
+from shortlist.engine.models import title_and_year, title_with_year
 from shortlist.engine.rows.placeholders import USER
 from shortlist.server.services.email import formatting
 from shortlist.server.services.email.about import about, brief_reason, reason_parts
@@ -120,6 +122,9 @@ class Palette:
     panel_chip: str = ""
     #: The strip across the top of a panel that holds its heading.
     panel_head: str = ""
+    #: The IMDb mark, which looks the same everywhere.
+    imdb: str = "#f5c518"
+    imdb_text: str = "#000000"
 
 
 LIGHT, DARK = "light", "dark"
@@ -284,6 +289,18 @@ class _MailPolicy(policy.EmailPolicy):
 
 
 @dataclass(frozen=True)
+class Scores:
+    """A title's scores out of 10. None is one nobody could say."""
+
+    imdb: float | None = None
+    #: The critics' score on Rotten Tomatoes.
+    tomatoes: float | None = None
+
+
+NO_SCORES = Scores()
+
+
+@dataclass(frozen=True)
 class MailTitle:
     title: str
     year: int | None
@@ -301,6 +318,7 @@ class MailTitle:
     summary: str = ""
     #: The title they watched that led to this one, "" when only ``reason`` says it.
     watched: str = ""
+    scores: Scores = NO_SCORES
 
     @property
     def heading(self) -> str:
@@ -332,6 +350,24 @@ class MailTitle:
     def imdb_url(self) -> str:
         return f"https://www.imdb.com/title/{self.imdb_id}/" if _IMDB_ID.fullmatch(self.imdb_id) else ""
 
+    @property
+    def imdb_score(self) -> str:
+        """As IMDb writes it, "7.4", or ""."""
+        return f"{self.scores.imdb:.1f}" if self.scores.imdb else ""
+
+    @property
+    def tomatoes_score(self) -> str:
+        """As Rotten Tomatoes writes it, "84%", or ""."""
+        return f"{round(self.scores.tomatoes * 10)}%" if self.scores.tomatoes else ""
+
+    @property
+    def tomatoes_url(self) -> str:
+        """A search for the title, as nothing Shortlist reads says which page is its own. "" without a score."""
+        # Without the year Plex puts in some shows' names, which the search would look for too.
+        name, _ = title_and_year(self.title, self.year)
+        found = f"https://www.rottentomatoes.com/search?search={quote(name, safe='')}"
+        return found if self.tomatoes_score else ""
+
 
 @dataclass(frozen=True)
 class Words:
@@ -341,8 +377,6 @@ class Words:
     #: titles ready to watch too.
     intro: str
     button: str
-    #: The link beside the button, "" for none.
-    more: str
     footer: str
     #: What an inbox shows after the subject, "" to let it show the start of the email.
     inbox_line: str = ""
@@ -364,6 +398,8 @@ class Words:
     kind_labels: bool = False
     #: Each title says what it is about.
     descriptions: bool = False
+    #: Each title says its IMDb and Rotten Tomatoes scores, and links to them.
+    scores: bool = True
     #: The button of a title that is ready to watch.
     watch_button: str = STANDARD_WATCH_BUTTON
     #: The two parts' headings and lines. In an email with one part, "" unless the owner wrote a heading.
@@ -410,8 +446,8 @@ def subject_for(titles: Sequence[MailTitle], *, ready: bool = False) -> str:
     return f"{len(titles)} {noun} you {might}"
 
 
-def standard_intro(server_name: str, mode: str, *, overseerr: bool = False, with_ready: bool = False) -> str:
-    """How to ask for a title and what happens then, one paragraph per line, for one title or several.
+def standard_intro(server_name: str, mode: str, *, overseerr: bool = False, one: bool = False, button: str = "") -> str:
+    """Why these titles are here, how to ask for one and what happens then, with the marks `formatting` reads.
 
     It promises a try, never a title: a Watchlist can be hidden, a limit or a filter can hold a request, and nothing
     may be found.
@@ -420,25 +456,36 @@ def standard_intro(server_name: str, mode: str, *, overseerr: bool = False, with
         server_name: What the Plex server calls itself, or "".
         mode: ``requests.watchlist_mode``, which says what adding a title to a Watchlist does.
         overseerr: The button opens Overseerr, which has its own approvals.
-        with_ready: Other titles in the email are ready to watch, so its opening line already says who picked these.
+        one: It is about a single title.
+        button: The owner's own words on the button, "" for the standard ones.
     """
     server = _line(server_name)
+    button = _line(button) or standard_button(overseerr)
+    tap = f"1. Tap **{button}**."
+    why = (
+        f"Based on what you watch, you might like {'this one' if one else 'these'}. "
+        f"{"It's" if one else "They're"} not on {server or 'your Plex server'} yet."
+    )
+    get = f"To get {'it' if one else 'one'}"
     approved = "If it's approved, it'll show up in Plex when it's ready."
     if overseerr:
         # Overseerr and Seerr both open their home page after a sign-in, not the title that was asked for
         # (src/components/Login/index.tsx pushes "/").
-        ask = (
-            "Tap Request it, then Request on the page that opens. If it asks you to sign in, use your Plex account, "
-            f"then come back and tap Request it again. {approved}"
+        return "\n".join(
+            (
+                why,
+                f"**{get}, request it:**",
+                tap,
+                "2. On the page that opens, tap **Request**.",
+                f"If it asks you to sign in, use your Plex account, then come back and tap {button} again. {approved}",
+            )
         )
-    elif mode in ("send_all", "send_suggested"):
-        ask = (
-            f"Tap Open in Plex, then Add to Watchlist. {server or 'Your Plex server'} will try to get it, and it'll "
-            "show up in Plex when it's ready."
-        )
+    if mode in ("send_all", "send_suggested"):
+        then = f"{server or 'Your Plex server'} will try to get it, and it'll show up in Plex when it's ready."
     else:
-        ask = f"Tap Open in Plex, then Add to Watchlist. That asks {server or 'the owner'} for it. {approved}"
-    return ask if with_ready else f"Picked for you, and not on {server or 'your Plex server'} yet.\n{ask}"
+        then = f"That asks {server or 'the owner'} for it. {approved}"
+    watchlist = f"**{get}, add it to your Plex Watchlist:**"
+    return "\n".join((why, watchlist, tap, "2. On that page, tap **Add to Watchlist**.", then))
 
 
 def standard_headings(asks: int) -> tuple[str, str]:
@@ -527,15 +574,19 @@ def words_for(
     is the owner's own words over the titles ready to watch, "" for the standard ones. ``ready_heading``,
     ``ready_button``, ``ask_heading`` and ``ask_button`` are theirs too, "" for the standard words; a heading they
     wrote shows in an email with only one part. ``{user}``, ``{title}``, ``{titles}``, ``{date}`` and ``{month}``
-    work in ``subject``, ``inbox_line``, ``heading`` and every message box. ``imdb_links`` False leaves the link to
-    IMDb out. ``kind_labels`` labels each title a movie or a show, in an email that holds both. ``descriptions``
-    says what each title is about, where that is known. ``reasons`` and ``genres`` False leave those out.
-    ``standard_words`` False writes nothing where the owner wrote nothing: no opening line, no way to ask and no
-    line over the titles ready to watch. ``stop_link``: the footer is a link. ``today`` is the day it is sent.
+    work in ``subject``, ``inbox_line``, ``heading`` and every message box. ``imdb_links`` False leaves the IMDb and
+    Rotten Tomatoes scores and links out. ``kind_labels`` labels each title a movie or a show, in an email that holds
+    both. ``descriptions`` says what each title is about, where that is known. ``reasons`` and ``genres`` False leave
+    those out. ``standard_words`` False writes nothing where the owner wrote nothing: no opening line, no way to ask
+    and no line over the titles ready to watch. ``stop_link``: the footer is a link. ``today`` is the day it is sent.
     ``inbox_line`` is what an inbox shows after the subject, "" for the start of the email.
     """
     both = bool(ready and titles)
-    standard = standard_intro(server_name, mode, overseerr=overseerr, with_ready=both) if standard_words else ""
+    standard = (
+        standard_intro(server_name, mode, overseerr=overseerr, one=len(titles) == 1, button=ask_button)
+        if standard_words
+        else ""
+    )
     asked, watch = _paragraphs(intro), _paragraphs(ready_text)
     ask = asked or standard
     every = [*ready, *titles]
@@ -566,7 +617,7 @@ def words_for(
         intro_more=watch if ready and not titles else "",
         watch_button=_line(ready_button) or STANDARD_WATCH_BUTTON,
         button=_line(ask_button) or standard_button(overseerr),
-        more="More on IMDb" if imdb_links else "",
+        scores=imdb_links,
         footer=_footer(stop_link),
         ready_heading=(typed_ready or (standard_ready if both else "")) if ready else "",
         ready_text=(watch or (STANDARD_READY_TEXT if standard_words else "")) if both else "",
@@ -611,7 +662,6 @@ def asked_words(
         heading=f"{_line(name)}, we got your request{'' if one else 's'}",
         intro=intro + _rest(titles, total),
         button="",
-        more="More on IMDb",
         footer=_footer(stop_link),
     )
 
@@ -628,7 +678,6 @@ def arrived_words(name: str, server_name: str, titles: Sequence[MailTitle], *, t
             f"{_line(server_name) or 'your Plex server'}.{_rest(titles, total)}"
         ),
         button="",
-        more="More on IMDb",
         footer=_footer(stop_link),
     )
 
@@ -645,7 +694,12 @@ def _text_titles(words: Words, titles: Sequence[MailTitle], button: str) -> list
         if words.reasons:
             said.append(brief_reason(title.reason, title.watched) if words.descriptions else title.reason)
         parts += [title.heading, *filter(None, said), *([f"{button}: {title.url}"] if button else [])]
-        parts += [f"{words.more}: {title.imdb_url}", ""] if title.imdb_url and words.more else [""]
+        if words.scores:
+            if title.imdb_url:
+                parts.append(f"{' '.join(filter(None, ('IMDb', title.imdb_score)))}: {title.imdb_url}")
+            if title.tomatoes_url:
+                parts.append(f"Rotten Tomatoes {title.tomatoes_score}: {title.tomatoes_url}")
+        parts.append("")
     return parts
 
 
@@ -655,6 +709,8 @@ def _text_lines(text: str) -> list[str]:
     for block in formatting.blocks(text):
         if block.kind == formatting.LIST:
             lines = [f"- {formatting.inline_text(line)}" for line in block.lines]
+        elif block.kind == formatting.STEPS:
+            lines = [f"{n}. {formatting.inline_text(line)}" for n, line in enumerate(block.lines, 1)]
         elif block.kind == formatting.BUTTONS:
             lines = [f"{formatting.inline_text(words)}: {formatting.text_address(to)}" for words, to in block.links]
         else:
@@ -716,7 +772,7 @@ class _Page:
     palette: Palette
     words: Words
     poster_src: Callable[[MailTitle], str]
-    #: Where "More on IMDb" goes for a title, "" for no link.
+    #: A title's page on IMDb, "" for no link.
     imdb_href: Callable[[MailTitle], str]
     #: The owner chose a colour for the button of a title to request, so it has that colour in every email.
     own_request_button: bool = False
@@ -791,16 +847,34 @@ def _html_kind(page: _Page, title: MailTitle, on_panel: bool) -> str:
     return f'<div style="{look}">{chip}{html.escape(genres)}</div>'
 
 
+def _html_scores(page: _Page, title: MailTitle) -> str:
+    """A title's IMDb and Rotten Tomatoes scores, each a link. The marks are text: many mail apps show no picture until
+    asked, and Gmail never shows an SVG."""
+    e = html.escape
+    look = f"color:{page.palette.heading};font-weight:600;text-decoration:none"
+    links = []
+    if imdb := page.imdb_href(title):
+        c = page.palette
+        mark = f"background:{c.imdb};color:{c.imdb_text};font-size:12px;border-radius:4px;padding:3px 6px"
+        score = f"&nbsp; {title.imdb_score}" if title.imdb_score else ""
+        links.append(f'<a href="{e(imdb)}" style="{look}"><span style="{mark}">IMDb</span>{score}</a>')
+    if title.tomatoes_url:
+        links.append(
+            f'<a href="{e(title.tomatoes_url)}" title="Rotten Tomatoes" style="{look}">'
+            f"&#127813;&nbsp;{title.tomatoes_score}</a>"
+        )
+    return "&nbsp;&nbsp; ".join(links)
+
+
 def _html_actions(page: _Page, title: MailTitle, button: str, colour: str) -> str:
-    """A title's button and its link to IMDb."""
+    """A title's button, then its scores, which go under it together where they do not fit beside it."""
     close = page.words.descriptions
     drawn = _html_button(title, button, colour, close)
-    imdb = page.imdb_href(title) if page.words.more else ""
-    if not imdb:
+    links = _html_scores(page, title) if page.words.scores else ""
+    if not links:
         return drawn
     size = "font-size:14px;line-height:16px;padding:8px 0" if close else "font-size:15px;padding:10px 0"
-    look = f"display:inline-block;color:{page.palette.muted};{size}"
-    return f'{drawn}<a href="{html.escape(imdb)}" style="{look}">{html.escape(page.words.more)}</a>'
+    return f'{drawn}<span style="display:inline-block;white-space:nowrap;{size}">{links}</span>'
 
 
 def _html_close_title(page: _Page, title: MailTitle, button: str, colour: str, on_panel: bool, first: bool) -> str:
@@ -935,10 +1009,12 @@ def _html_lines(
     look = f"font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour};{_WRAP}"
 
     parts = []
-    for block in formatting.blocks(text):
-        if block.kind == formatting.LIST:
+    every = formatting.blocks(text)
+    for block, after in zip_longest(every, every[1:]):
+        if block.kind in (formatting.LIST, formatting.STEPS):
             items = "".join(f'<li style="margin:0 0 4px">{words.line(line)}</li>' for line in block.lines)
-            parts.append(f'<ul style="{look};padding:0 0 0 22px">{items}</ul>')
+            tag = "ol" if block.kind == formatting.STEPS else "ul"
+            parts.append(f'<{tag} style="{look};padding:0 0 0 22px">{items}</{tag}>')
         elif block.kind == formatting.HEADING:
             # As the email's own headings, with room above it unless it opens the message.
             above = "8px" if parts else "0"
@@ -949,7 +1025,10 @@ def _html_lines(
         elif block.kind == formatting.BUTTONS:
             parts.append(_html_buttons(block.links, words))
         else:
-            parts.append(f'<p style="{look}">{words.line(block.lines[0])}</p>')
+            # What leads into numbered steps sits close over them.
+            close_to = after is not None and after.kind == formatting.STEPS
+            style = look.replace("margin:0 0 16px", "margin:0 0 6px") if close_to else look
+            parts.append(f'<p style="{style}">{words.line(block.lines[0])}</p>')
     return "".join(parts)
 
 

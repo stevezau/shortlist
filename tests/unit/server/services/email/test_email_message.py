@@ -39,8 +39,10 @@ def test_the_send_modes_say_it_is_requested_for_them():
     titles = [MailTitle("Heat", 1995, "movie", "Why.")]
 
     assert words_for("Alex", "Den", "send_suggested", titles).intro == (
-        "Picked for you, and not on Den yet.\n"
-        "Tap Open in Plex, then Add to Watchlist. "
+        "Based on what you watch, you might like this one. It's not on Den yet.\n"
+        "**To get it, add it to your Plex Watchlist:**\n"
+        "1. Tap **Open in Plex**.\n"
+        "2. On that page, tap **Add to Watchlist**.\n"
         "Den will try to get it, and it'll show up in Plex when it's ready."
     )
     assert words_for("Alex", "Den", "wait", titles).intro.endswith(
@@ -104,7 +106,7 @@ def test_a_title_shows_its_genres_and_links_to_imdb():
     )
 
     assert "Heat (1995)\nCrime, Drama\nWhy.\n" in body_of(message, "plain")
-    assert "More on IMDb: https://www.imdb.com/title/tt0113277/" in body_of(message, "plain")
+    assert "IMDb: https://www.imdb.com/title/tt0113277/" in body_of(message, "plain")
     assert "Crime, Drama</div>" in body_of(message, "html")
     assert 'href="https://www.imdb.com/title/tt0113277/"' in body_of(message, "html")
 

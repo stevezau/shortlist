@@ -82,6 +82,22 @@ class TestMdbListRating:
         assert client.live_lookups == 1
 
     @respx.mock
+    def test_told_to_use_the_cache_only_it_asks_about_nothing_new(self):
+        route = respx.get("https://api.mdblist.com/tmdb/movie/273481").mock(
+            return_value=httpx.Response(200, json=RATINGS)
+        )
+        client = MdbListClient("k", cache=DictCache())
+        client.cached_only = True
+        assert client.rating(273481, MediaType.MOVIE, "imdb") is None and not route.called
+
+        client.cached_only = False
+        client.rating(273481, MediaType.MOVIE, "imdb")
+        client.cached_only = True
+
+        assert client.rating(273481, MediaType.MOVIE, "tomatoes")[0] == 9.2
+        assert route.call_count == client.live_lookups == 1
+
+    @respx.mock
     def test_a_failed_call_still_counts_against_the_quota(self):
         respx.get("https://api.mdblist.com/tmdb/movie/9").mock(return_value=httpx.Response(500))
         client = MdbListClient("k", cache=DictCache())

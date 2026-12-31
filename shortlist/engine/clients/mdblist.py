@@ -67,6 +67,8 @@ class MdbListClient:
         # cached title is answered from SQLite — so this, not the number of titles inspected, is what
         # a caller rationing the free tier has to budget against. See `requests.missing._gate_by_source`.
         self.live_lookups = 0
+        # True answers from the cache alone: a title not in it has no score.
+        self.cached_only = False
         # Counts transport, HTTP and unreadable-reply failures. Once open the client stops calling MDBList for
         # the rest of its life, which is one run. Measured: MDBList went down mid-run on 2026-09-04, every
         # lookup burned ~43s of retries, and a 100-lookup budget spent over an hour getting nothing.
@@ -92,6 +94,8 @@ class MdbListClient:
         cached = self._cache.get(key)
         if cached is not None:
             by_source = json.loads(cached)
+        elif self.cached_only:
+            return None
         elif self._breaker.open:  # no request is made, so nothing is counted
             raise MdbListUnavailableError("MDBList has stopped answering")
         else:

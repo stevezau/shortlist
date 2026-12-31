@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from datetime import date
 from html.parser import HTMLParser
 
@@ -18,6 +19,7 @@ from shortlist.server.services.email.message import (
     Design,
     MailImage,
     MailTitle,
+    Scores,
     box_for_template,
     html_for,
     words_for,
@@ -49,6 +51,7 @@ READY = MailTitle(
     phone_url="https://watch.plex.tv/movie/low-tide",
     rating_key=7,
     summary="A harbour pilot finds an empty boat.",
+    scores=Scores(7.4, 8.4),
 )
 ASK = MailTitle("Red Kiln Road", None, "show", "A potter and a critic.", url="https://watch.plex.tv/show/kiln")
 
@@ -286,6 +289,19 @@ def test_the_starter_passes_in_every_look(style, position, descriptions):
     assert page.count(STOP_HTML) == 1
 
 
+def test_the_starter_shows_the_scores_there_are():
+    title = MailTitle("Low Tide", 2020, "movie", "Why.", url="https://x/low", imdb_id="tt1", scores=Scores(7.4, 8.4))
+    source = starter(Design())
+
+    both = render(source, values(ready=(title,)))
+    bare = render(source, values(ready=(replace(title, scores=Scores()),)))
+    off = render(source, values(ready=(title,), imdb_links=False))
+
+    assert ">IMDb</span> 7.4</a>" in both and "84%</a>" in both
+    assert ">IMDb</span> </a>" in bare and "rottentomatoes" not in bare
+    assert "imdb.com" not in off and "rottentomatoes" not in off
+
+
 @pytest.mark.parametrize("descriptions", [False, True])
 @pytest.mark.parametrize("style", [LIGHT, DARK])
 def test_the_starter_uses_the_colours_and_poster_size_of_the_standard_email(style, descriptions):
@@ -434,10 +450,14 @@ def test_the_values_are_the_listed_ones_and_an_option_that_is_off_is_empty():
         "why": "Because you watched Salt Road",
         "kind": "Movie",
         "imdb": "https://www.imdb.com/title/tt1234567/",
+        "imdb_score": "7.4",
+        "tomatoes": "https://www.rottentomatoes.com/search?search=Low%20Tide",
+        "tomatoes_score": "84%",
         "link": "https://watch.plex.tv/movie/low-tide",
         "button": "Watch on Plex",
     }
-    assert [off["ready"][0][name] for name in ("why", "genres", "imdb", "about", "kind")] == [""] * 5
+    empty = ("why", "genres", "imdb", "imdb_score", "tomatoes", "tomatoes_score", "about", "kind")
+    assert [off["ready"][0][name] for name in empty] == [""] * 8
     assert (on["ask"][0]["year"], on["ask"][0]["button"], on["ask"][0]["link"]) == ("", "Open in Plex", ASK.url)
     assert (on["date"], on["month"], on["banner"]) == ("31 December 2026", "December", "")
 

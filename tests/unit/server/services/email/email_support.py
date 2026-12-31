@@ -140,6 +140,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         run_service=SimpleNamespace(
             build_requests_context=lambda: (None, tmdb),
             build_tmdb_only=lambda: tmdb,
+            build_mdblist_only=lambda: None,
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
             build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: [], get=lambda keys: []),

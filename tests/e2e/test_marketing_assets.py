@@ -486,8 +486,12 @@ def test_capture_email_card(browser: Browser, app: ShortlistApp) -> None:
         browser, viewport={"width": 1440, "height": 2400}, device_scale_factor=CARD_SIZE[0] / width
     )
     page = context.new_page()
-    card = open_email_preview(page)
-    card.evaluate("(node, width) => { node.style.width = `${width}px`; node.style.borderRadius = '0' }", width)
+    open_email_preview(page)
+    # On a page of its own: the preview's frame is narrower than the card, and would cut it off.
+    page.set_content(page.locator("#email iframe").get_attribute("srcdoc"))
+    card = page.locator("body > div")
+    look = {"width": f"{width}px", "boxSizing": "border-box", "borderRadius": "0"}
+    card.evaluate("(node, look) => Object.assign(node.style, look)", look)
     wait_for_images(card)
     heading = card.get_by_text("want any of these?")
     heading.scroll_into_view_if_needed()

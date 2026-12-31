@@ -70,7 +70,6 @@ beforeEach(() => {
       intro: words.intro || "Not on Den yet.",
       standard_intro: "Not on Den yet.",
       button: "Open in Plex",
-      more: "More on IMDb",
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
       ready: [],

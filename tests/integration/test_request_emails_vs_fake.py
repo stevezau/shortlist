@@ -40,6 +40,7 @@ def test_only_people_who_can_see_the_film_are_told(fakes, tmp_path, monkeypatch)
         build_context=lambda **_: engine_ctx(state, plex, plextv, EngineConfig(), library_table=table),
         build_plex_reader=lambda: plex,
         build_tmdb_only=lambda: None,
+        build_mdblist_only=lambda: None,
         library_table=table,
     )
     run_migrations(tmp_path)

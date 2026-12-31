@@ -260,7 +260,7 @@ class TestTheOwnersWordsOverTitlesReadyToWatch:
 
 class TestWithoutTheStandardWords:
     ASK, READY = design_support.PARTS["both"]
-    STANDARD = ("Picked for you", "Press play", "Tap Open in Plex", "ready to play", "not on Den")
+    STANDARD = ("Picked for you", "Based on what", "Press play", "Tap Open in Plex", "ready to play", "not on Den")
 
     def message(self, titles, ready, **own):
         words = words_for("Alex", "Den", "wait", titles, ready=ready, standard_words=False, **own)
@@ -306,13 +306,14 @@ class TestWithoutTheStandardWords:
     def test_the_saved_switch_is_sent_and_the_preview_takes_it_unsaved(self, sessions, secrets, monkeypatch):
         box = world(sessions, secrets, monkeypatch)
 
-        assert "Picked for you" in sender.preview(box.state, 2, {}).html
-        assert "Picked for you" not in sender.preview(box.state, 2, {"standard_words": False}).html
+        assert "Based on what you watch" in sender.preview(box.state, 2, {}).html
+        assert "Based on what you watch" not in sender.preview(box.state, 2, {"standard_words": False}).html
         box.set("email.standard_words", False)
         sender.run_email(box.state)
 
         assert len(box.mail.sent) == 2
-        assert all("Picked for you" not in page_of(m) and "Tap Open in Plex" not in page_of(m) for m in box.mail.sent)
+        for page in map(page_of, box.mail.sent):
+            assert "Based on what you watch" not in page and "add it to your Plex Watchlist" not in page
 
 
 class TestTheOwnersHeadlineAndClosingLine:
@@ -581,7 +582,7 @@ class TestTheDesignOfWhatIsSent:
     def test_the_preview_draws_the_link_to_imdb_without_looking_anything_up(self, sessions, secrets, monkeypatch, pool):
         """``pool`` 0 is somebody with nothing to offer, who is shown sample titles."""
         box = world(sessions, secrets, monkeypatch, pool=pool)
-        link = '<a href="#" style="display:inline-block;color:#55555c;font-size:15px;padding:10px 0">More on IMDb</a>'
+        link = '<a href="#" style="color:#1a1a1e;font-weight:600;text-decoration:none"><span'
 
         on = sender.preview(box.state, 2, {})
         off = sender.preview(box.state, 2, {"imdb_links": False})
@@ -600,7 +601,7 @@ class TestTheDesignOfWhatIsSent:
         sender.run_email(mailing.state)
 
         alex = next(page_of(m) for m in mailing.mail.sent if "alex film 1" in page_of(m))
-        assert alex.count("More on IMDb") == 1 and 'href="https://www.imdb.com/title/tt0113277/"' in alex
+        assert alex.count(">IMDb</span>") == 1 and 'href="https://www.imdb.com/title/tt0113277/"' in alex
         assert all('href="#"' not in page_of(message) for message in mailing.mail.sent)
 
     def test_the_owners_words_over_the_titles_ready_to_watch_are_previewed_saved_or_typed(
