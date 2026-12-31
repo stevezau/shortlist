@@ -293,7 +293,7 @@ export function LibrarySearch() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           {/* Changing one starts another search, and the AI does one at a time: its run would be paid for and lost. */}
-          <fieldset disabled={looking} className="flex min-w-0 flex-wrap items-center gap-2">
+          <fieldset disabled={longer.running} className="flex min-w-0 flex-wrap items-center gap-2">
             {(aiReady || forPerson) && (
               <ForPerson
                 value={wanted}
@@ -341,7 +341,7 @@ export function LibrarySearch() {
           </fieldset>
           {quickShown && <SortBy value={order ?? ""} onChange={(value) => pick("sort", value)} />}
         </div>
-        <fieldset id={filtersId} hidden={!filtersOpen} disabled={looking} className="min-w-0">
+        <fieldset id={filtersId} hidden={!filtersOpen} disabled={longer.running} className="min-w-0">
           <FilterBar params={params} media={only} onChange={pick} />
         </fieldset>
         {agent.data?.ai_ready === false && (
@@ -364,7 +364,7 @@ export function LibrarySearch() {
             Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.
           </p>
         )}
-        <Tags tags={tags} disabled={looking} />
+        <Tags tags={tags} disabled={longer.running} />
       </div>
       <p role="status" className="sr-only">
         {looking
@@ -425,6 +425,9 @@ export function LibrarySearch() {
               <BackTo params={params} without={["like", "of"]} typed={typed}>
                 {words ? "Back to your search" : "Back to search"}
               </BackTo>
+              {longer.running && (
+                <p className="text-sm text-muted-foreground">Your AI is still working on your search.</p>
+              )}
               <h2
                 ref={heading}
                 tabIndex={-1}

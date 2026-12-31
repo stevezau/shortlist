@@ -414,6 +414,9 @@ describe("Look further", () => {
     await userEvent.click(await screen.findByRole("button", { name: "More like this" }));
     expect(await screen.findByRole("heading", { name: "Like Rainy Harbour (2020)" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Looking for titles" })).not.toBeInTheDocument();
+    // Another film or show choice from here would lose the run on the way back.
+    expect(screen.getByText("Your AI is still working on your search.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Films" })).toBeDisabled();
     await userEvent.click(screen.getByRole("link", { name: "Back to your search" }));
 
     expect(await screen.findByRole("region", { name: "Looking for titles" })).toBeInTheDocument();
