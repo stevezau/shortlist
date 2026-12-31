@@ -744,9 +744,10 @@ export function agentRowSettings(scope: CollectionInput["agent_scope"]): Readonl
 
 /** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */
 export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
-  // Plex can only shuffle clips: they all have the same release date and no rating.
+  // Plex can only shuffle clips, which all have the same release date and no rating. Which titles get a clip does
+  // follow the real release date, so "recency" stays.
   const unused = new Set<RowSettingKey>(["kind", "libraries", "pick_order"]);
-  return new Set(ALWAYS_VISIBLE.filter((key) => !unused.has(key)));
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE.filter((key) => !unused.has(key)), "recency"]);
 }
 
 /** A row Shortlist keeps in one order of its own, so it offers none to choose while Shortlist sorts it. */

@@ -18,6 +18,7 @@ from loguru import logger
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import BlockedSeed, MediaType, PoolTitle, is_blocked
+from shortlist.engine.picking.ranking import recency_factor
 
 #: Votes a title needs before it is worth putting in front of somebody: below it a rating says little.
 MIN_VOTES = 300
@@ -47,6 +48,13 @@ _SYSTEM = (
 )
 
 
+def _system(recency: float) -> str:
+    """The AI's instructions, with the lean on release date the list was already ordered by."""
+    if not recency:
+        return _SYSTEM
+    return f"{_SYSTEM} Of titles that suit them equally well, prefer the {'newer' if recency > 0 else 'older'}."
+
+
 def may_link(text: str) -> bool:
     """Whether a mail app might turn some of ``text`` into something to press.
 
@@ -62,6 +70,27 @@ class Offer:
     reason: str
 
 
+def offerable(
+    pool: Sequence[PoolTitle],
+    *,
+    skip: AbstractSet[tuple[int, MediaType]] = frozenset(),
+    blocked: AbstractSet[BlockedSeed] = frozenset(),
+    excluded_genres: AbstractSet[str] = frozenset(),
+    media: MediaType | None = None,
+) -> list[PoolTitle]:
+    """The titles of one person's ``pool`` they may be offered. Arguments as in `choose`."""
+    excluded = {g.casefold() for g in excluded_genres}
+    return [
+        t
+        for t in pool
+        if t.votes >= MIN_VOTES
+        and media in (None, t.media_type)
+        and (t.tmdb_id, t.media_type) not in skip
+        and not is_blocked(blocked, t.tmdb_id, t.media_type)
+        and not excluded & {g.casefold() for g in t.genres}
+    ]
+
+
 def choose(
     pool: Sequence[PoolTitle],
     count: int,
@@ -75,6 +104,9 @@ def choose(
     allow: Callable[[list[PoolTitle]], list[PoolTitle]] | None = None,
     media: MediaType | None = None,
     ask_for: int | None = None,
+    first: AbstractSet[tuple[int, MediaType]] = frozenset(),
+    recency: float = 0.0,
+    year_now: int = 0,
 ) -> list[Offer]:
     """Up to ``count`` titles from one person's ``pool``, best first.
 
@@ -92,29 +124,37 @@ def choose(
         media: Only films, or only shows. Applied before the AI is asked, so it is told of none it cannot use.
         ask_for: How many the AI is asked to pick and word, when that is fewer than ``count``. The rest follow
             its choice in score order.
+        first: Titles that go ahead of every other, whatever their score or the AI's order.
+        recency: How much release date counts, -1.0 (older) to 1.0 (newer). 0 ignores it.
+        year_now: The year a title's age is counted from. 0 ignores release date.
     """
     if restricted or count <= 0:
         return []
-    excluded = {g.casefold() for g in excluded_genres}
-    eligible = [
-        t
-        for t in pool
-        if t.votes >= MIN_VOTES
-        and media in (None, t.media_type)
-        and (t.tmdb_id, t.media_type) not in skip
-        and not is_blocked(blocked, t.tmdb_id, t.media_type)
-        and not excluded & {g.casefold() for g in t.genres}
-    ]
-    eligible.sort(key=lambda t: (-t.score, -t.rating, t.title))
-    shortlist = eligible[:MAX_CONSIDERED]
+    eligible = offerable(pool, skip=skip, blocked=blocked, excluded_genres=excluded_genres, media=media)
+
+    def not_first(title: PoolTitle) -> bool:
+        return (title.tmdb_id, title.media_type) not in first
+
+    def by_score(title: PoolTitle) -> tuple:
+        score = title.score * recency_factor(title.year, year_now, recency)
+        return not_first(title), -score, -title.rating, title.title
+
+    eligible.sort(key=by_score)
+    ahead = [t for t in eligible if not not_first(t)]
+    # Checked together with as many others, so a list of them the check turns down leaves no place empty.
+    shortlist = ahead[:MAX_CONSIDERED] + eligible[len(ahead) :][:MAX_CONSIDERED]
     if allow is not None and shortlist:
         shortlist = allow(shortlist)
+    shortlist = shortlist[:MAX_CONSIDERED]
     if not shortlist:
         return []
     asked = min(count, ask_for or count)
-    picked = _ask(curator, shortlist, watched, asked) if curator is not None and curator.can_complete else []
+    picked = []
+    if curator is not None and curator.can_complete:
+        picked = _ask(curator, _system(recency), shortlist, watched, asked)
     taken = {(o.title.tmdb_id, o.title.media_type) for o in picked}
     picked += [Offer(t, default_reason(t)) for t in shortlist if (t.tmdb_id, t.media_type) not in taken]
+    picked.sort(key=lambda offer: not_first(offer.title))
     return picked[:count]
 
 
@@ -142,12 +182,12 @@ def _facts(title: PoolTitle) -> dict:
     }
 
 
-def _ask(curator: Curator, titles: list[PoolTitle], watched: Sequence[str], count: int) -> list[Offer]:
+def _ask(curator: Curator, system: str, titles: list[PoolTitle], watched: Sequence[str], count: int) -> list[Offer]:
     user = json.dumps(
         {"pick": count, "recently_watched": list(watched), "titles": [_facts(t) for t in titles]}, ensure_ascii=False
     )
     try:
-        reply = curator.complete(_SYSTEM, user, max_tokens=_REPLY_TOKENS)
+        reply = curator.complete(system, user, max_tokens=_REPLY_TOKENS)
         answer = json.loads(reply[reply.index("[") : reply.rindex("]") + 1])
     except Exception as e:
         logger.warning("offers: the AI gave no usable choice ({}), using score order", describe_error(e))

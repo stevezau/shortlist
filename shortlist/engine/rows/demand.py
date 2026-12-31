@@ -24,8 +24,9 @@ from shortlist.engine.rows.settings import is_muted
 from shortlist.engine.rows.targets import target_sections
 from shortlist.engine.rows.titles import render_row_name, resolve_row_template
 
-#: How many of a person's missing titles are kept for the channels that offer them.
-POOL_SIZE = 60
+#: How many of a person's missing titles are kept for the channels that offer them. Kept without regard to age, so
+#: each channel can lean on release date by its own setting: a smaller cut would drop newer titles before one does.
+POOL_SIZE = 200
 
 
 def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate], gathered: bool) -> None:

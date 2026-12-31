@@ -55,6 +55,12 @@ def handled_titles(session: Session) -> set[Key]:
     return handled | {(key.media_type.value, key.tmdb_id) for key in durable_handled_requests(session)}
 
 
+def waiting_titles(session: Session) -> set[Key]:
+    """Titles on the Requests page the owner has not decided on."""
+    waiting = session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter_by(status="pending")
+    return {(media, tmdb_id) for media, tmdb_id in waiting}
+
+
 def once_held(session: Session, keys: Iterable[Key]) -> set[Key]:
     """Titles Shortlist has seen in a library before: one that is missing now was deleted."""
     ids = [tmdb_id for _, tmdb_id in keys]

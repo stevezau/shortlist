@@ -854,3 +854,8 @@ class SettingsStore:
                 self.set(setting_key, env[env_key])
                 logger.info("seeded {} from env {} (env ignored from now on)", setting_key, env_key)
         self.set("setup.env_seeded", True)
+
+
+def row_recency(store: SettingsStore, own: float | None) -> float:
+    """How much release date counts for a row: its own value, else the server's."""
+    return float(store.get("recommendations.recency") or 0.0) if own is None else own

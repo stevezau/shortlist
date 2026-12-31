@@ -7,7 +7,7 @@ import json
 import pytest
 
 from shortlist.engine.models import MediaType, PoolTitle
-from shortlist.engine.requests.offers import choose
+from shortlist.engine.requests.offers import MAX_CONSIDERED, choose
 
 
 def title(tmdb_id: int, **kwargs) -> PoolTitle:
@@ -21,8 +21,10 @@ class _Curator:
     def __init__(self, reply):
         self.reply = reply
         self.prompts: list[str] = []
+        self.systems: list[str] = []
 
     def complete(self, system, user, *, max_tokens=None):
+        self.systems.append(system)
         self.prompts.append(user)
         if isinstance(self.reply, Exception):
             raise self.reply
@@ -96,6 +98,67 @@ class TestWithAi:
         offers = choose([title(2), title(1)], 2, curator=_Curator(RuntimeError("down")))
 
         assert ids(offers) == [1, 2]
+
+
+class TestReleaseDate:
+    POOL = (title(1, year=1986, score=12.0), title(2, year=2018, score=11.0), title(3, year=2026, score=10.0))
+
+    @pytest.mark.parametrize(
+        ("recency", "order"), [(0.0, [1, 2, 3]), (0.05, [2, 1, 3]), (1.0, [3, 2, 1]), (-1.0, [1, 2, 3])]
+    )
+    def test_the_lean_reorders_and_removes_nothing(self, recency, order):
+        assert ids(choose(self.POOL, 3, recency=recency, year_now=2026)) == order
+
+    def test_a_newer_title_reaches_the_ai_ahead_of_older_ones_with_a_better_score(self):
+        older = [title(i, year=1980, score=50.0) for i in range(100, 100 + MAX_CONSIDERED)]
+        curator = _Curator([])
+
+        choose([*older, title(1, year=2026, score=10.0)], 5, curator=curator, recency=1.0, year_now=2026)
+
+        assert json.loads(curator.prompts[0])["titles"][0]["id"] == "movie:1"
+
+    @pytest.mark.parametrize(("recency", "said"), [(0.35, "prefer the newer"), (-0.5, "prefer the older"), (0.0, None)])
+    def test_the_ai_is_told_which_way_to_lean(self, recency, said):
+        curator = _Curator([])
+
+        choose([title(1)], 1, curator=curator, recency=recency, year_now=2026)
+
+        assert (said in curator.systems[0]) if said else ("prefer the" not in curator.systems[0])
+
+
+class TestTitlesThatGoFirst:
+    FIRST = frozenset({(3, MediaType.MOVIE)})
+
+    def test_they_go_ahead_of_a_better_score(self):
+        assert ids(choose([title(1), title(2), title(3)], 2, first=self.FIRST)) == [3, 1]
+
+    def test_the_ai_cannot_move_them_back_and_still_words_them(self):
+        curator = _Curator([{"id": "movie:2", "reason": "Loud."}, {"id": "movie:3", "reason": "Quiet."}])
+
+        offers = choose([title(1), title(2), title(3)], 2, first=self.FIRST, curator=curator)
+
+        assert [(o.title.tmdb_id, o.reason) for o in offers] == [(3, "Quiet."), (2, "Loud.")]
+
+    def test_many_the_last_check_turns_down_leave_the_places_to_the_others(self):
+        turned_down = [title(n) for n in range(100, 140)]
+        first = {(t.tmdb_id, t.media_type) for t in turned_down}
+
+        offers = choose(
+            [*turned_down, title(1), title(2)], 2, first=first, allow=lambda ts: [t for t in ts if t.tmdb_id < 100]
+        )
+
+        assert ids(offers) == [1, 2]
+
+    def test_the_ai_is_told_of_no_more_titles_than_without_them(self):
+        curator = _Curator([])
+        pool = [title(n) for n in range(1, 101)]
+
+        choose(pool, 2, first={(n, MediaType.MOVIE) for n in range(1, 41)}, curator=curator)
+
+        assert len(json.loads(curator.prompts[0])["titles"]) == MAX_CONSIDERED
+
+    def test_one_that_may_not_be_offered_stays_out(self):
+        assert ids(choose([title(1), title(3)], 2, first=self.FIRST, skip={(3, MediaType.MOVIE)})) == [1]
 
 
 class TestOnlyFilmsOrOnlyShows:

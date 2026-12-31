@@ -27,11 +27,11 @@ def keep(found: list[Candidate], **kwargs):
     return stub.report.missing_picks
 
 
-def test_the_best_sixty_are_kept():
-    pool = keep([candidate(i, rating=i / 10) for i in range(1, 80)])
+def test_the_best_are_kept_up_to_the_limit():
+    pool = keep([candidate(i, rating=i / 100) for i in range(1, POOL_SIZE + 20)])
 
     assert len(pool.titles) == POOL_SIZE
-    assert pool.titles[0].tmdb_id == 79
+    assert pool.titles[0].tmdb_id == POOL_SIZE + 19
     assert pool.partial is False
 
 

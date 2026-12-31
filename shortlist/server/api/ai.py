@@ -16,7 +16,7 @@ from shortlist.engine.rows.settings import wide_taste_applies
 from shortlist.server.auth import require_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.rows.models import AiInstructionsIn
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore, row_recency
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_owner)])
 
@@ -57,7 +57,7 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
         backend = store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
         saved_text = store.get("llm_web.instructions") or ""
         provider = store.get("curator.provider")
-        saved_recency = float(store.get("recommendations.recency") or 0.0)
+        recency = row_recency(store, body.recency)
         favourites = int(store.get("recommendations.favourite_count"))
         older = int(store.get("recommendations.older_count"))
         max_seeds = int(store.get("recommendations.max_seeds") or DEFAULTS["recommendations.max_seeds"])
@@ -65,7 +65,6 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
     row = AiInstructions.from_stored(body.ai_instructions.model_dump()) if body.ai_instructions else None
     year = datetime.now(UTC).year
     # As a run resolves it (`RowPolicy.effective_guidance`): only the provider's own search names release years.
-    recency = body.recency if body.recency is not None else saved_recency
     recency = None if backend in EXTERNAL_SEARCH_MODES else recency
     guidance = resolve_guidance(row, server_text, recency=recency)
     lean = resolve_guidance(None, "", recency=recency).lean
