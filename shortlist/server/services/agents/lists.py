@@ -44,7 +44,7 @@ from shortlist.server.services.themes.theme_store import (
     reject_title_clashes,
     save_theme,
 )
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SettingsStore, row_recency
 
 PAUSED = "AI is paused for this row. Turn off Pause AI for this row on the row's page."
 NO_PROVIDER = "No AI provider is set up. Add one in Settings."
@@ -157,11 +157,6 @@ def brief_of(session: Session, secrets, collection: Collection) -> Brief:
         unstarted_only=bool(collection.unstarted_only),
         recency=row_recency(store, collection.recency),
     )
-
-
-def row_recency(store: SettingsStore, own: float | None) -> float:
-    """The row's own lean on release date, else the server's."""
-    return float(store.get("recommendations.recency") or 0.0) if own is None else own
 
 
 def _watchlist(session: Session, user_id: int) -> list[tuple[MediaType, int]]:

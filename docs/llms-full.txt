@@ -2701,6 +2701,21 @@ another name, enter it under **Shortlist can already open it under another name*
 To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups, with
 the same path after the colon in each, such as `/home/me/clips:/clips`.
 
+### Which titles they get
+
+Each person gets titles their own rows wanted and your libraries don't have, with at least 300 votes.
+
+- Titles waiting for you on the Requests page come first, for the people whose rows wanted them. When someone adds one
+  to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
+  Otherwise the Requests page shows whose Watchlist it is on. In a full row, a waiting title takes the place of
+  the one that person has had longest.
+- Other titles don't have to meet the rating, votes, **Wanted by at least** and release years under
+  **Rules for every request**, because the person asks for each one themselves. The language rule does apply.
+- **Recent releases**, in the row's editor, sets how strongly newer titles are favoured. It follows
+  [your server's setting](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
+  After a change, everyone's titles are chosen again the next time clips are made, at 02:00 by default. To do it
+  sooner, run **Make clips** under **Activity → Jobs**, then run the row.
+
 ### What people see
 
 Each person's row is private. The clips are ordinary items at the end of the library's A to Z, so anyone who can open
@@ -2713,8 +2728,8 @@ With Plex Pass, a title's page also has the real trailer when Plex has one.
 A title Agregarr already has a trailer for in the same library is not offered.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
-on the Requests page, when it arrives in your libraries, or 14 days after it was first offered. The row changes on
-its next run. Its clip goes within a few minutes once the title is sent or asked for in
+on the Requests page, when it arrives in your libraries, when a title you haven't decided on takes its place, or 14
+days after it was first offered. The row changes on its next run. Its clip goes within a few minutes once the title is sent or asked for in
 Overseerr, or when the real one arrives, and Plex then shows that as usual. If Overseerr counts a clip as a film you
 have, Shortlist sets the film back to not available there.
 Shortlist deletes only clips it wrote: a file you put in a clip's place stays.
@@ -2815,6 +2830,7 @@ What to know:
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
 - Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. With **Only these** under **Language**, for everyone or on the row that found it, a title in another language is left out. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Titles to request that wait for you on the Requests page come first. The rest follow **Recent releases** under **Settings → Defaults → Refresh & variety**.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.

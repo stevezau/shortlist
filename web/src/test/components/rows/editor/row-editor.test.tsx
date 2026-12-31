@@ -1,5 +1,6 @@
 import {
   cleanup,
+  fireEvent,
   screen,
   waitFor,
   within,
@@ -1505,6 +1506,21 @@ describe("RowEditor — who sorts the row", () => {
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(updateCollection.mock.calls.at(0)?.[1]).toMatchObject({ sorted_by: "plex", pick_order: "shuffle" });
+  });
+
+  it("lets a Titles to ask for row lean on release date its own way, starting from the server's setting", async () => {
+    updateCollection.mockResolvedValue({ id: 1 });
+    renderEditor(row({ trailer_row: true }));
+    const setting = document.querySelector<HTMLElement>('[data-setting="recency"]');
+    if (!setting) throw new Error("the row shows no Recent releases");
+    expect(document.querySelector('[data-setting="watched_pct"]')).toBeNull();
+
+    await userEvent.click(within(setting).getByRole("button", { name: /change/i }));
+    fireEvent.change(within(setting).getByRole("slider"), { target: { value: "80" } });
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect(updateCollection.mock.calls.at(0)?.[1]).toMatchObject({ recency: 0.8 });
   });
 
   it("leaves every order available when Shortlist sorts", () => {

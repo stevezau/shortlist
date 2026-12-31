@@ -34,7 +34,7 @@ from shortlist.server.services.similar_titles import popular_recent, watcher_cou
 from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_rotation import call_once, rotating_users, target_lock
 from shortlist.server.services.themes.year_range import refuse_reversed_years
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SettingsStore, row_recency
 
 router = APIRouter(tags=["agent rows"], dependencies=[Depends(require_owner)])
 
@@ -296,7 +296,7 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
         user_id = body.user_id if person else None
         store = SettingsStore(session, state.secrets)
         size = body.size or int(store.get("row.size"))
-        recency = lists.row_recency(store, body.recency)
+        recency = row_recency(store, body.recency)
         saved = None if body.collection_id is None else session.get(Collection, body.collection_id)
         if body.collection_id is not None and saved is None:
             raise HTTPException(status_code=404, detail="No such row.")
