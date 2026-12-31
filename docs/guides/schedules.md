@@ -22,6 +22,8 @@ Jobs you can tune:
   or off Plex's shelves. A hidden row keeps its titles.
 - **Pick new row themes** (01:30) gives each person on an AI row set to Explore their next theme. You can
   set it to **Off**. See [AI and cost](ai.md).
+- **Choose titles to ask for** (02:00) has the AI pick titles for each person's
+  [Titles to ask for row](requests.md#show-them-in-plex), then makes their clips.
 
 Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands** on. See
 [Your requests rows](requests.md#your-requests-rows).

@@ -429,7 +429,7 @@ def test_a_waiting_title_the_download_app_has_is_asked_about_once_a_pass(app, pe
     waits(app, NEW)
     asked = []
 
-    def all_but_the_new_one(_cfg, _tmdb, titles):
+    def all_but_the_new_one(_cfg, _tmdb, titles, _apps):
         asked.append(len(titles))
         return [title for title in titles if title.tmdb_id != NEW]
 

@@ -89,7 +89,8 @@ def _status_from(session, store: SettingsStore) -> dict:
     saved, found = trailer_state.read(session), trailer_state.setup_of(session)
     held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
     names = saved.get("names") or {}
-    preparing = session.query(Job.id).filter(Job.kind == "trailers.prepare", Job.status.in_(("queued", "running")))
+    making = ("trailers.choose", "trailers.prepare")
+    preparing = session.query(Job.id).filter(Job.kind.in_(making), Job.status.in_(("queued", "running")))
     return {
         "on": found.on,
         "libraries": [names.get(media.value, "") for media in found.libraries] if found.on else [],
@@ -150,7 +151,9 @@ async def turn_trailers_on(body: TrailerOnIn, request: Request, auth: Annotated[
             raise HTTPException(status_code=409, detail=str(e)) from e
 
     apply_local_steps(state, await off_loop(write, "Turning on Row in Plex"))
-    return await _after(state, "Row in Plex turned on")
+    jobs.drain_in_background(state, "Row in Plex turned on")
+    jobs.drain_kind_in_background(state, "trailers.choose")
+    return _status(state)
 
 
 @router.post("/off", response_model=TrailerStatusOut)
@@ -160,11 +163,7 @@ async def turn_trailers_off(request: Request, auth: Annotated[dict, Depends(requ
     if force_dry_run():
         raise HTTPException(status_code=409, detail=setup.SAFE_MODE)
     apply_local_steps(state, await asyncio.to_thread(setup.turn_off, state, actor=actor_of(auth, request)))
-    return await _after(state, "Row in Plex turned off")
-
-
-async def _after(state, reason: str) -> dict:
-    jobs.drain_in_background(state, reason)
+    jobs.drain_in_background(state, "Row in Plex turned off")
     return _status(state)
 
 

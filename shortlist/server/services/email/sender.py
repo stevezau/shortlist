@@ -54,7 +54,7 @@ from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_r
 from shortlist.server.services.email.recipients import Person, addresses, mask, people, person_of, wants_email
 from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.stop import stop_url
-from shortlist.server.services.requests.offering import offers_for
+from shortlist.server.services.requests.offering import AppCheck, offers_for
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.runs.context_builder import local_now, saved_curator
@@ -1018,6 +1018,8 @@ def _send_to(
     requests_cfg, tmdb = (
         state.run_service.build_requests_context() if cfg.ask_count else (None, state.run_service.build_tmdb_only())
     )
+    # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
+    allow = AppCheck(requests_cfg, tmdb, "" if cfg.overseerr else cfg.mode) if requests_cfg else None
     plextv = PlexTvClient(token, "")
     curator = None if dry_run or not cfg.ask_count else _curator(state)
     facts = TmdbFacts(None if dry_run else tmdb)
@@ -1037,10 +1039,7 @@ def _send_to(
                     user,
                     max(worded, _candidates(cfg, cfg.ask_count)),
                     owned=owned,
-                    # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
-                    mode="" if cfg.overseerr else cfg.mode,
-                    cfg=requests_cfg,
-                    tmdb=tmdb,
+                    allow=allow,
                     curator=curator,
                     media=cfg.only,
                     ask_for=worded,

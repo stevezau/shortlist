@@ -234,17 +234,31 @@ CATALOG: tuple[JobKind, ...] = (
         later_success_clears_failure=True,
     ),
     JobKind(
+        kind="trailers.choose",
+        label="Choose titles to ask for",
+        description=(
+            "Has your AI pick titles for each person whose Titles to ask for row needs new ones. Make clips runs next."
+            "\n\nRuns at 02:00 by default. With many people the AI can take half an hour. Without an AI, everyone gets "
+            "their best matches."
+        ),
+        manual=True,
+        writes_plex=False,  # local database only
+        schedule_job_id="trailers-prepare",
+        schedule_setting="trailers.prepare_cron",
+        # Each pass looks at everyone again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
         kind="trailers.prepare",
         label="Make clips",
         description=(
-            "Chooses titles for each person's Titles to ask for row, adds their clips to your libraries and removes "
-            "the ones no longer needed. In safe mode it only lists what it would do."
-            "\n\nRuns at 02:00 by default. While Row in Plex is off, it only deletes clips Shortlist wrote."
+            "Fills each person's Titles to ask for row, adds the clips to your libraries and removes the ones no "
+            "longer needed. In safe mode it only lists what it would do."
+            "\n\nWhile Row in Plex is off, it only deletes clips Shortlist wrote."
         ),
-        manual=True,
+        manual=False,
         writes_plex=True,
-        schedule_job_id="trailers-prepare",
-        schedule_setting="trailers.prepare_cron",
+        trigger="Runs after Choose titles to ask for, and when you turn off Row in Plex.",
         later_success_clears_failure=True,
     ),
     JobKind(

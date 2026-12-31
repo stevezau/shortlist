@@ -283,7 +283,7 @@ function ClipCount({ status }: { status: TrailerStatus }) {
       plural(listed, "clip") +
       " in Plex" +
       (split ? `: ${plural(status.films, "film")}, ${plural(status.shows, "show")}` : "");
-  } else if (status.preparing) words = "Making the first clips…";
+  } else if (status.preparing) words = "Choosing titles and making the first clips. With many people this can take half an hour.";
   else if (total === 0)
     words = status.missing_on_file
       ? "No clips yet."

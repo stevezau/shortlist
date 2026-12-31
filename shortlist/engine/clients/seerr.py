@@ -175,6 +175,11 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     blocklist_error: str | None = None
 
     @property
+    def read_failed(self) -> bool:
+        """Whether either read failed, so this client passes for an instance with nothing on it."""
+        return self._media_error is not None or self.blocklist_error is not None
+
+    @property
     def target(self) -> SeerrTarget:
         """Which instance this client talks to — so a caller can key a client cache by it."""
         return self._target

@@ -521,8 +521,8 @@ def request_missing(
     _agree_on_language(rows)
     gated = _gate_rows(rows, handled, report, mdblist=mdblist, budget=budget)
 
-    seerr = SeerrClient(base_cfg.overseerr, min_write_interval=min_write_interval) if base_cfg.overseerr else None
-    kept_keys = _reconcile(base_cfg, tmdb, gated, report, seerr, min_write_interval=min_write_interval)
+    apps = DownloadApps(base_cfg, min_write_interval=min_write_interval)
+    kept_keys = _reconcile(apps, tmdb, gated, report)
     # Before a copy is claimed and sent: it has to carry every row's evidence.
     _merge_across_rows(gated)
 
@@ -556,7 +556,7 @@ def request_missing(
         tmdb,
         dry_run=dry_run,
         min_write_interval=min_write_interval,
-        seerr=seerr,
+        seerr=apps.seerr,
         acquisition_guard=acquisition_guard,
         cancelled=cancelled,
     )
@@ -575,21 +575,38 @@ def request_missing(
     return report
 
 
+class DownloadApps:
+    """The clients for the route a request takes, to ask what the apps on it already hold.
+
+    What an app holds is a fact about the server, not about a row: per-row targets differ only in profile and root
+    folder, so the server's own config names the app. Each client reads an app's lists once, so one of these serves a
+    whole run, or a pass over many people's titles.
+
+    ``lookups`` stops asking TMDB for shows' TVDB ids while it is down. A show with no id passes for one the app
+    neither has nor excludes, so it is only for a pass that offers titles, never for one that sends them.
+    """
+
+    def __init__(
+        self, cfg: RequestConfig, *, min_write_interval: float = 1.0, lookups: LookupGuard | None = None
+    ) -> None:
+        pace = min_write_interval
+        self.seerr = SeerrClient(cfg.overseerr, min_write_interval=pace) if cfg.overseerr else None
+        arrs = self.seerr is None
+        self.radarr = RadarrClient(cfg.radarr, min_write_interval=pace) if arrs and cfg.radarr else None
+        self.sonarr = SonarrClient(cfg.sonarr, min_write_interval=pace) if arrs and cfg.sonarr else None
+        self.lookups = lookups
+
+
 def _reconcile(
-    base_cfg: RequestConfig,
+    apps: DownloadApps,
     tmdb: TmdbClient,
     gated: list[tuple[str, RequestConfig, list[MissingTitle]]],
     report: RequestReport,
-    seerr: SeerrClient | None,
-    *,
-    min_write_interval: float,
 ) -> set[TitleKey]:
-    """Ask the route's app, once for the whole run, what it already holds; return the keys still wanted.
-
-    What the app holds is a fact about the server, not about a row: per-row targets differ only in
-    profile and root folder, so ``base_cfg`` names the app. Fails open (see ``_apply_arr_state``).
-    """
+    """Ask the route's app what it already holds; return the keys still wanted. Fails open (see
+    ``_apply_arr_state``)."""
     flat = [m for _, _, qualifying in gated for m in qualifying]
+    seerr = apps.seerr
     if seerr is not None:
         kept, held, report.arr_present = _apply_seerr_state(flat, seerr)
         if seerr.blocklist_error:
@@ -598,15 +615,15 @@ def _reconcile(
                 f"{seerr.blocklist_error}"
             )
     else:
-        radarr = RadarrClient(base_cfg.radarr, min_write_interval=min_write_interval) if base_cfg.radarr else None
-        sonarr = SonarrClient(base_cfg.sonarr, min_write_interval=min_write_interval) if base_cfg.sonarr else None
-        kept, held, report.arr_present = _apply_arr_state(tmdb, flat, radarr, sonarr)
+        kept, held, report.arr_present = _apply_arr_state(tmdb, flat, apps.radarr, apps.sonarr, apps.lookups)
     if held:
         logger.info("requests: {} qualifying already in {} — dropped", held, "Overseerr" if seerr else "Sonarr/Radarr")
     return {m.key for m in kept}
 
 
-def drop_what_apps_have(cfg: RequestConfig, tmdb: TmdbClient, titles: list[MissingTitle]) -> list[MissingTitle]:
+def drop_what_apps_have(
+    cfg: RequestConfig, tmdb: TmdbClient, titles: list[MissingTitle], apps: DownloadApps | None = None
+) -> list[MissingTitle]:
     """The titles the configured app does not already hold, for a send outside a run.
 
     A title on its exclusion list or blocklist is kept with ``excluded`` set. A read that fails skips that check,
@@ -616,12 +633,12 @@ def drop_what_apps_have(cfg: RequestConfig, tmdb: TmdbClient, titles: list[Missi
         cfg: The route to ask.
         tmdb: Used to find a show's TVDB id for Sonarr.
         titles: Changed in place.
+        apps: The clients to ask with, shared by a pass that calls this once per person.
 
     Returns:
         The titles still wanted.
     """
-    seerr = SeerrClient(cfg.overseerr) if cfg.overseerr else None
-    kept = _reconcile(cfg, tmdb, [("", cfg, titles)], RequestReport(), seerr, min_write_interval=1.0)
+    kept = _reconcile(apps or DownloadApps(cfg), tmdb, [("", cfg, titles)], RequestReport())
     return [title for title in titles if title.key in kept]
 
 
@@ -1049,6 +1066,7 @@ def _apply_arr_state(
     pool: list[MissingTitle],
     radarr: RadarrClient | None,
     sonarr: SonarrClient | None,
+    lookups: LookupGuard | None = None,
 ) -> tuple[list[MissingTitle], int, set[TitleKey]]:
     """Reconcile the gated pool against what the Arrs already know.
 
@@ -1098,7 +1116,7 @@ def _apply_arr_state(
         else:
             present, excluded = show_present, show_excluded
             # Only pay the TVDB lookup when there's actually a Sonarr set to match against.
-            key = _resolve_tvdb(tmdb, m) if (show_present or show_excluded) else None
+            key = _resolve_tvdb(tmdb, m, lookups) if (show_present or show_excluded) else None
         if key is not None and key in present:
             dropped += 1
             continue
@@ -1187,13 +1205,12 @@ def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[Tit
     return unmapped
 
 
-def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle) -> int | None:
-    """A show's TVDB id, cached on the title so presence-check and send don't each look it up."""
+def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle, lookups: LookupGuard | None) -> int | None:
+    """A show's TVDB id, cached on the title so presence-check and send don't each look it up. None when it could not
+    be read, which only means the show can't be matched against what Sonarr has."""
     if m.tvdb_id is None:
-        try:
-            m.tvdb_id = tmdb.tvdb_id(m.tmdb_id, m.media_type)
-        except Exception as e:  # a lookup miss just means we can't dedup this one — never fatal
-            logger.debug("tvdb lookup for {!r} failed: {}", m.title, e)
+        found = (lookups or LookupGuard()).call(m.title, lambda: tmdb.tvdb_id(m.tmdb_id, m.media_type))
+        m.tvdb_id = found[0] if found else None
     return m.tvdb_id
 
 

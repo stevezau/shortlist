@@ -620,6 +620,17 @@ class TestArrStateIdSets:
         client = SonarrClient(SONARR)
         assert client.excluded_tvdb_ids() == {12345}
 
+    @respx.mock
+    def test_an_app_that_stops_answering_is_asked_five_times_in_all(self):
+        library = respx.get("http://radarr.test/api/v3/movie").respond(401)
+        client = RadarrClient(RADARR)
+
+        for _person in range(8):
+            with pytest.raises(ArrError):
+                client.library_tmdb_ids()
+
+        assert library.call_count == 5
+
 
 class TestArrDownloadStatus:
     """The whole-library status maps behind the request inbox's Downloaded/Downloading badges.

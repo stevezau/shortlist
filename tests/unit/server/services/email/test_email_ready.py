@@ -354,7 +354,7 @@ def test_what_shortlist_would_hold_can_still_be_asked_for_in_overseerr(mailing, 
     mailing.set("requests.watchlist_mode", "send_all")
     held = RequestConfig(hold_movies=HoldFilter(genres=frozenset({18})))
     monkeypatch.setattr(mailing.state.run_service, "build_requests_context", lambda: (held, None))
-    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, wanted: wanted)
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, wanted, _apps: wanted)
     monkeypatch.setattr(offering, "hold_reason", lambda *_: "Drama is held")
 
     sender.run_email(mailing.state)

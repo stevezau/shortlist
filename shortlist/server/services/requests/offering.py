@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
+from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.holds import hold_reason
-from shortlist.engine.requests.missing import drop_what_apps_have
+from shortlist.engine.requests.missing import DownloadApps, drop_what_apps_have
 from shortlist.engine.requests.offers import Offer, choose, offerable
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
 from shortlist.server.prefs import blocked_keys
@@ -70,19 +72,47 @@ def _limits(
 def waiting_for(session: Session, user: User, *, owned: set[Key], media: MediaType | None = None) -> set[Key]:
     """The titles waiting on the Requests page that `offers_for` would offer this person, as far as the database can
     tell: a download app is not asked."""
-    waiting = waiting_titles(session)
-    pool = [t for t in pool_of(session, user.id) if (t.media_type.value, t.tmdb_id) in waiting]
+    return can_offer(session, user, owned=owned, media=media, only=waiting_titles(session))
+
+
+def can_offer(
+    session: Session,
+    user: User,
+    *,
+    owned: AbstractSet[Key],
+    media: MediaType | None = None,
+    held: AbstractSet[Key] = frozenset(),
+    only: AbstractSet[Key] | None = None,
+) -> set[Key]:
+    """The titles, of ``only`` when given, that `offers_for` would offer this person, as far as the database can
+    tell. Arguments as there."""
+    pool = [t for t in pool_of(session, user.id) if only is None or (t.media_type.value, t.tmdb_id) in only]
     if not pool:
         return set()
-    return {
-        (t.media_type.value, t.tmdb_id) for t in offerable(pool, **_limits(session, user, pool, owned), media=media)
-    }
+    limits = _limits(session, user, pool, owned, held)
+    return {(t.media_type.value, t.tmdb_id) for t in offerable(pool, **limits, media=media)}
 
 
-def _app_check(cfg: RequestConfig, tmdb, mode: str) -> Callable[[list[PoolTitle]], list[PoolTitle]]:
-    """Leave out what the download apps already have, exclude or, when adding would send it, would hold."""
+class AppCheck:
+    """Leaves out what the download apps already have or exclude and, when adding would send it, what is held.
 
-    def allow(titles: list[PoolTitle]) -> list[PoolTitle]:
+    One check for a whole pass: an app answers with its full library each time, which takes seconds, so it is read
+    once. A read that failed is tried again for the next person, up to five times in a row.
+
+    Args:
+        cfg: The request settings.
+        tmdb: The TMDB client.
+        mode: ``requests.watchlist_mode``.
+    """
+
+    def __init__(self, cfg: RequestConfig, tmdb, mode: str) -> None:
+        self._cfg, self._tmdb, self._sends = cfg, tmdb, mode in _SENDING
+        self._lookups = LookupGuard()
+        self._apps = DownloadApps(cfg, lookups=self._lookups)
+        self._overseerr_reads = Breaker()
+        self._held: dict[tuple[int, MediaType], bool] = {}
+
+    def __call__(self, titles: list[PoolTitle]) -> list[PoolTitle]:
         wanted = [
             MissingTitle(
                 tmdb_id=t.tmdb_id,
@@ -94,16 +124,20 @@ def _app_check(cfg: RequestConfig, tmdb, mode: str) -> Callable[[list[PoolTitle]
             )
             for t in titles
         ]
-        kept = {(m.tmdb_id, m.media_type): m for m in drop_what_apps_have(cfg, tmdb, wanted) if not m.excluded}
-        if mode in _SENDING:
-            kept = {
-                key: m
-                for key, m in kept.items()
-                if not (holds := cfg.holds_for(m.media_type)).picked or not hold_reason(tmdb, m, holds)
-            }
-        return [t for t in titles if (t.tmdb_id, t.media_type) in kept]
+        found = drop_what_apps_have(self._cfg, self._tmdb, wanted, self._apps)
+        if self._apps.seerr and self._apps.seerr.read_failed and not self._overseerr_reads.open:
+            self._overseerr_reads.failed()
+            self._apps = DownloadApps(self._cfg, lookups=self._lookups)  # its client keeps a failed read
+        free = {(m.tmdb_id, m.media_type) for m in found if not m.excluded and not self._is_held(m)}
+        return [t for t in titles if (t.tmdb_id, t.media_type) in free]
 
-    return allow
+    def _is_held(self, title: MissingTitle) -> bool:
+        holds, key = self._cfg.holds_for(title.media_type), (title.tmdb_id, title.media_type)
+        if not (self._sends and holds.picked):
+            return False
+        if key not in self._held:
+            self._held[key] = bool(hold_reason(self._tmdb, title, holds, self._lookups))
+        return self._held[key]
 
 
 def offers_for(
@@ -112,14 +146,13 @@ def offers_for(
     count: int,
     *,
     owned: set[tuple[str, int]],
-    mode: str = "",
-    cfg: RequestConfig | None = None,
-    tmdb=None,
+    allow: Callable[[list[PoolTitle]], list[PoolTitle]] | None = None,
     curator: Curator | None = None,
     media: MediaType | None = None,
     ask_for: int | None = None,
     recency: float | None = None,
     held: AbstractSet[Key] = frozenset(),
+    chosen: Mapping[Key, str] | None = None,
 ) -> list[Offer]:
     """Up to ``count`` titles to put in front of ``user``. Writes nothing.
 
@@ -133,14 +166,13 @@ def offers_for(
         user: The person.
         count: The most titles to return.
         owned: ``(media, tmdb id)`` of the pool titles a library holds now.
-        mode: ``requests.watchlist_mode``.
-        cfg: The request settings, to ask the download apps; None skips that check.
-        tmdb: The TMDB client, needed with ``cfg``.
+        allow: An `AppCheck`, or None to ask no download app.
         curator: The AI, or None for score order.
         media: Only films, or only shows.
         ask_for: How many the AI is asked to pick and word, when that is fewer than ``count``.
         recency: How much release date counts, -1.0 (older) to 1.0 (newer); None is the server's setting.
         held: Titles in front of them now, which may be chosen again.
+        chosen: What the AI picked for them earlier, best first, each with its reason.
     """
     pool = pool_of(session, user.id)
     if not pool:
@@ -158,10 +190,11 @@ def offers_for(
         restricted=bool(user.restriction_profile),
         watched=watched,
         curator=curator,
-        allow=_app_check(cfg, tmdb, mode) if cfg is not None else None,
+        allow=allow,
         media=media,
         ask_for=ask_for,
         first=first,
+        chosen={(tmdb_id, MediaType(kind)): reason for (kind, tmdb_id), reason in (chosen or {}).items()},
         recency=lean,
         year_now=datetime.now(UTC).year,
     )

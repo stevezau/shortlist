@@ -92,8 +92,8 @@ class User(Base):
     * ``ondelete="CASCADE"`` — rows that mean nothing without them. `watched_titles` and `watch_sync_state`
       are a CACHE of what the PMS already knows, rebuilt by one full read. `collection_audience`,
       `collection_user_overrides` and `theme_history` are the owner's settings for this person's rows and
-      which theme each row is on. `agent_runs`, `pick_offers`, `row_refreshes`, `watchlist_titles` and
-      `missing_picks` describe only this person.
+      which theme each row is on. `agent_runs`, `pick_offers`, `row_refreshes`, `watchlist_titles`,
+      `trailer_choices` and `missing_picks` describe only this person.
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
@@ -1474,6 +1474,22 @@ class TrailerPick(Base):
     title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     reason: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    chosen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class TrailerChoice(Base):
+    """What the AI last picked for one person's trailer row, best first. The row is filled from it until it runs out."""
+
+    __tablename__ = "trailer_choices"
+    __table_args__ = (UniqueConstraint("collection_id", "user_id", name="uq_trailer_choice"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recency: Mapped[float] = mapped_column(Float)  # the row's lean on release date the AI was told
+    titles: Mapped[list] = mapped_column(JSON, default=list)  # [media, tmdb id, reason]
+    # The row was filled without the AI, so the next pass chooses all of it again from these.
+    whole_row: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     chosen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
