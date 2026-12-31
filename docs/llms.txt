@@ -31,10 +31,10 @@ In the `:dev` image until the next release:
 - Movie night: pick who is watching and get films none of them has seen, in a row that is removed afterwards.
 - Requests from people's Plex Watchlists, with your approval if you want it and a weekly limit for each person.
 - An email with a few titles for each person.
-- AI rows that make a new list every 1 to 90 days, and Let AI pick, which answers one request from your library.
+- AI rows that make a new list every 1 to 90 days, and a Library search that picks for one person from what they watched.
 - Ask Shortlist, a chat about your server: why a title was picked, what someone watched, what is failing.
 - Library search by title, person, genre or description, such as "films like The Matrix but not Inception". Nothing leaves your
-  server unless you let your AI read searches, which finds titles by mood.
+  server unless you let your AI help, which finds titles by mood.
 - Similar titles found by comparing descriptions in your own library, on your server.
 - Sign-in with OpenRouter or an AI plan (ChatGPT, Claude or GitHub Copilot), and single sign-on for the owner.
 

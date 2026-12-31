@@ -1,5 +1,5 @@
 import { MAX_RUNTIME_MINUTES } from "@/lib/constants";
-import { type FilterKey, filtersFrom, RATINGS } from "@/lib/library-filters";
+import { type FilterKey, RATINGS } from "@/lib/library-filters";
 import type { LibraryFilterOptions, LibraryFilters } from "@/lib/types";
 
 /** Reads filters out of what is typed in the Library search box. A wrong filter hides titles, so anything unsure stays as words. */
@@ -365,17 +365,21 @@ function readKind(text: string): Kind | undefined {
   return films ? "movie" : "show";
 }
 
+/** The years a filter keeps, or nothing when it has none. */
+export function yearsSaid(from: number | undefined, to: number | undefined): string {
+  if (from !== undefined && to !== undefined) return from === to ? String(from) : `${from} to ${to}`;
+  if (from !== undefined) return `${from} or later`;
+  return to === undefined ? "" : `${to} or earlier`;
+}
+
 /** A search as one request in plain words, filters included. */
 export function describeSearch(words: string, filters: LibraryFilters, media: Kind | null): string {
   const { year_from: from, year_to: to, min_rating: rating, genre, country, age_rating: age } = filters;
   const { max_minutes: minutes } = filters;
-  let years = "";
-  if (from !== undefined && to !== undefined) years = from === to ? `released in ${from}` : `released ${from} to ${to}`;
-  else if (from !== undefined) years = `released ${from} or later`;
-  else if (to !== undefined) years = `released ${to} or earlier`;
+  const years = yearsSaid(from, to);
   return [
     words,
-    years,
+    years && `released ${from === to ? "in " : ""}${years}`,
     rating !== undefined && `rated ${rating} or higher on IMDb`,
     genre,
     country && `from ${country}`,
@@ -385,11 +389,6 @@ export function describeSearch(words: string, filters: LibraryFilters, media: Ki
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The search in the address as a request for an AI. Films or shows is left out: the address keeps that beside it. */
-export function searchAsRequest(params: URLSearchParams): string {
-  return describeSearch(params.get("q") ?? "", filtersFrom(params), null);
 }
 
 /** Words one letter away from a genre that are not that genre spelled wrong. */
@@ -417,10 +416,13 @@ function withGenresSpelled(text: string, genres: string[]): string {
   });
 }
 
+const NOTHING_HELD: Options = { genres: [], age_ratings: [], countries: [] };
+
 /** The filters in what was typed, named as the address has them, and the words left to search for. */
 export function readQuery(
   text: string,
-  options: Options,
+  /** What the library holds; with none, no genre, age rating or country is read. */
+  options: Options = NOTHING_HELD,
   thisYear = new Date().getFullYear(),
 ): { words: string; filters: Found } {
   const spelled = withGenresSpelled(text, options.genres);
