@@ -5,13 +5,10 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useLibrarySearch } from "@/lib/queries";
 import { MAX_PICKS } from "@/lib/seasons/season-draft";
 import { titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
+import { withYear, yearBeside } from "@/lib/title-year";
 import type { SeasonPick } from "@/lib/types";
 
 import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";
-
-function titleWithYear(title: { title: string; year?: number | null }): string {
-  return title.year ? `${title.title} (${title.year})` : title.title;
-}
 
 const samePick = (a: Pick<SeasonPick, "tmdb_id" | "media_type">, b: Pick<SeasonPick, "tmdb_id" | "media_type">) =>
   a.tmdb_id === b.tmdb_id && a.media_type === b.media_type;
@@ -63,7 +60,7 @@ export function SeasonPicksPicker({
         {(title) => (
           <SearchResultRow
             key={`${title.media_type}/${title.tmdb_id}`}
-            addLabel={`Add ${titleWithYear(title)}`}
+            addLabel={`Add ${withYear(title)}`}
             added={picks.some((pick) => samePick(pick, title))}
             full={full}
             onAdd={() => {
@@ -76,7 +73,7 @@ export function SeasonPicksPicker({
             }}
           >
             <span className="font-medium">{title.title}</span>
-            {title.year && <span className="text-muted-foreground"> ({title.year})</span>}
+            {yearBeside(title) && <span className="text-muted-foreground"> ({title.year})</span>}
             {title.media_type === "show" && (
               <>
                 {" "}
@@ -98,7 +95,7 @@ export function SeasonPicksPicker({
               removeLabel={`Remove ${pick.title}`}
               onRemove={() => onChange(picks.filter((p) => !samePick(p, pick)))}
             >
-              {titleWithYear(pick)}
+              {withYear(pick)}
             </ChosenItem>
           ))}
         </ul>

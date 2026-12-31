@@ -10,6 +10,7 @@ import { personName } from "@/lib/people/user-names";
 import { alsoSeeing } from "@/lib/people/user-state";
 import { useDeleteCollection, useUsers } from "@/lib/queries";
 import { outOfRange, type Ends, useSetMovieNightEnd } from "@/lib/rows/movie-night";
+import { yearBeside } from "@/lib/title-year";
 import type { Collection } from "@/lib/types";
 
 /** On a movie night's own row page: when it is removed, changing that, and ending it now. */
@@ -57,7 +58,7 @@ export function MovieNightCard({ collection }: { collection: Collection }) {
         <ul aria-label="Films" className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
           {collection.night_films.map((film) => (
             <li key={`${film.title} ${film.year ?? ""}`} className="min-w-0 [overflow-wrap:anywhere]">
-              {film.title} {film.year !== null && <span className="text-muted-foreground">({film.year})</span>}
+              {film.title} {yearBeside(film) && <span className="text-muted-foreground">({film.year})</span>}
             </li>
           ))}
         </ul>

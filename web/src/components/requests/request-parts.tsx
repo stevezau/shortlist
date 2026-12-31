@@ -45,6 +45,7 @@ import { sourceName } from "@/lib/rows/sources";
 import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { Input } from "@/components/ui/input";
+import { yearBeside } from "@/lib/title-year";
 import { cn } from "@/lib/utils";
 
 /** Everything this page sends the owner to Settings for lives in one card — "Find missing
@@ -79,7 +80,7 @@ function TitleLine({ item }: { item: RequestCandidate }) {
   return (
     <p className="break-words font-semibold leading-tight">
       {item.title}
-      {item.year ? <span className="font-normal text-muted-foreground"> ({item.year})</span> : null}
+      {yearBeside(item) ? <span className="font-normal text-muted-foreground"> ({item.year})</span> : null}
     </p>
   );
 }

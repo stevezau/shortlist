@@ -95,6 +95,7 @@ import type {
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
+import { withYear, yearBeside } from "@/lib/title-year";
 
 /** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
 const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
@@ -452,8 +453,7 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
                     className="flex flex-wrap items-baseline gap-x-2 text-xs"
                   >
                     <span className={cn(!kept && "text-muted-foreground")}>
-                      {t.title}
-                      {t.year ? ` (${t.year})` : ""}
+                      {withYear(t)}
                     </span>
                     {t.rating != null && (
                       <span className="text-muted-foreground">
@@ -1481,8 +1481,7 @@ function RatedOutList({
               {shown.map((w, i) => (
                 <li key={`${w.title}-${i}`} className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0 break-words text-destructive-text">
-                    {w.title}
-                    {w.year ? ` (${w.year})` : ""}
+                    {withYear(w)}
                   </span>
                   {w.rating != null && <span className="shrink-0 tabular-nums text-muted-foreground">{stars(w.rating)}</span>}
                 </li>
@@ -1503,8 +1502,7 @@ function WatchList({ watched }: { watched: TraceWatch[] }) {
       <ul className="space-y-1.5">
         {shown.map((w, i) => (
           <li key={`${w.title}-${i}`} className="break-words text-sm font-medium">
-            {w.title}
-            {w.year ? ` (${w.year})` : ""}
+            {withYear(w)}
           </li>
         ))}
       </ul>
@@ -1810,7 +1808,7 @@ function ReturnRow({ ret, media }: { ret: TraceReturn; media: string }) {
         {ret.title}
         {/* The numbers the verdict was reached on. A fate alone says a title lost; these say why it
             lost — which is the question "it picked a 2003 film over a 2024 one" is really asking. */}
-        {ret.year != null && (
+        {yearBeside(ret) && (
           <span className="ml-1 text-muted-foreground tabular-nums">
             ({ret.year})
           </span>

@@ -10,6 +10,7 @@ import { RATING_LABELS, type RatingSource } from "@/lib/requests/rating-sources"
 import { provenanceLabel } from "@/lib/runs/pick-provenance";
 import { sentenceCase } from "@/lib/runs/run-stages";
 import { titleLinks } from "@/lib/title-links";
+import { yearBeside } from "@/lib/title-year";
 import type { Pick, RunLibraryBreakdown } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +43,7 @@ function PickLine({ pick, isNew, nameSource }: { pick: Pick; isNew: boolean; nam
   const name = (
     <>
       <span className="font-medium underline-offset-4 group-hover/title:underline">{pick.title}</span>
-      {pick.year != null && <span className="text-muted-foreground tabular-nums"> ({pick.year})</span>}
+      {yearBeside(pick) && <span className="text-muted-foreground tabular-nums"> ({pick.year})</span>}
       {isNew && (
         <>
           {" "}

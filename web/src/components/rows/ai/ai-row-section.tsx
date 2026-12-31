@@ -30,6 +30,7 @@ import {
 } from "@/lib/rows/themes";
 import { useOnPlan } from "@/lib/queries";
 import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/rows/theme-build";
+import { withYear } from "@/lib/title-year";
 import type { Collection, CollectionInput, Theme, ThemePreview, ThemeSaveInput, ThemeStats } from "@/lib/types";
 
 type ThemeIn = ThemeSaveInput["draft"];
@@ -517,10 +518,7 @@ function ListCard({
                 {pick.origin === "ai" ? "AI" : "You"}
               </Badge>
               <span className="min-w-0">
-                <span className="font-medium">
-                  {pick.title}
-                  {pick.year ? ` (${pick.year})` : ""}
-                </span>
+                <span className="font-medium">{withYear(pick)}</span>
                 {pick.reason && <span className="text-muted-foreground">: {pick.reason}</span>}
               </span>
             </li>

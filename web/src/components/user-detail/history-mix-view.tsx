@@ -4,14 +4,11 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
+import { withYear } from "@/lib/title-year";
 import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { HistoryMixItem, User } from "@/lib/types";
 
 const RECENT_SHOWN = 5;
-
-function itemLabel(item: HistoryMixItem): string {
-  return item.year ? `${item.title} (${item.year})` : item.title;
-}
 
 /** One title in a favourites or older list, with the same block/unblock the watch history uses. */
 function MixItem({
@@ -28,7 +25,7 @@ function MixItem({
   return (
     <li className="flex items-center justify-between gap-3 py-1 text-sm">
       <span className={blocked ? "min-w-0 text-muted-foreground line-through" : "min-w-0"}>
-        {itemLabel(item)}
+        {withYear(item)}
       </span>
       {item.tmdb_id !== null && (
         <Button
@@ -144,7 +141,7 @@ export function HistoryMixView({
         <ul className="text-sm">
           {recent.map((item) => (
             <li key={`${item.media_type}-${item.tmdb_id ?? item.title}`} className="py-0.5">
-              {itemLabel(item)}
+              {withYear(item)}
             </li>
           ))}
         </ul>
