@@ -26,20 +26,18 @@ from shortlist.engine.models import MediaType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick, User, iso_utc
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import add_audit, write_audit
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import choose, chosen
+from shortlist.server.services.trailers.records import in_place, on_disk, on_record
 from shortlist.server.services.trailers.removal import (
     NEXT_SECOND_S,
     confirm_owned,
-    in_place,
     leave_libraries,
     leave_old_places,
-    on_disk,
-    on_record,
     remove_all,
     remove_idle,
     remove_titles,
@@ -219,9 +217,7 @@ def _ready_libraries(state: State, ctx: EngineContext, setup: Setup, outcome: Ou
             if folder in section.locations:
                 pass
             elif outcome.dry_run:
-                with state.sessions() as session:
-                    add_audit(session, "trailers.folder", "info", **details, dry_run=True)
-                    session.commit()
+                write_audit(state, "trailers.folder", "info", **details, dry_run=True)
             else:
                 add = functools.partial(ctx.plex.add_library_folder, key, folder)
                 on_record(state, "trailers.folder", add, **details)

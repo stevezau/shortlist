@@ -32,22 +32,39 @@ def mailing(sessions, secrets, monkeypatch, tmp_path):
     box.state.run_service.library_table = table
     box.state.run_service.build_tmdb_only().poster_path = lambda tmdb_id, media: f"/poster-{tmdb_id}.jpg"
     box.access = {ALEX: {"1"}, SAM: {"1"}}
-    monkeypatch.setattr(news, "library_keys", lambda ctx, user: box.access[user.plex_account_id])
     #: What the owner hides from each person in a library they can open, None when Plex could not say.
     box.hidden = {ALEX: set(), SAM: set()}
 
-    def visible_items(ctx, user, rating_keys):
-        hidden = box.hidden[user.plex_account_id]
-        return None if hidden is None else set(rating_keys) - {1000 + n for n in hidden}
+    class Account:
+        """The server read as one person."""
 
-    monkeypatch.setattr(news, "visible_items", visible_items)
+        def __init__(self, who: int) -> None:
+            self.who = who
+
+        def sections(self):
+            if box.access[self.who] is None:
+                raise ConnectionError("Plex did not answer")
+            return [SimpleNamespace(key=int(key)) for key in box.access[self.who]]
+
+        def close(self) -> None:
+            pass
+
+    def visible_to(token: int, keys: list[int]) -> set[int]:
+        if box.hidden[token] is None:
+            raise ConnectionError("Plex did not answer")
+        return set(keys) - {1000 + n for n in box.hidden[token]}
+
     box.swapped = set()  # items Plex has given a new key since the library was read
     plex = SimpleNamespace(
         server_name="Den",
         clip_items=lambda keys: {key: True for key in keys if key not in box.swapped},
         holds_real_title=lambda item: item,
+        as_account=Account,
+        visible_to=visible_to,
     )
-    box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex)
+    # Each person's token is their account id, so the reads above know whose they are.
+    history = SimpleNamespace(server_token_for=lambda profile: profile.plex_account_id)
+    box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex, history_source=history)
     with sessions() as session:
         session.add(Server(machine_id=MACHINE, url="http://plex.example"))
         session.commit()
@@ -89,7 +106,7 @@ def test_a_request_is_confirmed_once_and_only_to_who_made_it(mailing):
 
     assert sent(mailing) == [(ADDRESSES[ALEX], "We got your request: Held 7")]
     text = body(mailing.mail.sent[0])
-    assert "Den will try to get it" in text and "We're looking for it now." in text
+    assert "You added this to your Watchlist, so Den will try to get it" in text and "We're looking for it now." in text
     assert "You'll get another email when it's ready to watch." in text
     assert "Open in Plex" not in text and "None" not in body(mailing.mail.sent[0], "html")
     assert first["detail"] == "Told 1 person their request came in" and again["quiet"]
@@ -113,7 +130,8 @@ def test_an_arrival_opens_the_title_in_plex_and_is_told_once(mailing):
     news.run_news(mailing.state)
 
     assert sent(mailing) == [(ADDRESSES[ALEX], "Held 7 is ready to watch")]
-    assert f"/server/{MACHINE}/details?key=" in body(mailing.mail.sent[0])
+    text = body(mailing.mail.sent[0])
+    assert f"/server/{MACHINE}/details?key=" in text and "It was on your Watchlist" in text
     assert rows(mailing)[7].arrival == arrivals.DONE
 
 
@@ -129,14 +147,22 @@ def test_titles_added_together_share_one_email_that_shows_eight(mailing):
     assert text.count("We're looking for it now.") == 8
 
 
-def test_it_waits_while_someone_is_still_adding(mailing):
+def test_only_someone_still_adding_waits_and_their_titles_then_share_one_email(mailing):
     lists(mailing, ALEX, 7)
     lists(mailing, ALEX, 8, ago=timedelta(seconds=5))
+    lists(mailing, SAM, 9)
 
     with pytest.raises(jobs.JobPostponed):
         news.run_news(mailing.state)
+    assert sent(mailing) == [(ADDRESSES[SAM], "We got your request: Held 9")]
 
-    assert sent(mailing) == []
+    with mailing.sessions() as session:
+        session.query(WatchlistTitle).filter_by(tmdb_id=8).update({"first_seen_at": datetime.now(UTC) - LATELY})
+        session.commit()
+    news.run_news(mailing.state)
+    assert sent(mailing)[1:] == [(ADDRESSES[ALEX], "We got your 2 requests")]
+    text = body(mailing.mail.sent[1])
+    assert "Held 7" in text and "Held 8" in text
 
 
 @pytest.mark.parametrize("arrival", [arrivals.AWAITED, arrivals.ARRIVED])
@@ -210,6 +236,15 @@ def test_nothing_is_sent_in_safe_mode_or_once_switched_off(mailing, monkeypatch,
 
     assert sent(mailing) == []
     assert rows(mailing)[7].asked_told_at is None
+
+
+def test_nothing_to_record_never_asks_the_database():
+    """It would wait for whoever is writing, and hold up that person's emails."""
+    asked = []
+
+    news._record(SimpleNamespace(sessions=lambda: asked.append("a session")), [], sent=False)
+
+    assert asked == []
 
 
 def test_a_mail_server_that_is_down_is_tried_again_and_a_refused_address_is_not(mailing):

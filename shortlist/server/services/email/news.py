@@ -27,20 +27,17 @@ from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import transport
 from shortlist.server.services.email.message import MailTitle, Words, arrived_words, asked_words, build_message
 from shortlist.server.services.email.ready import ReadyTitle
+from shortlist.server.services.email.recipients import Person, addresses, people, wants_email
 from shortlist.server.services.email.sender import (
     EmailConfig,
-    Person,
     TmdbFacts,
-    addresses,
     design_of,
     linked_machine_id,
     listed_scores,
-    people,
     ready_mail_title,
     saved_config,
     sender_name,
     server_name,
-    wants_email,
 )
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.people.library_access import library_keys, visible_items
@@ -50,7 +47,7 @@ from shortlist.server.services.requests.watchlists import titles_apps_have
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
 
-#: Titles added one after another share an email: it waits until none came for this long.
+#: Titles added one after another share an email: a person's waits until they added none for this long.
 _QUIET = timedelta(seconds=30)
 #: Titles that arrive within this long of the last email about one wait for it to pass, and share the next.
 _ARRIVED_GAP = timedelta(minutes=30)
@@ -90,26 +87,31 @@ def run_news(state: State) -> dict:
     """One pass of the ``email.requests`` job. The queue never runs two at once (`jobs._ONE_AT_A_TIME`).
 
     Raises:
-        JobPostponed: Somebody is still adding titles, or was emailed about another arrival moments ago.
+        JobPostponed: Somebody is still adding titles, or was emailed about another arrival moments ago. Everyone
+            else has been told by then.
         RuntimeError: plex.tv or the mail server could not be used. The message is safe to show.
     """
     with state.sessions() as session:
+        # `_owed` writes to rows other jobs write too, and a deferred transaction that has read cannot wait for them.
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         store = SettingsStore(session, state.secrets)
         cfg = saved_config(store)
         token = store.get("plex.token")
         paused = bool(store.get("paused_all"))
         roster = {person.id: person for person in people(session) if gets_news(cfg, person)}
         owed, later = _owed(session, cfg, roster)
-        # When the last title nobody was emailed about yet was added, without those `_owed` just settled.
-        newest = max((row.first_seen_at for row in arrivals.newly_asked(session)), default=None)
+        # Who added a title moments ago, without the titles `_owed` just settled.
+        quiet_since = datetime.now(UTC) - _QUIET
+        adding = {row.user_id for row in arrivals.newly_asked(session) if row.first_seen_at > quiet_since}
         session.commit()
     if force_dry_run():
         return {"detail": "Safe mode is on, so nothing was sent", "quiet": True}
     if paused or not token:
         return {"detail": "Shortlist is paused or not connected to Plex, so nothing was sent", "quiet": True}
-    if newest is not None and datetime.now(UTC) - newest < _QUIET:
-        raise jobs.JobPostponed("someone is still adding titles")
+    owed = {user_id: titles for user_id, titles in owed.items() if user_id not in adding}
     result = _tell(state, cfg, token, roster, owed) if owed else {"detail": "Nobody to tell", "quiet": True}
+    if adding:
+        raise jobs.JobPostponed("someone is still adding titles")
     if later:
         raise jobs.JobPostponed("someone was emailed about another arrival moments ago")
     return result
@@ -161,8 +163,11 @@ def _title(row: WatchlistTitle, kind: str) -> _Title:
 
 def _record(state: State, titles: list[_Title], *, sent: bool = True, undo: bool = False) -> None:
     """Record that these were dealt with, ``sent`` or not. ``undo``: the message certainly never left."""
+    if not titles:
+        return  # without waiting for the database
     now = None if undo else datetime.now(UTC)
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         for title in titles:
             row = session.get(WatchlistTitle, title.row_id)
             if row is None:

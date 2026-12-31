@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from shortlist.engine.models import Candidate, MediaType
+from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.engine.rows.demand import POOL_SIZE, keep_pool
 
 
@@ -32,6 +33,14 @@ def test_the_best_sixty_are_kept():
     assert len(pool.titles) == POOL_SIZE
     assert pool.titles[0].tmdb_id == 79
     assert pool.partial is False
+
+
+def test_titles_with_too_few_votes_to_offer_take_no_place():
+    obscure = [candidate(i, rating=9.5, vote_count=20) for i in range(1, POOL_SIZE + 1)]
+
+    pool = keep([*obscure, candidate(100, rating=6.0, vote_count=MIN_VOTES)])
+
+    assert [t.tmdb_id for t in pool.titles] == [100]
 
 
 def test_blocked_titles_and_genres_are_never_kept():

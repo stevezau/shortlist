@@ -11,9 +11,11 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.models import SeerrTarget
-from shortlist.server.db.models import Event, Job, TrailerFile, TrailerPick
+from shortlist.engine.clients.plex_watchlist import PersonRead, WatchlistEntry
+from shortlist.engine.models import MediaType, SeerrTarget
+from shortlist.server.db.models import Event, Job, TrailerFile, TrailerPick, User
 from shortlist.server.services import jobs
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.trailers import overseerr, prepare
 from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW
 
@@ -101,14 +103,18 @@ def test_a_show_already_asked_for_there_keeps_its_request_and_loses_its_clip(app
 
 
 def test_a_film_asked_for_while_the_libraries_were_read_is_left_as_requested(app, seerr, monkeypatch):
-    def owned(*args, **kwargs):
-        app.seerr_media = [_row(11, "movie", FILM, REQUESTED)]
-        return set()
+    class Sections(dict):
+        """The fake server's libraries. Listing them is how reading the libraries starts, after Overseerr's media."""
 
-    monkeypatch.setattr(overseerr, "owned_titles", owned)
+        def values(self):
+            app.seerr_media = [_row(11, "movie", FILM, REQUESTED)]
+            return super().values()
+
+    monkeypatch.setattr(app.server, "sections", Sections(app.server.sections))
 
     overseerr.put_right(app.state)
 
+    assert seerr["title"].called and app.seerr_media[0]["status"] == REQUESTED
     assert _put_back(seerr) == [] and _audited(app) == []
 
 
@@ -221,6 +227,31 @@ def test_the_clip_of_a_title_requested_in_overseerr_goes(app, seerr):
     overseerr.put_right(app.state)
 
     assert _removals(app) == [{"asked": [list(CLIP_OF_FILM)]}]
+
+
+def _lists(app, monkeypatch, tmdb_ids: list[int]) -> int:
+    """Have plex.tv show these films on every Watchlist read. Returns one person's account id."""
+
+    class Watchlists:
+        def __init__(self, token, *, known=None):
+            pass
+
+        def read(self, people):
+            entries = [WatchlistEntry(tmdb_id, MediaType.MOVIE, "A film") for tmdb_id in tmdb_ids]
+            return {account: PersonRead(entries, complete=True) for account, _owner in people}
+
+    monkeypatch.setattr(watchlists, "PlexWatchlistClient", Watchlists)
+    with app.state.sessions() as session:
+        return session.query(User.plex_account_id).filter(User.enabled).first()[0]
+
+
+@pytest.mark.parametrize(("listed", "put_back"), [(1, []), (FILM, ["/api/v1/media/11/unknown"])])
+def test_a_read_of_one_person_asks_overseerr_only_about_a_clip_they_list(app, seerr, monkeypatch, listed, put_back):
+    account = _lists(app, monkeypatch, [listed])
+
+    watchlists.run_watchlists(app.state, [account])
+
+    assert _put_back(seerr) == put_back and seerr["media"].called == bool(put_back)
 
 
 def test_only_titles_whose_clip_is_on_disk_are_queued(app, seerr):

@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 from shortlist.server.db.models import Job
-from shortlist.server.services.email import sender
+from shortlist.server.services.email import recipients, sender
 from shortlist.server.services.settings.mutations import prepare_settings_in_session
 from shortlist.server.settings_store import SettingsStore
 
@@ -37,14 +37,14 @@ def test_two_sends_pressed_at_once_queue_one(client, monkeypatch):
     monkeypatch.setattr(sender.EmailConfig, "connected_as", "films@example.org")
     monkeypatch.setattr("shortlist.server.services.jobs.drain_in_background", lambda *args: None)
     together = threading.Barrier(2, timeout=20)
-    real = sender.people
+    real = recipients.people
 
     def people(session):
         found = real(session)
         together.wait()
         return found
 
-    monkeypatch.setattr(sender, "people", people)
+    monkeypatch.setattr(recipients, "people", people)
 
     with ThreadPoolExecutor(2) as pool:
         answers = list(pool.map(lambda _: client.post("/api/email/send", json={"user_ids": [uid]}), range(2)))

@@ -10,7 +10,7 @@ never mails anyone twice. Nothing here writes to Plex or plex.tv.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from email.message import EmailMessage
 from typing import Any
@@ -28,7 +28,6 @@ from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
 from shortlist.server.db.models import MissingPick, PickOffer, User, UtcDateTime, WatchedTitle, WatchSyncState
-from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
@@ -51,6 +50,7 @@ from shortlist.server.services.email.message import (
     words_for,
 )
 from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_recent
+from shortlist.server.services.email.recipients import Person, addresses, mask, people, person_of, wants_email
 from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.requests.offering import offers_for
@@ -58,7 +58,6 @@ from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.runs.context_builder import local_now, saved_curator
 from shortlist.server.services.setup.linked_server import linked_server
-from shortlist.server.services.setup.probe import plextv_account
 from shortlist.server.settings_store import EMAIL_STATE_KEY, SettingsStore
 
 CHANNEL = "email"
@@ -70,8 +69,6 @@ _SPARE = 3
 _MIN_GAP_DAYS = 6
 #: Every two weeks is every second chosen day: longer than one week, shorter than two.
 _FORTNIGHT_GAP_DAYS = 13
-#: How long a page waits for plex.tv, with one try.
-_PAGE_TIMEOUT_S = 8.0
 #: How far ahead the next email is looked for.
 _NEXT_SEND_HORIZON = timedelta(days=400)
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -252,19 +249,6 @@ class EmailConfig:
         return f"Not due today. The email goes on {day}{every}"
 
 
-@dataclass(frozen=True)
-class Person:
-    id: int
-    account_id: int
-    name: str
-    owner: bool
-    chosen: bool | None  # None follows `email.audience`, False is never
-    restricted: bool
-    #: The address the owner typed for them, "" for none. Kept out of `repr`, so it reaches no log.
-    typed_address: str = field(default="", repr=False)
-    stopped: bool = False  # off because they pressed the link in an email
-
-
 def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
     """The email settings ``get`` answers. ``signed_in``: a Microsoft sign-in is saved."""
     provider = providers.read_provider(get)
@@ -340,79 +324,6 @@ def saved_config(store: SettingsStore) -> EmailConfig:
 def account_connected(get: Callable[[str], Any], store: SettingsStore) -> bool:
     """Whether email can be sent with the settings ``get`` answers, saved or proposed."""
     return read_config(get, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is not None
-
-
-def _person(user: User) -> Person:
-    return Person(
-        user.id,
-        user.plex_account_id,
-        user.display_name,
-        user.user_type == UserType.OWNER.value,
-        user.email_picks,
-        bool(user.restriction_profile),
-        user.email_address or "",
-        user.email_picks is False and user.email_stopped_at is not None,
-    )
-
-
-def people(session: Session) -> list[Person]:
-    """Everyone enabled, on the server and not paused, whatever their email switch says."""
-    users = session.query(User).filter(*BUILT_FOR)
-    return [_person(u) for u in users.order_by(User.id) if not (u.prefs or {}).get("paused")]
-
-
-def wants_email(audience: str, picks: bool | None) -> bool:
-    """Whether "Who gets it" and the person's own switch add up to an email."""
-    if picks is False or audience == "nobody":
-        return False
-    return audience == "everyone" or picks is True
-
-
-def addresses(state: State, token: str, wanted: list[Person], *, for_page: bool = False) -> dict[int, MailContact]:
-    """Each account's address by account id, from plex.tv now, "" where there is none. The owner's comes from their
-    own account.
-
-    A typed address replaces the Plex one only for an account plex.tv lists (or the owner): anyone else's age
-    limit cannot be read, so they get nothing. A page asks once and gives up in seconds; a send rides out a blip.
-
-    Raises:
-        RuntimeError: plex.tv could not be read. The message holds nothing it said.
-    """
-    try:
-        if for_page:
-            found = PlexTvClient(token, "", timeout=_PAGE_TIMEOUT_S).mail_contacts(attempts=1)
-        else:
-            found = PlexTvClient(token, "").mail_contacts()
-        for person in wanted:
-            if person.owner:
-                address = person.typed_address
-                if not address:
-                    account = plextv_account(token, state.client_id, timeout=_PAGE_TIMEOUT_S if for_page else 15)
-                    address = str(account.get("email") or "").strip()
-                found[person.account_id] = MailContact(address)
-            elif person.typed_address and person.account_id in found:
-                found[person.account_id] = replace(found[person.account_id], address=person.typed_address)
-    except Exception as e:
-        logger.warning("email: plex.tv could not be read for addresses ({})", type(e).__name__)
-        raise RuntimeError("Couldn't read email addresses from plex.tv, so nothing was sent.") from None
-    # Only an address the owner typed may be several. One from Plex is one address or it is not used.
-    typed = {person.account_id for person in wanted if person.typed_address}
-
-    def usable(account: int, address: str) -> bool:
-        if account in typed:
-            return transport.joined_addresses(address) is not None
-        return transport.is_mail_address(address)
-
-    return {
-        account: contact if usable(account, contact.address) else replace(contact, address="")
-        for account, contact in found.items()
-    }
-
-
-def mask(address: str) -> str:
-    """``a***@example.com``: enough to recognise, never the address. Each of several is masked."""
-    parts = (part.partition("@") for part in transport.split_addresses(address))
-    return ", ".join(f"{local[:1]}***@{domain}" for local, _, domain in parts)
 
 
 def server_name(state: State, *, for_page: bool = False) -> str:
@@ -1254,7 +1165,7 @@ def send_test(
             user = session.get(User, user_id)
             if user is None:
                 return None
-            shown = _person(user)
+            shown = person_of(user)
     # The stop link is the owner's own and goes where the saved settings say, never where a draft does.
     cfg = replace(saved, **{**(draft or {}), "public_url": saved.public_url})
     if not cfg.can_send:
@@ -1325,7 +1236,7 @@ def _owner(state: State) -> Person | None:
         owner = session.query(User).filter_by(user_type=UserType.OWNER.value).first()
         if owner is None:
             return None
-        return _person(owner)
+        return person_of(owner)
 
 
 def _local_offers(state: State, user_id: int, count: int, cfg: EmailConfig) -> list[Offer]:

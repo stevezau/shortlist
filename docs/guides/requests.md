@@ -412,7 +412,7 @@ one with a **Watch on Plex** button when the title is in your libraries.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
   do. Someone whose email you switched off on their page, someone who stopped the emails and an account with an age
   limit get neither.
-- An email waits until nothing was added for 30 seconds, so titles added together share one.
+- An email waits until that person has added nothing for 30 seconds, so titles added together share one.
 - The first email goes once the title is on the Requests page or sent. It says when a title may still need approval.
 - The second goes as soon as the title is there, but each person gets at most one every 30 minutes. Titles that arrive
   in between share the next one.
@@ -477,8 +477,8 @@ If Plex also runs in Docker, copy the line Plex has for that folder instead. The
 computer. Restart Shortlist, then press **Check again**. If Shortlist can already open the folder under
 another name, enter it under **Shortlist can already open it under another name**.
 
-To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups with
-the same path on the right side, such as `/home/me/clips:/clips`.
+To keep Shortlist out of your media, make an empty folder for the clips instead and add it to both Docker setups, with
+the same path after the colon in each, such as `/home/me/clips:/clips`.
 
 ### What people see
 

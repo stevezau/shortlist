@@ -216,7 +216,7 @@ def _run(world, monkeypatch, looks: int, between=lambda _look: None) -> list[flo
     waits: list[float] = []
     drained: list[str] = []
 
-    async def sleep(seconds: float) -> None:
+    async def wait(seconds: float) -> None:
         for _ in range(3):  # lets a drain the look started run
             await asyncio.wait_for(asyncio.to_thread(lambda: None), 5)
         waits.append(seconds)
@@ -228,8 +228,7 @@ def _run(world, monkeypatch, looks: int, between=lambda _look: None) -> list[flo
         drained.append(kind)
         return 0
 
-    clock = SimpleNamespace(sleep=sleep, create_task=asyncio.create_task)
-    monkeypatch.setattr(watchlist_feed, "asyncio", clock)
+    monkeypatch.setattr(world.watch, "_wait", wait)
     monkeypatch.setattr(jobs, "drain_kind", drain)
     with pytest.raises(_Enough):
         asyncio.run(world.watch._run())

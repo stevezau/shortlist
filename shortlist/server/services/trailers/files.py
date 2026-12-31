@@ -66,9 +66,12 @@ def folder_problem(root: str) -> str:
     """Why nothing may be written to or read from ``root``, or "" when it is a clips folder Shortlist made."""
     path = Path(root)
     if not root or not path.is_dir():
-        return f"Shortlist can't open the clips folder {root}. Check that its disk is connected"
+        return f"Shortlist can't open the clips folder {root}. Check that its disk is connected."
     if not (path / MARKER).is_file():
-        return f"Shortlist's own file is missing from the clips folder {root}, so its disk may not be connected"
+        return (
+            f"Shortlist's own file is missing from the clips folder {root}, so its disk may not be connected. "
+            "Check the disk, then try again."
+        )
     if not os.access(path, os.W_OK | os.X_OK):
         return "Shortlist can't write to this folder."
     return ""
