@@ -51,7 +51,7 @@ from shortlist.server.services.email import mix
 from shortlist.server.services.email.message import COUNTS, IMAGE_POSITIONS, STYLES
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
-from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
+from shortlist.server.settings_store import DEFAULTS, EMAIL_TEMPLATES, KNOWN_KEYS, SECRET_KEYS
 
 
 def _effect(kind: Effect, timing: EffectTiming, description: str) -> EffectReference:
@@ -1030,7 +1030,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.template_mode",
         "Email template",
-        "Whether the email has the standard look or your own HTML template.",
+        "Whether the picks email has the standard look or your own HTML template.",
         SettingGroup.NOTIFICATIONS,
         options=_options(("standard", "own"), {"standard": "Standard", "own": "Own template"}),
         assistant_writable=False,
@@ -1039,7 +1039,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.template",
         "Own template",
-        "Your own HTML template for the email.",
+        "Your own HTML template for the picks email.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -1068,8 +1068,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             ),
         )
         for kind, email, what in (
-            ("asked", "We got your request", "What happens next"),
-            ("arrived", "Ready to watch", "What it says"),
+            ("asked", EMAIL_TEMPLATES["asked"].name, "What happens next"),
+            ("arrived", EMAIL_TEMPLATES["arrived"].name, "What it says"),
         )
         for name, label, description in (
             ("subject", "Subject", "Your own subject. Blank uses the standard one."),

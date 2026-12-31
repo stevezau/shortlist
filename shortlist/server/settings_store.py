@@ -442,14 +442,24 @@ class EmailTemplateKeys(NamedTuple):
     mode: str
     template: str
     versions: str
+    #: What a refused save calls the email. The picks email's mistakes are named by line alone.
+    name: str = ""
 
 
 #: The owner's own templates, by which email each is for (`services/email/sender.py`, `request_emails.py`).
 EMAIL_TEMPLATES = {
     "picks": EmailTemplateKeys("email.template_mode", "email.template", EMAIL_TEMPLATE_VERSIONS_KEY),
-    "asked": EmailTemplateKeys("email.asked_template_mode", "email.asked_template", "email.asked_template_versions"),
+    "asked": EmailTemplateKeys(
+        "email.asked_template_mode",
+        "email.asked_template",
+        "email.asked_template_versions",
+        "We got your request",
+    ),
     "arrived": EmailTemplateKeys(
-        "email.arrived_template_mode", "email.arrived_template", "email.arrived_template_versions"
+        "email.arrived_template_mode",
+        "email.arrived_template",
+        "email.arrived_template_versions",
+        "Ready to watch",
     ),
 }
 #: The settings that hold a whole template: pages of HTML, which a log or an assistant is not shown.

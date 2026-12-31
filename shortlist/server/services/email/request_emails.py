@@ -50,11 +50,11 @@ from shortlist.server.settings_store import SettingsStore
 
 ASKED, ARRIVED = "asked", "arrived"
 #: What each title of the "asked" email says: its request went to the apps, or waits for the owner.
-SENT, WAITING = "We're looking for it now.", "It may need approval first."
+_SENT, _WAITING = "We're looking for it now.", "It may need approval first."
 
 #: Shown while there is no title of the person's own to show.
 _SAMPLES = {
-    ASKED: MailTitle("A sample film", 2024, "movie", SENT, scores=Scores(7.4, 8.4)),
+    ASKED: MailTitle("A sample film", 2024, "movie", _SENT, scores=Scores(7.4, 8.4)),
     ARRIVED: MailTitle(
         "A sample film",
         2024,
@@ -67,14 +67,42 @@ _SAMPLES = {
 }
 
 
-def requests_told(session: Session) -> tuple[set[Key], set[Key]]:
+@dataclass(frozen=True)
+class RequestsTold:
     """The titles an "asked" email can be about: those sent to the apps, and those waiting for the owner."""
+
+    sent: set[Key]
+    waiting: set[Key]
+    #: The poster path and IMDb id the Requests page holds, for a title TMDB gives none for.
+    found: dict[Key, tuple[str, str]]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self.sent or key in self.waiting
+
+    def mail_title(self, key: Key, title: str, year: int | None, facts: TmdbFacts, scores: ListedScores) -> MailTitle:
+        media, tmdb_id = MediaType(key[0]), key[1]
+        poster_path, imdb_id = self.found.get(key, ("", ""))
+        return MailTitle(
+            title,
+            year,
+            key[0],
+            _WAITING if key in self.waiting else _SENT,
+            facts.poster_path(tmdb_id, media) or poster_path,
+            imdb_id=facts.imdb_id(tmdb_id, media) or imdb_id,
+            scores=scores.of(tmdb_id, media),
+        )
+
+
+def requests_told(session: Session) -> RequestsTold:
     status: dict[str, set[Key]] = {}
+    found: dict[Key, tuple[str, str]] = {}
     for row in session.query(RequestCandidate).filter_by(excluded=False):
-        status.setdefault(row.status, set()).add((row.media_type, row.tmdb_id))
+        key = (row.media_type, row.tmdb_id)
+        status.setdefault(row.status, set()).add(key)
+        found[key] = (row.poster_path, row.imdb_id)
     waiting = status.get("pending", set())
     taken = handled_titles(session) | titles_apps_have(session)
-    return taken - waiting - status.get("rejected", set()), waiting
+    return RequestsTold(taken - waiting - status.get("rejected", set()), waiting, found)
 
 
 def _own(cfg: EmailConfig, kind: str) -> RequestEmail:
@@ -120,14 +148,9 @@ def _their_title(state: State, user_id: int, kind: str, facts: TmdbFacts, scores
             machine_id = linked_machine_id(session)
         else:
             awaited = listed.filter(WatchlistTitle.gone_at.is_(None), WatchlistTitle.arrival == arrivals.AWAITED)
-            asked_for, waiting = requests_told(session)
-            rows = [
-                row
-                for row in awaited.order_by(WatchlistTitle.first_seen_at.desc())
-                if (row.media, row.tmdb_id) in asked_for | waiting
-            ][:1]
-            requests = session.query(RequestCandidate).filter(RequestCandidate.tmdb_id.in_([r.tmdb_id for r in rows]))
-            request = next((r for r in requests if r.media_type == rows[0].media), None)
+            told = requests_told(session)
+            newest_first = awaited.order_by(WatchlistTitle.first_seen_at.desc())
+            rows = [row for row in newest_first if (row.media, row.tmdb_id) in told][:1]
     if kind == ARRIVED:
         table = state.run_service.library_table
         held = (copy for row in rows for copy in table.by_tmdb(MediaType(row.media), [row.tmdb_id]))
@@ -135,16 +158,8 @@ def _their_title(state: State, user_id: int, kind: str, facts: TmdbFacts, scores
         return ready_mail_title(ReadyTitle(copy, ""), machine_id, facts) if copy else None
     if not rows:
         return None
-    row, media = rows[0], MediaType(rows[0].media)
-    return MailTitle(
-        row.title,
-        row.year,
-        row.media,
-        WAITING if (row.media, row.tmdb_id) in waiting else SENT,
-        facts.poster_path(row.tmdb_id, media) or (request.poster_path if request else ""),
-        imdb_id=facts.imdb_id(row.tmdb_id, media) or (request.imdb_id if request else ""),
-        scores=scores.of(row.tmdb_id, media),
-    )
+    row = rows[0]
+    return told.mail_title((row.media, row.tmdb_id), row.title, row.year, facts, scores)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -198,15 +213,15 @@ def send_test(
     those of `preview`."""
 
     def letter(cfg: EmailConfig, token: str, server: str, person: Person, whose_own: bool) -> tuple[Letter, str]:
-        title = None
+        title, note = None, ""
         try:
             facts = TmdbFacts(state.run_service.build_tmdb_only())
             title = _their_title(state, person.id, kind, facts, listed_scores(state, cfg))
             facts.warn_failures()
         except Exception as e:
             logger.warning("email: the test used a sample title ({})", describe_error(e))
-        note = ""
-        if title is None:
+            note = " It shows a sample title, because the real one couldn't be read. Try again."
+        if title is None and not note:
             who, has = ("you", "have") if whose_own else (person.name, "has")
             why = f"{who} {has} no request waiting" if kind == ASKED else f"nothing {who} asked for has arrived yet"
             note = f" It shows a sample title, because {why}."

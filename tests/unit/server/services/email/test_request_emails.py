@@ -245,6 +245,20 @@ def test_a_preview_shows_a_title_they_asked_for_and_one_that_arrived_for_them(ma
     assert "Held 9" not in asked.html + arrived.html
 
 
+@pytest.mark.parametrize("found", ["", "/tmdb.jpg"])
+def test_the_poster_is_the_requests_pages_only_when_tmdb_gives_none(mailing, found):
+    mailing.state.run_service.build_tmdb_only().poster_path = lambda tmdb_id, media: found
+    lists(mailing, ALEX, 7)
+    with mailing.sessions() as session:
+        session.query(RequestCandidate).one().poster_path = "/kept.jpg"
+        session.commit()
+
+    news.run_news(mailing.state)
+
+    page = body(mailing.mail.sent[0], "html")
+    assert ("/kept.jpg" in page, "/tmdb.jpg" in page) == (not found, bool(found))
+
+
 @pytest.mark.parametrize("status", ["rejected", ""])
 def test_a_preview_shows_no_request_they_would_not_be_told_of(mailing, status):
     lists(mailing, ALEX, 7, ago=timedelta(hours=1))
@@ -317,6 +331,22 @@ class TestSendThisToMe:
         ok, said = request_emails.send_test(mailing.state, id_of(mailing, ALEX), kind, {}, {})
 
         assert ok and why in said and "A sample film" in body(mailing.mail.sent[0])
+
+    @BOTH
+    def test_a_title_that_could_not_be_read_is_not_called_missing(self, mailing, kind):
+        lists(mailing, ALEX, 7)
+        arrives(mailing, ALEX, 8)
+
+        def unread():
+            raise RuntimeError("no key")
+
+        mailing.state.run_service.build_tmdb_only = unread
+
+        ok, said = request_emails.send_test(mailing.state, id_of(mailing, ALEX), kind, {}, {})
+
+        assert ok and "because the real one couldn't be read. Try again." in said
+        assert "no request" not in said and "has arrived" not in said
+        assert "A sample film" in body(mailing.mail.sent[0])
 
     def test_it_goes_to_nobody_else_and_records_nothing(self, mailing):
         lists(mailing, ALEX, 7)

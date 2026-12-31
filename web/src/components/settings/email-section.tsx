@@ -16,7 +16,6 @@ import {
   type Form,
   formFrom,
   named,
-  REQUEST_SWITCHES,
   type SetField,
   type SetRequestField,
 } from "@/components/settings/email-form";
@@ -34,6 +33,7 @@ import { useEmailTemplate } from "@/components/settings/use-email-template";
 import { Button } from "@/components/ui/button";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { queryKeys, useEmailStatus, useSaveSettings } from "@/lib/queries";
+import { REQUEST_SWITCHES } from "@/lib/request-emails";
 import { emailSetup, findMissingSetup, watchlistSetup } from "@/lib/requests/watchlist-setup";
 import type { RequestEmailKind, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -90,8 +90,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
     };
   // The Row in Plex page saves these two at once, and this page stays mounted behind it.
   const stored = {
-    asked: settings[REQUEST_SWITCHES.asked] === true,
-    arrived: settings[REQUEST_SWITCHES.arrived] === true,
+    asked: settings[REQUEST_SWITCHES.asked.key] === true,
+    arrived: settings[REQUEST_SWITCHES.arrived.key] === true,
   };
   const [seen, setSeen] = useState(stored);
   if (seen.asked !== stored.asked || seen.arrived !== stored.arrived) {
@@ -123,9 +123,10 @@ export function EmailSection({ settings }: { settings: Settings }) {
     setMode: (mode: Form["templateMode"]) => setRequest(email)("templateMode", mode),
     setSource: (source: string) => setRequest(email)("template", source),
   });
+  // Not only the one on screen: a template nobody changed follows the look, which is set under Picks.
   const templates = {
-    asked: useEmailTemplate(requestTemplate("asked"), showing && kind === "asked"),
-    arrived: useEmailTemplate(requestTemplate("arrived"), showing && kind === "arrived"),
+    asked: useEmailTemplate(requestTemplate("asked"), showing),
+    arrived: useEmailTemplate(requestTemplate("arrived"), showing),
   };
 
   const patch = changes(form, saved);

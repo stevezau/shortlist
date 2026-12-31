@@ -12,6 +12,7 @@ from shortlist.server.services.email.template import check
 from shortlist.server.settings_store import EMAIL_TEMPLATES, SettingsStore
 
 BOTH = pytest.mark.parametrize("kind", ["asked", "arrived"])
+NAMES = {"asked": "We got your request", "arrived": "Ready to watch"}
 OWN = "<html><body><h1>OWN {{ headline }}</h1></body></html>"
 
 
@@ -51,7 +52,11 @@ def test_a_mistake_in_a_template_is_named_by_line_and_never_saved(client, kind):
     refused = save(client, **{f"email_{kind}_template": source})
 
     assert built["template_problem"] == {"line": 2, "message": "There is no “titel”.", "refused": True}
-    assert (refused.status_code, refused.json()["detail"]) == (422, "Line 2: There is no “titel”.")
+    # There are three templates it could mean, so the refusal says which.
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        f"“{NAMES[kind]}” template, line 2: There is no “titel”.",
+    )
 
 
 @BOTH
@@ -60,7 +65,8 @@ def test_own_mode_needs_that_emails_own_template(client, kind):
 
     refused = save(client, **{f"email_{kind}_template_mode": "own"})
 
-    assert (refused.status_code, refused.json()["detail"]) == (422, "Write a template first, or choose Standard.")
+    wrong = f"Write a template for “{NAMES[kind]}” first, or choose Standard."
+    assert (refused.status_code, refused.json()["detail"]) == (422, wrong)
     assert save(client, **{f"email_{kind}_template_mode": "own", f"email_{kind}_template": OWN}).status_code == 200
 
 

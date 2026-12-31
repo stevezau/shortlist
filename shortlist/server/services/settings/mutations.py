@@ -177,7 +177,8 @@ def plan_settings_in_session(
             and proposed(email.mode) == "own"
             and not str(proposed(email.template) or "").strip()
         ):
-            raise HTTPException(status_code=422, detail=WRITE_FIRST)
+            wrong = f"Write a template for “{email.name}” first, or choose Standard." if email.name else WRITE_FIRST
+            raise HTTPException(status_code=422, detail=wrong)
 
     if normalized.get("curator.provider") == PLAN_PROVIDER and not chosen_id(store):
         raise HTTPException(status_code=422, detail="Sign in to an AI plan first, under Settings, Connections.")

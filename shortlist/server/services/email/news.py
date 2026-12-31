@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.models import MediaType
 from shortlist.server.db.models import User, WatchlistTitle
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
@@ -254,14 +253,17 @@ class _Post:
         self._mail: transport.Connection | None = None
         with state.sessions() as session:
             self._machine_id = linked_machine_id(session)
-            self._sent, self._waiting = request_emails.requests_told(session)
+            self._told = request_emails.requests_told(session)
 
     def letters(self, person: Person, titles: list[_Title]) -> list[_News]:
         """What to send this person. A title nothing is known about yet is left for the next pass."""
         out = []
-        asked = [t for t in titles if t.kind == request_emails.ASKED and t.key in self._sent | self._waiting]
+        asked = [t for t in titles if t.kind == request_emails.ASKED and t.key in self._told]
         if asked:
-            shown = [self._asked(title) for title in asked[:_SHOWN]]
+            shown = [
+                self._told.mail_title(title.key, title.title, title.year, self._facts, self._scores)
+                for title in asked[:_SHOWN]
+            ]
             out.append(self._news(request_emails.ASKED, person, asked, shown))
         arrived = [title for title in titles if title.kind == request_emails.ARRIVED]
         if arrived and (found := self._in_their_libraries(person, arrived)):
@@ -272,18 +274,6 @@ class _Post:
     def _news(self, kind: str, person: Person, titles: list[_Title], shown: list[MailTitle]) -> _News:
         letter = request_emails.letter_for(self._cfg, kind, person.name, self._server, shown, total=len(titles))
         return _News(titles, letter)
-
-    def _asked(self, title: _Title) -> MailTitle:
-        media, tmdb_id = title.key
-        return MailTitle(
-            title.title,
-            title.year,
-            media,
-            request_emails.SENT if title.key in self._sent else request_emails.WAITING,
-            self._facts.poster_path(tmdb_id, MediaType(media)),
-            imdb_id=self._facts.imdb_id(tmdb_id, MediaType(media)),
-            scores=self._scores.of(tmdb_id, MediaType(media)),
-        )
 
     def _in_their_libraries(self, person: Person, titles: list[_Title]) -> list[tuple[_Title, ReadyTitle]]:
         """Those of ``titles`` this person can open, as their library has them. They are never told of the others."""

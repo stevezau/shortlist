@@ -401,12 +401,13 @@ Shortlist can send someone two emails about a title they added to their Watchlis
 one with a **Watch on Plex** button when the title is in your libraries.
 
 1. [Connect an email account](#connect-an-email-account), if you have none yet.
-2. Go to **Settings → Requests → Email** and choose **We got your request**.
+2. Switch on **Find missing titles** and choose what happens under [Watchlist requests](#titles-from-plex-watchlists).
+   Then go to **Settings → Requests → Email** and choose **We got your request**.
 3. Turn on **Email people when we get their request**.
 4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
 5. Press **Save email**.
 
-The two switches are also under **Settings → Requests → Row in Plex**.
+Once the row is on, the two switches are also under **Settings → Requests → Row in Plex**.
 
 - They don't need the picks email to be on.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
@@ -421,18 +422,20 @@ The two switches are also under **Settings → Requests → Row in Plex**.
 
 #### Change what these two say and how they look
 
-Choose **We got your request** or **Ready to watch** on the Email page. The preview shows the newest title that person
-asked for, or a sample title. For **Ready to watch** that can be one they can't open, which is never sent to them.
-**Send this to me** sends what you see to your own address.
+Choose **We got your request** or **Ready to watch** on the Email page. For **We got your request** the preview shows
+the newest title that person is still waiting for. For **Ready to watch** it shows the newest of theirs that arrived,
+which can be one they can't open and are never sent. Without a title it shows a sample. **Send this to me** sends what
+you see to your own address.
 
-On **Words**, an empty box says the standard words, which show in grey. **What happens next** and **What it says**
-replace the standard lines under the headline. The [names and formatting](#write-your-own-words) are those of the picks
-email, except that `{title}` is the title they asked for.
+On **Words**, an empty **Subject**, **Headline**, **What happens next**, **What it says** or **Button** box uses the
+standard words, shown in grey. An empty **Your message** or **Closing line** is left out. The
+[names and formatting](#write-your-own-words) are those of the picks email, except that `{title}` is the title they
+asked for, or the first of several, and `{titles}` is all of them.
 
 On **Look**:
 
-- **Standard** has the picks email's style, colours, image, genres, scores and links. To change them for all three
-  emails, choose **Picks**.
+- **Standard** has the picks email's style, colours, image, scores and links, and **Ready to watch** has its genres
+  too. To change them for all three emails, choose **Picks**.
 - **Own template** draws this email from [a template of its own](#use-your-own-template). **Start from** copies in the
   Standard look or your picks template.
 
@@ -707,7 +710,8 @@ To change it yourself, edit the **HTML**:
 
 - **Insert a value** lists every value you can use, with what it holds.
 - **Versions** goes back to an earlier template. The last 10 you replaced are kept.
-- **Start from Standard** begins again. The other two emails can also start from your picks template.
+- **Start from Standard** begins again. On the other two emails, press **Standard** or **Your picks template** under
+  **Start from**.
 
 A mistake shows under the box with its line, and **Save email** is off until you fix it. Press **Send this to me**
 under the preview and open the email in the mail apps your people use: each one draws a page differently.
@@ -730,6 +734,8 @@ A value goes in double braces, and `{% for %}` repeats a part for each title:
 - `ready` holds the titles to watch and `ask` the ones to request. `{% for t in ready[0:1] %}` takes the first one and
   `{% for t in ready[1:] %}` the rest.
 - `{% if ask %}` … `{% endif %}` shows a part only when there is something in it. Either list can be empty.
+- In **We got your request**, `ask` holds the titles they asked for and `ready` is empty. In **Ready to watch**, `ready`
+  holds the titles that arrived and `ask` is empty.
 - `{{ banner }}` is your image's address, for an `<img>`.
 - Put quotes around every value inside a tag, as above.
 - Write styles in each tag's own `style`, except the ones for phones below. Mail apps drop scripts, and many drop web

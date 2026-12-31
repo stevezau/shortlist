@@ -299,6 +299,75 @@ describe("Settings, Requests, Email, the three emails", () => {
     expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument();
   });
 
+  it("changes a template nobody has edited as soon as the look changes under Picks", async () => {
+    getEmailTemplate.mockImplementation((look: { style: string }) =>
+      Promise.resolve({ starter: `<p>${look.style}</p>`, values: [], title_values: [], versions: [] }),
+    );
+    show({
+      ...READY,
+      "email.asked_template_mode": "own",
+      "email.asked_template": "<p>light</p>",
+      "email.arrived_template_mode": "own",
+      "email.arrived_template": "<p>my own</p>",
+    });
+    await loaded();
+    await openTab("Look");
+    await waitFor(() => expect(getEmailTemplate).toHaveBeenCalledWith(expect.anything(), "asked"));
+    await press("Dark");
+
+    expect(await screen.findByText("2 changes not saved")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save email" })).toBeEnabled());
+    await press("Save email");
+    expect(putSettings).toHaveBeenCalledWith({ "email.style": "dark", "email.asked_template": "<p>dark</p>" });
+  });
+
+  it("saves the words without a broken template left behind Standard, and keeps the template", async () => {
+    show();
+    await loaded();
+    await choose("Ready to watch");
+    await openTab("Look");
+    await userEvent.click(screen.getByRole("radio", { name: "Own template" }));
+    await waitFor(() => expect(box("HTML")).toHaveValue(STARTER));
+    await userEvent.click(box("HTML"));
+    await userEvent.paste("BROKEN");
+    await userEvent.click(screen.getByRole("radio", { name: "Standard" }));
+    await openTab("Words");
+    await userEvent.type(box("Subject"), "Here it is");
+    await press("Save email");
+
+    expect(putSettings).toHaveBeenCalledWith({ "email.arrived_subject": "Here it is" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument());
+    await openTab("Look");
+    await userEvent.click(screen.getByRole("radio", { name: "Own template" }));
+    expect(box("HTML")).toHaveValue(`${STARTER}BROKEN`);
+    expect(await screen.findByText("Fix the “Ready to watch” template before you save.")).toBeVisible();
+  });
+
+  it("still has a template left behind Standard to save, once the owner goes back to it", async () => {
+    show();
+    await loaded();
+    await choose("We got your request");
+    await openTab("Look");
+    await userEvent.click(screen.getByRole("radio", { name: "Own template" }));
+    await waitFor(() => expect(box("HTML")).toHaveValue(STARTER));
+    await userEvent.click(box("HTML"));
+    await userEvent.paste("mine");
+    await userEvent.click(screen.getByRole("radio", { name: "Standard" }));
+    await openTab("Words");
+    await userEvent.type(box("Subject"), "Got it");
+    await press("Save email");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument());
+
+    await openTab("Look");
+    await userEvent.click(screen.getByRole("radio", { name: "Own template" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save email" })).toBeEnabled());
+    await press("Save email");
+    expect(putSettings).toHaveBeenLastCalledWith({
+      "email.asked_template_mode": "own",
+      "email.asked_template": `${STARTER}mine`,
+    });
+  });
+
   it("sends a test of the words not yet saved", async () => {
     show();
     await loaded();
@@ -343,6 +412,28 @@ describe("Settings, Requests, Email, the three emails", () => {
 
     expect(asked()).toBeChecked();
     expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument();
+  });
+
+  it("takes such a switch without losing unsaved words, and leaves one pressed here since then", async () => {
+    putSettings.mockImplementation((values: Settings) => Promise.resolve({ ...READY, ...values }));
+    const view = show();
+    await loaded();
+    await choose("We got your request");
+    await userEvent.type(box("Subject"), "Kept");
+    view.change({ ...READY, "email.on_request": true });
+
+    expect(asked()).toBeChecked();
+    expect(box("Subject")).toHaveValue("Kept");
+    expect(screen.getByText("1 change not saved")).toBeVisible();
+
+    // Saved off from this page, then pressed again before the settings arrive.
+    await userEvent.click(asked());
+    await press("Save email");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save email" })).not.toBeInTheDocument());
+    await userEvent.click(asked());
+    view.change({ ...READY, "email.on_request": false, "email.asked_subject": "Kept" });
+    expect(asked()).toBeChecked();
+    expect(screen.getByText("1 change not saved")).toBeVisible();
   });
 
   it("shows every email off once the account is disconnected", async () => {

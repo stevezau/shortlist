@@ -663,4 +663,4 @@ async def microsoft_check(request: Request) -> dict:
 @router.post("/disconnect", response_model=EmailTestOut)
 async def email_disconnect(request: Request) -> dict:
     await asyncio.to_thread(account.disconnect, request.app.state)
-    return {"ok": True, "message": "Disconnected. The email is off."}
+    return {"ok": True, "message": "Disconnected. All emails are off."}

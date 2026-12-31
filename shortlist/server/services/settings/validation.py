@@ -65,6 +65,7 @@ from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_
 from shortlist.server.settings_store import (
     DEFAULTS,
     EMAIL_TEMPLATE_KEYS,
+    EMAIL_TEMPLATES,
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
@@ -563,6 +564,7 @@ _TEXT_KEYS = (
 
 def _email_template(email: str) -> Callable[[object], str | None]:
     """``email`` is the one it is for, as `EMAIL_TEMPLATES` names them."""
+    name = EMAIL_TEMPLATES[email].name
 
     def wrong(value: object) -> str | None:
         if not isinstance(value, str):
@@ -572,7 +574,10 @@ def _email_template(email: str) -> Callable[[object], str | None]:
         try:
             check_template(value, email)
         except TemplateProblem as problem:
-            return str(problem)
+            if not name:
+                return str(problem)
+            line = f", line {problem.line}" if problem.line else ""
+            return f"“{name}” template{line}: {problem.message}"
         return None
 
     return wrong

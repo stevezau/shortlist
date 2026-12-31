@@ -1,12 +1,12 @@
 import { Link } from "react-router";
 
-import { type Form, REQUEST_SWITCHES, type SetField } from "@/components/settings/email-form";
+import type { Form, SetField } from "@/components/settings/email-form";
 import { EmailSendNow } from "@/components/settings/email-send-now";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { people } from "@/lib/format";
-import { REQUEST_EMAILS } from "@/lib/request-emails";
+import { REQUEST_SWITCHES } from "@/lib/request-emails";
 import type { emailSetup, SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailStatus, RequestEmailKind } from "@/lib/types";
 import { wallClock } from "@/lib/when";
@@ -115,12 +115,11 @@ export function RequestStrip({
 }) {
   const id = `email-${kind}-on`;
   const connected = Boolean(status?.connected_as);
-  const label = REQUEST_EMAILS.find((entry) => entry.key === REQUEST_SWITCHES[kind])!.label;
   return (
     <>
       <Switch id={id} checked={checked} disabled={(needed !== null || !connected) && !checked} onCheckedChange={onChange} />
       <div className="min-w-0 flex-1 basis-48 space-y-0.5">
-        <Label htmlFor={id}>{label}</Label>
+        <Label htmlFor={id}>{REQUEST_SWITCHES[kind].label}</Label>
         {needed ? (
           <p className="text-sm text-muted-foreground">
             <SetupLink step={needed} />

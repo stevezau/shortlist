@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { REQUEST_SWITCHES } from "@/lib/request-emails";
 import type { RequestEmailKind, Settings } from "@/lib/types";
 
 /** How many titles of one kind an email may hold. */
@@ -12,9 +13,6 @@ export const EMAIL_NAMES: Record<EmailKind, string> = {
   asked: "We got your request",
   arrived: "Ready to watch",
 };
-
-/** The switch of each request email, which the Row in Plex page saves too. */
-export const REQUEST_SWITCHES = { asked: "email.on_request", arrived: "email.on_ready" } as const;
 
 /** One of the two emails about a title somebody added to their Watchlist. */
 export interface RequestForm {
@@ -84,7 +82,7 @@ export type SetField = <K extends keyof Form>(key: K, value: Form[K]) => void;
 function requestFrom(settings: Settings, kind: RequestEmailKind): RequestForm {
   const text = (key: string, fallback = "") => String(settings[`email.${kind}_${key}`] ?? fallback);
   return {
-    on: settings[REQUEST_SWITCHES[kind]] === true,
+    on: settings[REQUEST_SWITCHES[kind].key] === true,
     subject: text("subject"),
     heading: text("heading"),
     note: text("note"),
@@ -99,7 +97,7 @@ function requestFrom(settings: Settings, kind: RequestEmailKind): RequestForm {
 /** The keys of one request email that differ from what is saved. "asked" has no button of its own. */
 function requestChanges(kind: RequestEmailKind, form: RequestForm, saved: RequestForm): [string, unknown][] {
   const key = (name: keyof RequestForm) => {
-    if (name === "on") return REQUEST_SWITCHES[kind];
+    if (name === "on") return REQUEST_SWITCHES[kind].key;
     return `email.${kind}_${name === "templateMode" ? "template_mode" : name}`;
   };
   return (Object.keys(form) as (keyof RequestForm)[])

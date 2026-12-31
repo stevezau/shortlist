@@ -168,7 +168,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Email
 
-The picks email sends each person a few titles they'd like. See [Email people their picks](../guides/requests.md#email-people-their-picks). The assistant can read these settings but not change them.
+The picks email sends each person a few titles they'd like. See [Email people their picks](../guides/requests.md#email-people-their-picks). The `email.asked_*` and `email.arrived_*` settings are for the [two emails about a request](../guides/requests.md#email-people-about-their-requests). The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -217,7 +217,7 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | <span id="key-email-asked-subject"></span>`email.asked_subject` | `""` | **Subject** of the **We got your request** email, one line of up to 150 characters. Empty uses the standard one. It takes the same names in braces as `email.subject`; `{title}` is the title, or the first of several. |
 | <span id="key-email-asked-heading"></span>`email.asked_heading` | `""` | **Headline** of that email, one line of up to 150 characters, with the same names. Empty uses the standard one. |
 | <span id="key-email-asked-note"></span>`email.asked_note` | `""` | **Your message** at the top of that email, up to 1500 characters, with the same names and [formatting](../guides/requests.md#write-your-own-words). |
-| <span id="key-email-asked-text"></span>`email.asked_text` | `""` | **What happens next**: replaces the line that says that Shortlist will try to get it, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
+| <span id="key-email-asked-text"></span>`email.asked_text` | `""` | **What happens next**: replaces the standard lines under the headline, including the one that promises a second email, up to 600 characters, with the same names and formatting. Empty uses the standard words. |
 | <span id="key-email-asked-closing"></span>`email.asked_closing` | `""` | **Closing line** of that email, up to 1500 characters, with the same names and formatting. |
 | <span id="key-email-asked-template-mode"></span>`email.asked_template_mode` | `standard` | `standard` or `own`. `own` draws that email from `email.asked_template`, which must not be empty. |
 | <span id="key-email-asked-template"></span>`email.asked_template` | `""` | Your own HTML template for that email, up to 100,000 characters. A save is refused while it has a mistake. The last 10 you replaced are kept. |
