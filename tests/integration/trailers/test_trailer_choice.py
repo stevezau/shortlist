@@ -315,6 +315,23 @@ def test_two_changes_before_any_new_clip_is_ready_leave_the_row_as_it_was(app, p
     assert shown_to(app, people[0]) == [MIDDLE]
 
 
+def test_a_title_on_its_way_out_is_held_until_plex_has_listed_its_clip(app, people):
+    choose_titles(app)
+    app.set("recommendations.recency", 1.0)
+    choose.choose(app.state, app.context(), LIBRARIES, set(), Outcome(dry_run=False))
+    with app.state.sessions() as session:
+        session.add(TrailerFile(tmdb_id=NEW, media="movie", section_key="1", folder="new", state="new"))
+        session.commit()
+
+    app.set("recommendations.recency", 0.05)
+    choose.choose(app.state, app.context(), LIBRARIES, set(), Outcome(dry_run=False))
+    choose.let_go(app.state, dry_run=False)
+    assert held_by(app, people[0]) == [OLD, NEW, MIDDLE]
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [MIDDLE]
+
+
 def test_a_pass_that_stops_part_way_leaves_nobody_a_title_too_many(app, people, monkeypatch):
     size(app, 2)
     choose_titles(app)

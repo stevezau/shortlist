@@ -223,6 +223,7 @@ def let_go(state: State, *, dry_run: bool) -> None:
                 TrailerFile.state == "ready", TrailerFile.rating_key.is_not(None)
             )
         }
+        unfinished = {(f.media, f.tmdb_id) for f in session.query(TrailerFile).filter_by(state="new")}
         going_now: dict[str, dict[str, list[Key]]] = {}
         for row in rows:
             left = going_now.setdefault(str(row.id), {})
@@ -233,7 +234,8 @@ def let_go(state: State, *, dry_run: bool) -> None:
                 places = max(0, (sizes.get((row.id, int(user_id))) or row.size) - in_place)
                 # One with no clip fills no place, so it never stays instead of one that has.
                 shown = [key for key in picks if key in going and key in ready]
-                left[user_id] = shown[max(0, len(shown) - places) :]
+                # Nor does one Plex has yet to list, but only a clip somebody holds is finished by the next pass.
+                left[user_id] = shown[max(0, len(shown) - places) :] + [k for k in picks if k in going & unfinished]
                 for key in going & picks.keys() - set(left[user_id]):
                     session.delete(picks[key])
         trailer_state.update_in_transaction(session, going=going_now)
