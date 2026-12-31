@@ -441,7 +441,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Index your libraries**         | Read changed libraries and their scores, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
-| **Make clips**                   | Add and remove the clips for the row in Plex    |
+| **Choose titles to ask for**     | Have the AI pick titles for the row in Plex, then make their clips |
 | **Send the picks email**          | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
@@ -2714,8 +2714,10 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
   one themselves. Nobody is offered a title you declined, one they blocked or one already on their Watchlist.
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
-  After a change, everyone's titles are chosen again the next time clips are made, at 02:00 by default. To do it
-  sooner, run **Make clips** under **Activity → Jobs**, then run the row.
+  After a change, everyone's titles are chosen again the next night, at 02:00 by default. To do it sooner, run
+  **Choose titles to ask for** under **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+- With [an AI connected](https://shortlistapp.dev/guides/ai/), it picks the titles for each person and words the reasons. With many people that can
+  take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
 
 ### What people see
 
@@ -4223,7 +4225,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | `email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. **Time** or **Custom** under Settings → Requests → Email sets it. Unless `email.when` is `custom`, it sends only on the chosen day. With `custom`, a schedule that fires more than once a week is refused. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
-| `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. While [Row in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex) is off, it only deletes clips Shortlist wrote. |
+| `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Choose titles to ask for**, then **Make clips**. While [Row in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex) is off, it only deletes clips Shortlist wrote. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | `library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each scheduled-list AI row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
@@ -5011,7 +5013,7 @@ Owner browser session only: an API token is refused, because a search can use th
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the picks email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.choose` (has your AI pick titles for the row in Plex, then queues the job that writes and removes clips on Plex), `email.send` (sends the picks email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility`, `themes.rotate` and `email.send`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.

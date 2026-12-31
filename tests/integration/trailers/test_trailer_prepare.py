@@ -27,7 +27,7 @@ from shortlist.server.db.models import (
     WatchlistTitle,
 )
 from shortlist.server.services import jobs
-from shortlist.server.services.trailers import card, choose, files, prepare, removal
+from shortlist.server.services.trailers import card, files, prepare, removal
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
 from tests.integration.engine.engine_vs_fake_support import clients, roster
@@ -385,7 +385,7 @@ def test_a_row_turned_on_before_anything_was_missing_is_made_after_the_next_run(
     assert app.saved()["first"] is True
     prepare.queue_first(app.state)
     with app.state.sessions() as session:
-        assert [kind for (kind,) in session.query(Job.kind)] == ["trailers.prepare"]
+        assert [kind for (kind,) in session.query(Job.kind)] == ["trailers.choose"]
         session.query(Job).delete()
         trailer_state.update_in_transaction(session, first=False)
         session.commit()
@@ -467,15 +467,6 @@ def test_three_writes_failing_in_a_row_leave_the_rest_of_that_library_for_next_t
     assert write.call_count == 3
     assert "3 in a row failed" in outcome.problems[-1]
     assert app.clips() == []
-
-
-def test_a_plan_is_asked_for_a_limited_time_since_it_holds_up_every_plex_write(app, monkeypatch):
-    given = {}
-    monkeypatch.setattr(choose, "saved_curator", lambda _state, **how: given.update(how))
-
-    app.prepare()
-
-    assert given["within_s"] == 300
 
 
 def test_an_uninstall_deletes_every_clip_and_a_preview_deletes_none(app):

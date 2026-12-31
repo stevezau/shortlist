@@ -788,7 +788,7 @@ class TestHandlers:
             "email.send",
             "rows.suggest",
             "movie_night.end",
-            "trailers.prepare",
+            "trailers.choose",
         }
 
     def test_the_catalog_describes_every_registered_handler(self):
@@ -3528,6 +3528,7 @@ def test_a_clear_out_with_nothing_to_clear_is_quiet_only_on_the_timer(app_sessio
     ("kind", "work"),
     [
         ("watchlists.read", "requests.watchlists.run_watchlists"),
+        ("trailers.choose", "trailers.ask_ai.run_choose"),
         ("trailers.prepare", "trailers.prepare.run_prepare"),
         ("email.send", "email.sender.run_email"),
     ],

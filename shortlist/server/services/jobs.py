@@ -142,12 +142,14 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
 LIBRARY_READS = frozenset({"library.index", "library.update"})
 
 #: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
-#: plex.tv for every list twice, and two passes of either email job could tell one person the same thing twice.
+#: plex.tv for every list twice, and two passes of either email job could tell one person the same thing twice. Two
+#: choosing the trailer row's titles would ask the AI about everyone twice.
 _ONE_AT_A_TIME = (
     LIBRARY_READS,
     frozenset({"watchlists.read"}),
     frozenset({"email.send"}),
     frozenset({"email.requests"}),
+    frozenset({"trailers.choose"}),
 )
 
 
@@ -1378,6 +1380,14 @@ def _read_watchlists(state, payload: dict) -> dict:
     from shortlist.server.services.requests.watchlists import run_watchlists
 
     return _heard_if_asked_for(payload, run_watchlists(state, payload.get("accounts") or ()))
+
+
+@handler("trailers.choose")
+def _choose_trailer_titles(state, payload: dict) -> dict:
+    """Have the AI pick titles for the trailer row, then queue its clips. Writes nothing to Plex."""
+    from shortlist.server.services.trailers.ask_ai import run_choose
+
+    return _heard_if_asked_for(payload, run_choose(state, scheduled=bool(payload.get("scheduled"))))
 
 
 @handler("trailers.prepare")

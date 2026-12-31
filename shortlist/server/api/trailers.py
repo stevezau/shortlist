@@ -89,7 +89,8 @@ def _status_from(session, store: SettingsStore) -> dict:
     saved, found = trailer_state.read(session), trailer_state.setup_of(session)
     held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
     names = saved.get("names") or {}
-    preparing = session.query(Job.id).filter(Job.kind == "trailers.prepare", Job.status.in_(("queued", "running")))
+    making = ("trailers.choose", "trailers.prepare")
+    preparing = session.query(Job.id).filter(Job.kind.in_(making), Job.status.in_(("queued", "running")))
     return {
         "on": found.on,
         "libraries": [names.get(media.value, "") for media in found.libraries] if found.on else [],

@@ -16,6 +16,7 @@ FOLLOWS_THE_PERSON_OUT = {
     "watch_sync_state",
     "watched_titles",
     "watchlist_titles",
+    "trailer_choices",
     "trailer_picks",
 }
 

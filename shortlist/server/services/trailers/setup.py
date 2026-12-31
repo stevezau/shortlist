@@ -151,7 +151,7 @@ def turn_on(
             waiting=0,
         )
         add_audit(session, "trailers.turn_on", "info", folder=setup.plex, libraries=names, actor=actor)
-        jobs.enqueue_in_session(session, "trailers.prepare")
+        jobs.enqueue_in_session(session, "trailers.choose")
         session.commit()
     return steps + _switch_rows(state, off[:1], actor, enabled=True)
 

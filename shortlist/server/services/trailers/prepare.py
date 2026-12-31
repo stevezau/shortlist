@@ -1,8 +1,9 @@
-"""The ``trailers.prepare`` job: choose each person's trailer titles, make their clips and take old ones away.
+"""The ``trailers.prepare`` job: fill each person's trailer row, make the clips and take old ones away.
 
-It runs under the Plex writer lock (`job_catalog`, ``writes_plex``), so never beside a run. The Plex writes are the
-clips folder added to a library, a scan of that folder, and the fields of items that hold only one of our clips. Safe
-mode writes nothing, here or on disk, and says what it would do.
+`trailers.choose` (``ask_ai``) queues it once the AI has picked. It runs under the Plex writer lock (`job_catalog`,
+``writes_plex``), so never beside a run. The Plex writes are the clips folder added to a library, a scan of that folder,
+and the fields of items that hold only one of our clips. Safe mode writes nothing, here or on disk, and says what it
+would do.
 
 A clip is recorded in ``trailer_files`` before it is written, so a crash leaves a record to finish or remove.
 """
@@ -62,26 +63,31 @@ _WAIT_FOR_PLEX = timedelta(hours=6)
 _GIVE_UP_AFTER = 3
 
 
+def idle_reason(state: State) -> str:
+    """Why there is nothing to do for the row now, or ""."""
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        setup = trailer_state.setup_of(session)
+        held = session.query(TrailerFile).filter(TrailerFile.state.in_((*TRAILER_ON_DISK, "leaving"))).count()
+        if not (setup.on or setup.local or held):
+            return "Row in Plex is off, so nothing was prepared"
+        if not store.get("plex.token"):
+            return "Skipped. Plex is not connected yet"
+        return "Shortlist is paused, so nothing was prepared" if store.get("paused_all") else ""
+
+
 def run_prepare(state: State) -> dict:
     """One pass of the job. Returns its result; ``quiet`` is True when there is nothing to do.
 
     Raises:
         JobPostponed: Clips were written that Plex has not listed yet, so another pass finishes them.
     """
+    if reason := idle_reason(state):
+        return {"detail": reason, "quiet": True}
     with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
         setup = trailer_state.setup_of(session)
         saved = trailer_state.read(session)
         resuming = bool(saved.get("waiting"))
-        held = session.query(TrailerFile).filter(TrailerFile.state.in_((*TRAILER_ON_DISK, "leaving"))).count()
-        connected = bool(store.get("plex.token"))
-        paused = bool(store.get("paused_all"))
-    if not (setup.on or setup.local or held):
-        return {"detail": "Row in Plex is off, so nothing was prepared", "quiet": True}
-    if not connected:
-        return {"detail": "Skipped. Plex is not connected yet", "quiet": True}
-    if paused:
-        return {"detail": "Shortlist is paused, so nothing was prepared", "quiet": True}
 
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
     outcome = Outcome(dry_run=ctx.config.dry_run)
@@ -117,7 +123,7 @@ def queue_first(state: State) -> None:
     """After a run: make the first clips, if the row was turned on before any missing title was known."""
     with state.sessions() as session:
         if trailer_state.setup_of(session).on and trailer_state.read(session).get("first"):
-            jobs.enqueue_in_session(session, "trailers.prepare")
+            jobs.enqueue_in_session(session, "trailers.choose")
             session.commit()
 
 
@@ -145,6 +151,15 @@ def _owned(state: State, ctx: EngineContext) -> set[Key]:
     if owned is None:
         raise RuntimeError("The libraries could not be read, so no clip was added or removed.")
     return confirm_owned(state, ctx, owned)
+
+
+def titles_owned(state: State, ctx: EngineContext, libraries: dict[MediaType, str]) -> set[Key]:
+    """Which of the titles a pass may touch these libraries hold, as themselves or as another tool's trailer.
+
+    Raises:
+        RuntimeError: They could not be read.
+    """
+    return _owned(state, ctx) | _others_trailers(ctx, libraries)
 
 
 def _pass(state: State, ctx: EngineContext, setup: Setup, outcome: Outcome) -> None:

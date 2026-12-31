@@ -6,9 +6,10 @@ from datetime import UTC, datetime
 
 import pytest
 
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import HoldFilter, MediaType, PoolTitle, RequestConfig
 from shortlist.server.db.models import MissingPick, RequestCandidate, User
-from shortlist.server.services.requests.offering import offers_for, waiting_for
+from shortlist.server.services.requests import offering
+from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
 from shortlist.server.settings_store import SettingsStore
 
 OLD, NEW = 1, 2
@@ -74,3 +75,42 @@ def test_one_of_a_genre_they_exclude_is_not_waiting(session, user):
     session.commit()
 
     assert waiting_for(session, user, owned=set()) == set()
+
+
+def films(*tmdb_ids: int) -> list[PoolTitle]:
+    return [PoolTitle(tmdb_id=tmdb_id, media_type=MediaType.MOVIE, title="A film") for tmdb_id in tmdb_ids]
+
+
+def test_the_download_apps_are_asked_about_each_title_once_and_about_everyones_at_the_first(monkeypatch):
+    asked = []
+
+    def all_but_the_old_one(_cfg, _tmdb, titles):
+        asked.append(sorted(title.tmdb_id for title in titles))
+        return [title for title in titles if title.tmdb_id != OLD]
+
+    monkeypatch.setattr(offering, "drop_what_apps_have", all_but_the_old_one)
+    old, new, other, late = films(OLD, NEW, 3, 4)
+    allow = AppCheck(RequestConfig(), None, "wait", [new, other])
+
+    assert allow([old, new]) == [new]
+    assert allow([other, old]) == [other]
+    assert asked == [[OLD, NEW, 3]]
+    assert allow([late]) == [late]
+    assert asked == [[OLD, NEW, 3], [4]]
+
+
+@pytest.mark.parametrize(("mode", "kept"), [("send_suggested", [NEW]), ("send_all", [NEW]), ("wait", [OLD, NEW])])
+def test_a_held_title_is_left_out_only_when_adding_it_would_send_it(monkeypatch, mode, kept):
+    monkeypatch.setattr(offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles: titles)
+    looked_up = []
+
+    def held(_tmdb, title, _holds):
+        looked_up.append(title.tmdb_id)
+        return "tag" if title.tmdb_id == OLD else ""
+
+    monkeypatch.setattr(offering, "hold_reason", held)
+    allow = AppCheck(RequestConfig(hold_movies=HoldFilter(genres=frozenset({99}))), None, mode)
+
+    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == kept
+    assert [t.tmdb_id for t in allow(films(OLD, NEW))] == kept
+    assert looked_up == ([] if mode == "wait" else [OLD, NEW])

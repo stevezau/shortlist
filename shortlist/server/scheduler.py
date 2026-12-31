@@ -462,8 +462,8 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
     # Reads Plex Watchlists; asks the download apps only when watchlist requests are switched on.
     ("watchlists.read_cron", WATCHLISTS_JOB_ID, _queued("watchlists.read")),
-    # Makes and removes the trailer row's clips; does nothing without a trailer row.
-    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.prepare")),
+    # Chooses the trailer row's titles, then queues its clips; does nothing without a trailer row.
+    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.choose")),
     # Sends the missing-picks email when it is due; does nothing while it is off.
     ("email.send_cron", EMAIL_JOB_ID, _queued("email.send")),
     # Suggested row changes; does nothing while they are switched off.

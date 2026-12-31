@@ -1,6 +1,6 @@
 """The read behind a trailer row: the stand-in clips chosen for one person, from `EngineContext.trailer_ledger`.
 
-The titles are chosen and their clips made by the server's ``trailers.prepare`` job; a run only delivers them.
+The titles are chosen and their clips made by the server's ``trailers.*`` jobs; a run only delivers them.
 """
 
 from __future__ import annotations

@@ -1,0 +1,306 @@
+"""`trailers.choose`: the AI picks each person's titles, and the clips job fills the rows from what it picked."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from shortlist.server.db.models import Collection, Job, MissingPick, RequestCandidate, TrailerChoice, TrailerPick, User
+from shortlist.server.services.trailers import ask_ai
+from tests.integration.trailers.prepare_support import trailer_rows
+
+#: Best score first. The AI below likes them the other way round.
+BY_SCORE = [11, 12, 13, 14, 15, 16]
+THIS_YEAR = datetime.now(UTC).year
+
+
+class FakeAI:
+    """Picks the titles it is shown last to first."""
+
+    can_complete = True
+
+    def __init__(self) -> None:
+        self.asked: list[dict] = []
+        self.fails = False
+
+    def complete(self, _system, user, *, max_tokens=None):
+        self.asked.append(json.loads(user))
+        if self.fails:
+            raise RuntimeError("no answer")
+        ids = [title["id"] for title in self.asked[-1]["titles"]][::-1][: self.asked[-1]["pick"]]
+        return json.dumps([{"id": found, "reason": "A quiet one."} for found in ids])
+
+
+@pytest.fixture
+def ai(monkeypatch) -> FakeAI:
+    fake = FakeAI()
+    monkeypatch.setattr(ask_ai, "saved_curator", lambda *_args, **_how: fake)
+    return fake
+
+
+@pytest.fixture
+def people(app) -> list[int]:
+    """Everyone's id. Each wants the same six films, and their row holds two."""
+    app.set("recommendations.recency", 0.0)
+    with app.state.sessions() as session:
+        session.query(MissingPick).delete()
+        session.query(Job).delete()
+        everyone = [user_id for (user_id,) in session.query(User.id).order_by(User.id)]
+        for user_id in everyone:
+            for place, tmdb_id in enumerate(BY_SCORE):
+                want(session, user_id, tmdb_id, score=20.0 - place)
+        [row] = trailer_rows(session)
+        row.size = 2
+        session.commit()
+    return everyone
+
+
+def want(session, user_id: int, tmdb_id: int, *, score: float) -> None:
+    session.add(
+        MissingPick(
+            user_id=user_id,
+            tmdb_id=tmdb_id,
+            media="movie",
+            title=f"Title {tmdb_id}",
+            year=THIS_YEAR,
+            votes=900,
+            score=score,
+        )
+    )
+
+
+def queued(app) -> list[tuple[str, dict]]:
+    with app.state.sessions() as session:
+        return [(job.kind, job.payload) for job in session.query(Job)]
+
+
+def held_by(app, user_id: int) -> list[int]:
+    with app.state.sessions() as session:
+        picks = session.query(TrailerPick.tmdb_id).filter_by(user_id=user_id).order_by(TrailerPick.id)
+        return [tmdb_id for (tmdb_id,) in picks]
+
+
+def declined(app, *tmdb_ids: int) -> None:
+    with app.state.sessions() as session:
+        for tmdb_id in tmdb_ids:
+            session.add(RequestCandidate(tmdb_id=tmdb_id, media_type="movie", title="A film", status="rejected"))
+        session.commit()
+
+
+def test_everyones_titles_are_the_ais_however_long_it_takes_over_each_person(app, people, ai):
+    app.tick = 200
+
+    result = ask_ai.run_choose(app.state)
+    app.tick = 10
+    app.prepare()
+
+    assert result["detail"] == f"The AI chose titles for {len(people)} people"
+    assert [held_by(app, user_id) for user_id in people] == [[16, 15]] * len(people)
+    with app.state.sessions() as session:
+        assert {pick.reason for pick in session.query(TrailerPick)} == {"A quiet one."}
+
+
+def test_making_the_clips_asks_no_ai(app, people, ai):
+    app.prepare()
+
+    assert ai.asked == []
+    assert held_by(app, people[0]) == [11, 12]
+
+
+def test_a_row_filled_without_the_ai_is_chosen_again_once_and_keeps_what_the_ai_likes_too(app, people, ai):
+    with app.state.sessions() as session:
+        session.query(MissingPick).filter(MissingPick.tmdb_id.in_([13, 14, 15])).delete()
+        session.commit()
+    app.prepare()
+    assert held_by(app, people[0]) == [11, 12]
+
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert held_by(app, people[0]) == [12, 16]
+
+    ai.asked.clear()
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert ai.asked == []
+    assert held_by(app, people[0]) == [12, 16]
+
+
+def test_a_free_place_is_filled_from_the_ais_picks_and_the_ai_is_asked_again_once_they_run_out(app, people, ai):
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    ai.asked.clear()
+
+    declined(app, 16)
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert ai.asked == []
+    assert held_by(app, people[0]) == [15, 14]
+
+    declined(app, 15, 14, 13)
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    assert [[title["id"] for title in asked["titles"]] for asked in ai.asked] == [["movie:11", "movie:12"]] * len(
+        people
+    )
+    assert held_by(app, people[0]) == [12, 11]
+
+
+def test_the_titles_someone_keeps_are_not_put_to_the_ai_again(app, people, ai):
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    ai.asked.clear()
+
+    declined(app, 16, 14, 13)
+    ask_ai.run_choose(app.state)
+
+    assert [[title["id"] for title in asked["titles"]] for asked in ai.asked] == [["movie:11", "movie:12"]] * len(
+        people
+    )
+
+
+def test_a_changed_lean_has_the_ai_choose_again(app, people, ai):
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    ai.asked.clear()
+    app.set("recommendations.recency", 1.0)
+    with app.state.sessions() as session:
+        want(session, people[0], 21, score=0.1)
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+    app.prepare()
+
+    assert len(ai.asked) == len(people)
+    assert held_by(app, people[0]) == [16, 21]
+
+
+def test_when_the_ai_does_not_answer_the_row_is_filled_by_score_and_put_right_next_time(app, people, ai):
+    ai.fails = True
+    result = ask_ai.run_choose(app.state)
+    app.prepare()
+    assert result == {
+        "detail": f"The AI chose titles for 0 people and didn't get to {len(people)}, who get their best matches",
+        "quiet": False,
+    }
+    assert held_by(app, people[0]) == [11, 12]
+
+    ai.fails = False
+    ask_ai.run_choose(app.state)
+    app.prepare()
+
+    assert held_by(app, people[0]) == [16, 15]
+
+
+def test_with_no_time_for_everyone_whoever_was_left_out_goes_first_next_time(app, people, ai, monkeypatch):
+    monkeypatch.setattr(ask_ai, "_ASK_FOR_S", 15.0)
+    ask_ai.run_choose(app.state)
+    with app.state.sessions() as session:
+        [first] = session.query(TrailerChoice).all()
+        first.titles = []  # they need titles again too
+        served = first.user_id
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+
+    with app.state.sessions() as session:
+        [second] = [choice.user_id for choice in session.query(TrailerChoice) if choice.titles]
+    assert second != served
+
+
+def test_turning_the_row_off_stops_the_asking(app, people, ai):
+    answer = ai.complete
+
+    def turned_off_meanwhile(*args, **kwargs):
+        app.turn_off()
+        return answer(*args, **kwargs)
+
+    ai.complete = turned_off_meanwhile
+
+    ask_ai.run_choose(app.state)
+
+    assert len(ai.asked) == 1
+
+
+def test_someone_who_leaves_the_row_leaves_nothing_the_ai_picked_behind(app, people, ai):
+    ask_ai.run_choose(app.state)
+    with app.state.sessions() as session:
+        session.get(User, people[0]).enabled = False
+        session.commit()
+
+    app.prepare()
+
+    with app.state.sessions() as session:
+        assert {user_id for (user_id,) in session.query(TrailerChoice.user_id)} == set(people[1:])
+
+
+@pytest.mark.parametrize("scheduled", [True, False])
+def test_the_clips_come_next_once(app, people, ai, scheduled):
+    ask_ai.run_choose(app.state, scheduled=scheduled)
+    ask_ai.run_choose(app.state, scheduled=scheduled)
+
+    assert queued(app) == [("trailers.prepare", {"scheduled": True} if scheduled else {})]
+
+
+def _no_ai(app, monkeypatch):
+    monkeypatch.setattr(ask_ai, "saved_curator", lambda *_args, **_how: None)
+
+
+def _ai_signed_out(app, monkeypatch):
+    def signed_out(*_args, **_how):
+        raise RuntimeError("sign in again")
+
+    monkeypatch.setattr(ask_ai, "saved_curator", signed_out)
+
+
+def _safe_mode(app, monkeypatch):
+    app.safe_mode = True
+
+
+def _row_off(app, monkeypatch):
+    app.turn_off()
+    with app.state.sessions() as session:
+        session.query(Job).delete()
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("without", "says"),
+    [
+        (_no_ai, "No AI is connected, so everyone gets their best matches"),
+        (_ai_signed_out, "The AI could not be used, so everyone gets their best matches"),
+        (_safe_mode, "Safe mode is on, so the AI was not asked"),
+        (_row_off, "Row in Plex is off, so nobody needed titles"),
+    ],
+)
+def test_without_an_ai_to_ask_the_clips_still_come_next(app, people, ai, monkeypatch, without, says):
+    without(app, monkeypatch)
+
+    assert ask_ai.run_choose(app.state) == {"detail": says, "quiet": True}
+    assert ai.asked == []
+    assert [kind for kind, _payload in queued(app)] == ["trailers.prepare"]
+
+
+def test_a_paused_server_asks_nothing_and_queues_nothing(app, people, ai):
+    app.set("paused_all", True)
+
+    assert ask_ai.run_choose(app.state)["quiet"] is True
+
+    assert ai.asked == [] and queued(app) == []
+
+
+def test_each_row_has_picks_of_its_own(app, people, ai):
+    with app.state.sessions() as session:
+        [row] = trailer_rows(session)
+        session.add(
+            Collection(slug="more", name="More", size=1, trailer_row=True, media="both", enabled=True, recency=1.0)
+        )
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+
+    with app.state.sessions() as session:
+        choices = {(c.collection_id, c.user_id, c.recency) for c in session.query(TrailerChoice)}
+        [other] = [found.id for found in trailer_rows(session) if found.id != row.id]
+    assert choices == {(row_id, user_id, lean) for row_id, lean in ((row.id, 0.0), (other, 1.0)) for user_id in people}

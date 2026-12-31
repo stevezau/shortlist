@@ -31,7 +31,7 @@ def test_turning_on_finds_the_folder_switches_on_what_the_row_needs_and_queues_t
     with app.state.sessions() as session:
         [row] = trailer_rows(session)
         assert row.enabled
-    assert _jobs(app) == ["trailers.prepare"]
+    assert _jobs(app) == ["trailers.choose"]
     # The folder is proved and set up; Plex's libraries are the job's to change.
     assert sorted(p.name for p in (app.media / folder.NAME).iterdir()) == ["films", "tv"]
     assert (app.films / files.MARKER).is_file() and (app.tv / files.MARKER).is_file()
