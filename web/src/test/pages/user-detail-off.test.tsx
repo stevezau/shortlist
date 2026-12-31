@@ -111,7 +111,8 @@ describe("an Off person's page", () => {
 
   it("names the person in a row titled with {user}", async () => {
     userRows.current = [userRow({ collection_id: 4, slug: "mine", name: "{user}'s picks", is_default: false })];
-    renderBody({ ...KID, display_name: "Kiddo" });
+    const rows = { ...KID.called.rows, name: "Kiddo" };
+    renderBody({ ...KID, called: { ...KID.called, rows } });
 
     expect(await screen.findByText("Kiddo's picks")).toBeInTheDocument();
   });

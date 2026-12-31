@@ -21,7 +21,7 @@ import { LIBRARY_NAME } from "@/lib/placeholders";
 import { resolveRowName } from "@/lib/runs/run-rows";
 import { queryKeys, useSetUserRowOverride, useSettings, useUserRows } from "@/lib/queries";
 import type { RowOverridePatch, User, UserRow } from "@/lib/types";
-import { personName } from "@/lib/people/user-names";
+import { personName, rowUserName } from "@/lib/people/user-names";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { userState } from "@/lib/people/user-state";
@@ -151,7 +151,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
       <div className={cn("flex items-start justify-between gap-3", muted && "opacity-60")}>
         <div className="min-w-0">
           <p className="break-words font-medium">
-            {personRowName(row, name)}
+            {personRowName(row, rowUserName(user))}
             {libraryNote(row) && <span className="ml-2 font-normal text-muted-foreground">{libraryNote(row)}</span>}
           </p>
           {/* The configured size is a CEILING: a short row says what it got out of what it allows.
@@ -172,7 +172,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
           <Switch
             checked={!muted}
             onCheckedChange={(on) => setMuted(!on)}
-            aria-label={`Show ${personRowName(row, name)} for this person`}
+            aria-label={`Show ${personRowName(row, rowUserName(user))} for this person`}
           />
         </label>
       </div>
@@ -328,7 +328,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
  * because nothing new is built for them and these controls would otherwise claim it is. A row still
  * on Plex (it has live picks) keeps showing them: Off stops new rows, it does not take the old ones down.
  */
-function OffRowsList({ rows, name }: { rows: UserRow[]; name: string }) {
+function OffRowsList({ user, rows, name }: { user: User; rows: UserRow[]; name: string }) {
   return (
     <Card>
       <ul className="divide-y">
@@ -336,13 +336,13 @@ function OffRowsList({ rows, name }: { rows: UserRow[]; name: string }) {
           <li key={`${row.collection_id}-${row.section_key}`} className="space-y-3 px-4 py-4 sm:px-6">
             <div className="flex items-center justify-between gap-4 opacity-60">
               <p className="min-w-0 break-words font-medium text-muted-foreground">
-                {personRowName(row, name)}
+                {personRowName(row, rowUserName(user))}
                 {libraryNote(row) && <span className="ml-2 font-normal">{libraryNote(row)}</span>}
               </p>
               <Switch
                 checked={false}
                 disabled
-                aria-label={`${personRowName(row, name)} does not apply while ${name} is off`}
+                aria-label={`${personRowName(row, rowUserName(user))} does not apply while ${name} is off`}
               />
             </div>
             {row.picks.length > 0 && <GroupedPicks picks={row.picks} collapseAfter={10} />}
@@ -377,7 +377,7 @@ export function UserRowsSection({ user }: { user: User }) {
     >
       {(rows) =>
         off ? (
-          <OffRowsList rows={rows} name={name} />
+          <OffRowsList user={user} rows={rows} name={name} />
         ) : (
           <Card>
             <ul className="divide-y">

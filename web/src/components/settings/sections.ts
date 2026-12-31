@@ -22,6 +22,7 @@ export const DEFAULTS_SECTIONS = [
   { id: "sources", label: "Where picks come from" },
   { id: "refresh", label: "Refresh & variety" },
   { id: "row-defaults", label: "Row defaults" },
+  { id: "names", label: "What people are called" },
   { id: "placement", label: "Row placement" },
 ] as const;
 
@@ -81,6 +82,7 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   defaults: { tab: "defaults", anchor: "row-defaults" },
   "defaults-heading": { tab: "defaults", anchor: "row-defaults" },
   "row-defaults": { tab: "defaults" },
+  names: { tab: "defaults" },
   placement: { tab: "defaults" },
   "placement-heading": { tab: "defaults", anchor: "placement" },
   advanced: { tab: "system" },
@@ -208,6 +210,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Row name template", keywords: "row name library name user top_seed", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "How many titles", keywords: "row size length", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "Language for row names", keywords: "translate locale season christmas danish dutch french german italian norwegian polish portuguese spanish swedish", to: at("defaults", "row-language"), where: "Defaults" },
+  { label: "What people are called", keywords: "tautulli nickname username display friendly notes", to: at("defaults", "names"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
   { label: "Find missing titles", keywords: "fill in the gaps automatically requests radarr sonarr overseerr", to: at("requests", "requests"), where: "Requests" },
   { label: "Quality and folder", keywords: "quality profile root folder radarr sonarr 4k resolution", to: at("requests", "request-filing"), where: "Requests" },

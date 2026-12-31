@@ -383,6 +383,19 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         ),
     ),
     _setting(
+        "row.user_name",
+        "Name on rows and posters",
+        "What {user} is in row names, descriptions and posters: their Plex username, or the name you see in "
+        "Shortlist. A name typed under Name they see comes first.",
+        SettingGroup.ROW_DEFAULTS,
+        options=_options(("username", "shortlist"), {"username": "Plex username", "shortlist": "Name in Shortlist"}),
+        effects=(
+            LOCAL,
+            FUTURE_ROW,
+            _effect(Effect.PLEX_WRITE, EffectTiming.QUEUED, "Renames the owned Plex collections of those rows."),
+        ),
+    ),
+    _setting(
         "rows.manage_shelf_order",
         "Manage Recommended shelf order",
         "Whether Shortlist re-applies its owned rows' positions on Plex's Recommended shelf after a run.",
@@ -954,7 +967,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.subject",
         "Email subject",
-        "The subject of the email, where {user} is the person's Plex username and {date} the day it is sent. "
+        "The subject of the email, where {user} is what the email calls the person and {date} the day it is sent. "
         "Blank writes one from the titles.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
@@ -963,8 +976,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.heading",
         "Headline",
-        "The line at the top of the email, where {user} is the person's Plex username and {date} the day it is sent. "
-        "Blank uses the standard one.",
+        "The line at the top of the email, where {user} is what the email calls the person and {date} the day it "
+        "is sent. Blank uses the standard one.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -1173,6 +1186,15 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             ("nobody", "chosen", "everyone"),
             {"nobody": "Nobody yet", "chosen": "Choose people", "everyone": "Everyone"},
         ),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.user_name",
+        "Name in emails",
+        "Their Plex username, or the name you see in Shortlist. A name typed under Name they see comes first.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("username", "shortlist"), {"username": "Plex username", "shortlist": "Name in Shortlist"}),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),

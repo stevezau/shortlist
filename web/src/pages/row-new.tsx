@@ -54,7 +54,7 @@ import { selectedClass } from "@/lib/selected";
 import type { NewRowAnswers } from "@/components/rows/editor/row-editor";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { personName } from "@/lib/people/user-names";
+import { personName, rowUserName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
   AGENT_DAYS,
@@ -375,17 +375,17 @@ export function RowNewPage() {
   // Only {user} makes one person's name differ from the next in this preview.
   const samples =
     perPerson && name.includes(USER)
-      ? reach.slice(0, 3).map((user) => ({ id: user.id, who: personName(user) }))
-      : [{ id: 0, who: "" }];
+      ? reach.slice(0, 3).map((user) => ({ id: user.id, who: personName(user), called: rowUserName(user) }))
+      : [{ id: 0, who: "", called: "" }];
   // An AI row's name comes with its list, so there is none to show yet.
   const seen = name.trim() && !isAiNamed(name)
-    ? samples.map(({ id, who }) => ({
+    ? samples.map(({ id, who, called }) => ({
         id,
         who,
         lines: shownLibraries.map((library) => ({
           library: name.includes(LIBRARY_NAME) ? library : joinList(libraryNames),
           name: name
-            .replaceAll(USER, who || "Sarah")
+            .replaceAll(USER, called || "Sarah")
             .replaceAll(LIBRARY_NAME, library)
             .replace(/\s+/g, " ")
             .trim(),

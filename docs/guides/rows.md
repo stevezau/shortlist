@@ -199,8 +199,8 @@ A row's name can be plain text ("Hidden Gems") or use a placeholder that fills i
 
 - `{library_name}`: the library the row is built in. The default name, `✨ {library_name} Picked for You`,
   becomes "✨ Movies Picked for You" in your Movies library.
-- `{user}`: the person's **nickname** if you've set one, otherwise the name Tautulli has for them, otherwise
-  their Plex username.
+- `{user}`: the person's name. Their nickname, Tautulli name or Plex username, unless you choose otherwise. See
+  [what people are called](people-and-sharing.md#what-people-are-called).
 - `{top_seed}`: the title that most drove their recommendations, as in "Because you watched The Bear".
 - `{season}` and `{season_emoji}`: [seasonal rows](rows/seasonal.md) only, such as "🎃 Halloween".
 - `{theme}` and `{theme_emoji}`: the name and emoji of the list, on [AI rows](ai.md#naming-an-ai-row) only.

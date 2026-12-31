@@ -44,6 +44,8 @@ USER_KEYS = {
     "manage_sharing",
     "email_picks",
     "email_address",
+    "shown_name",
+    "called",
     "cold_start",
     "request_tag",
     "requested_by_tag",
@@ -713,6 +715,27 @@ class TestUserSync:
 
     def _users(self, client: TestClient) -> dict[str, dict]:
         return {u["username"]: u for u in client.get("/api/users").json()}
+
+    def test_a_tautulli_rename_does_no_plex_work_when_rows_show_the_plex_username(
+        self, client: TestClient, plextv, rename_after_nickname, monkeypatch
+    ):
+        """Under "username" the rows never showed the friendly name, so there is no title to change."""
+        from shortlist.server.services.people import user_sync
+
+        monkeypatch.setattr(
+            user_sync.TautulliClient, "friendly_names", lambda self: {555000100: "Sazza"}, raising=False
+        )
+
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("tautulli.url", "http://tautulli:8181")
+            store.set("row.user_name", "username")
+            session.commit()
+
+        sync_users(client)
+
+        assert self._users(client)["sarah"]["display_name"] == "Sazza"
+        assert not [names for names in _renames(rename_after_nickname) if "sarah" in names]
 
     def test_a_tautulli_rename_triggers_the_same_row_reconcile_a_nickname_does(
         self, client: TestClient, plextv, rename_after_nickname, monkeypatch

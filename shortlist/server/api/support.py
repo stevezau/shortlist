@@ -83,7 +83,7 @@ from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.people import privacy_status
+from shortlist.server.services.people import names, privacy_status
 from shortlist.server.services.redaction import known_identifiers
 from shortlist.server.services.rows.empty_rows import (
     REASON_WORDS,
@@ -1578,6 +1578,7 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
                 }
             )
         person = profile.display_name
+        row_user = names.name_for(profile, names.row_choice(session))
         empty_rows = _rows_with_nothing(session, profile)
         _audit(session, "funnel", {"user": user})
 
@@ -1598,6 +1599,7 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     return {
         "user": user,
         "person": person,
+        "row_user": row_user,
         "run_id": run_id,
         "delivered": int(delivered or 0),
         "stages": stages,

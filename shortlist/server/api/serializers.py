@@ -8,6 +8,7 @@ from __future__ import annotations
 from shortlist.engine.models import UserType
 from shortlist.server.db.models import PickRow, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.services.people import names
 
 
 class UserPickOut(PassthroughModel):
@@ -34,6 +35,18 @@ class UserPickOut(PassthroughModel):
     rating: float | None
 
 
+class CalledNameOut(PassthroughModel):
+    name: str
+    source: str  # "shown_name" | "nickname" | "tautulli" | "username"
+    order: list[str]  # the sources in use there, first filled wins
+
+
+class CalledOut(PassthroughModel):
+    screens: CalledNameOut
+    rows: CalledNameOut
+    emails: CalledNameOut
+
+
 class UserOut(PassthroughModel):
     """One person."""
 
@@ -57,6 +70,8 @@ class UserOut(PassthroughModel):
     manage_sharing: bool
     email_picks: bool | None  # missing picks email: null follows who gets it, true chosen, false never
     email_address: str  # where their email goes instead of the Plex address; "" for the Plex one
+    shown_name: str  # the name they see on rows and in emails; "" leaves it to the two settings
+    called: CalledOut  # worked out by `services/people/names`
     cold_start: bool
     request_tag: str
     requested_by_tag: str
@@ -141,6 +156,8 @@ def user_dict(
     picks_watched_30d: int | None,
     last_pick_watched_at,
     unhidden_rows: int = 0,
+    *,
+    name_choices: tuple[str, str],
 ) -> dict:
     """One person, as the Users list and the user-detail page render them.
 
@@ -150,6 +167,7 @@ def user_dict(
         last_run_at: When the most recent run that included them finished, or None.
         picks_watched_30d: Distinct picked titles they watched in the last 30 days, or None with no picks yet.
         last_pick_watched_at: When they last watched any pick, all time, or None.
+        name_choices: The saved ``row.user_name`` and ``email.user_name``.
         unhidden_rows: How many of OTHER people's rows the last run measured this account as able to
             see. Non-zero only for an account Plex refuses a hide-list for; 0 both when there is
             nothing to see and when no run has measured yet, because the UI must not render an
@@ -182,6 +200,8 @@ def user_dict(
         "manage_sharing": user.manage_sharing,
         "email_picks": user.email_picks,
         "email_address": user.email_address or "",
+        "shown_name": user.shown_name or "",
+        "called": names.called(user, *name_choices),
         "cold_start": user.cold_start,
         "request_tag": user.request_tag or "",
         "requested_by_tag": user.requested_by_tag or "",

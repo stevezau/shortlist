@@ -143,7 +143,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     show();
     await openWording();
     expect(screen.getByLabelText("Subject")).toHaveAccessibleDescription(/Each person gets their own/);
-    expect(screen.getByRole("button", { name: "{user} their Plex username" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "{user} their name" })).toBeVisible();
 
     await userEvent.click(await screen.findByRole("textbox", { name: "Subject" }));
     await userEvent.paste("{user}, new films");
@@ -270,5 +270,15 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
     expect(await screen.findByText("Age limit on Plex")).toBeVisible();
     expect(screen.queryByRole("link", { name: "No email address" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Settings, Email: who {user} is", () => {
+  it("links to where it is chosen", async () => {
+    show();
+    await openWording();
+
+    expect(screen.getByText(/Choose what emails call people under/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Defaults" })).toHaveAttribute("href", "/settings/defaults#names");
   });
 });

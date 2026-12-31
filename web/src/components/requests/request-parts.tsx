@@ -171,7 +171,7 @@ export function WhyBreakdown({
             // An AI agent row's one list for everyone asks for no one person.
             "For everyone, in "
           )}
-          <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
+          <span>{resolveRowName(w.row, { user: nameOf.onRows(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span>, because they watched {w.seed}</span>
           ) : w.source && !NAMED_BY_ROW.has(w.source) ? (

@@ -420,7 +420,7 @@ const EXAMPLES: {
       ],
     }),
     who: "Sare",
-    what: "Nickname changed",
+    what: "Name changed",
     change: "“Movies Picked for Sarah” → “Movies Picked for Sare” in Movies",
   },
   {
@@ -797,6 +797,15 @@ describe("describeChange — the variants inside a scope", () => {
 
     expect(describeChange(EXAMPLES.find((x) => x.scope === "collection.cleanup")!.event, names).who).toBe("Movie night");
     expect(describeChange(EXAMPLES.find((x) => x.scope === "run.sweep")!.event, names).who).toBe("Sarah");
+  });
+
+  it("fills a recorded {user} with the name their rows show", () => {
+    const names = { person: () => "Sarah H", personOnRows: () => "Sal" };
+    const e = event("run.user", { user: "sarah", dry_run: false, diff: { collection_title: "{user}'s picks" } });
+
+    const { who, what } = describeChange(e, names);
+
+    expect([who, what]).toEqual(["Sarah H", "Sal's picks"]);
   });
 
   it("treats the run-less shelf scopes like their run twins", () => {
