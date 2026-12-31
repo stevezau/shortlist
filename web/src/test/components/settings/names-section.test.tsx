@@ -26,7 +26,7 @@ const settings = { "row.user_name": "username", "email.user_name": "username" };
 beforeEach(() => putSettings.mockReset().mockResolvedValue({}));
 
 describe("Settings: what people are called", () => {
-  it.each(["On rows and posters", "In emails"])(
+  it.each(["Name on rows and posters", "Name in emails"])(
     "warns once %s is the name in Shortlist, and saves it",
     async (group) => {
       renderWithProviders(<NamesSection settings={settings} />);
@@ -36,7 +36,7 @@ describe("Settings: what people are called", () => {
       await userEvent.click(within(choices).getByRole("button", { name: "Name in Shortlist" }));
 
       expect(screen.getByText(warning)).toBeVisible();
-      const key = group === "In emails" ? "email.user_name" : "row.user_name";
+      const key = group === "Name in emails" ? "email.user_name" : "row.user_name";
       await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ [key]: "shortlist" }), { timeout: 3000 });
     },
   );

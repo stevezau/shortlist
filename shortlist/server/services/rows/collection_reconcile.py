@@ -217,8 +217,8 @@ def _ledger_keys(session, slug: str) -> dict[str, set[int]]:
         # A `{top_seed}` row has no other handle, so its collection may now stay on the server — say so,
         # or a row that survived its own removal leaves no trace of why.
         logger.warning(
-            "row '{}': {} ledger key(s) are also claimed by another row, so they will not select anything "
-            "— those collections are matched by title only",
+            "row '{}': {} ledger key(s) are also claimed by another row, so they will not select anything. "
+            "Those collections are matched by title only",
             slug,
             len(dropped),
         )

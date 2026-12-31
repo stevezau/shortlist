@@ -37,14 +37,14 @@ export function NamesSection({ settings }: { settings: Settings }) {
           <NameOrder order={OWNER_ORDER} />
         </div>
         <Choice
-          name="On rows and posters"
+          name="Name on rows and posters"
           value={form.rows}
           modified={mark("row.user_name", form.rows, { label: choiceLabel, reset: setRows })}
           onChange={setRows}
           note="Changing this renames rows on Plex that have {user} in their name. Posters, descriptions and names with {top_seed} or {theme} change on the next run."
         />
         <Choice
-          name="In emails"
+          name="Name in emails"
           value={form.emails}
           modified={mark("email.user_name", form.emails, { label: choiceLabel, reset: setEmails })}
           onChange={setEmails}
@@ -82,7 +82,7 @@ function Choice({
       <NameOrder order={CHOICE_ORDERS[value]} />
       {value === "shortlist" && (
         <p className="text-sm text-warning">
-          People can read your nicknames and Tautulli names here, with any notes in them.
+          People can read your nicknames and Tautulli names here, including any notes you put in them.
         </p>
       )}
       {note && <p className="text-sm text-muted-foreground">{note}</p>}

@@ -37,10 +37,10 @@ class Person:
     chosen: bool | None  # None follows `email.audience`, False is never
     restricted: bool
     #: The address the owner typed for them, "" for none. Kept out of `repr`, so it reaches no log.
-    typed_address: str = field(default="", repr=False)
-    stopped: bool = False  # off because they pressed the link in an email
+    typed_address: str = field(repr=False)
+    stopped: bool  # off because they pressed the link in an email
     #: What an email calls them, under each choice of ``email.user_name``.
-    emailed_as: Mapping[str, str] = field(default_factory=dict, repr=False)
+    emailed_as: Mapping[str, str] = field(repr=False)
 
     def called(self, choice: str) -> str:
         """What an email calls them, ``choice`` being ``email.user_name``."""

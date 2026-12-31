@@ -38,8 +38,8 @@ export function UserNames({ user }: { user: User }) {
           label="Name they see"
           placeholder={user.called.rows.name}
           maxLength={60}
-          errorText="Couldn’t save. Nothing changed."
-          help="On their rows and in emails, whatever else is set. Leave empty to use the order below."
+          errorText="Couldn’t save this name. Try again."
+          help="Used on their rows and in emails. Leave empty to use the next name in the order below."
         />
       </div>
       <dl className="space-y-2 text-sm lg:grid lg:grid-cols-[8rem_fit-content(16rem)_minmax(0,1fr)] lg:gap-x-4 lg:gap-y-2 lg:space-y-0">
@@ -63,8 +63,8 @@ export function UserNames({ user }: { user: User }) {
         </Link>
       </p>
       <p className="text-sm text-muted-foreground">
-        When the name on their rows changes, Plex shows it straight away in most row names, and in posters and
-        descriptions after the next run.
+        When the name on their rows changes, rows with {"{user}"} in their name are renamed on Plex. Posters,
+        descriptions and names with {"{top_seed}"} or {"{theme}"} change on the next run.
       </p>
     </div>
   );

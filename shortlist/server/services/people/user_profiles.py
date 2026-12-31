@@ -32,9 +32,7 @@ def row_user_profile(user: User, row_choice: str, **fields) -> UserProfile:
         row_choice: The saved ``row.user_name`` (`names.row_choice`).
         fields: Any of `UserProfile`'s other fields the caller needs.
     """
-    return _profile(
-        user, nickname=user.nickname or user.friendly_name, shown_name=names.name_for(user, row_choice), **fields
-    )
+    return _profile(user, nickname=user.display_name, shown_name=names.name_for(user, row_choice), **fields)
 
 
 def _profile(user: User, **fields) -> UserProfile:

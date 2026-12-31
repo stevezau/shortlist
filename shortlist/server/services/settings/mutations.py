@@ -274,7 +274,7 @@ def plan_settings_in_session(
         for rename in row_renames
         if rename.slug != DEFAULT_SLUG
     )
-    # After the row renames, which look for the old names themselves when both change at once.
+    # After the default row's rename, which looks for the old names itself when both change at once.
     if was_called:
         steps.append(nickname_rename_step(was_called))
     if set(changed) & set(DEFAULT_CRONS):
