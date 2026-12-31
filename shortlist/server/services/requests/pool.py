@@ -76,8 +76,7 @@ def pool_of(session: Session, user_id: int) -> list[PoolTitle]:
 def finding_rows(session: Session, tmdb_ids: Collection[int]) -> dict[Key, dict[int, str]]:
     """Which row of whose found each of these titles: per title, user id to row slug.
 
-    Only rows that are on, and people rows are built for: a request must not go to the folder of a row the owner
-    switched off.
+    Only rows that are on now, and people rows are built for: no request is filed under a row the owner switched off.
     """
     rows = (
         session.query(MissingPick.media, MissingPick.tmdb_id, MissingPick.user_id, MissingPick.row_slug)
