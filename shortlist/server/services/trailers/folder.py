@@ -84,7 +84,8 @@ def _folders_in(path: str) -> set[str]:
 
 
 def find(plex: PlexClient, candidates: Sequence[str], *, given: str = "") -> list[SharedFolder]:
-    """Which of ``candidates`` Shortlist can write to, best first. Writes nothing.
+    """Which of ``candidates`` Shortlist can write to, best first, then the folders away from the libraries that both
+    have at the same path. Writes nothing.
 
     A container may have a folder under another name, and a folder of the same name may be another one, so they are
     compared by what they hold. `prove` settles whether one really is the same.
@@ -94,15 +95,19 @@ def find(plex: PlexClient, candidates: Sequence[str], *, given: str = "") -> lis
         candidates: Folders as Plex sees them, from `places`.
         given: The folder as Shortlist sees it, when the owner typed one.
     """
-    here = [] if given else mounted()
+    here = [str(Path(given))] if given else mounted()
     found = []
     for candidate in candidates:
         theirs = {_name(path) for path in plex.subfolders(candidate)}
-        for local in [given] if given else [candidate, *here]:
+        for local in here if given else [candidate, *here]:
             # One Plex sees nothing in can't be compared, so only its own name speaks for it.
             alike = theirs <= _folders_in(local) if theirs else local == candidate
             if alike and _writable(local):
                 found.append(SharedFolder(local, candidate))
+    for local in here:
+        theirs = {_name(path) for path in plex.subfolders(local)}
+        if _writable(local) and theirs <= _folders_in(local) and local in plex.subfolders(parent_folder(local)):
+            found.append(SharedFolder(local, local))
     return list(dict.fromkeys(found))
 
 

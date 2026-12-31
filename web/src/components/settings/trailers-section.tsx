@@ -184,6 +184,7 @@ function NoFolder({
           <p className="[overflow-wrap:anywhere]">
             If Plex runs in Docker too, copy the line Plex has for <code className="font-mono">{look.to_share}</code> instead.
           </p>
+          <p>Any other folder works too, if both have it at the same path.</p>
         </>
       ) : (
         <p>Shortlist and Plex need one folder they can both open, and Shortlist must be able to write to it.</p>
