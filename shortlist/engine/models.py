@@ -2015,6 +2015,8 @@ class PoolTitle:
     genres: tuple[str, ...] = ()
     seed_title: str = ""
     score: float = 0.0
+    #: The row of theirs that found it, whose own request settings a request for it follows.
+    row_slug: str = ""
 
 
 @dataclass(frozen=True)

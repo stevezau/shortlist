@@ -181,6 +181,15 @@ class TestRecordDemand:
         assert got == {}
 
 
+def test_a_title_two_rows_found_is_kept_with_the_row_that_liked_it_best():
+    better, worse = replace(_movie(1), rating=9.0), replace(_movie(1), rating=5.0)
+    rows = [(_row("first"), [([MOVIES], [worse])]), (_row("second"), [([MOVIES], [better])])]
+
+    wanted, _ = record_demand(_FakePolicy(rows, [MOVIES]), {})
+
+    assert {key[0]: found.row_slug for key, found in wanted.items()} == {1: "second"}
+
+
 class TestLanguageOfTitlesToOffer:
     """The email and the Titles to ask for row offer from what `record_demand` returns, with no later language check."""
 

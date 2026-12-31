@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from shortlist.engine.models import Candidate, MediaType
 from shortlist.engine.requests.offers import MIN_VOTES
-from shortlist.engine.rows.demand import POOL_SIZE, keep_pool
+from shortlist.engine.rows.demand import POOL_SIZE, Found, keep_pool
 
 
 def candidate(tmdb_id: int, **kwargs) -> Candidate:
@@ -23,7 +23,7 @@ def policy(*, failures=None, failed=(), blocked=(), excluded=()):
 
 def keep(found: list[Candidate], **kwargs):
     stub = policy(**kwargs)
-    keep_pool(stub, {c.key: c for c in found}, gathered=True)
+    keep_pool(stub, {c.key: Found(c, "picked") for c in found}, gathered=True)
     return stub.report.missing_picks
 
 
@@ -31,7 +31,7 @@ def test_the_best_are_kept_up_to_the_limit():
     pool = keep([candidate(i, rating=i / 100) for i in range(1, POOL_SIZE + 20)])
 
     assert len(pool.titles) == POOL_SIZE
-    assert pool.titles[0].tmdb_id == POOL_SIZE + 19
+    assert (pool.titles[0].tmdb_id, pool.titles[0].row_slug) == (POOL_SIZE + 19, "picked")
     assert pool.partial is False
 
 
