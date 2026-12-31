@@ -4,6 +4,7 @@ import type {
   EmailSendStarted,
   EmailConnect,
   EmailDraft,
+  EmailLook,
   EmailPreview,
   EmailStatus,
   EmailTemplate,
@@ -545,7 +546,8 @@ export const api = {
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
   sendEmailDraft: (userId: number, draft: EmailDraft): Promise<EmailTestResult> =>
     request("/api/email/test", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
-  getEmailTemplate: (): Promise<EmailTemplate> => request("/api/email/template"),
+  getEmailTemplate: (look: EmailLook): Promise<EmailTemplate> =>
+    request(`/api/email/template?${new URLSearchParams({ ...look, descriptions: String(look.descriptions) })}`),
   askEmailTemplate: (body: { template: string; change: string }): Promise<EmailTemplateAnswer> =>
     request("/api/email/template/ask", { method: "POST", body: JSON.stringify(body) }),
   sendEmailNow: (userIds: number[]): Promise<EmailSendStarted> =>

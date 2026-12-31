@@ -33,7 +33,7 @@ function show(audience: string, user: Partial<User> = {}) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return screen.getByRole("switch", { name: "Email them missing titles" });
+  return screen.getByRole("switch", { name: "Send them the email" });
 }
 
 beforeEach(() => {

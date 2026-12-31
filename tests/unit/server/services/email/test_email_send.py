@@ -139,6 +139,13 @@ def test_a_connection_that_breaks_mid_send_keeps_the_record_and_stops(mailing):
 
     assert {account for account, _ in offers(mailing)} == {ALEX}
 
+    mailing.mail.on_send = lambda message: None
+    again = sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+    assert "1 that may not have arrived, because the connection broke while sending" in again["detail"]
+    assert "already emailed" not in again["detail"]
+
 
 def test_no_address_reaches_a_log_or_the_audit(mailing):
     lines: list[str] = []

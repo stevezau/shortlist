@@ -17,6 +17,15 @@ pytestmark = pytest.mark.e2e
 
 #: Enough lines that the preview, and so the page, is taller than the window.
 TALL = "".join(f"<p>Line {number} of my email</p>" for number in range(40))
+#: The heights the preview has over its next 60 drawn frames. One that grew with itself would do so within a few.
+HEIGHTS = """node => new Promise(done => {
+  const heights = [];
+  const look = () => {
+    heights.push(node.getBoundingClientRect().height);
+    if (heights.length < 60) requestAnimationFrame(look); else done([...new Set(heights)]);
+  };
+  requestAnimationFrame(look);
+})"""
 
 
 def _open_look(page: Page) -> None:
@@ -72,9 +81,9 @@ def test_a_template_sized_by_the_window_keeps_one_height_and_the_scroll_position
     frame = page.locator("#email iframe")
     expect(page.frame_locator("#email iframe").get_by_text("Line 39 of my email")).to_be_visible(timeout=LOAD)
 
-    height = frame.evaluate("node => node.getBoundingClientRect().height")
-    page.wait_for_timeout(1500)
-    assert frame.evaluate("node => node.getBoundingClientRect().height") == height
+    heights = frame.evaluate(HEIGHTS)
+    assert len(heights) == 1
+    height = heights[0]
     # As tall as its forty lines, and no taller than they need.
     assert 1000 < height < 3000
 
@@ -83,6 +92,22 @@ def test_a_template_sized_by_the_window_keeps_one_height_and_the_scroll_position
     before = page.evaluate("window.scrollY")
     # A picture arriving inside the email measures it again.
     frame.evaluate("node => node.contentDocument.body.dispatchEvent(new Event('load'))")
-    page.wait_for_timeout(200)
+    assert frame.evaluate(HEIGHTS) == [height]
     assert page.evaluate("window.scrollY") == before
-    assert frame.evaluate("node => node.getBoundingClientRect().height") == height
+
+
+@pytest.mark.parametrize("width", [320, 768, 1024])
+def test_the_two_designs_keep_their_words_inside_their_boxes(app: ShortlistApp, page: Page, width: int):
+    set_up_email(app)
+    page.set_viewport_size({"width": width, "height": 900})
+    _open_look(page)
+    designs = page.get_by_role("radiogroup", name="Design")
+    expect(designs).to_be_visible(timeout=LOAD)
+
+    spilled = designs.evaluate(
+        """group => [...group.children].flatMap(box => [...box.querySelectorAll("span")]
+          .filter(words => words.getBoundingClientRect().right > box.getBoundingClientRect().right)
+          .map(words => words.textContent))"""
+    )
+
+    assert spilled == []

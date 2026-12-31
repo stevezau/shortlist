@@ -20,7 +20,15 @@ const short = (words: string) => (words.length > LABEL_CHARS ? `${words.slice(0,
  * change with its undo. Kept by the section, so it lasts while the owner moves between tabs and designs.
  */
 export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
-  const info = useEmailTemplateInfo(showing && form.templateMode === "own");
+  // What is on the page, saved or not, so switching from Standard keeps the look on screen.
+  const look = {
+    style: form.style,
+    button_color: form.buttonColor,
+    request_button_color: form.requestButtonColor,
+    image_position: form.imagePosition,
+    descriptions: form.descriptions,
+  };
+  const info = useEmailTemplateInfo(look, showing && form.templateMode === "own");
   const ask = useAskEmailTemplate();
   const [change, setChange] = useState("");
   const [answer, setAnswer] = useState<{ said: string; before: string; snapshot: number | null } | null>(null);
@@ -30,13 +38,14 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
   const wantsStarter = useRef(false);
 
   const starter = info.data?.starter;
-  // The last starter the box has held. The server's own moves with the saved colours.
+  // The last starter the box has held. The server's own moves with the colours.
   const [filled, setFilled] = useState<string | null>(null);
   if (starter !== undefined && form.template === starter && filled !== starter) setFilled(starter);
+  const untouched = !form.template || form.template === filled;
   useEffect(() => {
     if (!wantsStarter.current || starter === undefined) return;
     wantsStarter.current = false;
-    if (!form.template) set("template", starter);
+    if (untouched) set("template", starter);
   });
 
   /** Keeps `template` to go back to, and says which entry holds it. */
@@ -63,7 +72,7 @@ export function useEmailTemplate(form: Form, set: SetField, showing: boolean) {
     snapshots,
     filled,
     choose: (mode: Form["templateMode"]) => {
-      if (mode === "own" && !form.template) wantsStarter.current = true;
+      wantsStarter.current = mode === "own" && untouched;
       set("templateMode", mode);
     },
     /** A change the owner makes by hand. */

@@ -95,7 +95,8 @@ Rules:
 - Never write a film, show or person's name into the template, real or made up. Use the values.
 - Change only what the request asks for. Keep the rest exactly as it is.
 
-Answer with one plain sentence saying what you changed, then the whole template in one ```html block."""
+Answer with one plain sentence of at most 25 words saying what you changed, then the whole template in one ```html
+block."""
 
 
 _SYSTEM = _system_prompt()

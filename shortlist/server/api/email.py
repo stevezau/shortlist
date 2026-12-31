@@ -9,11 +9,12 @@ person's whole address: only the owner's own sending address is returned.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse
 from loguru import logger
 from pydantic import Field
@@ -52,6 +53,8 @@ router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(requir
 #: No sign-in: the link's signed token is the only credential. Nothing else belongs here.
 stop_router = APIRouter(prefix="/email", tags=["email"])
 
+#: A colour as a colour box gives it, or "" for the standard one.
+_COLOR = r"^(#[0-9a-fA-F]{6})?$"
 _STOP_HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer"}
 
 
@@ -199,9 +202,9 @@ class EmailPreviewIn(StrictRequestModel):
     note: str | None = Field(default=None, max_length=MAX_MESSAGE_CHARS)
     intro: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
     style: Literal["light", "dark"] | None = None
-    button_color: str | None = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
+    button_color: str | None = Field(default=None, pattern=_COLOR)
     image_position: Literal["full", "left", "center", "right"] | None = None
-    request_button_color: str | None = Field(default=None, pattern=r"^(#[0-9a-fA-F]{6})?$")
+    request_button_color: str | None = Field(default=None, pattern=_COLOR)
     imdb_links: bool | None = None
     ready_text: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
     standard_words: bool | None = None
@@ -448,23 +451,38 @@ class EmailTemplateVersionOut(PassthroughModel):
 
 
 class EmailTemplateOut(PassthroughModel):
-    starter: str = Field(description="A template to start from, with the saved colours and image position.")
+    starter: str = Field(description="A template to start from, which looks like the Standard email.")
     values: list[EmailTemplateValueOut]
     title_values: list[EmailTemplateValueOut] = Field(description="What each title in `ready` and `ask` has.")
     versions: list[EmailTemplateVersionOut] = Field(description="Earlier saved templates, newest first.")
 
 
 @router.get("/template", response_model=EmailTemplateOut)
-async def email_template(request: Request) -> dict:
+async def email_template(
+    request: Request,
+    style: Literal["light", "dark"] | None = None,
+    button_color: Annotated[str | None, Query(pattern=_COLOR)] = None,
+    request_button_color: Annotated[str | None, Query(pattern=_COLOR)] = None,
+    image_position: Literal["full", "left", "center", "right"] | None = None,
+    descriptions: bool | None = None,
+) -> dict:
+    """What the template editor needs. `starter` has the look you name, and the saved one for the rest."""
     state = request.app.state
+    look = {
+        "style": style,
+        "button_color": button_color,
+        "request_button_color": request_button_color,
+        "image_position": image_position,
+        "descriptions": descriptions,
+    }
 
     def read() -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            cfg = sender.saved_config(store)
+            cfg = replace(sender.saved_config(store), **{k: v for k, v in look.items() if v is not None})
             versions = store.get(EMAIL_TEMPLATE_VERSIONS_KEY) or []
         return {
-            "starter": template_starter.starter(sender.design_of(state, cfg)),
+            "starter": template_starter.starter(sender.design_of(state, cfg), descriptions=cfg.descriptions),
             "values": [{"name": v.name, "description": v.description} for v in VALUES],
             "title_values": [{"name": v.name, "description": v.description} for v in TITLE_VALUES],
             "versions": versions,

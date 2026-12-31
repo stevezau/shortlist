@@ -967,7 +967,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Email Template */
+        /**
+         * Email Template
+         * @description What the template editor needs. `starter` has the look you name, and the saved one for the rest.
+         */
         get: operations["email_template_api_email_template_get"];
         put?: never;
         post?: never;
@@ -7044,7 +7047,7 @@ export interface components {
         EmailTemplateOut: {
             /**
              * Starter
-             * @description A template to start from, with the saved colours and image position.
+             * @description A template to start from, which looks like the Standard email.
              */
             starter: string;
             /**
@@ -14219,7 +14222,13 @@ export interface operations {
     };
     email_template_api_email_template_get: {
         parameters: {
-            query?: never;
+            query?: {
+                style?: ("light" | "dark") | null;
+                button_color?: string | null;
+                request_button_color?: string | null;
+                image_position?: ("full" | "left" | "center" | "right") | null;
+                descriptions?: boolean | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14233,6 +14242,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmailTemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
