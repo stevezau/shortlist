@@ -688,11 +688,8 @@ class ContextBuilder:
             # rows down. Read from the DB rather than this run's profiles for exactly that reason.
             paused_slugs = {u.slug for u in users if (u.prefs or {}).get("paused")}
 
-            # Imported here: reading a Watchlist reaches the library index, which imports this module.
-            from shortlist.server.services.requests.watchlists import asked_for
-
-            # INSIDE the `with`, deliberately. Some of the arguments below still touch `session`
-            # (`_handled_requests`, `asked_for`, and `_build_mdblist` via `SettingsStore.get`). Built after the
+            # INSIDE the `with`, deliberately. Two of the arguments below still touch `session`
+            # (`_handled_requests`, and `_build_mdblist` via `SettingsStore.get`). Built after the
             # block closed, SQLAlchemy silently re-opened a transaction that nothing ever closed, so
             # every `build_context()` checked a connection out of the pool and kept it until GC —
             # and `build_context` is on the path of every run, job and reconcile. The pool is bounded,
@@ -762,7 +759,6 @@ class ContextBuilder:
                 may_delete_orphans=True,
                 handled_requests=self._handled_requests(session),
                 refused_requests=recently_refused_requests(session),
-                asked_requests=asked_for(session, self._secrets),
                 acquisition_guard=(
                     acquisition_guard if acquisition_guard is not None else AutomaticRequestGuard(self._sessions)
                 ),

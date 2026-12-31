@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.models import MediaType, PickPool, PoolTitle, UserRunReport
-from shortlist.server.db.models import MissingPick, Run, User
-from shortlist.server.services.requests.pool import POOL_SIZE, pool_of, row_that_found, save_pool
+from shortlist.server.db.models import Collection, MissingPick, Run, User
+from shortlist.server.services.requests.pool import POOL_SIZE, finding_rows, pool_of, row_for, save_pool
 from shortlist.server.services.runs import persistence
 
 
@@ -16,7 +16,7 @@ def pool(*ids: int, partial: bool = False) -> PickPool:
 
 
 def add_users(session) -> list[int]:
-    users = [User(plex_account_id=n, username=f"p{n}", slug=f"p{n}") for n in (1, 2)]
+    users = [User(plex_account_id=n, username=f"p{n}", slug=f"p{n}", enabled=True) for n in (1, 2)]
     session.add_all(users)
     session.commit()
     return [u.id for u in users]
@@ -41,14 +41,16 @@ def test_a_full_run_replaces_only_that_persons_pool(session):
 
 def test_a_title_keeps_the_row_that_found_it(session):
     alex, sam = add_users(session)
-    for person, slug in ((alex, "picked"), (sam, "hidden")):
+    for person, slug in ((alex, "first"), (sam, "second")):
+        session.add(Collection(slug=slug, name=slug, media="both", enabled=True))
         save_pool(session, person, PickPool([PoolTitle(1, MediaType.MOVIE, "Film 1", row_slug=slug)]))
     session.commit()
 
-    assert [t.row_slug for t in pool_of(session, alex)] == ["picked"]
-    assert row_that_found(session, "movie", 1, [sam, alex]) == "hidden"
-    assert row_that_found(session, "movie", 1, [99]) == "picked"
-    assert row_that_found(session, "show", 1, [alex]) is None
+    assert [t.row_slug for t in pool_of(session, alex)] == ["first"]
+    found = finding_rows(session, [1])
+    assert found == {("movie", 1): {alex: "first", sam: "second"}}
+    assert row_for(found["movie", 1], [sam, alex]) == "second"
+    assert row_for(found["movie", 1], [99]) == "first"
 
 
 def test_a_partial_run_adds_and_only_old_titles_age_out(session):

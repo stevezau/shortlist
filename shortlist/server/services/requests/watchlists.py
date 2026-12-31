@@ -61,7 +61,7 @@ from shortlist.server.services.requests.actions import (
     request_configs_by_row,
 )
 from shortlist.server.services.requests.filing import Key, candidate, missing_title
-from shortlist.server.services.requests.pool import row_that_found
+from shortlist.server.services.requests.pool import finding_rows, row_for
 from shortlist.server.services.requests.send import send_inbox_requests
 from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
 from shortlist.server.services.trailers import overseerr
@@ -460,19 +460,6 @@ def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Pe
     return out
 
 
-def asked_for(session: Session, secrets) -> dict[TitleKey, set[str]]:
-    """Whose Watchlist holds each title now, by username, for a run to count as people who want it.
-
-    Nobody's while Watchlist requests are off. A title listed before they were switched on waits for the owner, so it
-    counts for nobody.
-    """
-    if effective_mode(SettingsStore(session, secrets).get) == "off":
-        return {}
-    listed = _listed(session, _people(session))
-    asked = {key: {p.username for p, entry in wanting if not entry.before_switch} for key, wanting in listed.items()}
-    return {TitleKey(tmdb_id, MediaType(media)): names for (media, tmdb_id), names in asked.items() if names}
-
-
 def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]) -> dict:
     """The fields of a filed title that say who has it listed."""
     return {
@@ -533,6 +520,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         saved = _state(SettingsStore(session, state.secrets))
         filed = {tuple(k) for k in saved.get("filed") or []}
         skip = owned | filed | handled_titles(session) | once_held(session, listed)
+        found = finding_rows(session, [tmdb_id for _media, tmdb_id in listed])
         skip |= {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
     titles = [
         title
@@ -569,7 +557,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             if title.excluded or key in on_file or not wanting:
                 continue
             filing = candidate(replace(title, **_wanted_by(cfg, wanting)))
-            filing.row_slug = row_that_found(session, *key, [person.id for person, _ in wanting])
+            filing.row_slug = row_for(found.get(key, {}), [person.id for person, _ in wanting])
             session.add(filing)
             filed.add(key)
             added += 1

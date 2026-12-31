@@ -16,7 +16,6 @@ from shortlist.engine.models import (
     RequestConfig,
     RequestOutcome,
     RequestReport,
-    TitleKey,
 )
 from shortlist.engine.rows.watchlist import WatchlistLedger
 from shortlist.engine.rows.watchlist import WatchlistTitle as SeerrTitle
@@ -929,41 +928,6 @@ def test_what_someone_asked_for_waits_for_the_same_reasons_as_a_title_a_run_foun
         assert row.detail.startswith(reason) if reason else row.status == "sent"
 
 
-class TestWhoAskedCountsInARun:
-    @staticmethod
-    def _asked(world) -> dict:
-        with world.sessions() as session:
-            return watchlists.asked_for(session, world.secrets)
-
-    def test_everyone_who_added_a_title_since_the_switch_is_named(self, world):
-        _switch_on(world, "wait")
-        world.lists.update({ALEX: [1], SAM: [1]})
-        _run(world)
-        assert self._asked(world) == {}, "listed before, so it waits for the owner"
-
-        world.lists.update({ALEX: [1, 2, 3], SAM: [1, 2]})
-        _run(world)
-
-        assert self._asked(world) == {
-            TitleKey(2, MediaType.MOVIE): {"alex", "sam"},
-            TitleKey(3, MediaType.MOVIE): {"alex"},
-        }
-
-        world.lists[SAM] = [1]
-        _run(world)
-        assert self._asked(world)[TitleKey(2, MediaType.MOVIE)] == {"alex"}
-
-    def test_nobody_counts_while_watchlist_requests_are_off(self, world):
-        _switch_on(world, "wait")
-        world.lists[ALEX] = [1]
-        _run(world)
-        world.lists[ALEX] = [1, 2]
-        _run(world)
-        world.mode("off")
-
-        assert self._asked(world) == {}
-
-
 class TestTheRowThatFoundATitle:
     @staticmethod
     def _found(world, username: str, tmdb_id: int, row_slug: str) -> None:
@@ -972,7 +936,15 @@ class TestTheRowThatFoundATitle:
             session.add(MissingPick(user_id=user_id, tmdb_id=tmdb_id, media="movie", row_slug=row_slug))
             session.commit()
 
+    @staticmethod
+    def _row(world, slug: str, **columns) -> None:
+        with world.sessions() as session:
+            session.add(Collection(slug=slug, name=slug, media="movies", **{"enabled": True, **columns}))
+            session.commit()
+
     def test_a_request_is_filed_under_the_askers_row_then_anyones(self, world):
+        self._row(world, "sams")
+        self._row(world, "alexs")
         self._found(world, "sam", 1, "sams")
         self._found(world, "alex", 1, "alexs")
         self._found(world, "sam", 2, "sams")
@@ -987,19 +959,23 @@ class TestTheRowThatFoundATitle:
                 3: None,
             }
 
-    def test_a_request_goes_by_that_rows_own_settings(self, world):
+    def test_a_row_or_person_switched_off_gives_a_request_no_row(self, world):
+        self._row(world, "off", enabled=False)
+        self._row(world, "sams")
+        self._found(world, "alex", 1, "off")
+        self._found(world, "sam", 2, "sams")
         with world.sessions() as session:
-            session.add(
-                Collection(
-                    slug="kids",
-                    name="Kids",
-                    enabled=True,
-                    media="movies",
-                    req_language_mode="only",
-                    req_preferred_languages=["en"],
-                )
-            )
+            session.query(User).filter_by(username="sam").one().enabled = False
             session.commit()
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        with world.sessions() as session:
+            assert [row.row_slug for row in session.query(RequestCandidate)] == [None, None]
+
+    def test_a_request_goes_by_that_rows_own_settings(self, world):
+        self._row(world, "kids", req_radarr_root_folder="/kids")
         self._found(world, "alex", 2, "kids")
         _switch_on(world, "send_all")
         world.lists[ALEX] = [1]
@@ -1008,8 +984,12 @@ class TestTheRowThatFoundATitle:
 
         _run(world)
 
-        assert world.sent == [3]
-        assert _inbox(world)[2] == "pending"
+        with world.sessions() as session:
+            folders = {
+                c.request_body["title"]["tmdb_id"]: c.request_body["target"]["root_folder"]
+                for c in session.query(AssistantRequestDispatch)
+            }
+        assert folders == {2: "/kids", 3: "/movies"}
 
 
 class TestOnlyAWholeReadFromOneSourceIsABaseline:

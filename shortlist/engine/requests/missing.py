@@ -406,21 +406,13 @@ def _gate_rows(
     return gated
 
 
-def _count_who_asked(rows: list[RowRequest], asked: dict[TitleKey, set[str]]) -> None:
-    for row in rows:
-        for title in row.demand.values():
-            new = asked.get(title.key, set()) - title.wanters
-            title.wanters |= new
-            title.demand += len(new)
-
-
 def reason_to_wait(
     cfg: RequestConfig, title: MissingTitle, *, no_tvdb: bool = False, hold: str = "", refusal: Refusal | None = None
 ) -> str:
     """Why this title waits for the owner whoever wants it, or "" when nothing keeps it from being sent.
 
-    The one answer for a title a run found and for one somebody asked for. How many people want it, and how well it
-    has to be rated, count only for a title nobody asked for (`_auto_eligible`).
+    A run and the Watchlist check both ask this. How many people want a title and how well it is rated are left out:
+    a run also holds one back for those (`_auto_eligible`), and the Watchlist check doesn't.
 
     Args:
         cfg: The settings of the row that found it.
@@ -526,7 +518,6 @@ def request_missing(
     dry_run: bool,
     min_write_interval: float = 1.0,
     already_handled: set[TitleKey] | None = None,
-    asked: dict[TitleKey, set[str]] | None = None,
     mdblist: MdbListClient | None = None,
     acquisition_guard: AcquisitionGuard | None = None,
     recently_refused: dict[TitleKey, Refusal] | None = None,
@@ -540,8 +531,6 @@ def request_missing(
 
     The two ceilings stay global and come from ``base_cfg``: ``max_per_run`` (the run's request cap)
     and the lookup budget derived from it. A row may only make itself more restrictive.
-
-    Whoever ``asked`` for a title counts as one more person who wants it, in every row that found it.
 
     One title's failure never stops the rest: each is caught and recorded as its own outcome. Once
     ``cancelled`` answers True nothing more is sent, and the titles left go to the inbox.
@@ -558,7 +547,6 @@ def request_missing(
     # Before any gate: "only" mode drops at the base gate, so a row holding a copy with no language
     # would otherwise request a title another row knows is excluded.
     _agree_on_language(rows)
-    _count_who_asked(rows, asked or {})
     gated = _gate_rows(rows, handled, report, mdblist=mdblist, budget=budget)
 
     apps = DownloadApps(base_cfg, min_write_interval=min_write_interval)

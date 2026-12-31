@@ -122,8 +122,7 @@ app's answer. **Clear** hides an entry, and the title is never re-requested. **R
 back to Waiting, for example after you removed it from Radarr or Sonarr. If auto-send is on, the next
 run may send it.
 
-Three people wanting the same title make one entry, and more demand ranks it higher. Someone who has it on their
-Plex Watchlist counts as one of them, while [Watchlist requests](#titles-from-plex-watchlists) are on. A title already in
+Three people wanting the same title make one entry, and more demand ranks it higher. A title already in
 Radarr or Sonarr is never added again. A dry run sends nothing. **Activity → Changes on Plex** lists
 each run's requests.
 
@@ -137,9 +136,10 @@ doesn't change what is requested or matched.
 
 ### Why is a title still waiting?
 
-To be sent on its own, a title has to clear both **Wanted by** (3 people by default, counted within one row) and
+To be sent on its own, a title a run found has to clear both **Wanted by** (3 people by default, counted within one row) and
 **Rated** (8.0 by default), under **What counts as strongest**. A 7.9 wanted
-by twenty people still waits. Other reasons:
+by twenty people still waits. A title from a Plex Watchlist has
+[its own rules](#titles-from-plex-watchlists). Other reasons:
 
 - A past delete left it on an import-exclusion list in Radarr or Sonarr. Clear it there, then approve.
 - It is in another language and below the [higher rating](#limit-non-english-requests).
@@ -383,7 +383,8 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
 - Genres and tags you keep out of auto-send wait as well. So does a language outside your list, with **Only these** under
   **Language**. The minimum rating, votes, year and **Wanted by at least** don't hold back a title someone asked for.
-- A title one of your rows found is sent the way that row's requests are, with its own folder, quality and language.
+- A title Shortlist suggested goes where the row that found it sends its requests, with that row's folder and
+  quality. Any other title follows your main settings.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
 - **Pause all** and safe mode send nothing.
 - Shortlist never changes anyone's Watchlist.

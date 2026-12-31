@@ -17,7 +17,6 @@ from shortlist.engine.models import (
     MissingTitle,
     RequestConfig,
     RequestOverrides,
-    TitleKey,
 )
 from shortlist.engine.requests import missing as requests_mod
 from shortlist.engine.requests.config import resolve_request_config
@@ -74,31 +73,6 @@ def _record_clients(monkeypatch) -> list[tuple[str, list[float] | None, FakeArr]
 
     monkeypatch.setattr(requests_mod, "RadarrClient", factory)
     return built
-
-
-class TestWhoAskedCountsAsAPersonWhoWantsIt:
-    FILM = TitleKey(1, MediaType.MOVIE)
-
-    def _run(self, asked: set[str], **cfg):
-        wanted = replace(_title(1), wanters={"alex"})
-        rows = _rows(("picked", _cfg(**cfg), demand_of(wanted)))
-        return requests_mod.request_missing(
-            _cfg(**cfg), FakeTmdb(), rows, dry_run=False, min_write_interval=0.0, asked={self.FILM: asked}
-        )
-
-    def test_a_title_reaches_the_number_with_the_people_who_asked(self, radarr):
-        report = self._run({"sam"}, min_demand=2, auto_min_demand=2)
-
-        [sent] = report.sent
-        assert (sent.demand, sent.wanters) == (2, {"alex", "sam"})
-
-    def test_somebody_whose_row_found_it_and_who_asked_too_counts_once(self, radarr):
-        report = self._run({"alex"}, auto_min_demand=2)
-
-        assert report.sent == []
-        assert [m.detail for m in report.queued] == [
-            "wanted by fewer than 2 people, your minimum for automatic sending"
-        ]
 
 
 class TestEachRowGatesOnItsOwnFloors:
