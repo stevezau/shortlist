@@ -17,6 +17,7 @@ from email.header import Header
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
+from shortlist.engine.models import title_with_year
 from shortlist.engine.rows.placeholders import USER
 from shortlist.server.services.email import formatting
 from shortlist.server.services.email.about import about, brief_reason, reason_parts
@@ -52,6 +53,8 @@ _BUTTON_COLOR = re.compile(r"#[0-9a-f]{6}", re.IGNORECASE)
 #: A phone's mail app that enlarges text it thinks too small does so unevenly: not inside a table. Said on the body
 #: and on the card, because some mail apps keep only what is inside the body.
 _NO_RESIZE = "-webkit-text-size-adjust:100%;text-size-adjust:100%"
+#: On <body> and on the card, because Proton Mail, Yahoo's phone apps and Outlook for Mac drop what <body> says.
+_FONT = "font-family:Arial,Helvetica,sans-serif"
 #: How wide the card is, in CSS pixels.
 _CARD_WIDTH = 560
 #: A phone shows a title's `phone_url` instead of its `url`. A mail app that reads no `<style>` shows `url`.
@@ -301,7 +304,8 @@ class MailTitle:
 
     @property
     def heading(self) -> str:
-        return f"{self.title} ({self.year})" if self.year else self.title
+        """The title with its year, or as it is when it already ends in one, as Plex's "Bluey (2018)" does."""
+        return title_with_year(self.title, self.year)
 
     @property
     def poster_url(self) -> str:
@@ -1133,7 +1137,7 @@ def html_for(
     )
     if words.descriptions:
         style += _POSTER_STYLE
-    card = f"max-width:{_CARD_WIDTH}px;margin:0 auto;background:{c.card};border-radius:14px;{_NO_RESIZE}"
+    card = f"max-width:{_CARD_WIDTH}px;margin:0 auto;background:{c.card};border-radius:14px;{_FONT};{_NO_RESIZE}"
     if image and banner:
         body = (
             f'<div style="{card};overflow:hidden">{image}<div {_CARD_CLASS} style="padding:{room}">{body}</div></div>'
@@ -1144,8 +1148,7 @@ def html_for(
         '<!doctype html><html><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"{scheme}<title>{e(words.subject)}</title>{style}</head>"
-        f'<body style="margin:0;padding:16px;background:{c.page};font-family:Arial,Helvetica,sans-serif;'
-        f'{_NO_RESIZE}">'
+        f'<body style="margin:0;padding:16px;background:{c.page};{_FONT};{_NO_RESIZE}">'
         f"{html_inbox_line(words.inbox_line)}{body}</body></html>"
     )
 

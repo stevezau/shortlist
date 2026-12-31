@@ -159,10 +159,20 @@ _ENDS_IN_YEAR = re.compile(r"\((?:19|20)\d\d\)$")
 
 
 def title_with_year(title: str, year: int | None) -> str:
-    """``title (year)`` for a prompt line, leaving a title that already ends in its year as it is."""
+    """``title (year)``, leaving a title that already ends in its year as it is."""
     if not year or _ENDS_IN_YEAR.search(title.rstrip()):
         return title
     return f"{title} ({year})"
+
+
+def title_and_year(title: str, year: int | None) -> tuple[str, int | None]:
+    """The name and the year apart, for a caller that prints both: ``("Bluey", 2018)`` for "Bluey (2018)".
+
+    Printed as ``name (year)`` they read the same as `title_with_year`, so a year in the title wins over ``year``.
+    """
+    found = _ENDS_IN_YEAR.search(title.rstrip())
+    name = title[: found.start()].rstrip() if found else ""
+    return (name, int(found[0][1:-1])) if found and name else (title, year)
 
 
 @dataclass(frozen=True)

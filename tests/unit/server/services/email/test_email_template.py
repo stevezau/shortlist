@@ -302,6 +302,46 @@ def test_the_starter_uses_the_colours_and_poster_size_of_the_standard_email(styl
     assert look(own)[1] == look(standard)[1]
 
 
+@pytest.mark.parametrize("style", [LIGHT, DARK])
+def test_the_starter_sets_its_text_colour_and_font_on_the_card_too(style):
+    """Proton Mail, Yahoo's phone apps and Outlook for Mac drop the styles of <body>."""
+    design = Design(style)
+    page = render(starter(design), values(design=design))
+
+    card = re.search(r"<body[^>]*>\s*(<div[^>]*>)", page)[1]
+    assert f"background:{design.palette.card};color:{design.palette.text};" in card
+    assert "Arial,Helvetica,sans-serif" in card
+
+
+@pytest.mark.parametrize(
+    ("name", "year", "shown"),
+    [
+        ("Bluey (2018)", 2018, "Bluey (2018)"),
+        ("Bluey (2018)", 2019, "Bluey (2018)"),
+        ("Bluey (2018)", None, "Bluey (2018)"),
+        ("Low Tide", 2022, "Low Tide (2022)"),
+        ("Low Tide", None, "Low Tide"),
+    ],
+)
+def test_the_starter_says_the_year_once_as_the_standard_email_does(name, year, shown):
+    title = MailTitle(name, year, "show", "r")
+
+    assert title.heading == shown
+    assert f">{shown}</b>" in render(starter(Design()), values(ready=(title,)))
+
+
+def test_a_show_named_with_its_year_can_still_have_its_year_compared():
+    source = "{% for t in ready %}{{ t.title }}{% if t.year > 2000 %} from {{ t.year }}{% endif %}{% endfor %}"
+
+    assert "Bluey from 2018" in render(source, values(ready=(MailTitle("Bluey (2018)", 2018, "show", "r"),)))
+
+
+def test_a_show_named_only_with_its_year_keeps_its_name():
+    assert "(2018)" in render(
+        "{% for t in ready %}{{ t.title }}{% endfor %}", values(ready=(MailTitle("(2018)", 2018, "show", "r"),))
+    )
+
+
 @pytest.mark.parametrize("descriptions", [False, True])
 def test_the_starter_shows_no_broken_picture_year_or_heading_without_them(descriptions):
     page = render(
