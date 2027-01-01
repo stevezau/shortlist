@@ -691,7 +691,7 @@ On the **What's in it** tab:
 
 **Titles ready to watch** follow each person's last 20 watched titles. A library that holds more of them gets more of
 the places, and a show counts once. Someone with fewer than 5 watched titles gets the first title of each row, in the
-order on the **Rows** page. When an email is sent, titles the person can no longer open on Plex are left out. The
+order on the **Rows** page. When an email is sent, titles the person can no longer see on Plex are left out. The
 preview here doesn't check this.
 
 ### Write your own words

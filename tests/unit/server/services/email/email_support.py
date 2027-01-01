@@ -140,8 +140,10 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
     seen_asks: list[tuple[int, list[int]]] = []
     #: The films (by TMDB id, held under key 1000 + id) the owner hides from an account, None when Plex does not answer.
     hidden: dict[int, set[int] | None] = {}
-    #: Accounts no server token can be had for.
+    #: Accounts no server token will ever be had for.
     no_token: set[int] = set()
+    #: Accounts plex.tv is not answering about, so there is no token for them this time.
+    token_unanswered: set[int] = set()
 
     class _Reader:
         """The server read as one account."""
@@ -170,8 +172,14 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
     plex = SimpleNamespace(
         server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader, visible_to=visible_to
     )
+
+    def server_token_for(profile) -> int | None:
+        who = profile.plex_account_id
+        return None if who in box.no_token | box.token_unanswered else who
+
     history = SimpleNamespace(
-        server_token_for=lambda profile: None if profile.plex_account_id in box.no_token else profile.plex_account_id
+        server_token_for=server_token_for,
+        unreadable_for_good=lambda profile: profile.plex_account_id in box.no_token,
     )
 
     state = SimpleNamespace(
@@ -207,6 +215,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         seen_asks=seen_asks,
         hidden=hidden,
         no_token=no_token,
+        token_unanswered=token_unanswered,
         plex=plex,
         state=state,
         mail=mail,

@@ -143,6 +143,26 @@ class TestShareTokenWatchSource:
             "pin: treating them as having watched nothing",
         ]
 
+    @pytest.mark.parametrize(
+        ("user_type", "shared", "switch", "for_good"),
+        [
+            (UserType.OWNER, {}, None, False),
+            (UserType.SHARED, {200: "TOK"}, None, False),
+            (UserType.MANAGED, {}, PermissionError("PIN-protected"), True),
+            (UserType.SHARED, {}, LookupError("not a Home user"), True),
+            (UserType.MANAGED, {}, TimeoutError("plex.tv did not answer"), False),
+        ],
+        ids=["owner", "shared with a token", "PIN-protected", "not a Home user", "plex.tv not answering"],
+    )
+    def test_a_token_is_unreadable_for_good_only_when_asking_again_changes_nothing(
+        self, mock_plex, mock_plextv, user_type, shared, switch, for_good
+    ):
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = shared
+        mock_plextv.home_user_server_token.side_effect = switch
+
+        assert source.unreadable_for_good(make_profile(user_type=user_type, account_id=200)) is for_good
+
     def test_a_missing_token_raises_from_fetch_section_rather_than_reading_as_empty(self, mock_plex, mock_plextv):
         """`fetch` may fail soft; `fetch_section` must not. It feeds the watched-title CACHE, which
         treats what a read returns as the truth for the window it covers and deletes the rest — so

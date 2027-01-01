@@ -6,7 +6,7 @@ Only the private rows Shortlist last delivered to that one person are read, neve
 from __future__ import annotations
 
 from collections import Counter, deque
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -14,12 +14,14 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from shortlist.engine.context import EngineContext
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, is_blocked
 from shortlist.engine.requests.offers import may_link
 from shortlist.server.db.models import Collection, PickRow, User, WatchedTitle
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.email import mix
+from shortlist.server.services.people.library_access import library_keys, never_readable, visible_items
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
 
@@ -48,36 +50,34 @@ def ready_for(
     user: User,
     count: int,
     *,
-    libraries: Container[str] | None,
+    ctx: EngineContext | None,
     sent: Container[str] = (),
     media: MediaType | None = None,
     mixed: bool = False,
-    visible: Callable[[list[int]], set[int] | None] | None = None,
 ) -> list[ReadyTitle] | None:
     """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing.
 
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or
     none in a library that has a title, that second rule alone decides. Left out: what they watched or started, what
-    they blocked, what ``sent`` holds (`ReadyTitle.key`), what the libraries no longer hold, what is in a library they
-    cannot open, what Plex hides from them, and rows of titles they asked for themselves.
+    they blocked, what ``sent`` holds (`ReadyTitle.key`), what the libraries no longer hold, and rows of titles they
+    asked for themselves. With ``ctx``, also every copy in a library they cannot open or that Plex hides from them; a
+    title goes while any copy of it is left.
 
     Args:
         session: An open session.
         table: The copy of the libraries.
         user: The person.
         count: The most titles to return.
-        libraries: The keys of the libraries this person can open (`library_access.library_keys`). None when Plex was
-            not asked, and nothing is left out for it.
+        ctx: What Plex is asked through. Asked only when there is a title that could go, after the session's
+            transaction is ended, so the caller must have nothing staged on it. None asks Plex nothing and leaves
+            nothing out for it.
         sent: Titles an earlier email held.
         media: Only films, or only shows.
         mixed: One film and one show when they have both (`mix.top`).
-        visible: Which of these library items this person can see, None when Plex could not say
-            (`library_access.visible_items`). Asked once, after the session's transaction is ended, so the caller
-            must have nothing staged on it.
 
     Returns:
-        The titles, or None when ``visible`` could not say.
+        The titles, or None when Plex could not say for this person right now.
     """
     if count <= 0 or user.restriction_profile:
         return []
@@ -97,16 +97,11 @@ def ready_for(
     blocked = blocked_keys(dict(user.prefs or {}))
     held = {row.rating_key: row for row in table.get([pick.rating_key for pick in picks])}
 
-    ranked: dict[str, tuple[str, ReadyTitle]] = {}
-    closed: set[int] = set()
+    copies: list[tuple[str, ReadyTitle]] = []
     for pick in picks:
         title = held.get(pick.rating_key)
         # A Plex key can be given to another title once its own is deleted.
         if title is None or (title.media.value, title.tmdb_id) != (pick.media_type, pick.tmdb_id):
-            continue
-        # The title's own library: a pick can be on record with none.
-        if libraries is not None and title.section_key not in libraries:
-            closed.add(title.rating_key)
             continue
         if media not in (None, title.media):
             continue
@@ -116,21 +111,43 @@ def ready_for(
             continue
         ready = ReadyTitle(title, _STANDARD_REASON if may_link(pick.reason) else pick.reason)
         if ready.key not in sent:
-            ranked.setdefault(ready.key, (pick.section_key, ready))
-    if closed:
-        logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, len(closed))
-    candidates = list(ranked.values())
-    if visible is not None and candidates:
+            copies.append((pick.section_key, ready))
+    if ctx is not None and copies:
         session.commit()  # no database connection is held while Plex is waited for
-        shown = visible([ready.title.rating_key for _, ready in candidates])
-        if shown is None:
+        openable = _openable(ctx, user, copies)
+        if openable is None:
             return None
-        kept = [(library, ready) for library, ready in candidates if ready.title.rating_key in shown]
-        if hidden := len(candidates) - len(kept):
-            logger.info("person {}'s email leaves out {} titles Plex hides from them", user.id, hidden)
-        candidates = kept
-    shared = _by_library(candidates, _recently_watched(session, user.id))
+        copies = openable
+    ranked: dict[str, tuple[str, ReadyTitle]] = {}
+    for library, ready in copies:
+        ranked.setdefault(ready.key, (library, ready))
+    shared = _by_library(list(ranked.values()), _recently_watched(session, user.id))
     return mix.top(shared, count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed)
+
+
+def _openable(
+    ctx: EngineContext, user: User, copies: list[tuple[str, ReadyTitle]]
+) -> list[tuple[str, ReadyTitle]] | None:
+    """Those of ``copies`` this person can open on Plex, or None when it could not say."""
+    libraries = library_keys(ctx, user)
+    if libraries is None:
+        if not never_readable(ctx, user):
+            return None
+        logger.info("person {} gets no titles ready to watch, as Plex can never be read as them", user.id)
+        return []
+    # The title's own library: a pick can be on record with none.
+    kept = [(library, ready) for library, ready in copies if ready.title.section_key in libraries]
+    if closed := len(copies) - len(kept):
+        logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, closed)
+    if not kept:
+        return []
+    shown = visible_items(ctx, user, [ready.title.rating_key for _, ready in kept])
+    if shown is None:
+        return None
+    seen = [(library, ready) for library, ready in kept if ready.title.rating_key in shown]
+    if hidden := len(kept) - len(seen):
+        logger.info("person {}'s email leaves out {} titles Plex hides from them", user.id, hidden)
+    return seen
 
 
 def _recently_watched(session: Session, user_id: int) -> Counter[str]:

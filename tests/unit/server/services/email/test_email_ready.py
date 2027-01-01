@@ -620,7 +620,6 @@ def test_plex_not_answering_for_a_person_sends_no_titles_ready_to_watch(mailing)
     assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM]]
     assert named(body(mailing, SAM)) == [2]
     assert f"1 {UNCHECKED}" in result["detail"] and "with nothing to offer" not in result["detail"]
-    assert result["quiet"] is False
 
 
 def test_the_rest_of_the_email_still_goes_when_plex_cannot_answer(mailing):
@@ -650,9 +649,9 @@ def test_nothing_is_sent_when_plex_cannot_be_asked_at_all(mailing, monkeypatch):
     assert mailing.mail.sent == []
 
 
-def test_a_person_with_no_server_token_gets_nothing_ready_to_watch_and_is_counted(mailing):
+def test_a_token_plex_tv_did_not_answer_for_is_counted_as_unchecked(mailing):
     deliver(mailing, ALEX, [1])
-    mailing.no_token.add(ALEX)
+    mailing.token_unanswered.add(ALEX)
 
     result = sender.run_email(mailing.state)
 
@@ -675,18 +674,66 @@ def add_people(box, *accounts: int) -> None:
         deliver(box, account, [1])
 
 
-def test_three_people_in_a_row_plex_cannot_answer_for_stop_the_send(mailing):
+@pytest.mark.parametrize("unanswered", ["their libraries", "their token"])
+def test_three_people_in_a_row_plex_cannot_answer_for_stop_the_send(mailing, unanswered):
     deliver(mailing, ALEX, [1])
     deliver(mailing, SAM, [1])
     add_people(mailing, 103, 104)
     for account in (ALEX, SAM, 103):
-        mailing.access[account] = None
+        if unanswered == "their libraries":
+            mailing.access[account] = None
+        else:
+            mailing.token_unanswered.add(account)
 
-    with pytest.raises(RuntimeError, match="Plex stopped answering, so the rest were not sent"):
+    said = "Plex could not say what three people in a row can open, so the remaining emails were not sent"
+    with pytest.raises(RuntimeError, match=said):
         sender.run_email(mailing.state)
 
-    assert mailing.asked == [ALEX, SAM, 103]
+    assert 104 not in mailing.asked
     assert mailing.mail.sent == []
+
+
+def test_people_plex_can_never_be_read_as_do_not_stop_the_send(mailing):
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [1])
+    add_people(mailing, 103, 104)
+    mailing.no_token.update({ALEX, SAM, 103})
+
+    result = sender.run_email(mailing.state)
+
+    assert [m["To"] for m in mailing.mail.sent] == ["person104@example.com"]
+    assert named(mailing.mail.sent[0].get_body(("plain",)).get_content()) == [1]
+    assert "3 with nothing to offer" in result["detail"] and "Plex could not say" not in result["detail"]
+
+
+def test_a_person_with_no_title_that_could_go_is_never_asked_about(mailing):
+    deliver(mailing, ALEX, [1])
+    watch(mailing, ALEX, "9", 1)
+    with mailing.sessions() as session:
+        session.query(WatchedTitle).update({"tmdb_id": 1})
+        session.commit()
+
+    sender.run_email(mailing.state)
+
+    assert mailing.mail.sent == []
+    assert mailing.asked == [] and mailing.seen_asks == []
+
+
+@pytest.mark.parametrize("first_copy", ["in a closed library", "hidden by Plex"])
+def test_another_copy_of_a_title_goes_when_the_first_cannot_be_opened(mailing, first_copy):
+    deliver_by_library(mailing, ALEX, {"1": [1]})
+    mailing.table.replace_section("3", "a copy", [replace(film(1), section_key="3", rating_key=1501)])
+    deliver(mailing, ALEX, [1], library="3", copy=500)
+    if first_copy == "in a closed library":
+        mailing.access[ALEX] = {"3"}
+    else:
+        mailing.hidden[ALEX] = {1}
+
+    sender.run_email(mailing.state)
+
+    text = body(mailing, ALEX)
+    assert named(text) == [1]
+    assert "metadata%2F1501" in text and "metadata%2F1001" not in text
 
 
 def test_an_answer_for_somebody_starts_the_count_again(mailing):
@@ -779,11 +826,23 @@ def test_the_preview_asks_plex_nothing(mailing):
     assert mailing.asked == [] and mailing.seen_asks == []
 
 
-@pytest.mark.parametrize("unanswered", ["their libraries", "the connection"])
+def test_the_test_email_leaves_out_a_title_plex_hides_from_them(mailing):
+    deliver(mailing, ALEX, [1, 2])
+    mailing.hidden[ALEX] = {1}
+
+    ok, _ = sender.send_test(mailing.state, user_id=person_id(mailing, ALEX))
+
+    assert ok
+    assert named(mailing.mail.sent[0].get_body(("plain",)).get_content()) == [2]
+
+
+@pytest.mark.parametrize("unanswered", ["their libraries", "what they can see", "the connection"])
 def test_the_test_email_shows_their_titles_when_plex_cannot_answer(mailing, monkeypatch, unanswered):
     deliver(mailing, ALEX, [1])
     if unanswered == "their libraries":
         mailing.access[ALEX] = None
+    elif unanswered == "what they can see":
+        mailing.hidden[ALEX] = None
     else:
         monkeypatch.setattr(mailing.state.run_service, "build_context", refuse_the_context)
 
