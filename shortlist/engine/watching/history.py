@@ -151,9 +151,9 @@ class ShareTokenWatchSource:
         except Exception as e:
             logger.warning("{}: no server token available ({})", user.username, type(e).__name__)
             # PIN-protected, not a Home user, or given no access to this server: asking again changes nothing.
-            # A KeyError is a reply with a field missing, so plex.tv has not answered.
-            for_good = isinstance(e, PermissionError | LookupError) and not isinstance(e, KeyError)
-            if for_good:
+            for_good = isinstance(e, PermissionError | LookupError)
+            # A KeyError is a reply with a field missing, and the next reply may be whole: not remembered.
+            if for_good and not isinstance(e, KeyError):
                 self._no_token_for_good.add(user.plex_account_id)
             return None, not for_good
 
