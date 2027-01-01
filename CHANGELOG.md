@@ -24,8 +24,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- **Keep out titles already in** now works on ordinary rows for each person, such as Picked for You and Because you watched, not only AI rows.
-- A **Titles to ask for** row can be hidden when it has too few titles: turn on **Hide the row when it has too few titles** on the row. Off by default.
+- **Keep out titles already in** now works on ordinary rows for each person, such as Picked for You and Because you watched, not only AI rows. ([#455](https://github.com/stevezau/shortlist/pull/455))
+- A **Titles to ask for** row can be hidden when it has too few titles: turn on **Hide the row when it has too few titles** on the row. Off by default. ([#455](https://github.com/stevezau/shortlist/pull/455))
 - Choose whether rows and emails call people by their Plex username or their name in Shortlist, or type the **Name they see** on a person's page. ([#436](https://github.com/stevezau/shortlist/issues/436))
 - Turn on **AI assistants** under Settings → Connections, with no container setting and no restart. **Connect an app** gives you the text to paste for Claude Code, Codex and others, and an app on your home network can connect without `https://`. `SHORTLIST_MCP_URL` still works and takes the place of the address in Settings.
 - **Settings → Requests** has its own menu, one page at a time, and opens with **How it works**. **Don't request these automatically** is now **Always ask me about these**, and covers titles people ask for too.
