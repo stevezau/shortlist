@@ -93,14 +93,15 @@ class TestRoundTrip:
         assert patched.status_code == 200, patched.text
         body = patched.json()
         assert (body["theme_id"], body["theme_mode"], body["explore_brief"]) == (None, "fixed", "")
-        assert [body[k] for k in ("theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows")] == [None] * 4
+        assert [body[k] for k in ("theme_days", "refresh_share", "repeat_cooldown_days")] == [None] * 3
+        assert body["avoid_rows"] == ["quiet"]  # a row for each person keeps it without a theme
 
 
 class TestValidation:
     @pytest.mark.parametrize(
         "extra",
-        [{"theme_mode": "explore"}, {"refresh_share": 0.5}, {"repeat_cooldown_days": 7}, {"avoid_rows": ["picked"]}],
-        ids=["explore", "share", "cooldown", "avoid"],
+        [{"theme_mode": "explore"}, {"refresh_share": 0.5}, {"repeat_cooldown_days": 7}],
+        ids=["explore", "share", "cooldown"],
     )
     def test_a_row_with_no_theme_refuses_them(self, client: TestClient, extra):
         r = client.post("/api/collections", json={"name": "Plain", **extra})

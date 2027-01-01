@@ -30,6 +30,7 @@ class ExclusionResult:
     kept: list[Candidate]
     dropped: int
     skipped: bool  # True when exclusions were ignored to avoid emptying the row
+    ignored: bool = False  # True when nothing they allow was left: every title kept is an excluded one
 
 
 def excluded_titles(
@@ -65,16 +66,18 @@ def apply_exclusions(
     carried: Collection[TitleKey] = (),
     finished: Set[tuple[int, MediaType]] = frozenset(),
     finished_room: int = 0,
+    fill_only: bool = False,
 ) -> ExclusionResult:
     """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
     leave the row fewer than ``at_least``, ``carried`` included, the best excluded ones follow the rest until it has
     that many. At most ``finished_room`` of the ``finished`` titles count or come back: the row's watched share drops
-    the rest."""
+    the rest. With ``fill_only``, nothing left is not a reason to ignore them all: only what reaches ``at_least``
+    comes back."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
-    if not kept:
-        return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
+    if not kept and not fill_only:
+        return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates), ignored=bool(candidates))
     in_row = [*carried, *(c.key for c in kept)]
     done = sum(key in finished for key in in_row)
     short_by = at_least - (len(in_row) - done) - min(done, finished_room)
@@ -90,4 +93,9 @@ def apply_exclusions(
             done += 1
         back.append(candidate)
     kept += back
-    return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=bool(back))
+    return ExclusionResult(
+        kept=kept,
+        dropped=len(candidates) - len(kept),
+        skipped=bool(back),
+        ignored=bool(back) and len(back) == len(kept),
+    )

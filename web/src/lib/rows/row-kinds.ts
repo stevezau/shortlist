@@ -218,6 +218,7 @@ export const KIND_FIELDS = [
   "request_tag",
   "seasons",
   "size",
+  "avoid_rows",
 ] as const satisfies readonly (keyof CollectionInput)[];
 
 /** The fields a switch starts from: the kind fields, and the name a switch may have replaced. */
@@ -309,6 +310,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
       // The API refuses rewatch with unstarted_only. The already-watched cap is left alone: the kind
       // hides it and the engine ignores it on a rewatch row, so it only matters once the row leaves.
       return {
+        avoid_rows: null,
         build: "per_person",
         rewatch: true,
         requests_row: false,
@@ -320,6 +322,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
       // The API refuses a requests row that is shared, a rewatch row, or seasonal (`validate_ledger_row`).
       // Its titles are what they asked for, so there is no series filter and no watch to take turns on.
       return {
+        avoid_rows: null,
         build: "per_person",
         rewatch: false,
         requests_row: true,
@@ -331,6 +334,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
       // The API refuses a watchlist row that is shared, a rewatch row, seasonal or also a requests row.
       // Its titles are what they saved, so there is no series filter and no watch to take turns on.
       return {
+        avoid_rows: null,
         build: "per_person",
         rewatch: false,
         requests_row: false,
@@ -340,7 +344,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
       };
     case "popular":
       // Shared rows never request, so a request tag on one is inert.
-      return { build: "shared", requests_row: false, watchlist_row: false, request_tag: "" };
+      return { build: "shared", requests_row: false, watchlist_row: false, request_tag: "", avoid_rows: null };
   }
 }
 
@@ -421,6 +425,8 @@ export const ROW_SETTING_KEYS = [
   "unstarted_only",
   "recency",
   "limits",
+  "avoid_rows",
+  "min_titles",
   "schedule",
   "refresh_days",
   "idle_hold_days",
@@ -466,6 +472,8 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   unstarted_only: "Only series they haven't started",
   recency: "Recent releases",
   limits: "Length, year and rating limits",
+  avoid_rows: "Keep out titles already in",
+  min_titles: "Hide the row when it has too few titles",
   schedule: "Runs on",
   refresh_days: "Titles refresh every",
   idle_hold_days: "Hold for inactive people",
@@ -519,7 +527,8 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   older_count: "history_mix",
   ai_instructions: "ai_instructions",
   theme_id: "kind", // an AI row's theme is part of what kind of row it is
-  // Explore and the over-time controls exist only on an AI row, which has its own section for them.
+  // Explore and the over-time controls are an AI row's, in its own section. Two of them are wider: Keep out
+  // titles on rows that pick from a pool, and the fewest titles on a trailer row.
   theme_mode: "kind",
   explore_brief: "kind",
   agent_prompt: "kind",
@@ -531,10 +540,10 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   agent_history: "kind",
   agent_ask_missing: "kind",
   theme_days: "kind",
-  min_titles: "kind",
+  min_titles: "min_titles",
   refresh_share: "kind",
   repeat_cooldown_days: "kind",
-  avoid_rows: "kind",
+  avoid_rows: "avoid_rows",
   max_seeds: "max_seeds",
   max_runtime: "limits",
   min_year: "limits",
@@ -675,6 +684,7 @@ const FILL_SETTINGS: Readonly<Record<RowFill, readonly RowSettingKey[]>> = {
     "unstarted_only",
     "recency",
     "limits",
+    "avoid_rows",
     "refresh_days",
     "idle_hold_days",
     "requests",
@@ -692,6 +702,7 @@ const FILL_SETTINGS: Readonly<Record<RowFill, readonly RowSettingKey[]>> = {
     "unstarted_only",
     "recency",
     "limits",
+    "avoid_rows",
     "refresh_days",
     "idle_hold_days",
     "requests",
@@ -748,7 +759,7 @@ export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
   // Plex can only shuffle clips, which all have the same release date and no rating. Which titles get a clip does
   // follow the real release date, so "recency" stays.
   const unused = new Set<RowSettingKey>(["kind", "libraries", "pick_order"]);
-  return new Set<RowSettingKey>([...ALWAYS_VISIBLE.filter((key) => !unused.has(key)), "recency", "limits"]);
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE.filter((key) => !unused.has(key)), "recency", "limits", "min_titles"]);
 }
 
 /** A row Shortlist keeps in one order of its own, so it offers none to choose while Shortlist sorts it. */
@@ -766,7 +777,7 @@ export function isFinishedRow(input: Pick<CollectionInput, "candidate_sources">)
  * counts or cadence to choose.
  */
 export function finishedRowSettings(): ReadonlySet<RowSettingKey> {
-  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "fallback_name", "limits", "requests"]);
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "fallback_name", "limits", "avoid_rows", "requests"]);
 }
 
 /** The sources the engine gathers from for this row (`rows.settings.effective_row_sources`). */
@@ -1079,6 +1090,13 @@ function changeLines(
         : fill === "again"
           ? "Turns off Only series they haven't started, which can't be combined with Watch it again."
           : "Turns off Only series they haven't started.",
+    );
+  }
+  if (changed("avoid_rows")) {
+    lines.push(
+      after.avoid_rows === null
+        ? "Stops keeping out titles that are in other rows."
+        : "Keeps out titles that are in other rows again.",
     );
   }
   if (changed("size")) lines.push(`Changes how many titles it holds from ${before.size} to ${after.size}.`);

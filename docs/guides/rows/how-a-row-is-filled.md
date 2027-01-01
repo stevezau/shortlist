@@ -2,7 +2,7 @@
 title: "How a row is filled"
 description: How Because you watched and Watch it again rows choose their titles, what people with little watch history get, and a row's title order, limits and AI instructions.
 heading: How a row is filled
-updated: 2026-12-26
+updated: 2027-01-01
 redirect_from:
   - /guides/rows/what-goes-in/
 ---
@@ -67,6 +67,13 @@ finished titles run out**. Those new titles can still be requested if your libra
 A row makes one collection in each library it builds in, from that library's titles. With two libraries of
 one type, such as Movies and 4K Movies, each is built from the watches it holds, with its own suggestions.
 A library holding none of a person's watches uses all their watches of its type.
+
+## Keeping out another row's titles
+
+Tick rows under **Keep out titles already in** in a row's editor, and this row picks other titles. If that
+would leave it short, some are let back in to fill it. It doesn't apply to the top-rated titles a new person
+gets. **Watch it again**, **Your requests**, **From your watchlist**, **Titles to ask for** and shared rows don't
+offer it.
 
 ## People without enough watch history
 

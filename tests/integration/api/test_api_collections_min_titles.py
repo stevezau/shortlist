@@ -1,4 +1,4 @@
-"""An Explore row's minimum number of titles (#333): the API field and what reaches a run."""
+"""The minimum number of titles of an Explore or trailer row (#333): the API field and what reaches a run."""
 
 from __future__ import annotations
 
@@ -40,6 +40,17 @@ class TestMinTitles:
 
         assert client.post("/api/collections", json={"name": "y", "min_titles": 5}).status_code == 422
         assert _patch(client, row, min_titles=5).status_code == 422
+
+    def test_a_trailer_row_takes_it_and_passes_it_to_a_run(self, client: TestClient):
+        off = plain_row(client, "Soon", trailer_row=True)
+        row = plain_row(client, "Sooner", trailer_row=True, enabled=True)
+
+        patched = _patch(client, row, min_titles=4)
+
+        assert off["min_titles"] is None
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["min_titles"] == 4
+        assert row_spec(client, row["slug"]).min_titles == 4
 
     def test_clearing_the_theme_clears_it(self, client: TestClient):
         row = ai_row(client, make_theme(client), theme_mode="explore", min_titles=5)
