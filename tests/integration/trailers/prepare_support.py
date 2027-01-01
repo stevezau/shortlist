@@ -135,6 +135,7 @@ def build_app(tmp_path: Path, engine, server: FakePlexState, pms_url: str) -> Ap
     app = App(server, pms_url, media, tmp_path / "library.db", state)
     state.run_service = SimpleNamespace(
         build_context=app.context,
+        build_plex_reader=lambda: clients(server, pms_url)[0],
         build_request_sources_only=lambda: (app.seerr, [], {}),
         build_requests_context=lambda: (None, TmdbClient("test-key")),
         embedder=None,

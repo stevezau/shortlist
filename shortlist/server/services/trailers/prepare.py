@@ -31,7 +31,7 @@ from shortlist.server.services.audit import add_audit, write_audit
 from shortlist.server.services.requests import suggestions
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import handled_titles, owned_titles
-from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure, plex_answers
 from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import choose, chosen, let_go
@@ -82,10 +82,12 @@ def run_prepare(state: State) -> dict:
     """One pass of the job. Returns its result; ``quiet`` is True when there is nothing to do.
 
     Raises:
-        JobPostponed: Clips were written that Plex has not listed yet, so another pass finishes them.
+        JobPostponed: Plex is not answering, or has not listed clips that were written, so another pass finishes.
     """
     if reason := idle_reason(state):
         return {"detail": reason, "quiet": True}
+    if not plex_answers(state):
+        raise jobs.JobPostponed("Plex is not answering")
     with state.sessions() as session:
         setup = trailer_state.setup_of(session)
         saved = trailer_state.read(session)

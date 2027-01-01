@@ -393,7 +393,8 @@ class TestSchedulerLateness:
         assert ran == {"jobs.drain": set(), "library.drain": jobs.LIBRARY_READS, "trailers.drain": {"trailers.choose"}}
 
     @pytest.mark.parametrize(
-        "job_id", ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings"]
+        "job_id",
+        ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings", "runs-catch-up"],
     )
     def test_a_drain_tick_missed_or_skipped_writes_nothing(self, app: SimpleNamespace, job_id: str) -> None:
         """The worker ticks every minute; `jobs.drain` hit max_instances 27 times in 8 days on a live server."""
@@ -414,6 +415,23 @@ class TestSchedulerLateness:
             scheduler._dispatch_event(JobSubmissionEvent(EVENT_JOB_MAX_INSTANCES, skipped, "default", [due]))
 
         assert self._missed_events(app) == []
+
+    def test_a_failed_run_is_looked_for_every_5_minutes_and_a_tick_that_raises_is_logged(
+        self, app: SimpleNamespace, monkeypatch
+    ) -> None:
+        from shortlist.server.scheduler import CATCH_UP_JOB_ID
+        from shortlist.server.services.runs import catch_up
+
+        tick = AsyncMock(side_effect=RuntimeError("no"))
+        monkeypatch.setattr(catch_up, "tick", tick)
+        job = build_scheduler(app).get_job(CATCH_UP_JOB_ID)
+
+        with captured_messages("ERROR") as lines:
+            asyncio.run(job.func())
+
+        assert str(job.trigger) == str(crontab_trigger("*/5 * * * *"))
+        tick.assert_awaited_once_with(app)
+        assert any("the next tick will try" in line for line in lines)
 
     def test_the_listener_is_registered_once_after_a_schedule_rebuild(self, app: SimpleNamespace) -> None:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent

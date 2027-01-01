@@ -36,6 +36,7 @@ BACKUP_JOB_ID = "db-backup"
 PRIVACY_SYNC_JOB_ID = "privacy-sync"
 REQUEST_LANDINGS_JOB_ID = "request-landings"
 MOVIE_NIGHT_END_JOB_ID = "movie-night-end"
+CATCH_UP_JOB_ID = "runs-catch-up"
 ROW_VISIBILITY_JOB_ID = "rows-visibility"
 SYNC_CHECK_JOB_ID = "sync-check"
 MAINTENANCE_PRUNE_JOB_ID = "maintenance-prune"
@@ -60,6 +61,7 @@ _UNRECORDED_MISSES = frozenset(
         JOBS_SWEEP_JOB_ID,
         REQUEST_LANDINGS_JOB_ID,
         MOVIE_NIGHT_END_JOB_ID,
+        CATCH_UP_JOB_ID,
     }
 )
 
@@ -546,6 +548,21 @@ def _register_movie_night_end(scheduler: AsyncIOScheduler, app) -> None:
     )
 
 
+def _register_catch_up(scheduler: AsyncIOScheduler, app) -> None:
+    """Every 5 minutes, start a scheduled run again that failed while Plex was away (fixed: it follows no setting)."""
+
+    async def fire() -> None:
+        # Imported here: it reaches the runs service, which imports this module.
+        from shortlist.server.services.runs import catch_up
+
+        try:
+            await catch_up.tick(app)
+        except Exception:
+            logger.exception("could not start the failed scheduled run again; the next tick will try")
+
+    scheduler.add_job(fire, crontab_trigger("*/5 * * * *"), id=CATCH_UP_JOB_ID, replace_existing=True, max_instances=1)
+
+
 def _register_watch_refresh(scheduler: AsyncIOScheduler, app) -> None:
     """Pick up row refreshes a restart left waiting. Nothing is scheduled when none are."""
     # Imported here: the watch refresh reaches the runs service, which imports this module.
@@ -725,6 +742,7 @@ def build_scheduler(app) -> AsyncIOScheduler:
     _register_jobs_worker(scheduler, app)
     _register_request_landings(scheduler, app)
     _register_movie_night_end(scheduler, app)
+    _register_catch_up(scheduler, app)
     _register_watch_refresh(scheduler, app)
     logger.info("scheduled {}", _describe_schedule(scheduler, len(groups)))
     return scheduler
