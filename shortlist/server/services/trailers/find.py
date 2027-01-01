@@ -17,6 +17,7 @@ from starlette.datastructures import State
 
 from shortlist.engine.agent.history import viewer_of
 from shortlist.engine.agent.loop import run_agent
+from shortlist.engine.agent.missing_search import Absent
 from shortlist.engine.agent.missing_titles import titles_finish, titles_message, titles_prompt, titles_tool
 from shortlist.engine.agent.prompt import run_facts
 from shortlist.engine.agent.tools import Toolbox
@@ -25,6 +26,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, PoolTitle, title_with_year
 from shortlist.engine.requests.missing import language_allowed
+from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.server.db.models import Collection, PickOffer, TrailerPick, User
 from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import (
@@ -92,6 +94,9 @@ def find_titles(
     with state.sessions() as session:
         drop_finds(session, unless=lambda language: language_allowed(cfg, language))
         session.commit()
+    languages = cfg.preferred_languages if cfg.language_mode == "only" else ()
+    if cfg.language_mode == "only" and not languages:
+        return ""
     low = _running_low(state, ctx, owned(), libraries)
     if not low:
         return ""
@@ -106,18 +111,26 @@ def find_titles(
             if not still_theirs(session, need.row, need.user_id):
                 continue
 
-        def keep(titles: list[PoolTitle], need: _Low = need) -> list[PoolTitle]:
+        def refuse(titles: list[PoolTitle], need: _Low = need) -> dict[tuple[int, MediaType], str]:
             with state.sessions() as session:
                 user = session.get(User, need.user_id)
                 fit = may_be_offered(session, user, titles, row=need.row) if user else []
                 known = found_for_others(session, need.user_id, need.row)
                 known |= {(title.media_type.value, title.tmdb_id) for title in pool_of(session, need.user_id, need.row)}
-            fit = [title for title in fit if (title.media_type.value, title.tmdb_id) not in known]
-            fit = [title for title in fit if language_allowed(cfg, title.language)]
-            return allow(fit) if fit else []
+            new = [title for title in fit if (title.media_type.value, title.tmdb_id) not in known]
+            readable = [title for title in new if language_allowed(cfg, title.language)]
+            free = allow(readable) if readable else []
+            barred = {}
+            for left, reason in (
+                (free, "on its way already, or not wanted by the owner"),
+                (readable, "in another language"),
+                (new, "known for this person already"),
+            ):
+                barred |= {(title.tmdb_id, title.media_type): reason for title in titles if title not in left}
+            return barred
 
         try:
-            titles, why = _look_for(state, curator, tmdb, need, keep, breaker)
+            titles, why = _look_for(state, curator, tmdb, need, Absent(MIN_VOTES, languages, refuse), breaker)
         except (LookupError, RuntimeError) as e:
             log_failure("titles to ask for: could not read what someone watched", e, "WARNING", with_message=False)
             why = "Shortlist couldn't read their watch history"
@@ -135,7 +148,7 @@ def _look_for(
     curator: Curator,
     tmdb,
     need: _Low,
-    keep: Callable[[list[PoolTitle]], list[PoolTitle]],
+    absent: Absent,
     breaker: Breaker,
 ) -> tuple[list[PoolTitle], str]:
     """Look for one person's titles and save them. Returns them, and what went wrong if there are none.
@@ -171,6 +184,7 @@ def _look_for(
         limits=limits,
         max_searches=_MAX_SEARCHES,
         finish=titles_tool(),
+        absent=absent,
     )
     facts = run_facts(
         [spec.name for spec in tools.specs()],
@@ -179,12 +193,12 @@ def _look_for(
         size=wanted,
         limits=limits,
     )
-    finish, titles = titles_finish(wanted, watched=viewer.names, keep=keep)
+    finish, titles = titles_finish(wanted, watched=viewer.names, refuse=absent.refuse)
     result = run_agent(
         curator,
         tools,
         system=titles_prompt(today=date.today(), wanted=wanted),
-        message=titles_message(need.row.agent_prompt.strip(), had=had, facts=facts),
+        message=titles_message(need.row.agent_prompt.strip(), had=had, languages=absent.languages, facts=facts),
         max_steps=_MAX_STEPS,
         max_tokens=_MAX_TOKENS,
         finish=finish,
@@ -203,7 +217,7 @@ def _look_for(
             add_row_tokens(session, row, result.tokens)
         session.commit()
     logger.info("titles to ask for: the AI found {} of {} wanted, {} tokens", len(titles), wanted, result.tokens)
-    return titles, result.error
+    return titles, "" if titles else result.error
 
 
 def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: dict[MediaType, str]) -> list[_Low]:

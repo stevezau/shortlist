@@ -139,7 +139,7 @@ it for goes to that plan's company.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have. If you [let AI find the titles](guides/requests.md#let-ai-find-the-titles), also what you asked for, what they
   watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before and
-  titles from your libraries. A web search can name a title they watched.
+  which of the titles it thinks of you already have. A web search can name a title they watched.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries, what people here
   watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your
@@ -152,7 +152,7 @@ it for goes to that plan's company.
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
 only as the part before the @. Only Ask Shortlist, **Look further with AI**, a Library search for one person, AI rows with a
-new list on a schedule and ideas for rows send anything about when something was watched.
+new list on a schedule, AI finding titles to ask for and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

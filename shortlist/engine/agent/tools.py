@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from loguru import logger
 
 from shortlist.engine.agent.history import NOTHING_WATCHED, Viewer
+from shortlist.engine.agent.missing_search import PAGES_MAX, Absent, query_of, search_schema
 from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import ToolSpec
@@ -54,6 +55,7 @@ _KINDS = {"film": MediaType.MOVIE, "show": MediaType.SHOW}
 _TITLE_COLUMNS = "Columns: id | title (year) | kind | genres | length | scores | added | watched | plot"
 _REFUSED_COLUMNS = "Columns: why it has no id | title"
 _MISSING_COLUMNS = "Columns: why it has no id | title (year) | kind"
+_ABSENT_COLUMNS = "Columns: title (year) | genres | rating | plot"
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,12 @@ _PERCENT = {
 NAMES = {"type": "array", "items": TEXT}
 
 
+_LIBRARY_TOOLS = frozenset({"search_library", "check_titles"})
+#: Why a title the model named can't be used, as it is told.
+_UNKNOWN = "not on TMDB under that name, year and kind"
+_OUTSIDE = "outside the limits"
+
+
 class Toolbox:
     """One run's tools.
 
@@ -248,6 +256,8 @@ class Toolbox:
         watched_by: How many people here have watched each title, shown beside it; None leaves that out. A title
             it lacks reads as watched by few or none, so leave out any count that is not to be told.
         finish: The tool that ends the run in place of ``build_row``.
+        absent: For a run after titles no library holds, which of those it may name. ``search_missing`` takes the
+            place of the tools that look through the libraries, and ``trending`` names only what they lack.
     """
 
     def __init__(
@@ -270,6 +280,7 @@ class Toolbox:
         similar_titles: SimilarTitles | None = None,
         watched_by: Mapping[tuple[MediaType, int], int] | None = None,
         finish: ToolSpec | None = None,
+        absent: Absent | None = None,
     ):
         self._table = table
         self.media = tuple(media)
@@ -283,6 +294,7 @@ class Toolbox:
         self._meaning = similar_titles
         self._watched_by = watched_by
         self._finish = finish
+        self._only_absent = absent
         self._watchlist = watchlist
         self._max_searches = max_searches
         self.ask_missing = ask_missing and tmdb is not None
@@ -368,6 +380,10 @@ class Toolbox:
         )
         if self._viewer is not None:
             specs.append(ToolSpec("person_taste", "What this person watched recently.", schema({})))
+        if self._only_absent is not None:
+            said = "Find titles the library lacks, each with its TMDB rating. themes and genres match any of them."
+            specs = [spec for spec in specs if spec.name not in _LIBRARY_TOOLS]
+            specs.append(ToolSpec("search_missing", said, search_schema(kind)))
         if self._finish is not None:
             return [*specs, self._finish]
         build = {
@@ -604,10 +620,42 @@ class Toolbox:
                 year = release_year(item)
                 titled = f"{name} ({year})" if year else name
                 missing.append(f"not in the library | {titled} | {arguments.get('kind')}")
-        allowed = [row for row in held if self._allowed(row)]
+        allowed = [row for row in held if self._only_absent is None and self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
         text = self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending."
         return Answer(text, asked, len(allowed), _names(allowed), (asked,), _keys(allowed), held=len(held))
+
+    def _search_missing(self, arguments: dict) -> Answer:
+        kind = self._kind(arguments)
+        if kind is None or kind not in self.media:
+            return Answer("This row does not hold that kind of title.", is_error=True)
+        if self._tmdb is None or (absent := self._only_absent) is None:
+            return Answer("TMDB is not available.", is_error=True)
+        query, unknown = query_of(self._tmdb, kind, arguments, absent=absent, limits=self._limits)
+        said = f"TMDB has nothing called {', '.join(unknown)}. " if unknown else ""
+        if unknown and not query.keys() & {"with_keywords", "with_genres"}:
+            return Answer(f"{said}Try other words.", is_error=True)
+        found: dict[int, PoolTitle] = {}
+        for page in self._tmdb.discover_pages(kind, query, pages=PAGES_MAX):
+            fit = []
+            for hit in page:
+                released = release_year(hit)
+                if released is not None and not self._unfit(kind, hit, released):
+                    title = self._pool_title(kind, hit, released)
+                    fit += [title] if isinstance(title, PoolTitle) else []
+            barred = absent.refuse(fit) if fit else {}
+            found |= {title.tmdb_id: title for title in fit if (title.tmdb_id, kind) not in barred}
+            if len(found) >= LINES_MAX:
+                break
+        titles = list(found.values())[:LINES_MAX]
+        names = tuple(title_with_year(title.title, title.year) for title in titles)
+        lines = [
+            f"{name} | {', '.join(title.genres)} | {title.rating:.1f} by {title.votes} people | "
+            f"{_cut_at_word(title.overview, _PLOT_MAX)}"
+            for name, title in zip(names, titles, strict=True)
+        ]
+        listed = "\n".join([_ABSENT_COLUMNS, *lines]) if lines else "The library lacks none of those."
+        return Answer(said + listed, str(arguments.get("kind")), len(titles), names)
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:
@@ -764,30 +812,36 @@ class Toolbox:
         names = self._tmdb.genre_names(media)
         return {names.get(genre, "").casefold() for genre in hit.get("genre_ids") or []}
 
-    def absent(self, entry: dict, *, seed_title: str = "") -> PoolTitle | None:
-        """The title ``entry`` names, as TMDB has it: None unless it is real, fits the row and is in no library.
+    def absent(self, entry: dict, *, seed_title: str = "") -> PoolTitle | str:
+        """The title ``entry`` names, as TMDB has it, or why not: it must be real, fit the row and be in no library.
 
         ``seed_title`` is the watched title it is like. Never raises.
         """
         try:
             match = self._absent(entry)
-            if match is None or self._tmdb is None:
-                return None
+            if isinstance(match, str) or self._tmdb is None:
+                return match if isinstance(match, str) else _UNKNOWN
             media, hit, released = match
-            names = self._tmdb.genre_names(media)
+            return self._pool_title(media, hit, released, seed_title=seed_title)
         except Exception as e:
             logger.warning("agent: a title could not be checked ({})", type(e).__name__)
-            return None
-        rating = float(hit.get("vote_average") or 0.0)
+            return "could not be checked"
+
+    def _pool_title(self, media: MediaType, hit: dict, released: int, *, seed_title: str = "") -> PoolTitle | str:
+        """A TMDB result that fits otherwise, or why its rating or its votes don't."""
+        rating, votes = float(hit.get("vote_average") or 0.0), int(hit.get("vote_count") or 0)
         if not rated_enough(rating, self._limits.min_rating or 0):
-            return None
+            return _OUTSIDE
+        if self._only_absent is not None and votes < self._only_absent.min_votes:
+            return f"rated by fewer than {self._only_absent.min_votes} people"
+        names = self._tmdb.genre_names(media) if self._tmdb is not None else {}
         return PoolTitle(
             tmdb_id=int(hit["id"]),
             media_type=media,
             title=one_line(hit.get("title") or hit.get("name"), 200),
             year=released,
             rating=rating,
-            votes=int(hit.get("vote_count") or 0),
+            votes=votes,
             poster_path=hit.get("poster_path") or "",
             overview=hit.get("overview") or "",
             genres=tuple(names[genre] for genre in hit.get("genre_ids") or [] if genre in names),
@@ -796,7 +850,7 @@ class Toolbox:
         )
 
     def _wanted(self, entry: object) -> dict | None:
-        if not isinstance(entry, dict) or (match := self._absent(entry)) is None:
+        if not isinstance(entry, dict) or isinstance(match := self._absent(entry), str):
             return None
         media, hit, released = match
         return {
@@ -807,27 +861,33 @@ class Toolbox:
             "reason": entry.get("reason"),
         }
 
-    def _absent(self, entry: dict) -> tuple[MediaType, dict, int] | None:
-        """TMDB's search result for the title ``entry`` names, and its year. None unless it fits and no library has
-        it."""
+    def _absent(self, entry: dict) -> tuple[MediaType, dict, int] | str:
+        """TMDB's search result for the title ``entry`` names, and its year, or why it can't be had: it must fit and
+        be in no library."""
         if self._tmdb is None:
-            return None
+            return _UNKNOWN
         name = one_line(entry.get("title"), 150)
         media = _KINDS.get(str(entry.get("kind") or ""))
         year = entry.get("year")
         if not name or media is None or media not in self.media or not isinstance(year, int):
-            return None
+            return _UNKNOWN
         hit = best_match(self._tmdb.search_all(name, media), name, year)
         released = None if hit is None else release_year(hit)
-        if hit is None or released is None or abs(released - year) > 1 or outside_year(released, self._limits):
-            return None
+        if hit is None or released is None or abs(released - year) > 1:
+            return _UNKNOWN
+        return self._unfit(media, hit, released) or (media, hit, released)
+
+    def _unfit(self, media: MediaType, hit: dict, released: int) -> str:
+        """Why a TMDB result can't be asked for, or "" when it may."""
+        if outside_year(released, self._limits):
+            return _OUTSIDE
         tmdb_id = int(hit["id"])
         if self._table.by_tmdb(media, [tmdb_id]):
-            return None
+            return "on the server already"
         if (viewer := self._viewer) is not None and (
             is_blocked(viewer.blocked, tmdb_id, media)
             or (tmdb_id, media) in viewer.hidden
             or viewer.excluded_genres & self._genres_of(hit, media)
         ):
-            return None
-        return media, hit, released
+            return "not for this person"
+        return ""

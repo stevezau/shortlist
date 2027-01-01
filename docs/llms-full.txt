@@ -2784,8 +2784,8 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
 **Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](https://shortlistapp.dev/guides/ai/#connect-an-ai).
 
 - **Titles your rows found**: what the person's other rows would have picked, if your server had it.
-- **Titles AI finds**: the AI looks titles up for each person, going by what they watched and by **Tell the AI what to
-  look for**. Use it when you want a kind of title your rows don't look for.
+- **Titles AI finds**: the AI searches TMDB for titles your server doesn't have, going by what each person watched and
+  by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
 - **Both**: your rows' titles, and the AI looks for more when someone has few left.
 
 The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
@@ -2793,7 +2793,7 @@ at most once every 3 days for each person. It gives up to 30 titles at a time, a
 and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
 get to is looked for the next night.
 
-Looking for one person can use up to 150,000 tokens and 4 searches with
+Looking for one person can use up to 150,000 tokens and 4 web searches with
 [Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
 have been used so far.
 
@@ -6148,7 +6148,7 @@ it for goes to that plan's company.
 - [**Titles to ask for** rows](https://shortlistapp.dev/guides/requests/#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have. If you [let AI find the titles](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles), also what you asked for, what they
   watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before and
-  titles from your libraries. A web search can name a title they watched.
+  which of the titles it thinks of you already have. A web search can name a title they watched.
 - [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions): your row names and the trending titles you own.
 - [Ideas for rows](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai): counts of what is in your libraries, what people here
   watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your
@@ -6161,7 +6161,7 @@ it for goes to that plan's company.
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
 only as the part before the @. Only Ask Shortlist, **Look further with AI**, a Library search for one person, AI rows with a
-new list on a schedule and ideas for rows send anything about when something was watched.
+new list on a schedule, AI finding titles to ask for and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

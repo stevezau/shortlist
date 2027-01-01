@@ -30,7 +30,7 @@ FOUND = set(NAMED)
 
 
 class FindingAI(FakeAI):
-    """Names the same titles for everyone, then picks from them like `FakeAI`."""
+    """Names the same titles for everyone and has no more, then picks from them like `FakeAI`."""
 
     supports_tools = True
 
@@ -38,12 +38,16 @@ class FindingAI(FakeAI):
         super().__init__()
         self.last_tokens = 0
         self.sent: list[str] = []
+        self.offered: set[str] = set()
         self.while_finding = lambda: None
         self.breaks = False
         self.tokens = 100
 
     def converse(self, system, conversation, tools, *, max_tokens=8000):
+        if len(conversation) > 1:
+            return calls(("suggest_titles", {"titles": []}))
         self.sent.append(str(conversation[0]))
+        self.offered |= {tool.name for tool in tools}
         self.while_finding()
         self.last_tokens = 0 if self.breaks else self.tokens
         if self.breaks:
@@ -115,6 +119,7 @@ def test_what_the_ai_finds_fills_everyones_row(app, people, finder):
     found, chose = f"The AI found {4 * count} titles for {count} people", f"The AI chose titles for {count} people"
     assert result["detail"] == f"{found}. {chose}"
     assert len(finder.sent) == count
+    assert "search_missing" in finder.offered and "search_library" not in finder.offered
     assert [held_by(app, user_id) for user_id in people] == [[904, 903]] * count
     with app.state.sessions() as session:
         assert {pick.seed_title for pick in session.query(MissingPick)} == {"Ronin"}
@@ -238,6 +243,17 @@ def test_a_title_the_download_apps_have_or_in_a_language_the_owner_left_out_is_n
     look_for(app, "Anything.")
     assert ask_ai.run_choose(app.state)["detail"].startswith("The AI found no titles")
     assert in_pool(app, people[0]) == set()
+    assert "one of these can be used: ja." in finder.sent[-1]
+
+
+def test_an_owner_who_takes_no_language_at_all_costs_no_search(app, people, finder):
+    _cfg, tmdb = app.state.run_service.build_requests_context()
+    none = RequestConfig(language_mode="only", preferred_languages=())
+    app.state.run_service.build_requests_context = lambda: (none, tmdb)
+
+    ask_ai.run_choose(app.state)
+
+    assert finder.sent == []
 
 
 def test_an_ai_that_does_not_answer_is_not_asked_for_everyone_and_is_asked_again_next_time(

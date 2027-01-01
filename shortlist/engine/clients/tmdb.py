@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from itertools import zip_longest
@@ -495,6 +496,25 @@ class TmdbClient:
                 if item is not None:
                     titles.setdefault(item["id"], item)
         return list(titles.values())[:_PAGE_SIZE]
+
+    def discover_pages(self, media_type: MediaType, params: dict, *, pages: int) -> Iterator[list[dict]]:
+        """A discover query's titles, a page of 20 at a time and at most ``pages`` of them.
+
+        For a caller that stops once it has enough: after the first page they are read, and cached, a few at once
+        and only as far as they are asked for.
+        """
+
+        def read(page: int) -> dict:
+            query = {"include_adult": "false", **params, "page": page}
+            return self._get(f"/discover/{_kind(media_type)}", params=query)
+
+        first = read(1)
+        yield first.get("results") or []
+        last = min(int(first.get("total_pages") or 1), pages)
+        with ThreadPoolExecutor(max_workers=_LIST_PAGE_WORKERS) as pool:
+            for start in range(2, last + 1, _LIST_PAGE_WORKERS):
+                for data in map_in_context(pool, read, range(start, min(start + _LIST_PAGE_WORKERS, last + 1))):
+                    yield data.get("results") or []
 
     def discover_all(self, media_type: MediaType, params: dict, *, workers: int = _LIST_PAGE_WORKERS) -> list[dict]:
         """Every title a discover query matches, read to its last page and cached as ONE entry.

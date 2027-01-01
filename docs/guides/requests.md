@@ -550,8 +550,8 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
 **Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](ai.md#connect-an-ai).
 
 - **Titles your rows found**: what the person's other rows would have picked, if your server had it.
-- **Titles AI finds**: the AI looks titles up for each person, going by what they watched and by **Tell the AI what to
-  look for**. Use it when you want a kind of title your rows don't look for.
+- **Titles AI finds**: the AI searches TMDB for titles your server doesn't have, going by what each person watched and
+  by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
 - **Both**: your rows' titles, and the AI looks for more when someone has few left.
 
 The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
@@ -559,7 +559,7 @@ at most once every 3 days for each person. It gives up to 30 titles at a time, a
 and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
 get to is looked for the next night.
 
-Looking for one person can use up to 150,000 tokens and 4 searches with
+Looking for one person can use up to 150,000 tokens and 4 web searches with
 [Exa, SearXNG or Keenable](ai.md#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
 have been used so far.
 

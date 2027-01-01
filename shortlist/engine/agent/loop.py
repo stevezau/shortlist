@@ -55,11 +55,13 @@ class Finish:
     nudge: str
     #: To a model with no look-ups left.
     last: str
-    #: To the owner: its answer was refused twice, it stopped by itself, or it hit a limit.
+    #: To the owner: its answer was refused `tries` times, it stopped by itself, or it hit a limit.
     unusable: str
     stopped: str
     out_of_steps: str = OUT_OF_STEPS
     out_of_tokens: str = OUT_OF_TOKENS
+    #: How many answers it may give.
+    tries: int = 2
 
 
 @dataclass(frozen=True)
@@ -199,7 +201,7 @@ def run_agent(
                     return result
                 rejected += 1
                 refused_last = True
-                if rejected >= 2:
+                if rejected >= end.tries:
                     return fail(end.unusable)
                 answers.append(ToolResult(call.id, call.name, unusable, is_error=True))
                 continue
