@@ -32,6 +32,8 @@ import { RowBuildPicker, RowKindPicker } from "@/components/rows/fields/row-kind
 import { RowLookForField } from "@/components/rows/fields/row-look-for-field";
 import { RowLiveActions, RowStatus } from "@/components/rows/editor/row-live-actions";
 import { RowName } from "@/components/rows/row-name";
+import { AvoidRows } from "@/components/rows/fields/avoid-rows-field";
+import { MinTitlesField } from "@/components/rows/fields/min-titles-field";
 import { RowKindSettings, TakeTurns } from "@/components/rows/fields/row-kind-settings";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
 import {
@@ -633,8 +635,15 @@ export function RowEditor({
           ...withoutHiddenInstructions(input, kindCtx),
           ...sharedGapPatch(input),
           theme_id: themeId,
-          // Without a theme the server resets these, and refuses a row that sends any other value.
-          ...(themeId === null && !agentRow ? OVER_TIME_DEFAULTS : {}),
+          // Without a theme the server resets these, and refuses a row that sends any other value, except the
+          // ones this kind of row shows.
+          ...(themeId === null && !agentRow
+            ? {
+                ...OVER_TIME_DEFAULTS,
+                ...(shown.has("avoid_rows") ? { avoid_rows: input.avoid_rows } : {}),
+                ...(shown.has("min_titles") ? { min_titles: input.min_titles } : {}),
+              }
+            : {}),
           hub_anchor,
           ...(renameTo
             ? {
@@ -1273,6 +1282,20 @@ export function RowEditor({
                 {librariesAndSize}
                 {orderFields}
                 {contentsFields}
+                {shown.has("avoid_rows") && (
+                  <div data-setting="avoid_rows" className="border-t pt-4">
+                    <AvoidRows
+                      ownSlug={collection?.slug ?? null}
+                      chosen={input.avoid_rows ?? []}
+                      onChange={(rows) => set({ avoid_rows: rows })}
+                    />
+                  </div>
+                )}
+                {shown.has("min_titles") && (
+                  <div data-setting="min_titles" className="border-t pt-4">
+                    <MinTitlesField value={input.min_titles ?? null} onChange={(titles) => set({ min_titles: titles })} />
+                  </div>
+                )}
                 <OverridesList onTarget={setOverridesList} />
               </EditorSection>
             )}

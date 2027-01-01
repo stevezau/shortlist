@@ -6,6 +6,7 @@ checks read them; the HTTP routes and their response models stay in `shortlist.s
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 from loguru import logger
 from sqlalchemy import func, text
@@ -515,6 +516,15 @@ EXPLORE_DEFAULTS = {
 EXPLORE_COLUMNS = tuple(EXPLORE_DEFAULTS)
 
 
+def themeless_columns(row: Any) -> frozenset[str]:
+    """The `EXPLORE_COLUMNS` a row without a theme may set, by its kind (a `Collection` or a `CollectionIn`)."""
+    if row.trailer_row:
+        return frozenset({"min_titles"})
+    if row.build == "per_person" and not (row.requests_row or row.watchlist_row or row.rewatch):
+        return frozenset({"avoid_rows"})
+    return frozenset()
+
+
 def validate_explore(
     session: Session,
     values: dict,
@@ -524,16 +534,42 @@ def validate_explore(
     only: set[str] | None = None,
     already_avoided: tuple[str, ...] = (),
     has_theme: bool | None = None,
+    themeless: frozenset[str] = frozenset(),
+    stored: dict | None = None,
 ) -> None:
     """422 for Explore settings or over-time controls a row cannot use (#138).
 
-    ``values`` is the merged row. They exist only on an AI row, so each needs a theme; ``only`` limits the
-    "needs a theme" check to the fields a PATCH actually sent. ``avoid_rows`` must name other, existing
+    ``values`` is the merged row. They need a theme, apart from the ``themeless`` ones the row's kind takes
+    (`themeless_columns`). ``only`` limits that check to the fields a PATCH actually sent, and one it re-sends
+    as ``stored`` passes: the editor sends every field, and a kind switch clears what the new kind can't have
+    (`apply_row_patch`). ``avoid_rows`` must name other, existing
     per-person rows, but only a slug the request newly ADDS is checked: ``already_avoided`` are the row's stored
     ones, which a row deleted since then must not make unsavable.
     """
     if not (theme_id is not None if has_theme is None else has_theme):
-        stray = [c for c in (only if only is not None else EXPLORE_COLUMNS) if values[c] != EXPLORE_DEFAULTS[c]]
+
+        def kept_as_stored(column: str) -> bool:
+            if stored is None:
+                return False
+            if column == "avoid_rows":  # a deleted row drops out of what the editor was shown
+                return set(values[column] or []) <= set(stored[column] or [])
+            return values[column] == stored[column]
+
+        stray = {
+            c
+            for c in (only if only is not None else EXPLORE_COLUMNS)
+            if c not in themeless and values[c] != EXPLORE_DEFAULTS[c] and not kept_as_stored(c)
+        }
+        if stray == {"avoid_rows"}:
+            raise RuleError(
+                "Only a row for each person that picks from your library can keep other rows' titles out.",
+                safe_to_show=True,
+            )
+        if stray == {"min_titles"}:
+            raise RuleError(
+                "Only an AI row or a “Titles to ask for” row can be hidden for having too few titles.",
+                safe_to_show=True,
+            )
         if stray:
             raise RuleError(
                 "Explore and the over-time controls only apply to an AI row. Give the row a theme.", safe_to_show=True
@@ -1013,10 +1049,12 @@ def apply_row_patch(
         # Only the agent sets an agent row's theme. A row newly one, or made for someone else, starts with none.
         same = was_agent[:2] == ("agent", collection.agent_scope)
         collection.theme_id = was_agent[2] if same else None
-    elif "theme_id" in sent and body.theme_id is None:
-        # Without a theme the row is no longer an AI row, and these exist only on one.
+    if collection.theme_mode != "agent" and collection.theme_id is None:
+        # Not an AI row (any more): only what its kind takes without a theme stays.
+        kept = themeless_columns(collection)
         for column, default in EXPLORE_DEFAULTS.items():
-            setattr(collection, column, default)
+            if column not in kept:
+                setattr(collection, column, default)
     if "schedule" in sent:
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:

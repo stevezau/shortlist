@@ -2682,7 +2682,7 @@
                 "type": "null"
               }
             ],
-            "description": "Explore: the row is not shown in a library where fewer titles than this fit; null is off.",
+            "description": "Explore and Titles to ask for: not shown in a library with fewer titles than this; null is off.",
             "title": "Min Titles"
           },
           "min_watchers": {
@@ -3674,7 +3674,7 @@
                 "type": "null"
               }
             ],
-            "description": "Fewest titles an Explore row is shown with; null is off.",
+            "description": "Fewest titles an Explore or Titles to ask for row shows with; null is off.",
             "title": "Min Titles"
           },
           "min_watchers": {

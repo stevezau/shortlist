@@ -1548,7 +1548,9 @@ class ContextBuilder:
                         avoid_rows=tuple(collection.avoid_rows or ()),
                     ),
                     person_themes=self.person_themes_for(session, collection, audience_by_collection),
-                    min_titles=collection.min_titles if collection.theme_mode == "explore" else None,
+                    min_titles=(
+                        collection.min_titles if collection.theme_mode == "explore" or collection.trailer_row else None
+                    ),
                     requests_row=bool(collection.requests_row),
                     requests_window_days=int(
                         collection.requests_window_days if collection.requests_window_days is not None else 90

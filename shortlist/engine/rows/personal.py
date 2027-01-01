@@ -493,6 +493,7 @@ def _row_section_picks(
         if ctx.trailer_ledger is None:
             return None  # the libraries are not set up; nothing to build or remove
         section_picks = build_trailer_picks(policy, spec, targets, k, ctx.trailer_ledger)
+        _empty_short_libraries(policy, spec, targets, section_picks, k)
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
     if spec.watchlist_row:
         watchlist = ctx.watchlist_ledger
@@ -510,6 +511,30 @@ def _row_section_picks(
         return None
     merged = {key: picks for section_picks in built if section_picks for key, picks in section_picks.items()}
     return _drop_short_libraries(policy, spec, targets, merged, k)
+
+
+def _empty_short_libraries(
+    policy: RowPolicy, spec: RowSpec, targets: list, section_picks: dict[str, list[Pick]], k: int
+) -> None:
+    """Count a trailer row's library with fewer titles than the row's minimum as having none, and say so."""
+    floor = spec.fewest_titles(k)
+    if not floor or policy.cfg.contents_only:
+        return
+    for section in targets:
+        found = len(section_picks.get(str(section.key), []))
+        if not 0 < found < floor:  # a library with no titles has nothing to explain
+            continue
+        section_picks[str(section.key)] = []
+        logger.info(
+            "{}{}: row '{}' is not shown in '{}': {} titles fit, and it needs {}",
+            "[dry-run] " if policy.cfg.dry_run else "",
+            policy.user.slug,
+            spec.slug,
+            getattr(section, "title", "") or section.key,
+            found,
+            floor,
+        )
+        _record_below_minimum(policy, spec, section, k, found=found, needed=floor)
 
 
 def _drop_short_libraries(

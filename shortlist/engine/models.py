@@ -304,7 +304,10 @@ KEEP_FRACTION = 2 / 3  # on a refresh night, keep the strongest ~two-thirds; swa
 
 @dataclass(frozen=True)
 class OverTime:
-    """How an AI row changes from night to night (#138): all three unset is the behaviour before they existed."""
+    """How a row changes from night to night (#138): all three unset is the behaviour before they existed.
+
+    Only an AI row sets the first two; ``avoid_rows`` is any per-person row's that picks from a pool.
+    """
 
     refresh_share: float | None = None
     repeat_cooldown_days: int | None = None
@@ -924,7 +927,7 @@ class RowSpec:
     movie_night: bool = False
     mood: str = ""
     night_picks: tuple[tuple[int, str], ...] = ()
-    # An Explore row is taken down in a library where fewer titles than this fit (#333). None = off.
+    # An Explore or trailer row is taken down in a library where fewer titles than this fit (#333). None = off.
     min_titles: int | None = None
 
     def fewest_titles(self, size: int) -> int:

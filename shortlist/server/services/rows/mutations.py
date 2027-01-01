@@ -55,6 +55,7 @@ from shortlist.server.services.rows.editing import (
     set_audience,
     stored_instructions,
     stranded_sections,
+    themeless_columns,
     unattributed_theme_tokens,
     unique_slug,
     validate_anchor_rows,
@@ -132,6 +133,7 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
         theme_id=None if theme is None else theme.id,
         own_slug="",
         has_theme=agent or theme is not None,
+        themeless=themeless_columns(body),
     )
     template = body.name_template or body.name
     reject_duplicate_name(
@@ -385,6 +387,8 @@ def _check_row_edit(
             # Only what this edit sends: clearing the theme resets the Explore columns the row had.
             only=sent & set(EXPLORE_COLUMNS),
             already_avoided=tuple(collection.avoid_rows or ()),
+            themeless=themeless_columns(body),
+            stored={column: getattr(collection, column) for column in EXPLORE_COLUMNS},
         )
     if is_default:
         # The default row's title is the global template, which every person's row renders: it follows no
