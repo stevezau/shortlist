@@ -1535,6 +1535,7 @@ describe("RowEditor — who sorts the row", () => {
     fireEvent.blur(screen.getByLabelText("Lowest rating (out of 10)"));
     fireEvent.change(screen.getByLabelText("Tell the AI what to look for"), { target: { value: "Nothing scary." } });
     expect(screen.getByText(/What the AI looks for/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Both" }));
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
@@ -1542,6 +1543,7 @@ describe("RowEditor — who sorts the row", () => {
       min_year: 2015,
       min_rating: 7,
       agent_prompt: "Nothing scary.",
+      titles_from: "both",
     });
   });
 

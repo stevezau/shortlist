@@ -19,7 +19,8 @@ AI is used in these places, each optional:
 - A [movie night](rows.md#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [picks email](requests.md#email-people-their-picks) has the AI pick the titles to request and word their reasons.
 - Each email's [own template](requests.md#use-your-own-template) can be changed by asking the AI.
-- A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons.
+- A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons. You can
+  also have it [find the titles](requests.md#let-ai-find-the-titles).
 - The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - [**Find ideas**](rows.md#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.

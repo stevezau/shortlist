@@ -46,6 +46,7 @@ _ROW_FIELDS = (
     "requests_early_refresh",
     "watchlist_row",
     "trailer_row",
+    "titles_from",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",

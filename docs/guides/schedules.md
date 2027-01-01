@@ -23,7 +23,8 @@ Jobs you can tune:
 - **Pick new row themes** (01:30) gives each person on an AI row set to Explore their next theme. You can
   set it to **Off**. See [AI and cost](ai.md).
 - **Choose titles to ask for** (02:00) picks titles for each person's
-  [Titles to ask for row](requests.md#show-them-in-plex), with your AI if you have one, then makes their clips.
+  [Titles to ask for row](requests.md#show-them-in-plex), with your AI if you have one, then makes their clips. If the row
+  lets [AI find the titles](requests.md#let-ai-find-the-titles), it looks for them first.
 
 Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands** on. See
 [Your requests rows](requests.md#your-requests-rows).

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.agent.ideas import Fact
@@ -107,7 +107,7 @@ def read_server(session: Session, table: LibraryTable, now: datetime | None = No
         WatchedTitle.user_id,
         WatchedTitle.media_type,
         WatchedTitle.tmdb_id,
-        func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at, type_=WatchedTitle.viewed_at.type),
+        WatchedTitle.true_viewed_at,
         WatchedTitle.watch_count,
         WatchedTitle.viewed_leaf_count,
         WatchedTitle.leaf_count,

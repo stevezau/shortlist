@@ -112,7 +112,7 @@ def _same_title(model: type[WatchedTitle] | type[RequestCandidate]) -> tuple:
 
 def _watched_after_adding(session: Session, added: list) -> set[tuple[int, str, int]]:
     """``(person, media, tmdb id)`` of each add that person has watched since."""
-    when = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+    when = WatchedTitle.true_viewed_at
     rows = (
         session.query(WatchlistTitle.user_id, WatchlistTitle.media, WatchlistTitle.tmdb_id)
         .join(

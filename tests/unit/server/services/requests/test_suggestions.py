@@ -157,6 +157,26 @@ def test_a_title_in_a_row_or_an_email_is_listed_with_who_is_shown_it(world):
     assert row.row_slug == "thrillers"
 
 
+def test_a_title_only_the_ai_found_says_so(world):
+    put_in_row(world, "alex")
+    put_in_row(world, "sam")
+    found_by_run(world, "sam")
+    with world.sessions() as session:
+        alex, sam = (session.query(User).filter_by(username=name).one() for name in ("alex", "sam"))
+        found = {"title": "Film", "seed_title": "Ronin", "ai_row_slug": "get_more", "ai_found_at": datetime.now(UTC)}
+        session.add(MissingPick(user_id=alex.id, tmdb_id=7, media="movie", **found))
+        session.query(MissingPick).filter_by(user_id=sam.id).update({"ai_row_slug": "get_more"})
+        session.commit()
+
+    suggestions.sync(world.state)
+
+    [row] = listed(world).values()
+    assert [(why["user"], why["seed"], why["source"]) for why in row.why] == [
+        ("alex", "Ronin", "ai"),
+        ("sam", "sam's favourite", "suggested"),
+    ]
+
+
 def test_the_card_is_in_the_owners_language_with_the_facts_the_filters_use(world):
     put_in_row(world, "alex")
 

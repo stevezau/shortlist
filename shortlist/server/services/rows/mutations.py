@@ -72,6 +72,7 @@ from shortlist.server.services.rows.models import CollectionIn, PosterIn
 from shortlist.server.services.rows.serialize import serialize_row
 from shortlist.server.services.suggestions.proposal import drop_proposed_row
 from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.trailers.answers import forget_search
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         requests_early_refresh=body.requests_early_refresh and body.requests_row,
         watchlist_row=body.watchlist_row,
         trailer_row=body.trailer_row,
+        titles_from=body.titles_from,
         unstarted_only=body.unstarted_only,
         refresh_days=body.refresh_days,
         idle_hold_days=body.idle_hold_days,
@@ -682,6 +684,7 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
     )
     session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
     poster_service.clear_assets(session, collection.id)
+    forget_search(session, collection)
     # Asked before the delete: it cascades to the history that says which themes were this row's.
     own_themes = themes_only_in(session, ThemeHistory.collection_id == collection.id)
     session.delete(collection)

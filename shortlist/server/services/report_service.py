@@ -530,7 +530,7 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
     start_for = {uid: at if since is None else max(since, at) for uid, at in first.items()}
     earliest = min(start_for.values())
 
-    when = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+    when = WatchedTitle.true_viewed_at
     watched: set[tuple] = set()
     for uid, tmdb_id, title, year, media, viewed, episodes in session.query(
         WatchedTitle.user_id,

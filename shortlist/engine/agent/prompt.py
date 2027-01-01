@@ -123,7 +123,8 @@ def run_facts(
     if "web_search" in tools:
         lines.append(f"You have {max_searches} web searches.")
     if hints := [hint for name, hint in _HINTS.items() if name in tools]:
-        lines.append(f"Besides the library, use {'; '.join(hints)}.")
+        use = "Besides the library, use" if "search_library" in tools else "Use"
+        lines.append(f"{use} {'; '.join(hints)}.")
     if watched_share > 0:
         lines.append(f'At most {int(size * watched_share)} of your titles may be ones marked "watched".')
     lines += _limit_lines(limits or RowLimits())

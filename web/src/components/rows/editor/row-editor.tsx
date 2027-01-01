@@ -30,6 +30,7 @@ import { libraryWords, mediaLabel, reachedUsers, rowLibraries, rowReach, savedTh
 import { RowKindChangeDialog } from "@/components/rows/editor/row-kind-change-dialog";
 import { RowBuildPicker, RowKindPicker } from "@/components/rows/fields/row-kind-picker";
 import { RowLookForField } from "@/components/rows/fields/row-look-for-field";
+import { RowTitlesFromField } from "@/components/rows/fields/row-titles-from-field";
 import { RowLiveActions, RowStatus } from "@/components/rows/editor/row-live-actions";
 import { RowName } from "@/components/rows/row-name";
 import { AvoidRows } from "@/components/rows/fields/avoid-rows-field";
@@ -1225,6 +1226,11 @@ export function RowEditor({
                       seasonal={false}
                     />
                     <RowTrailerNote />
+                    <RowTitlesFromField
+                      value={draft.titles_from}
+                      tokens={collection?.ai_tokens ?? 0}
+                      onChange={(titles_from) => set({ titles_from })}
+                    />
                     <RowLookForField input={draft} set={set} />
                   </>
                 ) : finishedRow ? (

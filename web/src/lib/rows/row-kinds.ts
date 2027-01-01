@@ -514,6 +514,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   requests_row: "kind",
   watchlist_row: "kind",
   trailer_row: "kind",
+  titles_from: "kind",
   requests_window_days: "requests_window_days",
   requests_tag_pattern: "requests_tag_pattern",
   requests_early_refresh: "requests_early_refresh",

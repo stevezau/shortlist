@@ -46,7 +46,6 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     ThemeHistory,
-    TrailerChoice,
     User,
 )
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
@@ -71,6 +70,7 @@ from shortlist.server.services.rows.views import current_name
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.year_range import refuse_reversed_years
+from shortlist.server.services.trailers import answers
 from shortlist.server.settings_store import SettingsStore
 
 # Slugs reserved by the engine: `shared` prefixes every shared collection's label, and `probe` is
@@ -213,8 +213,10 @@ def validate_schedule_runs(schedule: str, *, saved: str = "") -> None:
 
 
 def validate_trailer_row(body: CollectionIn) -> None:
-    """422 for a setting a trailer row cannot have. ``body`` is the merged row."""
+    """422 for a setting a trailer row cannot have, or only it can. ``body`` is the merged row."""
     if not body.trailer_row:
+        if body.titles_from != "rows":
+            raise RuleError("Only a Titles to ask for row can have AI find its titles.", safe_to_show=True)
         return
     if body.build != "per_person":
         raise RuleError("A Titles to ask for row is always one row per person.", safe_to_show=True)
@@ -914,6 +916,7 @@ PATCHABLE_COLUMNS = (
     "requests_early_refresh",
     "watchlist_row",
     "trailer_row",
+    "titles_from",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",
@@ -1013,7 +1016,7 @@ def apply_row_patch(
     """
     was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
     was_agent = (collection.theme_mode, collection.agent_scope, collection.theme_id)
-    was_asked_for = collection.agent_prompt.strip()
+    asked_for = answers.asks_for(collection)
     store = SettingsStore(session, secrets)
     old_name = current_name(collection, str(store.get("row.name_template") or ""))
     if default_rename_to:
@@ -1037,9 +1040,8 @@ def apply_row_patch(
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
-    if collection.trailer_row and collection.agent_prompt.strip() != was_asked_for:
-        # Without its last picks, the AI chooses everyone's titles again by the new words.
-        session.query(TrailerChoice).filter_by(collection_id=collection.id).delete(synchronize_session=False)
+    if collection.trailer_row:
+        answers.ask_again(session, collection, before=asked_for)
     if "agent" in (was_agent[0], collection.theme_mode) and was_agent[:2] != (
         collection.theme_mode,
         collection.agent_scope,

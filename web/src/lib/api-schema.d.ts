@@ -6098,6 +6098,13 @@ export interface components {
              */
             theme_mode: "fixed" | "explore" | "agent";
             /**
+             * Titles From
+             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI searches for titles for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
+             * @default rows
+             * @enum {string}
+             */
+            titles_from: "rows" | "ai" | "both";
+            /**
              * Trailer Row
              * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.
              * @default false
@@ -6495,6 +6502,12 @@ export interface components {
              * @description The fixed theme's name; null for an ordinary row or an Explore row.
              */
             theme_name: string | null;
+            /**
+             * Titles From
+             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI searches for titles for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
+             * @enum {string}
+             */
+            titles_from: "rows" | "ai" | "both";
             /** Trailer Row */
             trailer_row: boolean;
             /**

@@ -14,7 +14,7 @@ import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./requests/request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./runs/run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
-import { signInUnderWay } from "./plans";
+import { aiConnected, signInUnderWay } from "./plans";
 import { usesPlan } from "./rows/sources";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
@@ -279,6 +279,13 @@ export function usePlans() {
     queryFn: api.getPlans,
     refetchInterval: (query) => (signInUnderWay(query.state.data?.sign_in) ? 1_500 : false),
   });
+}
+
+/** Whether no AI is connected. False until that is known, so nothing is switched off on a guess. */
+export function useNoAi(): boolean {
+  const settings = useSettings();
+  const plans = usePlans();
+  return !!settings.data && !!plans.data && !plans.isError && !aiConnected(settings.data, plans.data.plan);
 }
 
 export function usePlanModels(plan: Plan) {

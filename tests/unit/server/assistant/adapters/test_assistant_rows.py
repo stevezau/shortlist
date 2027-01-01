@@ -364,6 +364,18 @@ def test_a_titles_to_ask_for_row_names_what_its_nightly_job_and_the_watchlists_d
     assert sorted(plan.requirements.destination_ids) == sorted(sent_to)
 
 
+@pytest.mark.parametrize(("titles_from", "searches"), [("rows", False), ("ai", True), ("both", True)])
+def test_an_ai_that_finds_titles_to_ask_for_is_said_to_search_the_web(recurring_row, titles_from, searches):
+    session, row, adapter, store = recurring_row
+    store.set_in_transaction("llm_web.search_provider", "exa")
+    row.candidate_sources, row.trailer_row, row.titles_from = [], True, titles_from
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"size": 12}})
+
+    assert any("exa" in place for place in plan.requirements.destination_ids) is searches
+
+
 _OPENAI, _ANTHROPIC, _HISTORY = "https://api.openai.com/v1", "https://api.anthropic.com", "history.providers"
 
 
