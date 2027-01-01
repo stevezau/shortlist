@@ -2915,6 +2915,16 @@ On the **What's in it** tab:
   ready to watch show the scores Plex has. Scores of titles to request come from MDBList, so add its free API key under
   **Settings → Connections**. Without it, those titles have the IMDb link and no scores.
 
+**Titles ready to watch** follow each person's last 20 watched titles. A library that holds more of them gets more of
+the places, and a show counts as one title however many episodes they watched. Someone with fewer than 5 watched titles
+gets the first title of every row before the second of any, in the order on the **Rows** page.
+
+The email a person gets leaves out titles they can no longer see on Plex. The preview beside these settings doesn't ask
+Plex, so it can show a title the email leaves out. If Plex can't say what a person can see, their email goes without
+titles ready to watch that time, and the send's result says how many people that was. If Plex can't be reached, or
+can't answer for three people in a row, the send stops and says so. Check that Plex is running, then press
+**Send now…**.
+
 ### Write your own words
 
 On the **Words** tab you can set the **Sender name**, **Subject**, **Inbox line** (what an inbox shows after the

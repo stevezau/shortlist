@@ -16,9 +16,11 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.engine.library.table import LibraryTable
 from shortlist.server.api import settings as settings_api
 from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services import jobs, notify
+from shortlist.server.services.email.ready import ready_for
 from shortlist.server.services.runs import context_builder as cb
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.setup import workflow as setup_workflow
@@ -26,6 +28,7 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.services.themes import theme_rotation
 from shortlist.server.services.themes.theme_author import ThemeAuthorError
 from shortlist.server.settings_store import SettingsStore
+from tests.unit.server.services.email.ready_support import deliver, film
 
 
 @pytest.fixture
@@ -119,6 +122,28 @@ class TestPlexReads:
             builder.profile_with_history(session, 1)
 
         _free(seen, "plex", "history")
+
+
+def test_what_a_person_can_see_is_asked_for_their_email(seeded_sessions, box, held, tmp_path):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "held", [film(1)])
+    deliver(SimpleNamespace(sessions=seeded_sessions), 100, [1])
+    calls: list[tuple[str, int]] = []
+
+    def record(what: str, result: object) -> object:
+        calls.append((what, held()))
+        return result
+
+    reader = SimpleNamespace(sections=lambda: record("libraries", [SimpleNamespace(key=1)]), close=lambda: None)
+    plex = SimpleNamespace(as_account=lambda _: reader, visible_to=lambda _, keys: record("visible", set(keys)))
+    history = SimpleNamespace(server_token_for=lambda _: record("token", "t"))
+    ctx = SimpleNamespace(plex=plex, history_source=history)
+
+    with seeded_sessions() as session:
+        found = ready_for(session, table, session.get(User, 1), 3, ctx=ctx)
+
+    assert [ready.title.rating_key for ready in found.titles] == [1001]
+    _free(calls, "token", "libraries", "token", "visible")
 
 
 def test_the_setup_library_read(seeded_sessions, box, seen):

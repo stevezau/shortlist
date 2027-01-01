@@ -24,6 +24,7 @@ from starlette.datastructures import State
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plextv import MailContact, PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
@@ -50,7 +51,7 @@ from shortlist.server.services.email.message import (
     watch_url,
     words_for,
 )
-from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_recent
+from shortlist.server.services.email.ready import Found, ReadyTitle, ready_for, still_recent
 from shortlist.server.services.email.recipients import Person, addresses, mask, people, person_of, wants_email
 from shortlist.server.services.email.scores import ListedScores
 from shortlist.server.services.email.stop import stop_url
@@ -66,6 +67,9 @@ CHANNEL = "email"
 IN_PLEX, IN_OVERSEERR = "plex", "overseerr"
 #: Extra titles asked for, so one with no watch.plex.tv page still leaves a full email.
 _SPARE = 3
+#: Plex down mid-send must not cost everyone left a full timeout, so this many people it could not answer for, with no
+#: answer for anybody between them, stop the send. The message that stops it says "three".
+_UNCHECKED_IN_A_ROW = 3
 #: The shortest time between two emails to one person, so moving the day cannot send twice in a week.
 _MIN_GAP_DAYS = 6
 #: Every two weeks is every second chosen day: longer than one week, shorter than two.
@@ -530,6 +534,10 @@ class _Contents:
 
     asks: list[tuple[Offer, MailTitle]]
     ready: list[tuple[ReadyTitle, MailTitle]]
+    #: Plex could not say what they can open, so ``ready`` is empty for that reason.
+    unchecked: bool = False
+    #: Plex was asked what they can see and answered, whether or not a title was left.
+    answered: bool = False
 
     @property
     def ask_titles(self) -> list[MailTitle]:
@@ -738,6 +746,8 @@ class _Counts:
     restricted: int = 0
     already: int = 0
     refused_earlier: int = 0
+    #: Titles ready to watch were left out, as Plex could not say what they can open.
+    unchecked: int = 0
     #: The connection broke while their email went, so it may not have arrived. It is not sent again.
     unsure: int = 0
     opted_out: int = 0
@@ -984,11 +994,29 @@ def _letter(cfg: EmailConfig, server: str, name: str, titles: list[MailTitle], r
 
 
 def _ready_next(
-    state: State, session: Session, user: User, count: int, today: date, cfg: EmailConfig
-) -> list[ReadyTitle]:
-    """The titles ready to watch for this person's next email: none an email held lately."""
+    state: State,
+    session: Session,
+    user: User,
+    count: int,
+    today: date,
+    cfg: EmailConfig,
+    ctx: EngineContext | None,
+) -> Found | None:
+    """The titles ready to watch for this person's next email: none an email held lately. None when Plex could not
+    say (`ready_for`)."""
     sent = _ready_sent(SettingsStore(session, state.secrets), user.id, today)
-    return ready_for(session, state.run_service.library_table, user, count, sent=sent, media=cfg.only, mixed=cfg.mixes)
+    table = state.run_service.library_table
+    return ready_for(session, table, user, count, ctx=ctx, sent=sent, media=cfg.only, mixed=cfg.mixes)
+
+
+def _plex_to_ask(state: State) -> EngineContext | None:
+    """What an email asks Plex through about what a person can see, or None when it cannot be built."""
+    try:
+        return state.run_service.build_context(dry_run=True, plex_only=True)
+    except Exception as e:
+        # A send's job keeps only the message it raises, not what caused it.
+        logger.warning("email: Plex could not be asked who can open what ({})", describe_error(e))
+        return None
 
 
 def linked_machine_id(session: Session) -> str:
@@ -1025,11 +1053,28 @@ def _send_to(
     scores = ListedScores(None) if dry_run else listed_scores(state, cfg)
     name = server_name(state)
     design = design_of(state, cfg)
+    # One for the whole send, so plex.tv's list of everyone's tokens is read once.
+    ctx = _plex_to_ask(state) if cfg.ready_count else None
+    if cfg.ready_count and ctx is None:
+        raise RuntimeError(
+            "Plex could not say who can open what, so nothing was sent. Check that Plex is running, then send again."
+        )
 
     def contents_for(person: Person) -> _Contents:
         with state.sessions() as session:
             user = session.get(User, person.id)
-            ready = _ready_next(state, session, user, cfg.ready_count, today, cfg)
+            found = (
+                _ready_next(state, session, user, cfg.ready_count, today, cfg, ctx) if cfg.ready_count else Found([])
+            )
+            # As with the Watchlist emails, nobody is told of a title we cannot vouch for.
+            unchecked = found is None
+            if unchecked:
+                logger.warning(
+                    "email: person {} gets no titles ready to watch, as Plex could not say what they can open",
+                    person.id,
+                )
+            ready = found.titles if found is not None else []
+            answered = found is not None and found.answered
             # Only a Plex page can turn out to be missing. The AI words no more titles than it did before.
             worded = cfg.ask_count + (0 if cfg.overseerr else _SPARE)
             offers = (
@@ -1049,9 +1094,12 @@ def _send_to(
         return _Contents(
             _with_links(cfg, plextv, offers, cfg.ask_count, facts, scores),
             [(title, ready_mail_title(title, machine_id, facts)) for title in ready],
+            unchecked,
+            answered,
         )
 
     mail: transport.Connection | None = None
+    unchecked_in_a_row = 0
     try:
         if not dry_run:
             mail = cfg.connect(state)
@@ -1063,11 +1111,23 @@ def _send_to(
             if contact is None or not contact.address:
                 counts.no_address += 1
                 continue
+            if unchecked_in_a_row >= _UNCHECKED_IN_A_ROW:
+                return (
+                    "Plex could not say what three people in a row can open, so the remaining emails were not sent. "
+                    "Check that Plex is running, then send again."
+                )
             problems: list[template.TemplateProblem] = []
             try:
                 contents = contents_for(person)
+                if contents.unchecked:
+                    counts.unchecked += 1
+                    unchecked_in_a_row += 1
+                elif contents.answered:
+                    # Somebody Plex was never asked about says nothing about whether it is back.
+                    unchecked_in_a_row = 0
                 if not contents:
-                    counts.nothing += 1
+                    if not contents.unchecked:
+                        counts.nothing += 1
                     continue
                 message = message_for(
                     state,
@@ -1156,6 +1216,7 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.opted_out, "who stopped the emails themselves"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),
+        (counts.unchecked, "whose titles ready to watch were left out because Plex could not say what they can open"),
         (counts.partly_refused, "with an address the mail server refused"),
         (counts.quiet, "who haven't watched anything since their last email"),
     ):
@@ -1170,13 +1231,13 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
     detail = ", ".join(parts)
     if dry_run:
         detail += ". Safe mode or a preview, so nothing was sent" if counts.sent else ""
-    quiet = not (counts.sent or counts.refused or stopped)
+    quiet = not (counts.sent or counts.refused or counts.unchecked or stopped)
     if not quiet:
         with state.sessions() as session:
             add_audit(
                 session,
                 "email.send",
-                "warning" if stopped or counts.refused else "info",
+                "warning" if stopped or counts.refused or counts.unchecked else "info",
                 dry_run=dry_run,
                 **vars(counts),
                 stopped=stopped,
@@ -1349,30 +1410,56 @@ def _test_titles(
     """
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
+    kept_back = shown_unchecked = False
     try:
         facts = TmdbFacts(state.run_service.build_tmdb_only())
         scores = listed_scores(state, cfg)
         offers = _local_offers(state, person.id, asks, cfg)
+        ctx = _plex_to_ask(state) if cfg.ready_count else None
         with state.sessions() as session:
             machine_id = linked_machine_id(session)
             user = session.get(User, person.id)
             table = state.run_service.library_table
-            found = ready_for(session, table, user, cfg.ready_count, media=cfg.only, mixed=cfg.mixes) if user else []
+            count, only, mixed = cfg.ready_count, cfg.only, cfg.mixes
+            found = ready_for(session, table, user, count, ctx=ctx, media=only, mixed=mixed) if user else Found([])
+            shown_unchecked = ctx is None or found is None
+            if user and ctx and (found is None or not found.titles):
+                without = ready_for(session, table, user, count, ctx=None, media=only, mixed=mixed) or Found([])
+                if found is None:
+                    # Plex cannot say: the owner is shown them anyway, as nobody else is sent a test.
+                    found = without
+                else:
+                    kept_back = bool(without.titles)
         titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts, scores)]
-        ready = [ready_mail_title(title, machine_id, facts) for title in found]
+        ready = [ready_mail_title(title, machine_id, facts) for title in (found.titles if found is not None else [])]
         facts.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
     sample_titles, sample_ready = _samples(asks, cfg.ready_count, cfg.media)
     them, their = ("you", "your own") if whose_own else ("them", "their")
+    if kept_back:
+        one = len(sample_ready) == 1
+        what = "The title ready to watch is a sample" if one else "The titles ready to watch are samples"
+        note = f" {what}, because a real email would leave out every title in {their} rows."
+        if not titles and sample_titles:
+            note += f" The title to request is a sample, because there is none to offer {them} yet."
+        return titles or sample_titles, sample_ready, note
+    unchecked = ""
+    if shown_unchecked and ready:
+        they = "you" if whose_own else "they"
+        unchecked = (
+            f" Plex could not say what {they} can see, so these titles were not checked."
+            " A real email holds only checked ones."
+        )
     if not titles and not ready:
         return sample_titles, sample_ready, f" It shows sample titles, because there is nothing to offer {them} yet."
     if not titles and sample_titles:
-        return sample_titles, ready, f" The title to request is a sample, because there is none to offer {them} yet."
+        note = f" The title to request is a sample, because there is none to offer {them} yet."
+        return sample_titles, ready, note + unchecked
     if not ready and sample_ready:
         note = f" The title ready to watch is a sample, because {their} rows have nothing to show yet."
         return titles, sample_ready, note
-    return titles, ready, ""
+    return titles, ready, unchecked
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1479,7 +1566,9 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         if user is None:
             return None
         name = person_of(user).called(cfg.user_name)
-        found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg)
+        # A preview sends nothing, and asking would cost a round trip to plex.tv on every refresh and hold the page
+        # when plex.tv hangs.
+        found = _ready_next(state, session, user, cfg.ready_count, local_now().date(), cfg, ctx=None)
     # A page asks MDBList nothing, so a title it never answered for shows no score here.
     scores = listed_scores(state, cfg, cached_only=True)
     titles = mix.top(
@@ -1491,7 +1580,7 @@ def preview(state: State, user_id: int, draft: Mapping[str, object]) -> Preview 
         ),
         mix=cfg.mixes,
     )
-    ready = [ready_mail_title(title, "", TmdbFacts(None)) for title in found]
+    ready = [ready_mail_title(title, "", TmdbFacts(None)) for title in (found.titles if found is not None else [])]
     shown = (titles, ready) if titles or ready else _samples(cfg.count, cfg.ready_count, cfg.media)
     server = server_name(state, for_page=True)
     letter = _letter(cfg, server, name, *shown)

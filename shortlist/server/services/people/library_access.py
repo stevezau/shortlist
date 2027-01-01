@@ -29,6 +29,18 @@ def library_keys(ctx: EngineContext, user: User) -> set[str] | None:
         return None
 
 
+def never_readable(ctx: EngineContext, user: User) -> bool:
+    """Whether Plex can never be read as this person: PIN-protected, or not given this server. Asking again changes
+    nothing, so it is an answer and not an outage."""
+    if user.user_type == UserType.OWNER.value:
+        return False
+    try:
+        return ctx.history_source.unreadable_for_good(user_profile(user))
+    except Exception as e:
+        logger.warning("whether person {} can ever be read could not be checked ({})", user.id, describe_error(e))
+        return False
+
+
 def visible_items(ctx: EngineContext, user: User, rating_keys: list[int]) -> set[int] | None:
     """Those of these library items this person can see, or None when Plex could not say. The owner may hide a title
     in a library they can open, by its label or age rating."""

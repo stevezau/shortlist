@@ -30,8 +30,10 @@ def deliver(
     reason: str = "Because of {}.",
     shows=(),
     library: str = "1",
+    copy: int = 0,
 ) -> None:
-    """Record a row as delivered, the way a run does. Titles in ``shows`` are shows, held under key 2000 + id."""
+    """Record a row as delivered, the way a run does. Titles in ``shows`` are shows, held under key 2000 + id.
+    ``copy`` is added to the keys, for a second copy of a title."""
     with box.sessions() as session:
         user = session.query(User).filter_by(plex_account_id=account).one()
         run = Run(trigger="manual", status="ok", started_at=datetime.now(UTC))
@@ -48,7 +50,7 @@ def deliver(
                 "picks": [
                     {
                         "tmdb_id": n,
-                        "rating_key": (2000 if n in shows else 1000) + n,
+                        "rating_key": (2000 if n in shows else 1000) + n + copy,
                         "media_type": "show" if n in shows else "movie",
                         "rank": rank,
                         "title": f"Held {n}",

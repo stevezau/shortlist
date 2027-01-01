@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 from shortlist.engine.library.table import LibraryTable
 from shortlist.server.db.models import RequestCandidate, Server, User, WatchlistTitle
@@ -28,36 +27,9 @@ def news_world(sessions, secrets, monkeypatch, tmp_path):
     #: What the owner hides from each person in a library they can open, None when Plex could not say.
     box.hidden = {ALEX: set(), SAM: set()}
 
-    class Account:
-        """The server read as one person."""
-
-        def __init__(self, who: int) -> None:
-            self.who = who
-
-        def sections(self):
-            if box.access[self.who] is None:
-                raise ConnectionError("Plex did not answer")
-            return [SimpleNamespace(key=int(key)) for key in box.access[self.who]]
-
-        def close(self) -> None:
-            pass
-
-    def visible_to(token: int, keys: list[int]) -> set[int]:
-        if box.hidden[token] is None:
-            raise ConnectionError("Plex did not answer")
-        return set(keys) - {1000 + n for n in box.hidden[token]}
-
     box.swapped = set()  # items Plex has given a new key since the library was read
-    plex = SimpleNamespace(
-        server_name="Den",
-        clip_items=lambda keys: {key: True for key in keys if key not in box.swapped},
-        holds_real_title=lambda item: item,
-        as_account=Account,
-        visible_to=visible_to,
-    )
-    # Each person's token is their account id, so the reads above know whose they are.
-    history = SimpleNamespace(server_token_for=lambda profile: profile.plex_account_id)
-    box.state.run_service.build_context = lambda **_: SimpleNamespace(plex=plex, history_source=history)
+    box.plex.clip_items = lambda keys: {key: True for key in keys if key not in box.swapped}
+    box.plex.holds_real_title = lambda item: item
     with sessions() as session:
         session.add(Server(machine_id=MACHINE, url="http://plex.example"))
         session.commit()

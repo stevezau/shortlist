@@ -68,6 +68,8 @@ class HistorySource(Protocol):
 
     def log_unmatched_summary(self) -> None: ...
 
+    def unreadable_for_good(self, user: UserProfile) -> bool: ...
+
 
 class ShareTokenWatchSource:
     """Each user's COMPLETE watched set, read from the PMS with that user's own server token.
@@ -114,6 +116,22 @@ class ShareTokenWatchSource:
         per-user: never logged (`plex-safety` rule 9).
         """
         return self._lookup_token(user)[0]
+
+    def unreadable_for_good(self, user: UserProfile) -> bool:
+        """Whether there is no token for this user and asking again changes nothing.
+
+        Args:
+            user: The person.
+
+        Returns:
+            True when they are PIN-protected, not a Home user, or given no access to this server. False while
+            plex.tv is the one not answering.
+
+        Raises:
+            Exception: Whatever plex.tv raised when its list of shared tokens could not be read.
+        """
+        token, unanswered = self._lookup_token(user)
+        return token is None and not unanswered
 
     def _lookup_token(self, user: UserProfile) -> tuple[str | None, bool]:
         """(`server_token_for`, whether there is none only because plex.tv did not answer)."""

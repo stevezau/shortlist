@@ -20,6 +20,8 @@ ALEX, SAM, OWNER = 101, 102, 1
 #: A config folder that is never made, for a test that keeps nothing in one.
 NO_CONFIG = Path(tempfile.gettempdir()) / "shortlist-tests-no-config-folder"
 ADDRESSES = {ALEX: "alex.address@example.com", SAM: "sam.address@example.com"}
+#: What anybody can open unless a test says otherwise.
+EVERY_LIBRARY = frozenset(str(n) for n in range(1, 10))
 
 
 class Mail:
@@ -130,6 +132,56 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         return found
 
     tmdb = SimpleNamespace(imdb_id=imdb_id)
+    #: The library keys each account can open, None when Plex does not answer for them.
+    access: dict[int, set[str] | None] = {}
+    #: The account of each time Plex was asked what somebody can open.
+    asked: list[int] = []
+    #: (account, item keys) each time Plex was asked which of those items somebody can see.
+    seen_asks: list[tuple[int, list[int]]] = []
+    #: The films (by TMDB id, held under key 1000 + id) the owner hides from an account, None when Plex does not answer.
+    hidden: dict[int, set[int] | None] = {}
+    #: Accounts no server token will ever be had for.
+    no_token: set[int] = set()
+    #: Accounts plex.tv is not answering about, so there is no token for them this time.
+    token_unanswered: set[int] = set()
+
+    class _Reader:
+        """The server read as one account."""
+
+        def __init__(self, who: int) -> None:
+            self.who = who
+
+        def sections(self):
+            asked.append(self.who)
+            keys = box.access.get(self.who, EVERY_LIBRARY)
+            if keys is None:
+                raise ConnectionError("Plex did not answer")
+            return [SimpleNamespace(key=int(key)) for key in sorted(keys)]
+
+        def close(self) -> None:
+            pass
+
+    def visible_to(token: int, keys: list[int]) -> set[int]:
+        box.seen_asks.append((token, sorted(keys)))
+        hides = box.hidden.get(token, set())
+        if hides is None:
+            raise ConnectionError("Plex did not answer")
+        return set(keys) - {1000 + n for n in hides}
+
+    # Each person's token is their account id, so the reads above know whose they are.
+    plex = SimpleNamespace(
+        server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader, visible_to=visible_to
+    )
+
+    def server_token_for(profile) -> int | None:
+        who = profile.plex_account_id
+        return None if who in box.no_token | box.token_unanswered else who
+
+    history = SimpleNamespace(
+        server_token_for=server_token_for,
+        unreadable_for_good=lambda profile: profile.plex_account_id in box.no_token,
+    )
+
     state = SimpleNamespace(
         sessions=sessions,
         secrets=secrets,
@@ -141,7 +193,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
             build_requests_context=lambda: (None, tmdb),
             build_tmdb_only=lambda: tmdb,
             build_mdblist_only=lambda: None,
-            build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
+            build_context=lambda **kwargs: SimpleNamespace(plex=plex, history_source=history),
             build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: [], get=lambda keys: []),
         ),
@@ -157,7 +209,14 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         with sessions() as session:
             SettingsStore(session, secrets).set(key, value)
 
-    return SimpleNamespace(
+    box = SimpleNamespace(
+        access=access,
+        asked=asked,
+        seen_asks=seen_asks,
+        hidden=hidden,
+        no_token=no_token,
+        token_unanswered=token_unanswered,
+        plex=plex,
         state=state,
         mail=mail,
         slugs=slugs,
@@ -168,3 +227,4 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         set=set_setting,
         sessions=sessions,
     )
+    return box
