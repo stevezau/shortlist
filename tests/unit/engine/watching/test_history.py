@@ -194,6 +194,19 @@ class TestShareTokenWatchSource:
         assert source.unreadable_for_good(profile) is False
         assert mock_plextv.home_user_server_token.call_count == 2
 
+    def test_a_plex_tv_reply_with_a_field_missing_is_an_outage_and_not_a_refusal(self, mock_plex, mock_plextv):
+        """`KeyError` is a `LookupError`, which is also how a refusal arrives."""
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = KeyError("authToken")
+        profile = make_profile(user_type=UserType.MANAGED, account_id=200)
+
+        assert source.fetch(profile) == []
+
+        assert profile.history_read_failed is True
+        assert source.unreadable_for_good(profile) is False
+        assert mock_plextv.home_user_server_token.call_count == 2
+
     def test_one_persons_refusal_is_not_remembered_for_another(self, mock_plex, mock_plextv):
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {}
