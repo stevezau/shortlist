@@ -9,6 +9,7 @@ from collections import Counter, deque
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import NamedTuple
 
 from loguru import logger
 from sqlalchemy import func
@@ -44,6 +45,14 @@ class ReadyTitle:
         return f"{self.title.media.value}:{self.title.tmdb_id}"
 
 
+class Found(NamedTuple):
+    """What `ready_for` found for one person."""
+
+    titles: list[ReadyTitle]
+    #: Plex was asked about this person and answered. False when it was asked nothing, or can never be read as them.
+    answered: bool = False
+
+
 def ready_for(
     session: Session,
     table: LibraryTable,
@@ -54,8 +63,9 @@ def ready_for(
     sent: Container[str] = (),
     media: MediaType | None = None,
     mixed: bool = False,
-) -> list[ReadyTitle] | None:
-    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing.
+) -> Found | None:
+    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing; with ``ctx`` it ends the
+    session's transaction before it asks Plex.
 
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or
@@ -77,10 +87,10 @@ def ready_for(
         mixed: One film and one show when they have both (`mix.top`).
 
     Returns:
-        The titles, or None when Plex could not say for this person right now.
+        The titles and whether Plex answered about this person, or None when it could not say for them right now.
     """
     if count <= 0 or user.restriction_profile:
-        return []
+        return Found([])
     rows = session.query(Collection.slug).filter(
         Collection.requests_row.is_(False), Collection.watchlist_row.is_(False), Collection.trailer_row.is_(False)
     )
@@ -112,42 +122,45 @@ def ready_for(
         ready = ReadyTitle(title, _STANDARD_REASON if may_link(pick.reason) else pick.reason)
         if ready.key not in sent:
             copies.append((pick.section_key, ready))
+    answered = False
     if ctx is not None and copies:
         session.commit()  # no database connection is held while Plex is waited for
         openable = _openable(ctx, user, copies)
         if openable is None:
             return None
-        copies = openable
+        copies, answered = openable
     ranked: dict[str, tuple[str, ReadyTitle]] = {}
     for library, ready in copies:
         ranked.setdefault(ready.key, (library, ready))
     shared = _by_library(list(ranked.values()), _recently_watched(session, user.id))
-    return mix.top(shared, count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed)
+    titles = mix.top(shared, count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed)
+    return Found(titles, answered)
 
 
 def _openable(
     ctx: EngineContext, user: User, copies: list[tuple[str, ReadyTitle]]
-) -> list[tuple[str, ReadyTitle]] | None:
-    """Those of ``copies`` this person can open on Plex, or None when it could not say."""
+) -> tuple[list[tuple[str, ReadyTitle]], bool] | None:
+    """Those of ``copies`` this person can open on Plex and whether it answered about them (`Found.answered`), or None
+    when it could not say."""
     libraries = library_keys(ctx, user)
     if libraries is None:
         if not never_readable(ctx, user):
             return None
         logger.info("person {} gets no titles ready to watch, as Plex can never be read as them", user.id)
-        return []
+        return [], False
     # The title's own library: a pick can be on record with none.
     kept = [(library, ready) for library, ready in copies if ready.title.section_key in libraries]
     if closed := len(copies) - len(kept):
         logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, closed)
     if not kept:
-        return []
+        return [], True
     shown = visible_items(ctx, user, list(dict.fromkeys(ready.title.rating_key for _, ready in kept)))
     if shown is None:
         return None
     seen = [(library, ready) for library, ready in kept if ready.title.rating_key in shown]
     if hidden := len(kept) - len(seen):
         logger.info("person {}'s email leaves out {} titles Plex hides from them", user.id, hidden)
-    return seen
+    return seen, True
 
 
 def _recently_watched(session: Session, user_id: int) -> Counter[str]:

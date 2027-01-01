@@ -142,7 +142,7 @@ def test_what_a_person_can_see_is_asked_for_their_email(seeded_sessions, box, he
     with seeded_sessions() as session:
         found = ready_for(session, table, session.get(User, 1), 3, ctx=ctx)
 
-    assert [ready.title.rating_key for ready in found] == [1001]
+    assert [ready.title.rating_key for ready in found.titles] == [1001]
     _free(calls, "token", "libraries", "token", "visible")
 
 

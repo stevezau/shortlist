@@ -710,6 +710,19 @@ def test_people_plex_is_not_asked_about_do_not_hide_an_outage(mailing):
     assert mailing.asked == [ALEX, 103, 105]
 
 
+def test_an_answer_that_leaves_every_title_out_starts_the_count_again(mailing):
+    deliver(mailing, ALEX, [1])
+    add_people(mailing, 103, 104, 105, 106)
+    for account in (ALEX, 104, 105):
+        mailing.access[account] = None
+    mailing.access[103] = {"3"}
+
+    sender.run_email(mailing.state)
+
+    assert mailing.asked == [ALEX, 103, 104, 105, 106]
+    assert [m["To"] for m in mailing.mail.sent] == ["person106@example.com"]
+
+
 def test_people_plex_can_never_be_read_as_do_not_stop_the_send(mailing):
     deliver(mailing, ALEX, [1])
     deliver(mailing, SAM, [1])
@@ -856,9 +869,9 @@ def test_the_test_email_leaves_out_a_title_plex_hides_from_them(mailing):
     deliver(mailing, ALEX, [1, 2])
     mailing.hidden[ALEX] = {1}
 
-    ok, _ = sender.send_test(mailing.state, user_id=person_id(mailing, ALEX))
+    ok, said = sender.send_test(mailing.state, user_id=person_id(mailing, ALEX))
 
-    assert ok
+    assert ok and "Plex could not say" not in said
     assert named(mailing.mail.sent[0].get_body(("plain",)).get_content()) == [2]
 
 
@@ -876,7 +889,24 @@ def test_the_test_email_shows_their_titles_when_plex_cannot_answer(mailing, monk
 
     text = mailing.mail.sent[0].get_body(("plain",)).get_content()
     assert ok and "ready to watch is a sample" not in said
+    assert said.endswith(" Plex could not say what they can see, so a real email may leave some of these out.")
     assert named(text) == [1] and "A sample film" not in text
+
+
+def test_the_note_on_unchecked_titles_follows_the_one_on_a_sample(mailing, monkeypatch):
+    mailing.set("email.count", 1)
+    deliver(mailing, OWNER, [1])
+    with mailing.sessions() as session:
+        session.query(MissingPick).delete()
+        session.commit()
+    monkeypatch.setattr(mailing.state.run_service, "build_context", refuse_the_context)
+
+    ok, said = sender.send_test(mailing.state)
+
+    assert ok and said.endswith(
+        " The title to request is a sample, because there is none to offer you yet."
+        " Plex could not say what you can see, so a real email may leave some of these out."
+    )
 
 
 def test_the_test_email_for_a_person_leaves_out_a_library_they_cannot_open(mailing):
