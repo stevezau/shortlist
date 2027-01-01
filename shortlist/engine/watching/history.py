@@ -96,6 +96,9 @@ class ShareTokenWatchSource:
         # one instance — the lock makes the roster fetch happen exactly once instead of N racing GETs
         # bursting plex.tv (rule 6: be polite to shared infra).
         self._tokens_lock = threading.Lock()
+        # Account ids a lookup found to have no token for good, so `unreadable_for_good` can say so without
+        # asking plex.tv, and warning, a second time. Ids only, and each is one person's own, so no lock.
+        self._no_token_for_good: set[int] = set()
         # {section key: (ratingKeys dropped for want of a tmdb:// guid, account ids they were dropped for)}
         # for `log_unmatched_summary`. One source lives for one run or one sync job, which is the span
         # the summary covers; locked because reads run on the engine's per-user pool.
@@ -130,6 +133,8 @@ class ShareTokenWatchSource:
         Raises:
             Exception: Whatever plex.tv raised when its list of shared tokens could not be read.
         """
+        if user.plex_account_id in self._no_token_for_good:
+            return True
         token, unanswered = self._lookup_token(user)
         return token is None and not unanswered
 
@@ -146,7 +151,10 @@ class ShareTokenWatchSource:
         except Exception as e:
             logger.warning("{}: no server token available ({})", user.username, type(e).__name__)
             # PIN-protected, not a Home user, or given no access to this server: asking again changes nothing.
-            return None, not isinstance(e, PermissionError | LookupError)
+            for_good = isinstance(e, PermissionError | LookupError)
+            if for_good:
+                self._no_token_for_good.add(user.plex_account_id)
+            return None, not for_good
 
     def episode_dates(self, user: UserProfile, section: LibrarySection, show_keys: set[int]) -> dict[int, datetime]:
         """When each of these shows was last watched, read from its episodes AS this user.
