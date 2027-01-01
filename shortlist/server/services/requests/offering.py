@@ -31,7 +31,7 @@ def _recently_watched(session: Session, user_id: int) -> list[str]:
     rows = (
         session.query(WatchedTitle.title)
         .filter(WatchedTitle.user_id == user_id, WatchedTitle.title != "")
-        .order_by(WatchedTitle.viewed_at.desc())
+        .order_by(WatchedTitle.true_viewed_at.desc())
         .limit(_WATCHED_FOR_THE_AI * 5)
     )
     return list(dict.fromkeys(title for (title,) in rows))[:_WATCHED_FOR_THE_AI]

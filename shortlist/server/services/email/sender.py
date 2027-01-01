@@ -815,7 +815,7 @@ def _quiet(session: Session, last_on: Mapping[int, str], wanted: Collection[int]
     """Who of ``wanted`` has watched nothing since the day they were last sent the email (``last_on``), by user id.
     Someone never emailed, or whose history has not been read from Plex since that day, is not one: what they watched
     is not known."""
-    watched = func.max(func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at), type_=UtcDateTime())
+    watched = func.max(WatchedTitle.true_viewed_at, type_=UtcDateTime())
     latest = session.query(WatchedTitle.user_id, watched).filter(WatchedTitle.user_id.in_(wanted))
     # `astimezone` gives the server's day, which is the one `local_now` records a send on.
     days = {user: at.astimezone().date().isoformat() for user, at in latest.group_by(WatchedTitle.user_id)}
