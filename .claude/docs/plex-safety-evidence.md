@@ -272,10 +272,10 @@ Measured on throwaway servers on 2026-12-26 and 2026-12-27. The shapes are in
   `collectionFilterBasedOnUser` is 1 (`PUT .../prefs`; plexapi `filterUserUpdate("user")`). A collection is created
   without it. Found on a live server on 2027-01-01: 47 accounts all read one list of 21 films with 308 watched ones
   among them, and after the PUT 47 different lists with none. The recordings below read one account only, which hid
-  this. A listing shows the attribute only where it was set. `PlexClient.hide_by_viewer` sets it, after the row is
-  labelled, and on the next run for a row made before.
-- So the children read as the owner leave out what the owner watched. The members are the ids in the rule (`plex_pms.row_members`); the children never decide a diff, a
-  rebuild or a delete.
+  this. `PlexClient.hide_by_viewer` sets it, after the row is labelled, and on the next run for a row made before.
+  Not recorded as a fixture: the live listing carried the attribute only on the row where it had been set.
+- So the children read as the owner leave out what the owner watched. The members are the ids in the rule
+  (`plex_pms.row_members`); the children never decide a diff, a rebuild or a delete.
 - `childCount` stays the full number, and the collection stays in the library's collections listing when its viewer
   has watched all of it (0 children, still listed). So the check after a trim still sees such a row.
 

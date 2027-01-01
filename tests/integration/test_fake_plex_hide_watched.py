@@ -12,6 +12,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, Pick, RowSpec, plex_sort
 from tests.conftest import make_profile
 from tests.fakes.fake_plex import make_fake_plex, seed_state
+from tests.log_support import captured_messages
 from tests.unit.engine.plex.delivery_support import deliver_rows
 from tests.uvicorn_thread import UvicornThread
 
@@ -207,28 +208,52 @@ class TestWhoseWatchHistory:
         row.filter_by_user = row.filter_by_user_writes = 0
         plex.invalidate_collections_cache()  # the next run reads Plex afresh
 
-        _deliver(plex, state, TEN, _spec())
-        _deliver(plex, state, TEN, _spec())
+        first = _deliver(plex, state, TEN, _spec())
+        second = _deliver(plex, state, TEN, _spec())
 
         assert (row.filter_by_user, row.filter_by_user_writes, row.smart_rule_writes) == (1, 1, 0)
+        assert first.filter_change == first.breakdown[0]["filter_change"] == "hide titles each person has watched"
+        assert second.filter_change == ""
 
-    def test_a_dry_run_and_a_row_that_hides_nothing_leave_it_alone(self, fake):
+    def test_a_dry_run_says_it_and_writes_nothing(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        row = _row(state)
+        row.filter_by_user = row.filter_by_user_writes = 0
+        plex.invalidate_collections_cache()
+
+        with captured_messages("INFO") as lines:
+            diff = _deliver(plex, state, TEN, _spec(), dry_run=True)
+
+        assert diff.filter_change == "hide titles each person has watched"
+        assert any("[dry-run] sarah: would set the row in 'Movies' to hide" in line for line in lines)
+        assert row.filter_by_user_writes == 0
+
+    def test_a_row_that_hides_nothing_is_left_alone(self, fake):
         state, plex = fake
         _deliver(plex, state, TEN, _spec(hide_watched=False))
 
-        _deliver(plex, state, TEN, _spec(), dry_run=True)
+        again = _deliver(plex, state, TEN, _spec(hide_watched=False))
 
         assert _row(state).filter_by_user_writes == 0
+        assert again.filter_change == ""
 
-    def test_plex_refusing_it_does_not_cost_the_row(self, fake, monkeypatch):
+    def test_a_new_row_is_reported_as_made_and_not_as_changed(self, fake):
         state, plex = fake
-
-        def refuse(collection):
-            raise ConnectionError("no")
-
-        monkeypatch.setattr(plex, "hide_by_viewer", refuse)
 
         diff = _deliver(plex, state, TEN, _spec())
 
+        assert (diff.created, diff.filter_change) == (True, "")
+        assert _row(state).filter_by_user == 1
+
+    def test_plex_refusing_it_does_not_cost_the_row(self, fake):
+        state, plex = fake
+        state.refuses_filter_by_user = True
+
+        with captured_messages() as warnings:
+            diff = _deliver(plex, state, TEN, _spec())
+
         assert len(diff.added) == 10
         assert "Shortlist_sarah" in _row(state).labels
+        assert _row(state).filter_by_user == 0
+        assert len([w for w in warnings if "still hides what the server owner watched" in w]) == 1

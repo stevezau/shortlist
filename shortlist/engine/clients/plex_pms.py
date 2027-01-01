@@ -1698,17 +1698,18 @@ class PlexClient(ClipReads):
         """
         collection.modeUpdate(mode="hide")
 
-    def hide_by_viewer(self, collection: Collection) -> None:
-        """Have Plex judge a smart row's watched filter by whoever is looking, where it is not already.
+    def hides_by_viewer(self, collection: Collection) -> bool:
+        """Does Plex judge this smart row's watched filter by whoever is looking? A read, never a write.
 
         Plex creates a smart collection with `collectionFilterBasedOnUser` at 0, which answers everyone with what
-        the server OWNER has not watched. Writes nothing to a row that already has it at 1.
+        the server OWNER has not watched.
         """
-        if collection.collectionFilterBasedOnUser == 1:
-            return
+        return collection.collectionFilterBasedOnUser == 1
+
+    def hide_by_viewer(self, collection: Collection) -> None:
+        """Have Plex judge a smart row's watched filter by whoever is looking. Callers ask `hides_by_viewer` first."""
         collection.filterUserUpdate(user="user")
         collection.collectionFilterBasedOnUser = 1  # the run's cached object
-        logger.info("{}: each viewer's own watched titles are hidden from now on", log_title(collection.title))
 
     def reads_as_on_owner_home(self, collection: Collection) -> bool:
         """Is this collection currently on the owner's Home shelf? A read, never a write.

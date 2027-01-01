@@ -1986,7 +1986,7 @@ class CollectionDiff:
     membership_unchanged: bool = False
     # A Plex-sorted row whose sort changed: "<old sort> -> <new sort>"; "" when it did not.
     sort_change: str = ""
-    #: What a Plex-sorted row's rule was set to do with watched titles ("hide watched titles"); "" when unchanged.
+    #: What a Plex-sorted row was set to do with watched titles ("hide watched titles"); "" when unchanged.
     filter_change: str = ""
 
 

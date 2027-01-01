@@ -159,6 +159,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **Hide titles each person has watched** now goes by what each person watched. Plex was hiding what the server owner watched, for everyone. Rows you already have are put right on their next run. ([#453](https://github.com/stevezau/shortlist/pull/453))
 - With **Only these** languages set for requests, the picks email and the **Titles to ask for** row no longer offer titles in other languages. ([#428](https://github.com/stevezau/shortlist/pull/428))
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))

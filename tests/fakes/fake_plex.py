@@ -369,6 +369,8 @@ class FakePlexState:
     # distinguish. "The fake must be no easier than the real server" (.claude/rules/testing.md).
     partial_shows: dict[tuple[int, int], int] = field(default_factory=dict)
     next_rating_key: int = 5000
+    #: Answer a PUT of `collectionFilterBasedOnUser` with a 500, for the row that is delivered without it.
+    refuses_filter_by_user: bool = False
     plex_pass: bool = True
     #: The media folders the PMS can see: {folder as it names it: the real directory behind it}.
     mounts: dict[str, str] = field(default_factory=dict)
@@ -1938,6 +1940,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.put("/library/metadata/{rating_key}/prefs")
     def collection_prefs(rating_key: int, request: Request) -> Response:
         collection = _collection(rating_key)
+        if request.query_params.get("collectionFilterBasedOnUser") is not None and state.refuses_filter_by_user:
+            return Response(status_code=500)
         if request.query_params.get("collectionMode") is not None:
             collection.mode = int(request.query_params["collectionMode"])
         if request.query_params.get("collectionSort") is not None:
