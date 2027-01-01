@@ -2783,7 +2783,7 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
 
 **Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](https://shortlistapp.dev/guides/ai/#connect-an-ai).
 
-- **Titles your rows found**: what the person's other rows would have picked, if your server had it.
+- **Titles your rows found**: what the person's other rows found that your server doesn't have.
 - **Titles AI finds**: the AI searches TMDB for titles your server doesn't have, going by what each person watched and
   by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
 - **Both**: your rows' titles, and the AI looks for more when someone has few left.

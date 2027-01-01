@@ -136,7 +136,7 @@ def _find(state: State, ctx: EngineContext, libraries: dict[MediaType, str]) -> 
         raise
     except Exception as e:
         log_failure("titles to ask for: the AI's search stopped", e, "WARNING", with_message=False)
-        return "The AI's search for titles stopped"
+        return "The AI's search for titles stopped, and goes on the next night"
 
 
 def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[MediaType, str]) -> tuple[int, int]:

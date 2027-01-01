@@ -613,8 +613,8 @@ class CollectionIn(StrictRequestModel):
         default="rows",
         description=(
             "Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server "
-            "does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few "
-            "left). ai and both need a connected AI."
+            "does not have), ai (the AI searches for titles for each person) or both (the AI looks when someone has "
+            "few left). ai and both need a connected AI."
         ),
     )
 

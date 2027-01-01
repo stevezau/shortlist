@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy import ColumnElement, and_, not_, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, PickPool, PoolTitle
@@ -91,7 +91,7 @@ def drop_finds(session: Session, *, unless: Callable[[str], bool]) -> None:
 
     A run drops its own titles by itself: it looks again every time.
     """
-    for pick in session.query(MissingPick).filter(MissingPick.ai_found_at.isnot(None), MissingPick.row_slug == ""):
+    for pick in session.query(MissingPick).filter(not_(_by_rows())):
         if not unless(pick.language):
             session.delete(pick)
 

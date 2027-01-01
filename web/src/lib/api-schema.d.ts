@@ -6099,7 +6099,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Titles From
-             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
+             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI searches for titles for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
              * @default rows
              * @enum {string}
              */
@@ -6504,7 +6504,7 @@ export interface components {
             theme_name: string | null;
             /**
              * Titles From
-             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
+             * @description Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI searches for titles for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.
              * @enum {string}
              */
             titles_from: "rows" | "ai" | "both";

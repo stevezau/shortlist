@@ -26,6 +26,12 @@ def ask_again(session: Session, row: Collection, *, before: tuple[str, str]) -> 
         return
     session.query(TrailerChoice).filter_by(collection_id=row.id).delete(synchronize_session=False)
     if asks_for(row)[0] != before[0]:  # titles found by the old words don't fit the new ones
-        forget_finds(session, row)
-        known = trailer_state.searched(session)
+        forget_search(session, row)
+
+
+def forget_search(session: Session, row: Collection) -> None:
+    """Drop the titles an AI found for the row, and when it looked for whom. The caller owns the transaction."""
+    forget_finds(session, row)
+    known = trailer_state.searched(session)
+    if str(row.id) in known:
         trailer_state.update_in_transaction(session, searched={k: v for k, v in known.items() if k != str(row.id)})

@@ -22,6 +22,7 @@ def test_0150_leaves_every_title_as_one_a_row_found_and_can_be_undone_and_run_ag
             "INSERT INTO missing_picks (user_id, tmdb_id, media, seen_at) VALUES (1, 11, 'movie', '2026-12-31')"
         )
         rows = conn.execute("SELECT count(*) FROM collections").fetchone()[0]
+        assert rows
 
     command.upgrade(cfg, "0150")
     with closing(sqlite3.connect(db_file(tmp_path))) as conn:

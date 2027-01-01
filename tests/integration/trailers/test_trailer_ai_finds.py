@@ -18,6 +18,7 @@ from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.rows.editing import apply_row_patch
 from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.rows.mutations import delete_row_in_session
 from shortlist.server.services.trailers import ask_ai, find
 from shortlist.server.services.trailers import state as trailer_state
 from tests.integration.trailers.ask_ai_support import FakeAI, held_by, look_for, queued
@@ -199,6 +200,18 @@ def test_new_words_drop_what_the_ai_found_and_have_it_look_again(app, people, fi
     assert all("The owner says what to look for: Nothing scary." in sent for sent in finder.sent)
 
 
+def test_deleting_the_row_drops_what_the_ai_found_and_that_it_looked(app, people, finder):
+    ask_ai.run_choose(app.state)
+    with app.state.sessions() as session:
+        [row] = trailer_rows(session)
+        assert trailer_state.searched(session).keys() == {str(row.id)}
+        delete_row_in_session(session, row.id)
+        session.commit()
+        # A new row can be given the old one's number, and must not read as looked for already.
+        assert trailer_state.searched(session) == {}
+    assert in_pool(app, people[0]) == set()
+
+
 @pytest.mark.parametrize("change", ["words", "source", "off"])
 def test_what_it_finds_for_a_row_that_changed_meanwhile_is_not_kept(app, people, finder, change):
     def meanwhile() -> None:
@@ -366,7 +379,7 @@ def test_finds_in_a_language_the_owner_no_longer_takes_are_dropped_and_looked_fo
 
     assert in_pool(app, people[0]) == {11}, "a run judges its own titles"
     assert in_pool(app, people[1]) == set()
-    assert len(finder.sent) >= len(people)
+    assert len(finder.sent) == len(people)
 
 
 def test_someone_whose_history_cannot_be_read_does_not_stop_the_others(app, people, finder):
