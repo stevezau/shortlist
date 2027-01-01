@@ -46,7 +46,7 @@ from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.theme_store import add_row_tokens
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.answers import forget_choice
-from shortlist.server.services.trailers.choose import access_of, standing, still_on, still_theirs
+from shortlist.server.services.trailers.choose import access_of, only_kind, standing, still_on, still_theirs
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.settings_store import SettingsStore
 
@@ -67,8 +67,9 @@ _HISTORY = 60
 class _Low:
     """One person who is short of titles for a row."""
 
-    #: How many they have of what they are short of.
+    #: How many they have of what they are short of, and of anything.
     left: int
+    have: int
     row: Collection
     user_id: int
     size: int
@@ -78,6 +79,11 @@ class _Low:
     lean: float
     #: Search only titles from this year on.
     since: int | None
+    #: What `_short_of` needs to tell whether a search was enough: the kinds they can be shown, the first year that
+    #: counts as new, and the titles nobody can be offered.
+    usable: AbstractSet[MediaType]
+    cut: int | None
+    out: AbstractSet[Key]
 
 
 def find_titles(
@@ -228,8 +234,10 @@ def _look_for(
             return [], ""
         row = session.get(Collection, need.row.id)
         save_finds(session, need.user_id, row, titles)
-        if titles:
-            forget_choice(session, row.id, need.user_id)  # so this job picks their row again, with these in it
+        if titles and not _short_of(_left(session, need.user_id, row, need.out), need.usable, need.size, need.cut):
+            # Enough now, so this job picks their row again with these in it. Too few wait for a place instead: a
+            # row picked again after every search would change every 3 days.
+            forget_choice(session, row.id, need.user_id)
         if result.answered and not no_tmdb:
             _searched_now(session, need)
         if result.tokens:
@@ -246,6 +254,7 @@ def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: d
     if not rows:
         return []
     access, since = access_of(ctx, now, libraries), datetime.now(UTC) - _AGAIN_AFTER
+    out = owned | now.failed
     low = []
     for row in rows:
         with state.sessions() as session:
@@ -260,15 +269,32 @@ def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: d
                 continue
             size = now.size(row, user)
             with state.sessions() as session:
-                person = session.get(User, user.id)
-                titles = left_to_offer(session, person, owned=owned | now.failed, row=row)
+                titles = _left(session, user.id, row, out)
             if not (short := _short_of(titles, usable, size, cut)):
                 continue
-            media = next(iter(short)) if len(short) == 1 else None
             only_new = all(new_only for _count, new_only in short.values())
-            left = sum(count for count, _new_only in short.values())
-            low.append(_Low(left, row, user.id, size, media, lean, cut if only_new else None))
-    return sorted(low, key=lambda need: need.left)
+            low.append(
+                _Low(
+                    left=sum(count for count, _new_only in short.values()),
+                    have=len(titles),
+                    row=row,
+                    user_id=user.id,
+                    size=size,
+                    media=only_kind(short.keys()),
+                    lean=lean,
+                    since=cut if only_new else None,
+                    usable=usable,
+                    cut=cut,
+                    out=out,
+                )
+            )
+    # With as few of what is short, whoever has fewer titles of any kind comes first.
+    return sorted(low, key=lambda need: (need.left, need.have))
+
+
+def _left(session: Session, user_id: int, row: Collection, out: AbstractSet[Key]) -> list[PoolTitle]:
+    """What someone can still be offered in the row. ``out`` is what nobody can be offered."""
+    return left_to_offer(session, session.get(User, user_id), owned=out, row=row)
 
 
 def _short_of(

@@ -556,12 +556,13 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
 - **Both**: your rows' titles, and the AI looks for more when someone has few left.
 
 The AI looks before titles are chosen each night, at most once every 3 days for each person, and only for people who are
-short of films or of shows. Someone who can open both libraries is short of a kind when they have fewer of it left than
-half their row holds. When **Recent releases** prefers newer titles, old ones alone are not enough: someone with too few
-new ones is short as well, and the AI then looks only for new ones. How new depends on the setting: the last 16 years at
-50, the last 10 at 80. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB and against your
-libraries, your limits and your download apps. When it finds titles for someone, their row is chosen again that night.
-The search stops after 45 minutes, and whoever it didn't get to is looked for the next night.
+short of films or of shows. Someone who can open both libraries is short of films when fewer films are left than half
+their row holds, and the same for shows. With one library, it is fewer than the row holds. When **Recent releases**
+prefers newer titles, someone with too few new titles left is short too, and when new ones are all that is missing the
+AI looks only for those. How new depends on **Recent releases**: the last 16 years at 50%, the last 10 years at 80%. It
+gives up to 30 titles at a time, and Shortlist checks each one on TMDB and against your libraries, your limits and your
+download apps. When that leaves someone with enough, their row is chosen again that night. The search stops after 45
+minutes, and whoever it didn't get to is looked for the next night.
 
 Looking for one person can use up to 150,000 tokens and 4 web searches with
 [Exa, SearXNG or Keenable](ai.md#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens

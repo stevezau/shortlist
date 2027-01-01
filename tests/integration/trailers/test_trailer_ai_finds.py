@@ -22,6 +22,7 @@ from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import delete_row_in_session
 from shortlist.server.services.trailers import ask_ai, find
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.trailers.ledger import CHANNEL
 from tests.integration.trailers.ask_ai_support import THIS_YEAR, FakeAI, held_by, look_for, queued
 from tests.integration.trailers.prepare_support import trailer_rows
 from tests.unit.engine.agent.support import calls, library_table
@@ -530,32 +531,48 @@ def test_a_row_that_takes_nothing_new_enough_looks_only_for_whoever_has_too_few(
     assert finder.sent == []
 
 
-def picked_before_the_ai_looked(app, finder, user_id: int) -> None:
-    """Their row is full of two shows the AI picked, and they have no films."""
-    add_titles(app, user_id, 21, 22, media="show", score=100.0)
+def picked_before_the_ai_looked(app, finder, user_id: int, *shows: int) -> None:
+    """The AI picked two of their shows for their row, which is full, and they have no films."""
+    for place, tmdb_id in enumerate(shows):
+        add_titles(app, user_id, tmdb_id, media="show", score=100.0 - place)
     take_from(app, "both")
     finder.supports_tools = False
     ask_ai.run_choose(app.state)
     app.prepare()
     finder.supports_tools = True
-    assert set(held_by(app, user_id)) == {21, 22}
+    assert set(held_by(app, user_id)) == set(shows[-2:])
 
 
-def test_their_row_is_picked_again_in_the_same_job_when_the_ai_finds_titles(app, people, finder):
-    picked_before_the_ai_looked(app, finder, people[0])
+def test_their_row_is_picked_again_in_the_same_job_when_the_ai_finds_enough(app, people, finder):
+    picked_before_the_ai_looked(app, finder, people[0], 21, 22, 23)
     _at, before = choice_of(app, people[0])
 
     ask_ai.run_choose(app.state)
     _at, after = choice_of(app, people[0])
     app.prepare()
 
-    assert {tmdb_id for _media, tmdb_id, _reason in before} == {21, 22}
+    assert ["film"] in finder.kinds, "a show is left, so only films were short"
+    assert {tmdb_id for _media, tmdb_id, _reason in before} == {21, 22, 23}
     assert FOUND & {tmdb_id for _media, tmdb_id, _reason in after}
     assert FOUND & set(held_by(app, people[0]))
 
 
+def test_a_search_that_leaves_them_short_keeps_their_row_and_what_it_found(app, people, finder):
+    picked_before_the_ai_looked(app, finder, people[0], 21, 22)
+    with app.state.sessions() as session:  # their row has shown them both, so neither is left to offer
+        for tmdb_id in (21, 22):
+            session.add(PickOffer(user_id=people[0], tmdb_id=tmdb_id, media="show", title="F", channel=CHANNEL))
+        session.commit()
+    before = choice_of(app, people[0])
+
+    ask_ai.run_choose(app.state)
+
+    assert in_pool(app, people[0]) >= FOUND, "the AI named films only, and they have no show left"
+    assert choice_of(app, people[0]) == before
+
+
 def test_a_search_that_finds_nothing_leaves_what_the_ai_picked(app, people, finder):
-    picked_before_the_ai_looked(app, finder, people[0])
+    picked_before_the_ai_looked(app, finder, people[0], 21, 22, 23)
     before = choice_of(app, people[0])
     finder.names = []
 
@@ -563,3 +580,51 @@ def test_a_search_that_finds_nothing_leaves_what_the_ai_picked(app, people, find
 
     assert finder.sent, "they were looked for"
     assert choice_of(app, people[0]) == before
+
+
+def enough_new_titles(app, *user_ids: int) -> None:
+    for user_id in user_ids:
+        add_titles(app, user_id, 11, 12, year=THIS_YEAR)
+        add_titles(app, user_id, 21, 22, media="show", year=THIS_YEAR)
+
+
+def test_someone_short_of_one_kind_and_of_new_ones_of_the_other_is_searched_for_with_no_year_limit(app, people, finder):
+    app.set("recommendations.recency", NEWER)
+    mixed, *rest = people
+    add_titles(app, mixed, 21, 22, media="show", year=1995)
+    enough_new_titles(app, *rest)
+    take_from(app, "both")
+
+    ask_ai.run_choose(app.state)
+
+    [sent] = finder.sent
+    assert [sorted(kinds) for kinds in finder.kinds] == [["film", "show"]]
+    assert "or later fit this row" not in sent
+    assert in_pool(app, mixed) >= FOUND, "a film from 1995 fills what they have none of"
+
+
+def test_someone_short_of_new_ones_of_one_kind_is_searched_for_new_ones_of_that_kind(app, people, finder):
+    app.set("recommendations.recency", NEWER)
+    old_shows, *rest = people
+    add_titles(app, old_shows, 11, 12, year=THIS_YEAR)
+    add_titles(app, old_shows, 21, 22, media="show", year=1995)
+    enough_new_titles(app, *rest)
+    take_from(app, "both")
+
+    ask_ai.run_choose(app.state)
+
+    [sent] = finder.sent
+    assert finder.kinds == [["show"]]
+    assert f"Only titles released in {CUT} or later fit this row." in sent
+
+
+def test_of_two_with_none_of_what_is_short_whoever_has_fewer_titles_is_looked_for_first(app, people, finder):
+    for user_id in people[:-1]:
+        add_titles(app, user_id, 11, 12)
+    take_from(app, "both")
+    finder.while_finding = lambda: setattr(app.state, "shutting_down", True)
+
+    with pytest.raises(JobPostponed):
+        ask_ai.run_choose(app.state)
+
+    assert [user_id for user_id in people if in_pool(app, user_id) & FOUND] == [people[-1]]
