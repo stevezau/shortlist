@@ -1435,8 +1435,9 @@ def _test_titles(
     sample_titles, sample_ready = _samples(asks, cfg.ready_count, cfg.media)
     them, their = ("you", "your own") if whose_own else ("them", "their")
     if kept_back:
-        why = f"because a real email would leave out every title in {their} rows."
-        note = f" The title ready to watch is a sample, {why}"
+        one = len(sample_ready) == 1
+        what = "The title ready to watch is a sample" if one else "The titles ready to watch are samples"
+        note = f" {what}, because a real email would leave out every title in {their} rows."
         if not titles and sample_titles:
             note += f" The title to request is a sample, because there is none to offer {them} yet."
         return titles or sample_titles, sample_ready, note

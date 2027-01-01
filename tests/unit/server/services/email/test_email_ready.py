@@ -903,7 +903,8 @@ def test_the_test_email_says_when_a_real_one_would_leave_every_title_out(mailing
 
     text = mailing.mail.sent[0].get_body(("plain",)).get_content()
     assert ok
-    assert "is a sample, because a real email would leave out every title in their rows." in said
+    what = "The title ready to watch is a sample" if ask else "The titles ready to watch are samples"
+    assert f" {what}, because a real email would leave out every title in their rows." in said
     assert "A sample film" in text and "Held 1" not in text
 
 
