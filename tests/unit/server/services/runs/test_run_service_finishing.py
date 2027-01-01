@@ -157,6 +157,18 @@ def test_a_run_for_chosen_people_does_not_claim_the_shared_rows_it_never_builds(
         assert "popular" not in one_person.stats["scope"]["row_slugs"]
 
 
+def test_an_assistant_run_that_names_everyone_still_covers_its_shared_rows(service: RunService) -> None:
+    """It names every person, and builds the shared rows it was allowed to."""
+    with service._sessions() as session:
+        session.add(Collection(slug="popular", name="Popular", build="shared", sort_order=9))
+        session.commit()
+        run = service.queue_run_in_session(
+            session, trigger="assistant", dry_run=True, user_ids=[1], assistant_contract={"intent": {}}
+        )
+
+        assert "popular" in run.stats["scope"]["row_slugs"]
+
+
 class _Locked:
     """`_mark_run_error` that meets a locked database `failures` times before it writes."""
 

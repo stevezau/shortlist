@@ -160,7 +160,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - The **Runs** page no longer keeps saying a run failed once a later run has rebuilt the same rows for the same people. Until then it names the run, links to it and has a **Dismiss** button. ([#452](https://github.com/stevezau/shortlist/pull/452))
-- A failed shared row stays reported until a run rebuilds it. Running one person used to clear the alert when they were the only person on the server.
+- A failed shared row stays reported until a run for everyone rebuilds it. A run for chosen people no longer clears the alert. ([#457](https://github.com/stevezau/shortlist/pull/457))
 - With **Only these** languages set for requests, the picks email and the **Titles to ask for** row no longer offer titles in other languages. ([#428](https://github.com/stevezau/shortlist/pull/428))
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
