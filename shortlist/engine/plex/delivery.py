@@ -274,6 +274,42 @@ def _filter_args(hide_watched: bool) -> dict[str, bool]:
     return {"hide_watched": True} if hide_watched else {}
 
 
+def _hide_by_viewer(
+    plex: PlexClient, collection, profile: UserProfile, section, diff: CollectionDiff, *, dry_run: bool
+) -> None:
+    """Make a row that hides watched titles go by the history of whoever is looking. Best-effort: the row is
+    delivered and labelled by now, and the next run tries again. Raising here, an overloaded Plex included, would
+    skip recording the row's label, which is what hides it from everyone else.
+
+    Args:
+        diff: This library's own. Gains the change, unless it already says the row was made or its filter set.
+        dry_run: Log the would-be change instead of writing it.
+    """
+    try:
+        if plex.hides_by_viewer(collection):
+            return
+        if not dry_run:
+            plex.hide_by_viewer(collection)
+    except Exception as exc:
+        logger.warning(
+            "{}: the row in '{}' still hides the server owner's watched titles for everyone ({}). "
+            "The next run tries again.",
+            profile.username,
+            section.title,
+            failure_summary(exc),
+        )
+        return
+    if not diff.created and not diff.filter_change:
+        diff.filter_change = "hide titles each person has watched"
+    logger.info(
+        "{}{}: {} the row in '{}' to hide titles each person has watched",
+        "[dry-run] " if dry_run else "",
+        profile.username,
+        "would set" if dry_run else "set",
+        section.title,
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class _RowWrite:
     """What one library's write of one row needs, whichever way it gets written. Built by `_deliver_one`."""
@@ -881,6 +917,9 @@ def deliver_rows(
                 unwritten[str(section.key)] = written
             continue
         one, stored, collection = written
+        # Not on a hand-picked row kept as it was because the switch to Plex's sorting failed: it has no rule.
+        if hide and collection is not None and is_smart(collection) and not config.contents_only:
+            _hide_by_viewer(plex, collection, profile, section, one, dry_run=dry_run)
         logger.debug(
             "{}: delivered library '{}' (+{} -{} ={}) in {:.1f}s",
             profile.username,

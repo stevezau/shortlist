@@ -12,6 +12,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, Pick, RowSpec, plex_sort
 from tests.conftest import make_profile
 from tests.fakes.fake_plex import make_fake_plex, seed_state
+from tests.log_support import captured_messages
 from tests.unit.engine.plex.delivery_support import deliver_rows
 from tests.uvicorn_thread import UvicornThread
 
@@ -182,3 +183,88 @@ class TestAnIdPlexNoLongerHas:
         assert first.removed == ["Gone 110"]
         assert _row(state).smart_ids == TEN[:9]
         assert (second.added, second.removed, _row(state).smart_rule_writes) == ([], [], 1)
+
+
+class TestWhoseWatchHistory:
+    """Plex judges the rule by the server owner's history, for everyone, until the row says otherwise."""
+
+    VIEWER = 201
+
+    def test_each_viewer_loses_what_they_watched_and_keeps_what_the_owner_watched(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        _owner_watches(state, TEN[:3])
+        assert state.scrobble(self.VIEWER, TEN[9])
+
+        row = _row(state)
+
+        assert set(state.members_for(row, f"server-{self.VIEWER}")) == set(TEN[:9])
+        assert set(state.members_for(row, state.owner_token)) == set(TEN[3:])
+
+    def test_a_row_made_before_this_was_set_gets_it_on_the_next_run_without_touching_its_titles(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        row = _row(state)
+        row.filter_by_user = row.filter_by_user_writes = 0
+        plex.invalidate_collections_cache()  # the next run reads Plex afresh
+
+        first = _deliver(plex, state, TEN, _spec())
+        second = _deliver(plex, state, TEN, _spec())
+
+        assert (row.filter_by_user, row.filter_by_user_writes, row.smart_rule_writes) == (1, 1, 0)
+        assert first.filter_change == first.breakdown[0]["filter_change"] == "hide titles each person has watched"
+        assert second.filter_change == ""
+
+    def test_a_dry_run_says_it_and_writes_nothing(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        row = _row(state)
+        row.filter_by_user = row.filter_by_user_writes = 0
+        plex.invalidate_collections_cache()
+
+        with captured_messages("INFO") as lines:
+            diff = _deliver(plex, state, TEN, _spec(), dry_run=True)
+
+        assert diff.filter_change == "hide titles each person has watched"
+        assert any("[dry-run] sarah: would set the row in 'Movies' to hide" in line for line in lines)
+        assert row.filter_by_user_writes == 0
+
+    def test_a_row_that_hides_nothing_is_left_alone(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec(hide_watched=False))
+
+        again = _deliver(plex, state, TEN, _spec(hide_watched=False))
+
+        assert _row(state).filter_by_user_writes == 0
+        assert again.filter_change == ""
+
+    def test_a_new_row_is_reported_as_made_and_not_as_changed(self, fake):
+        state, plex = fake
+
+        diff = _deliver(plex, state, TEN, _spec())
+
+        assert (diff.created, diff.filter_change) == (True, "")
+        assert _row(state).filter_by_user == 1
+
+    def test_a_hand_picked_row_that_could_not_be_switched_is_not_warned_about(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec(sorted_by="shortlist", hide_watched=False))
+
+        with captured_messages() as warnings:
+            _deliver(plex, state, [901, 902], _spec())  # Plex holds neither, so there is nothing to rebuild it from
+
+        assert _row(state).smart_ids is None
+        assert any("Keeping the old row as it is" in w for w in warnings)
+        assert not any("still hides" in w for w in warnings)
+
+    def test_plex_refusing_it_does_not_cost_the_row(self, fake):
+        state, plex = fake
+        state.refuses_filter_by_user = True
+
+        with captured_messages() as warnings:
+            diff = _deliver(plex, state, TEN, _spec())
+
+        assert len(diff.added) == 10
+        assert "Shortlist_sarah" in _row(state).labels
+        assert _row(state).filter_by_user == 0
+        assert len([w for w in warnings if "still hides the server owner's watched titles" in w]) == 1

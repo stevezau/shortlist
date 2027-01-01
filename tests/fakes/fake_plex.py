@@ -210,6 +210,10 @@ class FakeCollection:
     #: are evaluated from this list each time they are read.
     smart_ids: list[int] | None = None
     smart_sort: str = ""
+    #: Whose watch state the rule is judged by: 0 the server owner, which is what Plex creates, 1 whoever is looking.
+    filter_by_user: int = 0
+    #: How many PUTs to /prefs set `filter_by_user`.
+    filter_by_user_writes: int = 0
     #: How many PUTs to /items replaced this smart row's rule; a no-op delivery must leave it unchanged.
     smart_rule_writes: int = 0
     #: The `uri` the collection was created or last replaced with, which Plex echoes back as `content`.
@@ -365,6 +369,8 @@ class FakePlexState:
     # distinguish. "The fake must be no easier than the real server" (.claude/rules/testing.md).
     partial_shows: dict[tuple[int, int], int] = field(default_factory=dict)
     next_rating_key: int = 5000
+    #: Answer a PUT of `collectionFilterBasedOnUser` with a 500, for the row that is delivered without it.
+    refuses_filter_by_user: bool = False
     plex_pass: bool = True
     #: The media folders the PMS can see: {folder as it names it: the real directory behind it}.
     mounts: dict[str, str] = field(default_factory=dict)
@@ -545,15 +551,16 @@ class FakePlexState:
     def members_for(self, collection: FakeCollection, token: str) -> list[int]:
         """`members` as the server answers the holder of `token`.
 
-        A smart row whose rule hides watched titles answers each account without what THAT account watched,
-        the owner included, while `childCount` stays the full number (pms_smart_hide_watched_*.xml.txt).
+        A smart row whose rule hides watched titles leaves out what the OWNER watched, whoever asks, until its
+        `collectionFilterBasedOnUser` is 1. Then each account is answered without what that account watched.
+        `childCount` stays the full number either way (pms_smart_hide_watched_*.xml.txt).
         """
         members = self.members(collection)
         if collection.smart_ids is None:
             return members
         rule = parse_qs(urlsplit(collection.content).query)
         finished_only = rule.get("show.unwatchedLeaves") == ["1"]
-        account = self.watched_account_id(token)
+        account = self.watched_account_id(token if collection.filter_by_user else self.owner_token)
         if account is None or not (finished_only or rule.get("unwatched") == ["1"]):
             return members
         watched = self.watched_now(account)
@@ -1265,6 +1272,8 @@ def _collection_xml(
     if collection.smart_ids is not None:
         directory.set("content", collection.content)
         directory.set("childCount", str(len(state.smart_members(collection))))
+        if collection.filter_by_user:  # a real listing leaves it off a row nobody set it on
+            directory.set("collectionFilterBasedOnUser", str(collection.filter_by_user))
     # A real PMS returns NO <Label> children in the section LISTING — verified against 1.43.3.10861:
     # 103 collections, zero with labels. They appear only on a read of the collections themselves. Serving
     # them inline made every test prove label identity against a shape Plex does not produce, and hid
@@ -1281,6 +1290,7 @@ def _collection_xml(
     for setting_id, default, value, enums in (
         ("collectionMode", "-1", collection.mode, "-1:Library default|0:Hide collection|1:Hide items|2:Show items"),
         ("collectionSort", "0", collection.sort, "0:Release date|1:Alphabetical|2:Custom"),
+        ("collectionFilterBasedOnUser", "0", collection.filter_by_user, "0:Admin|1:User"),
     ):
         _el(preferences, "Setting", id=setting_id, type="int", default=default, value=value, enumValues=enums)
     return directory
@@ -1930,10 +1940,15 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.put("/library/metadata/{rating_key}/prefs")
     def collection_prefs(rating_key: int, request: Request) -> Response:
         collection = _collection(rating_key)
+        if request.query_params.get("collectionFilterBasedOnUser") is not None and state.refuses_filter_by_user:
+            return Response(status_code=500)
         if request.query_params.get("collectionMode") is not None:
             collection.mode = int(request.query_params["collectionMode"])
         if request.query_params.get("collectionSort") is not None:
             collection.sort = int(request.query_params["collectionSort"])
+        if request.query_params.get("collectionFilterBasedOnUser") is not None:
+            collection.filter_by_user = int(request.query_params["collectionFilterBasedOnUser"])
+            collection.filter_by_user_writes += 1
         return Response(status_code=200)
 
     @app.delete("/library/collections/{rating_key}")

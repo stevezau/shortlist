@@ -499,12 +499,15 @@ def _without_excluded(
     *,
     carried: Sequence[Pick] = (),
 ) -> list[Candidate]:
-    """``candidates`` minus what this AI row's no-repeat and keep-out controls rule out (#138).
+    """``candidates`` minus what this row's no-repeat and keep-out controls rule out (#138).
 
-    Applied to NEW candidates only: picks the row already carries are never touched. When the controls
-    would leave nothing to pick from they are ignored for the night and the row says so on the report. The same
-    goes for as many as it takes to reach the row's minimum, so that counts what fits, not what is new. ``carried``
-    is what the row keeps of last night's.
+    Applied to NEW candidates only: picks the row already carries are never touched. On an AI row, when the
+    controls would leave nothing to pick from they are ignored for the night and the row says so on the report.
+    The same goes for as many as it takes to reach the row's minimum, so that counts what fits, not what is new.
+    ``carried`` is what the row keeps of last night's.
+
+    A row without a theme is never left short by them: excluded titles come back as far as its size needs, and
+    the report names it only when nothing else was left.
     """
     ctx = policy.ctx
     if not spec.over_time.active:
@@ -517,15 +520,17 @@ def _without_excluded(
         history=ctx.pick_history,
         built_this_run=ctx.built_this_run,
     )
+    themed = spec.theme is not None
     result = apply_exclusions(
         candidates,
         excluded,
-        at_least=spec.fewest_titles(k),
+        at_least=spec.fewest_titles(k) if themed else k,
+        fill_only=not themed,
         carried=[p.key for p in carried],
         finished=policy.capped_titles(spec),
         finished_room=_watched_room(k, policy.effective_watched_pct(spec)),
     )
-    if result.skipped and spec.slug not in policy.report.exclusions_skipped:
+    if (result.skipped if themed else result.ignored) and spec.slug not in policy.report.exclusions_skipped:
         policy.report.exclusions_skipped.append(spec.slug)
     return result.kept
 

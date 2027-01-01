@@ -208,3 +208,39 @@ def test_finished_titles_that_may_all_be_shown_bring_nothing_back():
     result = apply_exclusions(candidates, {_candidate(4).key}, at_least=3, finished=finished, finished_room=3)
 
     assert ([c.tmdb_id for c in result.kept], result.skipped) == ([1, 2, 3], False)
+
+
+class TestFillOnly:
+    """A row without a theme is filled back to its size by excluded titles, and no further."""
+
+    def _apply(self, excluded: set[int], *, at_least: int = 3, carried: tuple[int, ...] = ()):
+        return apply_exclusions(
+            [_candidate(i) for i in (1, 2, 3, 4)],
+            {(i, MediaType.MOVIE) for i in excluded},
+            at_least=at_least,
+            carried=[(i, MediaType.MOVIE) for i in carried],
+            fill_only=True,
+        )
+
+    def test_some_come_back_without_counting_as_ignored(self):
+        result = self._apply({1, 2, 3})
+
+        assert [c.tmdb_id for c in result.kept] == [4, 1, 2]
+        assert (result.skipped, result.ignored) == (True, False)
+
+    def test_with_nothing_allowed_only_enough_come_back_and_it_counts_as_ignored(self):
+        result = self._apply({1, 2, 3, 4})
+
+        assert [c.tmdb_id for c in result.kept] == [1, 2, 3]
+        assert result.ignored is True
+
+    def test_nothing_comes_back_when_what_the_row_carries_already_fills_it(self):
+        result = self._apply({1, 2, 3, 4}, carried=(7, 8, 9))
+
+        assert result.kept == []
+        assert (result.skipped, result.ignored) == (False, False)
+
+    def test_without_it_nothing_allowed_ignores_them_all(self):
+        result = apply_exclusions([_candidate(1)], {(1, MediaType.MOVIE)}, at_least=1)
+
+        assert result.ignored is True

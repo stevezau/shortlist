@@ -4,14 +4,13 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { NumberInput } from "@/components/fields/number-input";
 import { DiffCard } from "@/components/rows/ai/ai-diff-card";
 import { useReportUnfinished, type ReportUnfinished } from "@/components/rows/ai/use-report-unfinished";
+import { DEFAULT_MIN_TITLES, MinTitlesField } from "@/components/rows/fields/min-titles-field";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { ROW_SIZE_MAX } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
 import {
   toSaveBody,
@@ -29,9 +28,6 @@ const MIN_DAYS = 1;
 const MAX_DAYS = 90;
 const DEFAULT_DAYS = 7;
 const MAX_EXPLORE_BRIEF = 500;
-/** The API's lowest `min_titles`, and where a row newly set to Explore starts. */
-const MIN_TITLES_FLOOR = 2;
-const DEFAULT_MIN_TITLES = 5;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
@@ -57,8 +53,6 @@ export function ExploreSection({
   const modeName = useId();
   const briefId = useId();
   const daysId = useId();
-  const hideId = useId();
-  const minId = useId();
   const exploring = input.theme_mode === "explore";
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";
@@ -118,38 +112,7 @@ export function ExploreSection({
           <p className="text-sm text-muted-foreground">
             Each person gets a new AI theme each cycle (one AI call per person per change).
           </p>
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-4">
-              <Label htmlFor={hideId}>Hide the row when it has too few titles</Label>
-              <Switch
-                id={hideId}
-                checked={minTitles !== null}
-                onCheckedChange={(on) => onChange({ min_titles: on ? DEFAULT_MIN_TITLES : null })}
-              />
-            </div>
-            {minTitles !== null && (
-              <>
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Label htmlFor={minId} className="font-normal">
-                    Don’t show with fewer than
-                  </Label>
-                  <NumberInput
-                    id={minId}
-                    aria-label="Fewest titles the row is shown with"
-                    value={minTitles}
-                    min={MIN_TITLES_FLOOR}
-                    max={ROW_SIZE_MAX}
-                    onCommit={(titles) => onChange({ min_titles: titles })}
-                    className="w-24"
-                  />
-                  <span>titles</span>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Counted for each person, in each library.
-                </p>
-              </>
-            )}
-          </div>
+          <MinTitlesField value={minTitles} onChange={(titles) => onChange({ min_titles: titles })} />
           <div className="space-y-2">
             <Label htmlFor={briefId}>What kinds of lists should it pick? (optional)</Label>
             <Textarea

@@ -361,7 +361,9 @@ class CollectionOut(PassthroughModel):
     )
     explore_brief: str = Field(description="What Explore is asked to look for; blank lets the AI choose.")
     theme_days: int | None = Field(description="Days a theme lasts in Explore; null is 7.")
-    min_titles: int | None = Field(description="Fewest titles an Explore row is shown with; null is off.")
+    min_titles: int | None = Field(
+        description="Fewest titles an Explore or Titles to ask for row shows with; null is off."
+    )
     refresh_share: float | None = Field(description="Share of picks swapped on a refresh night; null keeps two thirds.")
     repeat_cooldown_days: int | None = Field(description="No repeats within this many days; null is off.")
     avoid_rows: list[str] | None = Field(description="Slugs of rows whose titles this row keeps out; null is none.")

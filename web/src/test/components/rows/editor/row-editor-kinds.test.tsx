@@ -1633,3 +1633,44 @@ describe("RowEditor: a row that names a title someone watched", () => {
     expect(screen.queryAllByText(/A film updates only the film side/)).toHaveLength(lines);
   });
 });
+
+describe("keeping other rows out, and hiding a short trailer row", () => {
+  const keepOut = () => screen.queryByRole("group", { name: "Keep out titles already in:" });
+  const minimum = () => screen.queryByRole("switch", { name: "Hide the row when it has too few titles" });
+
+  it.each([
+    ["a Picked for You row", {}, true, false],
+    ["a Because you watched row", { ...named(BYW_NAME), max_seeds: 2 }, true, false],
+    ["a Watch it again row", { rewatch: true }, false, false],
+    ["a requests row", { requests_row: true }, false, false],
+    ["a watchlist row", { watchlist_row: true }, false, false],
+    ["a shared row", { build: "shared" as const }, false, false],
+    ["a trailer row", { trailer_row: true }, false, true],
+  ])("%s", (_, patch, keeps, hides) => {
+    renderEditor(row(patch));
+
+    expect(keepOut() !== null).toBe(keeps);
+    expect(minimum() !== null).toBe(hides);
+  });
+
+  it("saves a trailer row's minimum, off until switched on", async () => {
+    renderEditor(row({ trailer_row: true }));
+    expect(minimum()).not.toBeChecked();
+
+    await userEvent.click(minimum()!);
+
+    expect(await savedBody()).toMatchObject({ min_titles: 5 });
+  });
+});
+
+describe("saving a row without a theme", () => {
+  it("keeps the rows a Picked for You row keeps out", async () => {
+    renderEditor(row({ avoid_rows: ["other"] }));
+
+    await userEvent.type(screen.getByRole("textbox", { name: /Description/ }), "!");
+    await saveRow();
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    expect(updateCollection.mock.calls[0]?.[1]).toMatchObject({ avoid_rows: ["other"] });
+  });
+});

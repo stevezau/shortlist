@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import socket
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
 import requests
+from plexapi.exceptions import BadRequest, Unauthorized
 
 from shortlist.server.services.setup import plex_reachability
 from shortlist.server.services.setup.plex_reachability import (
@@ -16,6 +19,7 @@ from shortlist.server.services.setup.plex_reachability import (
     explain_unreachable,
     explained,
     failure_reason,
+    plex_answers,
 )
 from tests.log_support import captured_messages
 
@@ -265,3 +269,28 @@ def test_a_provider_failure_is_logged_without_its_message():
     [line] = lines
     assert line.startswith("could not ask (RuntimeError at test_plex_reachability.py:")
     assert "made-up-fragment" not in line
+
+
+DOWN = [
+    BadRequest("(503) service_unavailable; http://plex:32400/ <html></html>"),
+    PlexUnreachable("no answer"),
+    requests.exceptions.ReadTimeout(),
+]
+
+
+class TestPlexAnswers:
+    @pytest.mark.parametrize("error", DOWN, ids=lambda e: type(e).__name__)
+    def test_not_while_it_is_down_or_its_library_cannot_be_read(self, error):
+        connecting = SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=MagicMock(side_effect=error)))
+        stuck = SimpleNamespace(sections=MagicMock(side_effect=error))
+        reading = SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=lambda: stuck))
+
+        assert not plex_answers(connecting)
+        assert not plex_answers(reading)
+
+    def test_waiting_ends_when_it_answers_is_not_set_up_or_refuses_us(self):
+        up = SimpleNamespace(sections=lambda: [])
+        refuses = MagicMock(side_effect=Unauthorized("(401) unauthorized; http://plex:32400/"))
+
+        for reader in (lambda: up, lambda: None, refuses):
+            assert plex_answers(SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=reader)))

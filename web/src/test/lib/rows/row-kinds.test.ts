@@ -289,6 +289,7 @@ const EXTRA: Record<keyof typeof FIXTURES, RowSettingKey[]> = {
     "unstarted_only",
     "recency",
     "limits",
+    "avoid_rows",
     "refresh_days",
     "idle_hold_days",
     "requests",
@@ -304,6 +305,7 @@ const EXTRA: Record<keyof typeof FIXTURES, RowSettingKey[]> = {
     "unstarted_only",
     "recency",
     "limits",
+    "avoid_rows",
     "idle_hold_days",
     "requests",
   ],
@@ -318,6 +320,7 @@ const EXTRA: Record<keyof typeof FIXTURES, RowSettingKey[]> = {
     "unstarted_only",
     "recency",
     "limits",
+    "avoid_rows",
     "refresh_days",
     "idle_hold_days",
     "requests",
@@ -519,6 +522,7 @@ describe("the setting register", () => {
       [input, CTX] as [CollectionInput, RowKindContext],
       [seasonal(input), CTX] as [CollectionInput, RowKindContext],
       [{ ...input, pick_order: "rating" }, CTX] as [CollectionInput, RowKindContext],
+      [{ ...input, trailer_row: true }, CTX] as [CollectionInput, RowKindContext],
       [{ ...input, candidate_sources: ["llm_web"] }, CTX] as [CollectionInput, RowKindContext],
     ]),
   ];
@@ -751,14 +755,22 @@ describe("applyRowKind", () => {
     const FILL_FIELDS: Record<RowFill, (keyof CollectionInput)[]> = {
       picked: ["build", "rewatch", "requests_row", "watchlist_row", "seed_window", "max_seeds", "size"],
       byw: ["build", "rewatch", "requests_row", "watchlist_row", "max_seeds", "size"],
-      again: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window", "size"],
-      popular: ["build", "requests_row", "watchlist_row", "request_tag", "size"],
-      requests: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
-      watchlist: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
+      again: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window", "size", "avoid_rows"],
+      popular: ["build", "requests_row", "watchlist_row", "request_tag", "size", "avoid_rows"],
+      requests: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window", "avoid_rows"],
+      watchlist: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window", "avoid_rows"],
     };
     const froms = Object.entries(FIXTURES).flatMap(([name, input]) =>
       MEDIA.flatMap((media) => {
-        const base = { ...input, media, seed_window: 2, request_tag: "tag", watched_pct: 0, unstarted_only: true };
+        const base = {
+          ...input,
+          media,
+          seed_window: 2,
+          request_tag: "tag",
+          watched_pct: 0,
+          unstarted_only: true,
+          avoid_rows: ["other"],
+        };
         return [
           [`${name}/${media}`, base],
           [`seasonal ${name}/${media}`, seasonal(base)],
@@ -1374,7 +1386,7 @@ describe("describeKindChange", () => {
         "Clears the request tag “family”.",
         "A shared row never asks for missing titles.",
         "Adds a setting this kind uses: How many people must have watched a title.",
-        "Hides settings this kind doesn't use: Recent watches to match, Fallback for new people, Sources, Already-watched titles, Only series they haven't started, Recent releases, Length, year and rating limits, Titles refresh every and Hold for inactive people. What they're set to is kept, so switching back restores it.",
+        "Hides settings this kind doesn't use: Recent watches to match, Fallback for new people, Sources, Already-watched titles, Only series they haven't started, Recent releases, Length, year and rating limits, Keep out titles already in, Titles refresh every and Hold for inactive people. What they're set to is kept, so switching back restores it.",
       ]);
     });
 
@@ -1410,8 +1422,16 @@ describe("describeKindChange", () => {
         "Turns off Only series they haven't started, which can't be combined with Watch it again.",
         "Adds settings this kind uses: Skip titles finished recently, Titles refresh every and Hold for inactive people.",
         // Its 0% cap is kept, not raised, so it is hidden like any other setting the kind doesn't use.
-        "Hides a setting this kind doesn't use: Already-watched titles. What it's set to is kept, so switching back restores it.",
+        "Hides settings this kind doesn't use: Already-watched titles and Keep out titles already in. What they're set to is kept, so switching back restores it.",
       ]);
+    });
+
+    it("says a row switched to Watch it again stops keeping other rows' titles out", () => {
+      const from = row({ avoid_rows: ["other"] });
+      expect(describeKindChange(from, { kind: "again", fill: "again" }, CTX).lines).toContain(
+        "Stops keeping out titles that are in other rows.",
+      );
+      expect(applyRowKind(from, { kind: "byw", fill: "byw" }, CTX).avoid_rows).toEqual(["other"]);
     });
 
     it("describes following and leaving the calendar", () => {

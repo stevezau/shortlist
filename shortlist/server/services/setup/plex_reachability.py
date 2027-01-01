@@ -20,6 +20,7 @@ import requests
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error, redact, without_url_credentials
+from shortlist.engine.clients.plex_http import failure_summary, is_pms_overload
 from shortlist.server.net_guard import is_loopback
 
 LOOPBACK = "loopback"
@@ -266,3 +267,20 @@ def log_failure(what: str, error: Exception, level: str, *, with_message: bool =
     where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
     detail = error_text(error) if with_message else type(error).__name__
     logger.opt(depth=1).log(level, "{} ({}{})", what, detail, where)
+
+
+def plex_answers(state) -> bool:
+    """Whether waiting for Plex is over. Connects, so call it off the event loop.
+
+    Reads its library list and not only its front page: a Plex whose database is stuck still says hello. Only a
+    timeout or a server error is worth waiting out. Anything else, such as a refused token, is left for the work
+    itself to fail on and say so.
+    """
+    try:
+        plex = state.run_service.build_plex_reader()
+        if plex is not None:
+            plex.sections()
+    except Exception as exc:
+        logger.info("Plex could not be read ({})", failure_summary(exc))
+        return not (isinstance(exc, PlexUnreachable) or is_pms_overload(exc))
+    return True

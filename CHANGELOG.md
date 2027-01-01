@@ -24,6 +24,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **Keep out titles already in** now works on ordinary rows for each person, such as Picked for You and Because you watched, not only AI rows. ([#455](https://github.com/stevezau/shortlist/pull/455))
+- A **Titles to ask for** row can be hidden when it has too few titles: turn on **Hide the row when it has too few titles** on the row. Off by default. ([#455](https://github.com/stevezau/shortlist/pull/455))
 - Choose whether rows and emails call people by their Plex username or their name in Shortlist, or type the **Name they see** on a person's page. ([#436](https://github.com/stevezau/shortlist/issues/436))
 - Turn on **AI assistants** under Settings → Connections, with no container setting and no restart. **Connect an app** gives you the text to paste for Claude Code, Codex and others, and an app on your home network can connect without `https://`. `SHORTLIST_MCP_URL` still works and takes the place of the address in Settings.
 - **Settings → Requests** has its own menu, one page at a time, and opens with **How it works**. **Don't request these automatically** is now **Always ask me about these**, and covers titles people ask for too.
@@ -165,6 +167,8 @@ All notable changes to this project are documented here. This project follows
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
 - On the **Users** page, the “Checking request sources…” line is no longer half hidden by the box above it. ([#402](https://github.com/stevezau/shortlist/pull/402))
+- Choosing titles and making clips for a **Titles to ask for** row now waits while Plex is down. ([#454](https://github.com/stevezau/shortlist/pull/454))
+- A scheduled run that fails because Plex is down starts again once Plex answers, at most twice and within 8 hours of the run starting. ([#454](https://github.com/stevezau/shortlist/pull/454))
 - On the **Users** page, **Select people** and a search no longer push the buttons onto a line of their own. **Select visible** is now in the bar above the list, with **Pause rebuilding** and **Resume rebuilding**. ([#401](https://github.com/stevezau/shortlist/pull/401))
 - **Copy** buttons now work when you open Shortlist over plain http, as most home servers do. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - Going between pages with full page loads could leave Shortlist hanging for up to 30 seconds. ([#384](https://github.com/stevezau/shortlist/pull/384))
@@ -260,6 +264,7 @@ All notable changes to this project are documented here. This project follows
 - A slow AI server on your own network is no longer sent the same request twice.
 - Switching a person or a row on or off, or saving settings, waits at most 20 seconds for a slow Plex. The work carries on in the background.
 - A failed webhook test says what to check instead of showing a Python error.
+- **Hide titles each person has watched** now leaves out each person's own watched titles. Rows you already have change on their next run. ([#453](https://github.com/stevezau/shortlist/pull/453))
 - A schedule that can never run, such as 31 February, is refused.
 - Emoji in the title of a text poster no longer come out as empty boxes.
 - A text poster no longer shows empty boxes for letters its font can't draw, such as Chinese or Arabic: the subtitle or the `{top_seed}` title is left out, or the row gets no poster. ([#375](https://github.com/stevezau/shortlist/pull/375))
