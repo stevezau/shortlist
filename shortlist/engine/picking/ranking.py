@@ -87,6 +87,31 @@ def recency_factor(year: int | None, year_now: int, recency: float) -> float:
     return 0.5 ** (age / RECENCY_HALF_LIFE_YEARS * min(recency, 1.0))
 
 
+def new_from(year_now: int, recency: float) -> int | None:
+    """The first release year a lean towards newer titles leaves at least half its score (`recency_factor`).
+
+    Args:
+        year_now: The year a title's age is counted from.
+        recency: -1.0 (older) to 1.0 (newer).
+
+    Returns:
+        The year, or None without a lean towards newer titles or without ``year_now``.
+    """
+    if recency <= 0 or year_now <= 0:
+        return None
+    # The small addition keeps a whole number of years that floating point leaves just short.
+    return year_now - math.floor(RECENCY_HALF_LIFE_YEARS / min(recency, 1.0) + 1e-9)
+
+
+def lean_words(recency: float) -> str:
+    """The lean on release date in words for an AI, in three strengths; "" when age doesn't count."""
+    if not recency:
+        return ""
+    strength = abs(recency)
+    lean = "Lean a little towards" if strength <= 0.33 else "Prefer" if strength <= 0.66 else "Strongly prefer"
+    return f"{lean} {'newer' if recency > 0 else 'older'} titles"
+
+
 #: The floor for ALL negative signals COMBINED — deliberately one number for the whole family, not
 #: one per signal. Matches `candidates.genre_coherence`'s existing 0.5 for the same reason it chose
 #: it: a dampener shades the ranking, it does not decide it.

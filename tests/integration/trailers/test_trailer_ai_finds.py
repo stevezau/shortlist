@@ -12,7 +12,8 @@ import pytest
 from shortlist.engine import breaker
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RequestConfig, UserProfile, UserType, WatchedItem
-from shortlist.server.db.models import Collection, MissingPick, PickOffer, RequestCandidate, User
+from shortlist.engine.picking.ranking import new_from
+from shortlist.server.db.models import Collection, MissingPick, PickOffer, RequestCandidate, TrailerChoice, User
 from shortlist.server.services.jobs import JobPostponed
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.pool import pool_of
@@ -21,13 +22,16 @@ from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import delete_row_in_session
 from shortlist.server.services.trailers import ask_ai, find
 from shortlist.server.services.trailers import state as trailer_state
-from tests.integration.trailers.ask_ai_support import FakeAI, held_by, look_for, queued
+from tests.integration.trailers.ask_ai_support import THIS_YEAR, FakeAI, held_by, look_for, queued
 from tests.integration.trailers.prepare_support import trailer_rows
 from tests.unit.engine.agent.support import calls, library_table
 
 #: What the AI names, in the order it likes them: TMDB id -> title.
 NAMED = {901: "Heat", 902: "Ran", 903: "Vertigo", 904: "Tampopo"}
 FOUND = set(NAMED)
+#: A lean towards newer titles, and the first year that counts as new with it.
+NEWER = 0.8
+CUT = new_from(THIS_YEAR, NEWER)
 
 
 class FindingAI(FakeAI):
@@ -44,6 +48,9 @@ class FindingAI(FakeAI):
         self.while_finding = lambda: None
         self.breaks = False
         self.tokens = 100
+        self.names = list(NAMED.values())
+        #: The kinds `search_missing` allowed, per person looked for.
+        self.kinds: list[list[str]] = []
 
     def converse(self, system, conversation, tools, *, max_tokens=8000):
         if len(conversation) > 1:
@@ -51,11 +58,12 @@ class FindingAI(FakeAI):
             return calls(("suggest_titles", {"titles": []}))
         self.sent.append(str(conversation[0]))
         self.offered |= {tool.name for tool in tools}
+        self.kinds += [t.schema["properties"]["kind"]["enum"] for t in tools if t.name == "search_missing"]
         self.while_finding()
         self.last_tokens = 0 if self.breaks else self.tokens
         if self.breaks:
             raise CuratorError("no answer")
-        titles = [{"title": title, "year": 1995, "kind": "film", "because": "Ronin (1998)"} for title in NAMED.values()]
+        titles = [{"title": title, "year": 1995, "kind": "film", "because": "Ronin (1998)"} for title in self.names]
         return calls(("suggest_titles", {"titles": titles}))
 
 
@@ -106,12 +114,26 @@ def in_pool(app, user_id: int) -> set[int]:
         return {title.tmdb_id for title in pool_of(session, user_id)}
 
 
-def add_titles(app, user_id: int, *tmdb_ids: int) -> None:
+def add_titles(app, user_id: int, *tmdb_ids: int, media: str = "movie", year: int | None = None, score=1.0) -> None:
     """Titles a row of theirs found."""
     with app.state.sessions() as session:
         for tmdb_id in tmdb_ids:
-            session.add(MissingPick(user_id=user_id, tmdb_id=tmdb_id, media="movie", title="F", votes=900, score=1.0))
+            pick = {"tmdb_id": tmdb_id, "media": media, "year": year, "score": score}
+            session.add(MissingPick(user_id=user_id, title="F", votes=900, **pick))
         session.commit()
+
+
+def row_holds(app, size: int) -> None:
+    with app.state.sessions() as session:
+        trailer_rows(session)[0].size = size
+        session.commit()
+
+
+def choice_of(app, user_id: int) -> tuple[datetime, list]:
+    """When the AI last picked for them, and what."""
+    with app.state.sessions() as session:
+        choice = session.query(TrailerChoice).filter_by(user_id=user_id).one()
+        return choice.chosen_at, choice.titles
 
 
 def test_what_the_ai_finds_fills_everyones_row(app, people, finder):
@@ -132,6 +154,7 @@ def test_what_the_ai_finds_fills_everyones_row(app, people, finder):
 def test_one_person_is_one_person_in_what_the_job_says(app, people, finder):
     for user_id in people[1:]:
         add_titles(app, user_id, 11, 12)
+        add_titles(app, user_id, 21, 22, media="show")
     take_from(app, "both")
     assert ask_ai.run_choose(app.state)["detail"].startswith("The AI found 4 titles for 1 person.")
 
@@ -144,7 +167,8 @@ def test_a_row_filled_from_the_rows_never_has_the_ai_look(app, people, finder):
 
 def test_with_both_the_ai_looks_only_for_whoever_has_too_few(app, people, finder):
     add_titles(app, people[0], 11, 12)
-    add_titles(app, people[1], 11)
+    add_titles(app, people[0], 11, 12, media="show")
+    add_titles(app, people[1], 11, media="show")
     take_from(app, "both")
 
     ask_ai.run_choose(app.state)
@@ -155,6 +179,7 @@ def test_with_both_the_ai_looks_only_for_whoever_has_too_few(app, people, finder
 
 
 def test_the_one_with_fewest_titles_left_is_looked_for_first(app, people, finder):
+    row_holds(app, 4)
     for user_id in people[:-1]:
         add_titles(app, user_id, 11)
     take_from(app, "both")
@@ -396,6 +421,7 @@ def test_someone_whose_history_cannot_be_read_does_not_stop_the_others(app, peop
 
 
 def test_a_title_their_rows_found_is_not_a_new_one(app, people, finder):
+    row_holds(app, 4)
     for user_id in people:
         add_titles(app, user_id, 901)
     take_from(app, "both")
@@ -445,3 +471,95 @@ def test_with_no_library_read_yet_the_ai_does_not_look(app, people, finder):
     detail = ask_ai.run_choose(app.state)["detail"]
     assert detail == "Shortlist hasn't read your libraries yet, so the AI didn't look for titles"
     assert finder.sent == []
+
+
+def test_someone_with_films_and_no_shows_is_looked_for_and_only_for_shows(app, people, finder):
+    for user_id in people:
+        add_titles(app, user_id, 11, 12)
+    for user_id in people[1:]:
+        add_titles(app, user_id, 21, media="show")
+    take_from(app, "both")
+
+    ask_ai.run_choose(app.state)
+
+    assert finder.kinds == [["show"]]
+
+
+@pytest.mark.parametrize("year", [THIS_YEAR, CUT, None], ids=["this year", "the first new year", "no year"])
+def test_with_a_row_that_prefers_newer_titles_someone_with_only_old_ones_is_looked_for(app, people, finder, year):
+    app.set("recommendations.recency", NEWER)
+    old, *rest = people
+    for user_id in people:
+        theirs = 1995 if user_id == old else year
+        add_titles(app, user_id, 11, 12, year=theirs)
+        add_titles(app, user_id, 21, 22, media="show", year=theirs)
+    take_from(app, "both")
+
+    ask_ai.run_choose(app.state)
+
+    [sent] = finder.sent
+    assert f"Only titles released in {CUT} or later fit this row." in sent
+    assert "Strongly prefer newer titles" in sent
+    assert not in_pool(app, old) & FOUND, "the AI named films from 1995"
+    assert all(not in_pool(app, user_id) & FOUND for user_id in rest)
+
+
+def test_someone_with_no_titles_at_all_is_searched_for_with_no_year_limit(app, people, finder):
+    app.set("recommendations.recency", NEWER)
+
+    ask_ai.run_choose(app.state)
+
+    assert len(finder.sent) == len(people)
+    assert not any("or later fit this row" in sent for sent in finder.sent)
+    assert all("Strongly prefer newer titles" in sent for sent in finder.sent)
+    assert [in_pool(app, user_id) for user_id in people] == [FOUND] * len(people)
+
+
+def test_a_row_that_takes_nothing_new_enough_looks_only_for_whoever_has_too_few(app, people, finder):
+    app.set("recommendations.recency", NEWER)
+    with app.state.sessions() as session:
+        trailer_rows(session)[0].max_year = CUT - 1
+        session.commit()
+    for user_id in people:
+        add_titles(app, user_id, 11, year=1995)
+        add_titles(app, user_id, 21, media="show", year=1995)
+    take_from(app, "both")
+
+    ask_ai.run_choose(app.state)
+
+    assert finder.sent == []
+
+
+def picked_before_the_ai_looked(app, finder, user_id: int) -> None:
+    """Their row is full of two shows the AI picked, and they have no films."""
+    add_titles(app, user_id, 21, 22, media="show", score=100.0)
+    take_from(app, "both")
+    finder.supports_tools = False
+    ask_ai.run_choose(app.state)
+    app.prepare()
+    finder.supports_tools = True
+    assert set(held_by(app, user_id)) == {21, 22}
+
+
+def test_their_row_is_picked_again_in_the_same_job_when_the_ai_finds_titles(app, people, finder):
+    picked_before_the_ai_looked(app, finder, people[0])
+    _at, before = choice_of(app, people[0])
+
+    ask_ai.run_choose(app.state)
+    _at, after = choice_of(app, people[0])
+    app.prepare()
+
+    assert {tmdb_id for _media, tmdb_id, _reason in before} == {21, 22}
+    assert FOUND & {tmdb_id for _media, tmdb_id, _reason in after}
+    assert FOUND & set(held_by(app, people[0]))
+
+
+def test_a_search_that_finds_nothing_leaves_what_the_ai_picked(app, people, finder):
+    picked_before_the_ai_looked(app, finder, people[0])
+    before = choice_of(app, people[0])
+    finder.names = []
+
+    ask_ai.run_choose(app.state)
+
+    assert finder.sent, "they were looked for"
+    assert choice_of(app, people[0]) == before

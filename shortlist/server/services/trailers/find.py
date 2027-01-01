@@ -1,15 +1,17 @@
 """The first part of the ``trailers.choose`` job: an AI looks for titles that nobody's rows found.
 
-Only for a row whose titles come from an AI, and only for people who have few left. What it finds goes into the
-person's pool (`requests/pool.py`), where it is chosen from and checked like every other title. Writes only Shortlist's
-own database.
+Only for a row whose titles come from an AI, and only for people who are short of films or of shows, or of new ones
+when the row leans newer. What it finds goes into the person's pool (`requests/pool.py`), where it is chosen from and
+checked like every other title. Writes only Shortlist's own database.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from math import ceil
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -26,6 +28,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, PoolTitle, title_with_year
 from shortlist.engine.picking.limits import LookupGuard
+from shortlist.engine.picking.ranking import new_from
 from shortlist.engine.requests.missing import language_allowed
 from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.server.db.models import Collection, PickOffer, TrailerPick, User
@@ -33,7 +36,7 @@ from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import (
     OFFER_AGAIN_AFTER,
     AppCheck,
-    can_offer,
+    left_to_offer,
     limits_of,
     may_be_offered,
 )
@@ -42,7 +45,8 @@ from shortlist.server.services.runs.context_builder import dislike_threshold, ma
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.theme_store import add_row_tokens
 from shortlist.server.services.trailers import state as trailer_state
-from shortlist.server.services.trailers.choose import access_of, only_kind, standing, still_on, still_theirs
+from shortlist.server.services.trailers.answers import forget_choice
+from shortlist.server.services.trailers.choose import access_of, standing, still_on, still_theirs
 from shortlist.server.services.trailers.state import Key
 from shortlist.server.settings_store import SettingsStore
 
@@ -61,13 +65,19 @@ _HISTORY = 60
 
 @dataclass(frozen=True)
 class _Low:
-    """One person who has few titles left for a row."""
+    """One person who is short of titles for a row."""
 
+    #: How many they have of what they are short of.
     left: int
     row: Collection
     user_id: int
     size: int
+    #: The kind they are short of, or None for both.
     media: MediaType | None
+    #: The row's lean on release date.
+    lean: float
+    #: Search only titles from this year on.
+    since: int | None
 
 
 def find_titles(
@@ -77,7 +87,7 @@ def find_titles(
     libraries: dict[MediaType, str],
     owned: Callable[[], set[Key]],
 ) -> str:
-    """Have the AI look for titles for everyone who has few left, fewest first. Returns what the job says about it.
+    """Have the AI look for titles for everyone who is short of them, fewest first. Returns what the job says about it.
 
     Args:
         state: The app state.
@@ -177,6 +187,8 @@ def _look_for(
         dislike_threshold=disliked_at,
     )
     limits = limits_of(need.row)
+    if need.since:
+        limits = replace(limits, min_year=max(limits.min_year or need.since, need.since))
     tools = Toolbox(
         table,
         media=kinds,
@@ -194,6 +206,7 @@ def _look_for(
         max_searches=_MAX_SEARCHES,
         size=wanted,
         limits=limits,
+        recency=need.lean,
     )
     finish, titles = titles_finish(wanted, watched=viewer.names, refuse=absent.refuse)
     failures = absent.lookups.failures
@@ -215,6 +228,8 @@ def _look_for(
             return [], ""
         row = session.get(Collection, need.row.id)
         save_finds(session, need.user_id, row, titles)
+        if titles:
+            forget_choice(session, row.id, need.user_id)  # so this job picks their row again, with these in it
         if result.answered and not no_tmdb:
             _searched_now(session, need)
         if result.tokens:
@@ -225,7 +240,7 @@ def _look_for(
 
 
 def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: dict[MediaType, str]) -> list[_Low]:
-    """Who has fewer titles left to be shown than their row holds, fewest first."""
+    """Who is short of titles for a row (`_short_of`), those with fewest first."""
     now = standing(state, owned)
     rows = [row for row in now.rows if row.titles_from != "rows"]
     if not rows:
@@ -235,17 +250,51 @@ def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: d
     for row in rows:
         with state.sessions() as session:
             searched = trailer_state.searched(session).get(str(row.id), {})
+        lean = now.leans[row.id]
+        cut = new_from(datetime.now(UTC).year, lean)
+        if cut and row.max_year and row.max_year < cut:
+            cut = None  # the row takes nothing that new
         for user in now.people[row.id]:
             last = searched.get(str(user.id))
             if not (usable := access.get(user.id)) or (last and datetime.fromisoformat(last) > since):
                 continue
-            size, media = now.size(row, user), only_kind(usable)
+            size = now.size(row, user)
             with state.sessions() as session:
                 person = session.get(User, user.id)
-                left = len(can_offer(session, person, owned=owned | now.failed, media=media, row=row))
-            if left < size:
-                low.append(_Low(left, row, user.id, size, media))
+                titles = left_to_offer(session, person, owned=owned | now.failed, row=row)
+            if not (short := _short_of(titles, usable, size, cut)):
+                continue
+            media = next(iter(short)) if len(short) == 1 else None
+            only_new = all(new_only for _count, new_only in short.values())
+            left = sum(count for count, _new_only in short.values())
+            low.append(_Low(left, row, user.id, size, media, lean, cut if only_new else None))
     return sorted(low, key=lambda need: need.left)
+
+
+def _short_of(
+    titles: list[PoolTitle], usable: AbstractSet[MediaType], size: int, cut: int | None
+) -> dict[MediaType, tuple[int, bool]]:
+    """The kinds of title someone is short of: each with fewer than its share of the row.
+
+    Args:
+        titles: What they can still be offered in the row.
+        usable: The kinds they can be shown.
+        size: Their row's size.
+        cut: The first year that counts as new, when new titles matter.
+
+    Returns:
+        Per short kind, how many they have of what is short, and whether only new ones are.
+    """
+    share = ceil(size / len(usable))
+    short = {}
+    for media in (kind for kind in MediaType if kind in usable):
+        mine = [title for title in titles if title.media_type is media]
+        new = sum(1 for title in mine if cut and (title.year is None or title.year >= cut))
+        if len(mine) < share:
+            short[media] = len(mine), False
+        elif cut and new < share:
+            short[media] = new, True
+    return short
 
 
 def _shown_lately(session: Session, user_id: int) -> list[str]:

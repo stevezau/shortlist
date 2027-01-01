@@ -1,4 +1,5 @@
-"""When the AI's answers for a Titles to ask for row stop being good: the row asks for something else."""
+"""When the AI's answers for a Titles to ask for row stop being good: the row asks for something else, or there are
+new titles to pick from."""
 
 from __future__ import annotations
 
@@ -27,6 +28,11 @@ def ask_again(session: Session, row: Collection, *, before: tuple[str, str]) -> 
     session.query(TrailerChoice).filter_by(collection_id=row.id).delete(synchronize_session=False)
     if asks_for(row)[0] != before[0]:  # titles found by the old words don't fit the new ones
         forget_search(session, row)
+
+
+def forget_choice(session: Session, row_id: int, user_id: int) -> None:
+    """Drop what the AI picked for one person in one row, so it picks again. The caller owns the transaction."""
+    session.query(TrailerChoice).filter_by(collection_id=row_id, user_id=user_id).delete(synchronize_session=False)
 
 
 def forget_search(session: Session, row: Collection) -> None:

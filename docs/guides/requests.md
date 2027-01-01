@@ -536,8 +536,9 @@ own rows found, unless you [let AI find them](#let-ai-find-the-titles).
 - **Recent releases**, in the row's editor, sets how much release date counts, towards newer or older titles. It follows
   [your server's setting](title-sources.md#how-often-rows-rebuild-already-watched-and-cost) until you change it there.
   After a change, everyone's titles are chosen again.
-- With [an AI connected](ai.md), it picks the titles for each person and words the reasons. With many people that can
-  take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
+- With [an AI connected](ai.md), it picks the titles for each person and words the reasons. The further
+  **Recent releases** leans, the more firmly it is told to prefer newer or older titles. With many people that can take
+  half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
 - **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
   winners and big new shows. Nothing scary." A row can still hold others when too few fit. Leave it empty to go by what
   each person watches. After a change, everyone's titles are chosen again.
@@ -554,10 +555,13 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
   by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
 - **Both**: your rows' titles, and the AI looks for more when someone has few left.
 
-The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
-at most once every 3 days for each person. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB
-and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
-get to is looked for the next night.
+The AI looks before titles are chosen each night, at most once every 3 days for each person, and only for people who are
+short of films or of shows. Someone who can open both libraries is short of a kind when they have fewer of it left than
+half their row holds. When **Recent releases** prefers newer titles, old ones alone are not enough: someone with too few
+new ones is short as well, and the AI then looks only for new ones. How new depends on the setting: the last 16 years at
+50, the last 10 at 80. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB and against your
+libraries, your limits and your download apps. When it finds titles for someone, their row is chosen again that night.
+The search stops after 45 minutes, and whoever it didn't get to is looked for the next night.
 
 Looking for one person can use up to 150,000 tokens and 4 web searches with
 [Exa, SearXNG or Keenable](ai.md#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens

@@ -117,13 +117,30 @@ class TestReleaseDate:
 
         assert json.loads(curator.prompts[0])["titles"][0]["id"] == "movie:1"
 
-    @pytest.mark.parametrize(("recency", "said"), [(0.35, "prefer the newer"), (-0.5, "prefer the older"), (0.0, None)])
-    def test_the_ai_is_told_which_way_to_lean(self, recency, said):
+    @pytest.mark.parametrize(
+        ("recency", "said"),
+        [
+            (0.2, "Lean a little towards newer titles."),
+            (0.5, "Prefer newer titles."),
+            (0.8, "Strongly prefer newer titles."),
+            (-0.2, "Lean a little towards older titles."),
+            (-0.5, "Prefer older titles."),
+            (-0.8, "Strongly prefer older titles."),
+        ],
+    )
+    def test_the_ai_is_told_which_way_and_how_hard_to_lean(self, recency, said):
         curator = _Curator([])
 
         choose([title(1)], 1, curator=curator, recency=recency, year_now=2026)
 
-        assert (said in curator.systems[0]) if said else ("prefer the" not in curator.systems[0])
+        assert said in curator.systems[0]
+
+    def test_the_ai_is_told_of_no_lean_when_release_date_does_not_count(self):
+        curator = _Curator([])
+
+        choose([title(1)], 1, curator=curator, recency=0.0, year_now=2026)
+
+        assert "newer" not in curator.systems[0] and "older" not in curator.systems[0]
 
 
 class TestTitlesThatGoFirst:
