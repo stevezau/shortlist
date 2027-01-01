@@ -154,6 +154,7 @@ def build_picks(
     theme_name: str | None = None,
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
+    seeded_first: bool = False,
 ) -> list[Pick]:
     """The top ``k`` picks for a row: spread across the tastes that seeded them, each with a reason.
 
@@ -166,14 +167,18 @@ def build_picks(
 
     ``theme_named`` is the titles the theme's AI or owner named: they fill the row first, and the rest of the
     pool only tops up what they leave short. Each group keeps its own best-first, seed-spread order.
+
+    ``seeded_first`` does the same for a row named after a watch: what was found through one of the row's
+    watches fills it, and titles found only by genre top it up. Without it those titles are one more queue in
+    the spread, which beside a single watch is every other slot of a row called "Because you watched X".
     """
     theme_reasons = theme_reasons or {}
     chosen: list[Candidate] = []
-    if k > 0 and theme_named:
-        named = [c for c in candidates if c.key in theme_named]
-        chosen = ranking.diversify_by_seed(named, k)
+    if k > 0 and (theme_named or seeded_first):
+        leads = {c.key for c in candidates if (c.key in theme_named if theme_named else c.seeds)}
+        chosen = ranking.diversify_by_seed([c for c in candidates if c.key in leads], k)
         if len(chosen) < k:
-            rest = [c for c in candidates if c.key not in theme_named]
+            rest = [c for c in candidates if c.key not in leads]
             chosen = [*chosen, *ranking.diversify_by_seed(rest, k - len(chosen))]
     elif k > 0:
         chosen = ranking.diversify_by_seed(candidates, k)

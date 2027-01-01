@@ -19,7 +19,8 @@ How a row picks and orders its titles. For where the titles come from, see
 ## Because you watched rows
 
 Choose **Because you watched** as a row's kind, or start from the _Because you watched…_ template. The row
-is named after a recent watch and filled with titles like it. **Based on** decides which.
+is named after a recent watch and filled with titles like it. When those run out, titles from the genres they
+watch most fill the rest. **Based on** decides which watch.
 
 For a row covering Movies and TV:
 
