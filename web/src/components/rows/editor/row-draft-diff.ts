@@ -9,6 +9,7 @@ import {
   SORTED_BY_LABELS,
 } from "@/lib/rows/row-kinds";
 import { showDaysSummary } from "@/lib/rows/show-days";
+import { TITLES_FROM_LABELS } from "@/lib/rows/titles-from";
 import type { Collection, CollectionInput } from "@/lib/types";
 
 /** One line of the save bar: the setting, and old → new when the value says something in a few words. */
@@ -26,6 +27,7 @@ const LABELS: Partial<Record<Key, string>> = {
   requests_row: "Kind of row",
   watchlist_row: "Kind of row",
   trailer_row: "Kind of row",
+  titles_from: "Where its titles come from",
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",
@@ -107,6 +109,8 @@ function describe(key: Key, input: CollectionInput): string | null {
       return showDaysSummary(input.show_days);
     case "ai_instructions":
       return AI_INSTRUCTIONS_MODE[input.ai_instructions.mode];
+    case "titles_from":
+      return TITLES_FROM_LABELS[input.titles_from];
     case "agent_scope":
       return input.agent_scope === "person" ? "A list for each person" : "Same list for everyone";
     default:

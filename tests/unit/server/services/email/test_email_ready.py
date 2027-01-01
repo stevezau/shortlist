@@ -28,7 +28,7 @@ from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRID
 from tests.unit.server.services.email.ready_support import deliver, film, person_id, show, watch
 
 MACHINE = "0123456789abcdef"
-UNCHECKED = "whose titles ready to watch were left out because Plex could not say what they can open"
+UNCHECKED = "whose titles ready to watch were left out because Plex could not say what they can see"
 #: The films a library holds: Plex key = 1000 + TMDB id.
 HELD = range(1, 21)
 
@@ -643,7 +643,7 @@ def test_nothing_is_sent_when_plex_cannot_be_asked_at_all(mailing, monkeypatch):
     deliver(mailing, ALEX, [1])
     monkeypatch.setattr(mailing.state.run_service, "build_context", refuse_the_context)
 
-    with pytest.raises(RuntimeError, match="could not say who can open what, so nothing was sent"):
+    with pytest.raises(RuntimeError, match="could not say who can see what, so nothing was sent"):
         sender.run_email(mailing.state)
 
     assert mailing.mail.sent == []
@@ -686,7 +686,7 @@ def test_three_people_in_a_row_plex_cannot_answer_for_stop_the_send(mailing, una
         else:
             mailing.token_unanswered.add(account)
 
-    said = "Plex could not say what three people in a row can open, so the remaining emails were not sent"
+    said = "Plex could not say what three people in a row can see, so the remaining emails were not sent"
     with pytest.raises(RuntimeError, match=said):
         sender.run_email(mailing.state)
 

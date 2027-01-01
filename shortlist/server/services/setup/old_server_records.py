@@ -267,10 +267,6 @@ def _close_watch_records(session: Session, old_machine_id: str) -> None:
     end_open_sessions(session)
 
 
-def _watched_on(row: WatchedTitle) -> datetime:
-    return row.source_viewed_at or row.viewed_at
-
-
 def _keep_watched_titles(session: Session, libraries: Mapping[str, str]) -> None:
     """One record per person, title and library, in the shape a sync never deletes (`watching.cache.as_kept`).
 
@@ -285,7 +281,7 @@ def _keep_watched_titles(session: Session, libraries: Mapping[str, str]) -> None
     kept: list[tuple[WatchedTitle, str]] = []
     extra: list[int] = []
     for (_, media_type, _, section), rows in copies.items():
-        newest = max(rows, key=_watched_on)
+        newest = max(rows, key=lambda row: row.true_viewed_at)
         furthest = max(rows, key=lambda row: (row.viewed_leaf_count or 0, row.watch_count))
         newest.watch_count = (
             sum(row.watch_count for row in rows) if media_type == MediaType.MOVIE.value else furthest.watch_count

@@ -11,29 +11,29 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from loguru import logger
-from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
-from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.models import MediaType
 from shortlist.engine.requests.offers import MAX_LOOKED_THROUGH
 from shortlist.server.db.models import Collection, Job, TrailerChoice, User
 from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import can_offer, offers_for
-from shortlist.server.services.runs.catch_up import plex_answers
 from shortlist.server.services.runs.context_builder import saved_curator
-from shortlist.server.services.themes.theme_rotation import rotating_users
+from shortlist.server.services.setup.plex_reachability import log_failure, plex_answers
+from shortlist.server.services.trailers import find
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import (
     Standing,
     access_of,
     app_check,
-    limits_of,
     only_kind,
     picked_by_ai,
     standing,
+    still_on,
+    still_theirs,
 )
 from shortlist.server.services.trailers.prepare import idle_reason, titles_owned
 from shortlist.server.services.trailers.state import Key, Setup
@@ -50,7 +50,7 @@ class _Need:
     """One person the AI has to pick titles for, in one row."""
 
     last_asked: datetime
-    row_id: int
+    row: Collection  # as it was read, with the words the AI is given
     user_id: int
     size: int
     lean: float
@@ -60,9 +60,6 @@ class _Need:
     #: Titles they hold that may be picked again, because their whole row is chosen again.
     held: frozenset[Key]
     whole_row: bool
-    limits: RowLimits
-    #: What the owner asks the AI to pick, in their own words.
-    look_for: str
 
 
 def run_choose(state: State, *, scheduled: bool = False) -> dict:
@@ -111,13 +108,37 @@ def _choose(state: State, setup: Setup) -> tuple[int, str]:
         return 0, "The AI could not be used, so everyone gets their best matches"
     if curator is None or not curator.can_complete:
         return 0, "No AI is connected, so everyone gets their best matches"
-    chosen_for, left = _ask(state, ctx, curator, dict(setup.libraries))
-    said = []
+    libraries = dict(setup.libraries)
+    said = [found] if (found := _find(state, ctx, libraries)) else []
+    chosen_for, left = _ask(state, ctx, curator, libraries)
     if chosen_for:
         said.append(f"The AI chose titles for {count_of(chosen_for, 'person', 'people')}")
     if left:
         said.append(f"Best matches for {count_of(left, 'person', 'people')} the AI didn't get to")
-    return chosen_for + left, ". ".join(said) or "Nobody needed new titles"
+    return chosen_for + left + bool(found), ". ".join(said) or "Nobody needed new titles"
+
+
+def _find(state: State, ctx: EngineContext, libraries: dict[MediaType, str]) -> str:
+    """Have the AI look for titles for the rows that take them. Whatever stops it, the rows are filled from the titles
+    there are."""
+    with state.sessions() as session:
+        wanted = [Collection.enabled, Collection.trailer_row, Collection.titles_from != "rows"]
+        if session.query(Collection.id).filter(*wanted).first() is None:
+            return ""
+        get = SettingsStore(session, state.secrets).get
+        curator = saved_curator(state, get=get, agent=True, within_s=find.FIND_FOR_S)
+    table = state.run_service.library_table
+    if curator is None or not curator.supports_tools:
+        return "This AI can't look things up, so it didn't look for titles"
+    if table is None or not table.section_keys():
+        return "Shortlist hasn't read your libraries yet, so the AI didn't look for titles"
+    try:
+        return find.find_titles(state, ctx, curator, libraries, lambda: titles_owned(state, ctx, libraries))
+    except jobs.JobPostponed:
+        raise
+    except Exception as e:
+        log_failure("titles to ask for: the AI's search stopped", e, "WARNING", with_message=False)
+        return "The AI's search for titles stopped, and goes on the next night"
 
 
 def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[MediaType, str]) -> tuple[int, int]:
@@ -133,10 +154,10 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
     for need in needs:
         if getattr(state, "shutting_down", False):
             raise jobs.JobPostponed("Shortlist is closing")
-        if breaker.open or ctx.clock() >= until or not _still_on(state):
+        if breaker.open or ctx.clock() >= until or not still_on(state):
             break
         with state.sessions() as session:
-            if not _still_theirs(session, need):
+            if not still_theirs(session, need.row, need.user_id):
                 left[need.user_id] -= 1
                 continue
             offers = offers_for(
@@ -150,8 +171,7 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
                 ask_for=need.size * 2,
                 recency=need.lean,
                 held=need.held,
-                limits=need.limits,
-                look_for=need.look_for,
+                row=need.row,
             )
             if not offers:
                 left[need.user_id] -= 1  # the download apps have the rest, so the AI was not asked
@@ -162,10 +182,13 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
                 continue
             breaker.succeeded()
             left[need.user_id] -= 1
-            if not _still_theirs(session, need):
+            # The AI took a while. Read the row afresh, and let nobody change it between the check and the save.
+            session.rollback()
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            if not still_theirs(session, need.row, need.user_id):
                 continue
             helped.add(need.user_id)
-            mine = {"collection_id": need.row_id, "user_id": need.user_id}
+            mine = {"collection_id": need.row.id, "user_id": need.user_id}
             choice = session.query(TrailerChoice).filter_by(**mine).one_or_none()
             if choice is None:
                 choice = TrailerChoice(**mine)
@@ -175,21 +198,6 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
             session.commit()
     missed = {user_id for user_id, rows in left.items() if rows}
     return len(helped - missed), len(missed)
-
-
-def _still_on(state: State) -> bool:
-    """Asking everyone takes a while, and the owner may turn the row off or pause Shortlist meanwhile."""
-    with state.sessions() as session:
-        paused = SettingsStore(session, state.secrets).get("paused_all")
-        return trailer_state.setup_of(session).on and not paused
-
-
-def _still_theirs(session: Session, need: _Need) -> bool:
-    """Whether the row is still there and on, still asks for the same and still builds for this person."""
-    row = session.query(Collection).filter_by(id=need.row_id, enabled=True, trailer_row=True).one_or_none()
-    if row is None or row.agent_prompt.strip() != need.look_for:
-        return False
-    return any(user.id == need.user_id and not user.restriction_profile for user in rotating_users(session, row))
 
 
 def _needs(
@@ -203,7 +211,7 @@ def _needs(
         for user in now.people[row.id]:
             if not (usable := access.get(user.id)):
                 continue
-            size, lean, media, limits = now.size(row, user), now.leans[row.id], only_kind(usable), limits_of(row)
+            size, lean, media = now.size(row, user), now.leans[row.id], only_kind(usable)
             with state.sessions() as session:
                 place = now.place(session, row, user, usable=usable, libraries=libraries.keys(), dry_run=True)
                 # Filled by score: the AI never picked for them, or not since what the row asks for changed.
@@ -215,11 +223,8 @@ def _needs(
                 kept, last = frozenset(place.kept), place.choice.chosen_at if place.choice else _NEVER
                 skip, held = (frozenset(), kept) if whole_row else (kept, frozenset())
                 person, out = session.get(User, user.id), owned | now.failed | skip
-                possible = can_offer(session, person, owned=out, media=media, held=held, limits=limits)
+                possible = can_offer(session, person, owned=out, media=media, held=held, row=row)
                 still_good = possible & picked_by_ai(place.choice, lean).keys()
                 if len(still_good) < places and possible - still_good:
-                    look_for = row.agent_prompt.strip()
-                    needs.append(
-                        _Need(last, row.id, user.id, size, lean, media, skip, held, whole_row, limits, look_for)
-                    )
+                    needs.append(_Need(last, row, user.id, size, lean, media, skip, held, whole_row))
     return sorted(needs, key=lambda need: need.last_asked)

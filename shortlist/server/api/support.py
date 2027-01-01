@@ -621,7 +621,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
                 verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct)
                 # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
                 # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
-                since = w is not None and (w.source_viewed_at or w.viewed_at) > p.created_at
+                since = w is not None and w.true_viewed_at > p.created_at
                 # A rewatch row is built from watched titles, so it is never at fault for delivering one.
                 zero_row = verdict["cap_pct"] == 0.0 and not verdict["rewatch"]
                 delivered.append(

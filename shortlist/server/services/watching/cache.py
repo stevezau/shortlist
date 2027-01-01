@@ -23,7 +23,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, WatchedRead, is_undated
@@ -56,15 +55,14 @@ class WatchCache:
     def watched_set(self, session: Session, user_id: int) -> list[WatchedItem]:
         """This person's cached watched titles, newest first.
 
-        Ordered by the TRUE watch date — `source_viewed_at` while it holds a copied one, else what
-        Plex reported. Seeds come off the front of this list, so ordering by the Plex date alone
-        would rank a transferred history by the day it was scrobbled rather than by when the person
-        actually watched anything. See `WatchedTitle.source_viewed_at`.
+        Ordered by the TRUE watch date (`WatchedTitle.true_viewed_at`). Seeds come off the front of this list, so
+        ordering by the Plex date alone would rank a transferred history by the day it was scrobbled rather than by
+        when the person actually watched anything.
         """
         rows = (
             session.query(WatchedTitle)
             .filter(WatchedTitle.user_id == user_id)
-            .order_by(func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at).desc())
+            .order_by(WatchedTitle.true_viewed_at.desc())
             .all()
         )
         return [_to_item(row) for row in rows]
@@ -297,7 +295,7 @@ def previous_section(media_type: str) -> str:
 
 def as_kept(row: WatchedTitle, section_key: str) -> None:
     """Make `row` a watch a sync never deletes (see `_from_plex`), under the cache's "no key" identity."""
-    row.source_viewed_at = row.viewed_at = row.source_viewed_at or row.viewed_at
+    row.source_viewed_at = row.viewed_at = row.true_viewed_at
     row.section_key = section_key
     row.rating_key = -row.tmdb_id
 
@@ -717,7 +715,7 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         media_type=MediaType(row.media_type),
         # The true date, not the scrobble date — same reason `watched_set` orders on it. Everything
         # downstream (recency windows, "because you recently watched X") reads this field.
-        watched_at=row.source_viewed_at or row.viewed_at or UNDATED,
+        watched_at=row.true_viewed_at or UNDATED,
         tmdb_id=row.tmdb_id,
         year=row.year,
         # The negative fallback key is ours, not Plex's — hand back None rather than a rating key

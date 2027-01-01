@@ -461,16 +461,19 @@ class RowAdapter:
         destinations: set[str] = set()
         store = SettingsStore(session, self.secrets)
         sources = _sources_used(draft.final_values, draft.candidate_sources, store)
-        agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
-            draft.final_values.get("agent_tools") or ()
+        # A "Titles to ask for" row never looks for titles itself: a nightly job has the AI find or choose them, from
+        # what each person watched lately, and in score order without a provider.
+        asks_for_titles = bool(draft.final_values.get("trailer_row"))
+        agent_web = (
+            draft.final_values.get("titles_from") != "rows"
+            if asks_for_titles
+            else draft.final_values.get("theme_mode") == "agent"
+            and "web" in (draft.final_values.get("agent_tools") or ())
         )
         changed = set(body.values)
         affects_recurrence = body.action == "create" or _affects_recurrence(changed)
         affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
         ai_poster = _has_ai_poster(draft.final_values)
-        # A "Titles to ask for" row never looks for titles itself: a nightly job has the AI choose them, from what
-        # each person watched lately, and in score order without a provider.
-        asks_for_titles = bool(draft.final_values.get("trailer_row"))
         chosen_by_ai = asks_for_titles and provider_configured(store.get("curator.provider"))
         generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
         if (affects_recurrence and generates) or (ai_poster and affects_poster):

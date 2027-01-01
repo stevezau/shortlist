@@ -2,7 +2,7 @@
 title: "Schedules and runs"
 description: Every row runs on its own schedule. How to set it, how to write a custom one, and which background jobs matter.
 heading: Schedules and runs
-updated: 2026-12-27
+updated: 2027-01-01
 ---
 
 ## Schedules
@@ -23,8 +23,9 @@ Jobs you can tune:
 - **Pick new row themes** (01:30) gives each person on an AI row set to Explore their next theme. You can
   set it to **Off**. See [AI and cost](ai.md).
 - **Choose titles to ask for** (02:00) picks titles for each person's
-  [Titles to ask for row](requests.md#show-them-in-plex), with your AI if you have one, then makes their clips.
-  While Plex is down it waits.
+  [Titles to ask for row](requests.md#show-them-in-plex), with your AI if you have one, then makes their clips. If the row
+  lets [AI find the titles](requests.md#let-ai-find-the-titles), it looks for them first. While Plex is
+  down it waits.
 
 Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands** on. See
 [Your requests rows](requests.md#your-requests-rows).
@@ -40,7 +41,7 @@ To skip a person, pause them.
   run".
 - A run due while Shortlist was stopped is not replayed.
 - A scheduled run that fails outright, usually because Plex is down, starts again once Plex answers. That happens at
-  most twice, and only within 8 hours of when it was due.
+  most twice, and only within 8 hours of when it started.
 
 Schedule your auto-updater for after your rows finish. If the container restarts during a scheduled run,
 Shortlist runs it once more for the people it hadn't reached (**Resumed after a restart** on Runs). It

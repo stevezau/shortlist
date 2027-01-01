@@ -32,6 +32,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     requests_row: false,
     watchlist_row: false,
     trailer_row: false,
+    titles_from: "rows",
     requests_window_days: 90,
     requests_tag_pattern: "",
     requests_early_refresh: true,

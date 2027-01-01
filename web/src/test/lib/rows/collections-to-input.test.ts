@@ -40,6 +40,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   requests_early_refresh: false,
   watchlist_row: true,
   trailer_row: true,
+  titles_from: "both",
   unstarted_only: true,
   refresh_days: 5,
   idle_hold_days: 10,

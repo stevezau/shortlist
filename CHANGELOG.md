@@ -61,6 +61,7 @@ All notable changes to this project are documented here. This project follows
 - A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you press **Turn on** under Settings → Requests → Row in Plex, which also switches on **Find missing titles** and **Watchlist requests**. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Titles to ask for** rows and the picks email now follow **Recent releases**, so they show fewer old titles at the default setting. The row can have its own value. Titles waiting on the Requests page come first, for the people whose rows wanted them. ([#435](https://github.com/stevezau/shortlist/pull/435))
 - A **Titles to ask for** row can have its own **Released between** and **Lowest rating** limits, and **Tell the AI what to look for** says what kind of titles to pick for it. ([#446](https://github.com/stevezau/shortlist/pull/446))
+- A **Titles to ask for** row can have AI find its titles for each person, instead of or as well as the ones your rows found. ([#448](https://github.com/stevezau/shortlist/pull/448))
 - With Plex Pass, a title you or a Plex friend adds to a Watchlist is noticed within seconds. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can email someone when it gets the request they made on their Plex Watchlist, and again when the title is ready to watch. Two switches under Settings → Requests → Row in Plex, off until you turn them on. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Those two emails can have your own words and your own HTML template. Settings → Requests → Email shows the account they go from and all three emails, each with a preview and **Send this to me**. ([#404](https://github.com/stevezau/shortlist/issues/404))
@@ -158,7 +159,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- A scheduled run that fails because Plex is down starts again once Plex answers, within 8 hours, and choosing and making **Titles to ask for** clips waits for Plex. Before, everyone kept the old rows until the next night.
+- A scheduled run that fails because Plex is down starts again once Plex answers, within 8 hours, and choosing and making **Titles to ask for** clips waits for Plex. ([#454](https://github.com/stevezau/shortlist/pull/454))
 - With **Only these** languages set for requests, the picks email and the **Titles to ask for** row no longer offer titles in other languages. ([#428](https://github.com/stevezau/shortlist/pull/428))
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))

@@ -12,13 +12,12 @@ from datetime import UTC, datetime, timedelta
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_http import failure_summary, is_pms_overload
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.scopes import FULL_RUN
-from shortlist.server.services.setup.plex_reachability import PlexUnreachable
+from shortlist.server.services.setup.plex_reachability import plex_answers
 from shortlist.server.settings_store import SettingsStore
 
-#: How long after it was due a failed run is still made up for. Long enough for Plex being down all night, short
+#: How long after it started a failed run is still made up for. Long enough for Plex being down all night, short
 #: enough that the rows never change in the middle of someone's evening.
 CATCH_UP_FOR = timedelta(hours=8)
 
@@ -68,32 +67,15 @@ def _titles_being_chosen(session: Session) -> bool:
     return waiting.first() is not None
 
 
-def plex_answers(state) -> bool:
-    """Whether waiting for Plex is over. Connects, so call it off the event loop.
-
-    Reads its library list and not only its front page: a Plex whose database is stuck still says hello. Only a
-    timeout or a server error is worth waiting out. Anything else, such as a refused token, is left for the work
-    itself to fail on and say so.
-    """
-    try:
-        plex = state.run_service.build_plex_reader()
-        if plex is not None:
-            plex.sections()
-    except Exception as exc:
-        logger.info("Plex could not be read ({})", failure_summary(exc))
-        return not (isinstance(exc, PlexUnreachable) or is_pms_overload(exc))
-    return True
-
-
-async def tick(app) -> None:
-    """Start the run that is owed, if Plex answers."""
+async def tick(app, now: datetime | None = None) -> None:
+    """Start the run that is owed, if Plex answers. ``now`` is for tests."""
     state = app.state
     if state.run_service.is_running():
         return
 
     def look() -> list[int] | None:
         with state.sessions() as session:
-            return owed(session, datetime.now(UTC))
+            return owed(session, now or datetime.now(UTC))
 
     rows = await asyncio.to_thread(look)
     if rows is None or not await asyncio.to_thread(plex_answers, state):

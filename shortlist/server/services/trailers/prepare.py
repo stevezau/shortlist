@@ -31,8 +31,7 @@ from shortlist.server.services.audit import add_audit, write_audit
 from shortlist.server.services.requests import suggestions
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import handled_titles, owned_titles
-from shortlist.server.services.runs.catch_up import plex_answers
-from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure, plex_answers
 from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.choose import choose, chosen, let_go

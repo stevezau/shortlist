@@ -8,8 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import requests
-from plexapi.exceptions import BadRequest, Unauthorized
 
 from shortlist.server.db.models import Job, Run
 from shortlist.server.services.runs import catch_up
@@ -112,56 +110,28 @@ class TestWhatIsOwed:
         assert owed(sessions) is None
 
 
-DOWN = [
-    BadRequest("(503) service_unavailable; http://plex:32400/ <html></html>"),
-    PlexUnreachable("no answer"),
-    requests.exceptions.ReadTimeout(),
-]
-
-
-class TestPlexAnswers:
-    @pytest.mark.parametrize("error", DOWN, ids=lambda e: type(e).__name__)
-    def test_not_while_it_is_down_or_its_library_cannot_be_read(self, error):
-        connecting = SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=MagicMock(side_effect=error)))
-        stuck = SimpleNamespace(sections=MagicMock(side_effect=error))
-        reading = SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=lambda: stuck))
-
-        assert not catch_up.plex_answers(connecting)
-        assert not catch_up.plex_answers(reading)
-
-    def test_waiting_ends_when_it_answers_is_not_set_up_or_refuses_us(self):
-        up = SimpleNamespace(sections=lambda: [])
-        refuses = MagicMock(side_effect=Unauthorized("(401) unauthorized; http://plex:32400/"))
-
-        for reader in (lambda: up, lambda: None, refuses):
-            assert catch_up.plex_answers(SimpleNamespace(run_service=SimpleNamespace(build_plex_reader=reader)))
-
-
 class TestTick:
     def _app(self, sessions, *, running=False, error=None):
         reader = MagicMock(side_effect=error, return_value=SimpleNamespace(sections=lambda: []))
         service = SimpleNamespace(is_running=lambda: running, build_plex_reader=reader, start_run=AsyncMock())
         return SimpleNamespace(state=SimpleNamespace(sessions=sessions, run_service=service))
 
-    def _failed_just_now(self, sessions):
-        ran(sessions, hours_ago=(NOW - datetime.now(UTC)).total_seconds() / 3600 + 1)
-
     def test_it_starts_the_same_run_once_plex_is_back(self, sessions):
-        self._failed_just_now(sessions)
-        down, up = self._app(sessions, error=DOWN[0]), self._app(sessions)
+        ran(sessions, hours_ago=1)
+        down, up = self._app(sessions, error=PlexUnreachable("no answer")), self._app(sessions)
 
-        asyncio.run(catch_up.tick(down))
-        asyncio.run(catch_up.tick(up))
+        asyncio.run(catch_up.tick(down, NOW))
+        asyncio.run(catch_up.tick(up, NOW))
 
         down.state.run_service.start_run.assert_not_awaited()
         up.state.run_service.start_run.assert_awaited_once_with(trigger="schedule", dry_run=False, collection_ids=ROWS)
 
     def test_plex_is_not_even_asked_when_nothing_is_owed_or_a_run_is_going(self, sessions):
         nothing = self._app(sessions)
-        asyncio.run(catch_up.tick(nothing))
-        self._failed_just_now(sessions)
+        asyncio.run(catch_up.tick(nothing, NOW))
+        ran(sessions, hours_ago=1)
         busy = self._app(sessions, running=True)
-        asyncio.run(catch_up.tick(busy))
+        asyncio.run(catch_up.tick(busy, NOW))
 
         for app in (nothing, busy):
             app.state.run_service.build_plex_reader.assert_not_called()

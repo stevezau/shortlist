@@ -237,9 +237,11 @@ CATALOG: tuple[JobKind, ...] = (
         kind="trailers.choose",
         label="Choose titles to ask for",
         description=(
-            "Has your AI pick titles for each person whose Titles to ask for row needs new ones. Make clips runs next."
-            "\n\nRuns at 02:00 by default. With many people the AI can take half an hour. Without an AI, everyone gets "
-            "their best matches."
+            "Has your AI pick titles for each person whose Titles to ask for row needs new ones. For a row that takes "
+            "titles AI finds, the AI looks for them first. Make clips runs next."
+            "\n\nRuns at 02:00 by default. With many people the AI can take half an hour, and up to 45 minutes more "
+            "to look for titles. Without an AI, everyone gets their best matches, and a row that takes only titles AI "
+            "finds gets nothing new."
         ),
         manual=True,
         writes_plex=False,  # local database only
