@@ -662,7 +662,7 @@ What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
-- Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
+- Titles ready to watch leave out what the person has watched or started, anything they blocked, and anything they can no longer see on Plex. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. With **Only these** under **Language**, for everyone or on the row that found it, a title in another language is left out. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Titles to request that wait for you on the Requests page come first. The rest follow **Recent releases** under **Settings → Defaults → Refresh & variety**.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
@@ -693,11 +693,10 @@ On the **What's in it** tab:
 the places, and a show counts as one title however many episodes they watched. Someone with fewer than 5 watched titles
 gets the first title of every row before the second of any, in the order on the **Rows** page.
 
-The email a person gets leaves out titles they can no longer see on Plex. The preview beside these settings doesn't ask
-Plex, so it can show a title the email leaves out. If Plex can't say what a person can see, their email goes without
-titles ready to watch that time, and the send's result says how many people that was. If Plex can't be reached, or
-can't answer for three people in a row, the send stops and says so. Check that Plex is running, then press
-**Send now…**.
+The preview beside these settings doesn't ask Plex what a person can see, so it can show a title the email leaves out.
+If Plex can't say what a person can see, their email goes without titles ready to watch that time, and the send's result
+says how many people that was. If Plex can't be reached, or can't answer for three people in a row, the send stops and
+says so. Check that Plex is running, then press **Send now…**.
 
 ### Write your own words
 

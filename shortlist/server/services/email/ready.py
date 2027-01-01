@@ -63,8 +63,8 @@ def ready_for(
     media: MediaType | None = None,
     mixed: bool = False,
 ) -> Found | None:
-    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing; with ``ctx`` it ends the
-    session's transaction before it asks Plex.
+    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Stages and writes nothing of its own; with
+    ``ctx`` it ends the session's transaction before it asks Plex, so the caller must have nothing staged.
 
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or

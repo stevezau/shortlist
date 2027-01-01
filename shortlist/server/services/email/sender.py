@@ -1057,7 +1057,7 @@ def _send_to(
     ctx = _plex_to_ask(state) if cfg.ready_count else None
     if cfg.ready_count and ctx is None:
         raise RuntimeError(
-            "Plex could not say who can open what, so nothing was sent. Check that Plex is running, then send again."
+            "Plex could not say who can see what, so nothing was sent. Check that Plex is running, then send again."
         )
 
     def contents_for(person: Person) -> _Contents:
@@ -1070,7 +1070,7 @@ def _send_to(
             unchecked = found is None
             if unchecked:
                 logger.warning(
-                    "email: person {} gets no titles ready to watch, as Plex could not say what they can open",
+                    "email: person {} gets no titles ready to watch, as Plex could not say what they can see",
                     person.id,
                 )
             ready = found.titles if found is not None else []
@@ -1113,7 +1113,7 @@ def _send_to(
                 continue
             if unchecked_in_a_row >= _UNCHECKED_IN_A_ROW:
                 return (
-                    "Plex could not say what three people in a row can open, so the remaining emails were not sent. "
+                    "Plex could not say what three people in a row can see, so the remaining emails were not sent. "
                     "Check that Plex is running, then send again."
                 )
             problems: list[template.TemplateProblem] = []
@@ -1216,7 +1216,7 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.opted_out, "who stopped the emails themselves"),
         (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),
-        (counts.unchecked, "whose titles ready to watch were left out because Plex could not say what they can open"),
+        (counts.unchecked, "whose titles ready to watch were left out because Plex could not say what they can see"),
         (counts.partly_refused, "with an address the mail server refused"),
         (counts.quiet, "who haven't watched anything since their last email"),
     ):
