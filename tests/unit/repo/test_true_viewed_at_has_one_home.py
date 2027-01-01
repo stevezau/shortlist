@@ -1,7 +1,8 @@
 """When a title was really watched is asked of `WatchedTitle.true_viewed_at`, never written out again.
 
-Copied watch history is stamped in `viewed_at` with the day of the copy, so a site that forgets `source_viewed_at`
-orders titles by copy order, and one such site did.
+Copied watch history is stamped in `viewed_at` with the day of the copy, and the real date is in `source_viewed_at`.
+This stops a second copy of the rule that joins them. It cannot see a sort by `viewed_at` alone: a site that needs the
+real date has its own test (`test_offering.py`).
 """
 
 from __future__ import annotations
