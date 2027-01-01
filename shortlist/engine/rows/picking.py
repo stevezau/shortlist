@@ -14,6 +14,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     Candidate,
     MediaType,
+    OverTime,
     Pick,
     RowLimits,
     RowSpec,
@@ -491,11 +492,11 @@ def _season_cold_picks(
     ]
 
 
-def _excluded_tonight(policy: RowPolicy, spec: RowSpec) -> set[TitleKey]:
-    """What this row's no-repeat and keep-out controls rule out on this run."""
+def _excluded_tonight(policy: RowPolicy, spec: RowSpec, controls: OverTime) -> set[TitleKey]:
+    """What ``controls`` (the row's no-repeat and keep-out settings, or some of them) rule out on this run."""
     ctx = policy.ctx
     return excluded_titles(
-        spec.over_time,
+        controls,
         user_slug=policy.user.slug,
         row_slug=spec.slug,
         today=run_now(ctx).date(),
@@ -513,7 +514,8 @@ def _swap_out_kept_out(policy: RowPolicy, spec: RowSpec, prior: list[Pick], cand
     """
     if spec.theme is not None or not spec.over_time.avoid_rows:
         return prior
-    excluded = _excluded_tonight(policy, spec)
+    # The other rows' titles only: a no-repeat window holds everything this row showed lately, so its own titles.
+    excluded = _excluded_tonight(policy, spec, OverTime(avoid_rows=spec.over_time.avoid_rows))
     # A finished title may be dropped again by the row's watched share, so it can't be counted on to fill a place.
     unusable = excluded | {p.key for p in prior} | policy.capped_titles(spec)
     spare = sum(c.key not in unusable for c in candidates)
@@ -541,7 +543,7 @@ def _without_excluded(
     """
     if not spec.over_time.active:
         return candidates
-    excluded = _excluded_tonight(policy, spec)
+    excluded = _excluded_tonight(policy, spec, spec.over_time)
     themed = spec.theme is not None
     result = apply_exclusions(
         candidates,

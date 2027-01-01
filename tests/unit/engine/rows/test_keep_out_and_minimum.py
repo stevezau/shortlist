@@ -53,11 +53,12 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
 
 
 class LatestPicks:
-    def __init__(self, latest: dict[str, set[int]]):
+    def __init__(self, latest: dict[str, set[int]], shown: set[int] = frozenset()):
         self.by_row = latest
+        self.shown = shown
 
     def first_shown_since(self, user_slug, row_slug, since) -> set[TitleKey]:
-        return set()
+        return {(t, MediaType.MOVIE) for t in self.shown}
 
     def latest(self, user_slug: str, row_slug: str) -> set[TitleKey]:
         return {(t, MediaType.MOVIE) for t in self.by_row.get(row_slug, set())}
@@ -175,6 +176,16 @@ class TestKeepOutOnARowWithoutATheme:
         ctx.config.rows = [_keeping_out(refresh_days=7)]
 
         assert set(_ids(_run(ctx), "b")) == {41, 42, 44, 45, 50}
+
+    def test_a_no_repeat_window_never_drops_the_rows_own_titles(self, ctx):
+        """Everything a row shows was shown lately."""
+        ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
+        ctx.pick_history = LatestPicks({"a": {41}}, shown={41, 42, 43, 44, 45})
+        ctx.config.rows = [
+            _row("b", refresh_days=7, over_time=OverTime(avoid_rows=("a",), repeat_cooldown_days=30)),
+        ]
+
+        assert set(_ids(_run(ctx), "b")) == {42, 43, 44, 45, 46}
 
     def test_a_row_set_never_to_refresh_keeps_its_titles(self, ctx):
         ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
