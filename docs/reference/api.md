@@ -533,7 +533,7 @@ DELETE /api/runs
   - `unchecked`: has a Restriction Profile the run could not check.
   - `write_failed`: the share-filter write failed.
   - `left_alone`: you chose not to manage this account's sharing, so it sees every row.
-- `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
+- `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned, unresolved}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`. `unresolved` is the newest run with failures that no later run has made good by rebuilding the same people and rows, as `{id, started_at, failed, alert_id}`, or `null`. `failed` says who failed and is empty when the whole run did. Send `alert_id` to `POST /api/notifications/dismiss` to dismiss it.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
 - With everyone paused, `POST /api/runs` answers 409 when it names rows or people. Naming neither still checks every account's privacy.
