@@ -22,6 +22,7 @@ from shortlist.engine.requests.offers import MAX_LOOKED_THROUGH
 from shortlist.server.db.models import Collection, Job, TrailerChoice, User
 from shortlist.server.services import jobs
 from shortlist.server.services.requests.offering import can_offer, offers_for
+from shortlist.server.services.runs.catch_up import plex_answers
 from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.services.themes.theme_rotation import rotating_users
 from shortlist.server.services.trailers import state as trailer_state
@@ -68,10 +69,12 @@ def run_choose(state: State, *, scheduled: bool = False) -> dict:
     """One pass of the job. Returns its result; ``quiet`` is True when nobody needed new titles.
 
     Raises:
-        JobPostponed: The app is closing. The job goes on with whoever is left once it is back.
+        JobPostponed: Plex is not answering, or the app is closing. The job goes on with whoever is left afterwards.
     """
     if reason := idle_reason(state):
         return {"detail": reason, "quiet": True}
+    if not plex_answers(state):
+        raise jobs.JobPostponed("Plex is not answering")
     with state.sessions() as session:
         setup = trailer_state.setup_of(session)
     try:

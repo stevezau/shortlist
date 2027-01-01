@@ -393,7 +393,8 @@ class TestSchedulerLateness:
         assert ran == {"jobs.drain": set(), "library.drain": jobs.LIBRARY_READS, "trailers.drain": {"trailers.choose"}}
 
     @pytest.mark.parametrize(
-        "job_id", ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings"]
+        "job_id",
+        ["jobs.drain", "library.drain", "trailers.drain", "jobs.sweep", "request-landings", "runs-catch-up"],
     )
     def test_a_drain_tick_missed_or_skipped_writes_nothing(self, app: SimpleNamespace, job_id: str) -> None:
         """The worker ticks every minute; `jobs.drain` hit max_instances 27 times in 8 days on a live server."""

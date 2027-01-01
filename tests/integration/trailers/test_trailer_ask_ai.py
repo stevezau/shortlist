@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
+from plexapi.exceptions import BadRequest
 
 from shortlist.engine.models import RequestConfig
 from shortlist.server.db.models import Collection, Job, MissingPick, RequestCandidate, TrailerChoice, TrailerPick, User
@@ -529,3 +530,19 @@ def test_each_row_has_picks_of_its_own(app, people, ai):
         choices = {(c.collection_id, c.user_id, c.recency) for c in session.query(TrailerChoice)}
         [other] = [found.id for found in trailer_rows(session) if found.id != row.id]
     assert choices == {(row_id, user_id, lean) for row_id, lean in ((row.id, 0.0), (other, 1.0)) for user_id in people}
+
+
+def test_while_plex_is_down_both_jobs_wait_and_the_choosing_goes_on_when_it_is_back(app, people, ai):
+    def down():
+        raise BadRequest("(503) service_unavailable; http://plex:32400/ <html></html>")
+
+    up, app.state.run_service.build_plex_reader = app.state.run_service.build_plex_reader, down
+    for job in (lambda: ask_ai.run_choose(app.state), app.prepare):
+        with pytest.raises(JobPostponed):
+            job()
+    assert (len(ai.asked), queued(app)) == (0, [])
+
+    app.state.run_service.build_plex_reader = up
+    ask_ai.run_choose(app.state)
+
+    assert len(ai.asked) == len(people)
