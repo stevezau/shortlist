@@ -26,11 +26,11 @@ def test_0150_leaves_every_title_as_one_a_row_found_and_can_be_undone_and_run_ag
     command.upgrade(cfg, "0150")
     with closing(sqlite3.connect(db_file(tmp_path))) as conn:
         assert [source for (source,) in conn.execute("SELECT titles_from FROM collections")] == ["rows"] * rows
-        assert list(conn.execute("SELECT ai_row_slug, ai_found_at FROM missing_picks")) == [("", None)]
+        assert list(conn.execute("SELECT ai_row_slug, ai_found_at, language FROM missing_picks")) == [("", None, "")]
 
     command.downgrade(cfg, "0149")
     assert "titles_from" not in set(columns(tmp_path, "collections"))
-    assert not {"ai_row_slug", "ai_found_at"} & set(columns(tmp_path, "missing_picks"))
+    assert not {"ai_row_slug", "ai_found_at", "language"} & set(columns(tmp_path, "missing_picks"))
 
     command.upgrade(cfg, "0150")
     assert "titles_from" in set(columns(tmp_path, "collections"))

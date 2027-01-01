@@ -27,10 +27,12 @@ def upgrade() -> None:
         op.add_column("missing_picks", sa.Column("ai_row_slug", sa.String(64), nullable=False, server_default=""))
     if "ai_found_at" not in held:
         op.add_column("missing_picks", sa.Column("ai_found_at", sa.DateTime(), nullable=True))
+    if "language" not in held:
+        op.add_column("missing_picks", sa.Column("language", sa.String(8), nullable=False, server_default=""))
 
 
 def downgrade() -> None:
-    for column in ("ai_found_at", "ai_row_slug"):
+    for column in ("language", "ai_found_at", "ai_row_slug"):
         if column in _columns("missing_picks"):
             op.drop_column("missing_picks", column)
     if "titles_from" in _columns("collections"):

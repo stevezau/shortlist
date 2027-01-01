@@ -87,6 +87,8 @@ class AgentResult:
     error: str = ""
     #: The provider did not answer, as against an answer that could not be used.
     provider_failed: bool = False
+    #: The newest call got a reply. Not read from `tokens`: some local servers report none.
+    answered: bool = False
 
 
 def built_step(name: str, titles: list[dict], missing: list[dict] | None = None) -> dict:
@@ -145,6 +147,7 @@ def run_agent(
     for step in range(1, max_steps + 1):
         if result.tokens >= max_tokens:
             return fail(end.out_of_tokens, "capped")
+        result.answered = False
         try:
             offered = [spec for spec in specs if spec.name == end.tool] if last_step else specs
             turn = curator.converse(system, conversation, offered)
@@ -170,6 +173,7 @@ def run_agent(
             result.tokens += curator.last_tokens
             return fail(NO_ANSWER)
         result.tokens += curator.last_tokens
+        result.answered = True
         if turn.stop == "refused":
             return fail("The AI declined to answer this request.")
         if turn.stop == "cut_off":

@@ -6,7 +6,7 @@ send a request where that row's requests go.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, or_
@@ -76,7 +76,7 @@ def save_finds(session: Session, user_id: int, row: Row, titles: Iterable[PoolTi
             pick.poster_path, pick.overview = title.poster_path[:255], title.overview
             pick.genres, pick.seed_title = list(title.genres), title.seed_title[:512]
             session.add(pick)
-        pick.ai_row_slug, pick.ai_found_at = row.slug, now
+        pick.ai_row_slug, pick.ai_found_at, pick.language = row.slug, now, title.language[:8]
 
 
 def forget_finds(session: Session, row: Row) -> None:
@@ -84,6 +84,16 @@ def forget_finds(session: Session, row: Row) -> None:
     finds = session.query(MissingPick).filter_by(ai_row_slug=row.slug)
     finds.filter_by(row_slug="").delete(synchronize_session=False)
     finds.update({"ai_row_slug": "", "ai_found_at": None}, synchronize_session=False)
+
+
+def drop_finds(session: Session, *, unless: Callable[[str], bool]) -> None:
+    """Drop what only an AI found in a language that `unless` no longer allows. The caller owns the transaction.
+
+    A run drops its own titles by itself: it looks again every time.
+    """
+    for pick in session.query(MissingPick).filter(MissingPick.ai_found_at.isnot(None), MissingPick.row_slug == ""):
+        if not unless(pick.language):
+            session.delete(pick)
 
 
 def found_for_others(session: Session, user_id: int, row: Row) -> set[Key]:

@@ -34,7 +34,7 @@ from shortlist.server.services.requests.offering import (
     limits_of,
     may_be_offered,
 )
-from shortlist.server.services.requests.pool import found_for_others, pool_of, save_finds
+from shortlist.server.services.requests.pool import drop_finds, found_for_others, pool_of, save_finds
 from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.theme_store import add_row_tokens
@@ -86,11 +86,14 @@ def find_titles(
     Raises:
         JobPostponed: The app is closing. The job goes on with whoever is left once it is back.
     """
-    low = _running_low(state, ctx, owned(), libraries)
-    if not low:
-        return ""
     cfg, tmdb = state.run_service.build_requests_context()
     if cfg is None:
+        return ""
+    with state.sessions() as session:
+        drop_finds(session, unless=lambda language: language_allowed(cfg, language))
+        session.commit()
+    low = _running_low(state, ctx, owned(), libraries)
+    if not low:
         return ""
     allow, breaker, until = AppCheck(cfg, tmdb), Breaker(), ctx.clock() + FIND_FOR_S
     found, people, why = 0, set(), ""
@@ -186,14 +189,15 @@ def _look_for(
         max_tokens=_MAX_TOKENS,
         finish=finish,
     )
-    answered = bool(result.tokens) and not result.provider_failed
-    breaker.succeeded() if answered else breaker.failed()
+    breaker.succeeded() if result.answered else breaker.failed()
     with state.sessions() as session:
+        # Held from the check to the save, so the row can't be changed, turned off or deleted in between.
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         if not still_theirs(session, need.row, need.user_id):
             return [], ""
         row = session.get(Collection, need.row.id)
         save_finds(session, need.user_id, row, titles)
-        if answered:
+        if result.answered:
             _searched_now(session, need)
         if result.tokens:
             add_row_tokens(session, row, result.tokens)

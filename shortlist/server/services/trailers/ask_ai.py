@@ -180,6 +180,9 @@ def _ask(state: State, ctx: EngineContext, curator: Curator, libraries: dict[Med
                 continue
             breaker.succeeded()
             left[need.user_id] -= 1
+            # The AI took a while. Read the row afresh, and let nobody change it between the check and the save.
+            session.rollback()
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             if not still_theirs(session, need.row, need.user_id):
                 continue
             helped.add(need.user_id)

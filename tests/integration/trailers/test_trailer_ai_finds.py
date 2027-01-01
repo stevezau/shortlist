@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -38,11 +40,12 @@ class FindingAI(FakeAI):
         self.sent: list[str] = []
         self.while_finding = lambda: None
         self.breaks = False
+        self.tokens = 100
 
     def converse(self, system, conversation, tools, *, max_tokens=8000):
         self.sent.append(str(conversation[0]))
         self.while_finding()
-        self.last_tokens = 0 if self.breaks else 100
+        self.last_tokens = 0 if self.breaks else self.tokens
         if self.breaks:
             raise CuratorError("no answer")
         titles = [{"title": title, "year": 1995, "kind": "film", "because": "Ronin (1998)"} for title in NAMED.values()]
@@ -249,6 +252,63 @@ def test_an_ai_that_does_not_answer_is_not_asked_for_everyone_and_is_asked_again
     finder.breaks = False
     ask_ai.run_choose(app.state)
     assert in_pool(app, people[0]) == FOUND
+
+
+def test_an_ai_that_reports_no_tokens_has_still_answered(app, people, finder, monkeypatch):
+    monkeypatch.setattr(breaker, "TRIP_AFTER", 1)
+    finder.tokens = 0
+
+    ask_ai.run_choose(app.state)
+
+    assert [in_pool(app, user_id) for user_id in people] == [FOUND] * len(people)
+    with app.state.sessions() as session:
+        [who] = trailer_state.searched(session).values()
+    assert set(who) == {str(user_id) for user_id in people}
+
+
+def test_nobody_can_change_the_row_between_the_last_check_and_the_save(app, people, finder, monkeypatch):
+    could_write = []
+
+    def try_to_write() -> bool:
+        file = app.state.sessions.kw["bind"].url.database
+        with closing(sqlite3.connect(file, timeout=0)) as conn:
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError:
+                return False
+        return True
+
+    for job in (find, ask_ai):
+
+        def checked(*args, check=job.still_theirs) -> bool:
+            still = check(*args)
+            could_write.append(try_to_write())
+            return still
+
+        monkeypatch.setattr(job, "still_theirs", checked)
+
+    ask_ai.run_choose(app.state)
+
+    before_the_ai, before_the_save = True, False
+    assert could_write == [before_the_ai, before_the_save] * (2 * len(people))
+
+
+def test_finds_in_a_language_the_owner_no_longer_takes_are_dropped_and_looked_for_again(app, people, finder):
+    add_titles(app, people[0], 11)
+    ask_ai.run_choose(app.state)
+    finder.sent.clear()
+    _cfg, tmdb = app.state.run_service.build_requests_context()
+    french = RequestConfig(language_mode="only", preferred_languages=("fr",))
+    app.state.run_service.build_requests_context = lambda: (french, tmdb)
+    with app.state.sessions() as session:
+        trailer_state.update_in_transaction(session, searched={})
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+
+    assert in_pool(app, people[0]) == {11}, "a run judges its own titles"
+    assert in_pool(app, people[1]) == set()
+    assert len(finder.sent) >= len(people)
 
 
 def test_someone_whose_history_cannot_be_read_does_not_stop_the_others(app, people, finder):

@@ -1549,6 +1549,8 @@ class MissingPick(Base):
     #: The Titles to ask for row an AI found it for, and when. Empty and NULL: only their rows found it.
     ai_row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
     ai_found_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    #: The original language of a title an AI found, as TMDB has it. Empty for a title only their rows found.
+    language: Mapped[str] = mapped_column(String(8), default="", server_default=text("''"))
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.
