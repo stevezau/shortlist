@@ -22,7 +22,7 @@ import type { CollectionInput } from "@/lib/types";
  * Each radio is named by its title alone and described by its line, so assistive tech reads
  * "Watch it again, radio" and then the sentence, instead of both run together as one name.
  */
-function RadioCards<T extends string>({
+export function RadioCards<T extends string>({
   label,
   value,
   options,

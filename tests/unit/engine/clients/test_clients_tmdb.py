@@ -69,6 +69,22 @@ class TestTmdbClient:
         assert [r["id"] for r in results[:4]] == [100, 200, 300, 101]
 
     @respx.mock
+    def test_discover_pages_reads_no_further_than_it_is_asked_to_and_stops_at_the_last(self):
+        route = respx.get("https://api.themoviedb.org/3/discover/tv").mock(
+            side_effect=lambda request: httpx.Response(
+                200, json={"total_pages": 7, "results": [{"id": int(request.url.params["page"])}]}
+            )
+        )
+        pages = TmdbClient("k").discover_pages(MediaType.SHOW, {"with_keywords": "378"}, pages=9)
+        assert next(pages) == [{"id": 1}]
+        assert len(route.calls) == 1
+        assert next(pages) == [{"id": 2}]
+        assert len(route.calls) == 5, "the next four are read at once"
+        assert list(pages) == [[{"id": n}] for n in range(3, 8)]
+        assert route.calls.last.request.url.params["with_keywords"] == "378"
+        assert len(list(TmdbClient("k").discover_pages(MediaType.SHOW, {"with_keywords": "378"}, pages=2))) == 2
+
+    @respx.mock
     def test_discover_all_sorts_shows_by_first_air_date(self):
         """TV has no release date to sort on; an unknown sort key is silently ignored rather than refused."""
         recorded = json.loads((FIXTURES / "tmdb_discover_paged.json").read_text())

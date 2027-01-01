@@ -3,8 +3,7 @@ import { Link } from "react-router";
 
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { aiConnected } from "@/lib/plans";
-import { usePlans, useSettings } from "@/lib/queries";
+import { useNoAi } from "@/lib/queries";
 import { AGENT_PROMPT_MAX } from "@/lib/rows/agent";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import type { CollectionInput } from "@/lib/types";
@@ -18,10 +17,7 @@ export function RowLookForField({
   set: (patch: Partial<CollectionInput>) => void;
 }) {
   const id = useId();
-  const settings = useSettings();
-  const plans = usePlans();
-  // With the plan unread, the box stays: the words are only used once an AI is there.
-  const noAi = settings.data && !plans.isPending && !plans.isError && !aiConnected(settings.data, plans.data.plan);
+  const noAi = useNoAi();
   return (
     <div className="space-y-1.5 border-t pt-4">
       <Label htmlFor={id}>Tell the AI what to look for</Label>
