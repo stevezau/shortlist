@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from itertools import chain
 from typing import Any
 
 from loguru import logger
@@ -64,6 +65,7 @@ def _apply_watched_cap(
     theme_name: str | None = None,
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
+    seeded_first: bool = False,
 ) -> list[Pick]:
     """Keep at most ``floor(k * pct)`` already-finished picks; backfill freed slots with fresh ones.
 
@@ -95,6 +97,7 @@ def _apply_watched_cap(
             theme_name=theme_name,
             theme_reasons=theme_reasons,
             theme_named=theme_named,
+            seeded_first=seeded_first,
         )
     kept.sort(key=lambda p: p.key in watched)  # stable: ranking order within each half
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
@@ -815,15 +818,17 @@ def _warm_section_picks(
     if theme_reasons:
         # The theme's named titles lead the pool, so every ordering below agrees with the picker's choice.
         named = theme_reasons["theme_named"]
-        sub = [c for c in sub if c.key in named] + [c for c in sub if c.key not in named]
+        sub = list(chain(*picker.partition(sub, lambda c: c.key in named)))
         sub = _in_agent_order(spec, sub)
+    named_after_watch = title_names_a_watch(spec, user, policy.cfg)
+    seeded_first = named_after_watch and not theme_reasons
+    if seeded_first:
+        # As for a theme: the order every later step ranks by has to agree with how the picker fills the row.
+        sub = list(chain(*picker.partition(sub, lambda c: bool(c.seeds))))
+    pick_args = {**theme_reasons, "seeded_first": seeded_first}
     # The watch this library's row is built from, for a row NAMED after one: its title falls back to
     # it when no pick carries a seed of its own, which is every pick discover and web search make.
-    lead = (
-        next((s for s in policy.seeds_for(spec) if s.media_type is kind), None)
-        if title_names_a_watch(spec, user, policy.cfg)
-        else None
-    )
+    lead = next((s for s in policy.seeds_for(spec) if s.media_type is kind), None) if named_after_watch else None
     lead_tmdb_id = lead.tmdb_id if lead else None
     rewatch_reasons: dict[tuple[int, MediaType], str] = {}
     if spec.rewatch:
@@ -999,7 +1004,7 @@ def _warm_section_picks(
             held_over = []
         elif len(sec_picks) < k or pct > 0:
             fill_from = eligible_newcomers(k)
-            sec_picks = _pad_picks(sec_picks, fill_from, k, then=held_over, **theme_reasons)
+            sec_picks = _pad_picks(sec_picks, fill_from, k, then=held_over, **pick_args)
         spares = fill_from
     elif prior_valid and not seed_moved:
         # Refresh night: keep the strongest ~two-thirds by RANK (match quality — `prior_valid` is
@@ -1016,9 +1021,9 @@ def _warm_section_picks(
         # night's as the row needs rather than deliver it short.
         keep_n = max(keep_n, min(len(prior_valid), k - len(fresh_pool)))
         kept = prior_valid[:keep_n]
-        if title_names_a_watch(spec, user, policy.cfg):
+        if named_after_watch:
             kept = _reseed_survivors(kept, sub, policy.seeds_for(spec))
-        new_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
+        new_picks = picker.build_picks(fresh_pool, k, **pick_args)
         newcomers = [p for p in new_picks if p.key not in prior_ids]
         # Take only what there is ROOM for, before ordering. Handing the whole merged list to
         # `_rank_against_pool` and truncating there let pool order — pure score — decide who
@@ -1056,7 +1061,7 @@ def _warm_section_picks(
             )
             return None
         fresh_pool = _without_excluded(policy, spec, sub, k)
-        sec_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
+        sec_picks = picker.build_picks(fresh_pool, k, **pick_args)
         spares, reselect = fresh_pool, True
         # Nothing of last night's is being carried, so there is nothing to fall back to.
         fill_from, held_over = fresh_pool, []
@@ -1071,9 +1076,7 @@ def _warm_section_picks(
     elif pct > 0:
         # Let at most `pct` of this library's row be already-finished titles; backfill the
         # rest from its fresh candidates. (At pct == 0 the pool already dropped finished ones.)
-        sec_picks = _apply_watched_cap(
-            sec_picks, fill_from, policy.watched_titles, k, pct, then=held_over, **theme_reasons
-        )
+        sec_picks = _apply_watched_cap(sec_picks, fill_from, policy.watched_titles, k, pct, then=held_over, **pick_args)
     # `rank` is stamped from the SELECTION order and the display order is applied after it, so the
     # two never collapse into one another. Everything that asks "which pick is this row's best
     # match" reads rank — `render_row_name`, which the `{top_seed}` title comes from, and
@@ -1213,6 +1216,7 @@ def _pad_picks(
     theme_name: str | None = None,
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
+    seeded_first: bool = False,
 ) -> list[Pick]:
     """Top up a short row from the ranked pool (never invents titles), and from ``then`` once it runs out."""
     out = list(picks)
@@ -1224,6 +1228,7 @@ def _pad_picks(
             theme_name=theme_name,
             theme_reasons=theme_reasons,
             theme_named=theme_named,
+            seeded_first=seeded_first,
         )
         for f in fillers:
             out.append(replace(f, rank=len(out) + 1))
