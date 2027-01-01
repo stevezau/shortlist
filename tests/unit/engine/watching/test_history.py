@@ -163,6 +163,58 @@ class TestShareTokenWatchSource:
 
         assert source.unreadable_for_good(make_profile(user_type=user_type, account_id=200)) is for_good
 
+    @pytest.mark.parametrize(
+        "refusal",
+        [PermissionError("PIN-protected"), LookupError("not a Home user")],
+        ids=["PIN-protected", "no access"],
+    )
+    def test_a_token_found_gone_for_good_is_not_asked_for_again_to_say_so(self, mock_plex, mock_plextv, refusal):
+        """An email asks for the token, then whether it is gone for good: one plex.tv call and one warning."""
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = refusal
+        profile = make_profile(username="pin", user_type=UserType.MANAGED, account_id=200)
+
+        with _warnings() as warned:
+            assert source.server_token_for(profile) is None
+            assert source.unreadable_for_good(profile) is True
+
+        assert warned == [f"pin: no server token available ({type(refusal).__name__})"]
+        mock_plextv.home_user_server_token.assert_called_once_with(200)
+
+    def test_a_token_plex_tv_did_not_answer_for_is_asked_for_again(self, mock_plex, mock_plextv):
+        """An outage is not an answer, so nothing is remembered from it."""
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = TimeoutError("plex.tv did not answer")
+        profile = make_profile(user_type=UserType.MANAGED, account_id=200)
+
+        assert source.server_token_for(profile) is None
+
+        assert source.unreadable_for_good(profile) is False
+        assert mock_plextv.home_user_server_token.call_count == 2
+
+    def test_a_plex_tv_reply_with_a_field_missing_is_not_remembered(self, mock_plex, mock_plextv):
+        """`KeyError` is a `LookupError`, which is also how a refusal arrives, but the next reply may be whole."""
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = [KeyError("authToken"), "KID-TOK"]
+        profile = make_profile(user_type=UserType.MANAGED, account_id=200)
+
+        assert source.server_token_for(profile) is None
+
+        assert source.unreadable_for_good(profile) is False
+        assert mock_plextv.home_user_server_token.call_count == 2
+
+    def test_one_persons_refusal_is_not_remembered_for_another(self, mock_plex, mock_plextv):
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = [PermissionError("PIN-protected"), "KID-TOK"]
+
+        assert source.server_token_for(make_profile(user_type=UserType.MANAGED, account_id=200)) is None
+
+        assert source.unreadable_for_good(make_profile(user_type=UserType.MANAGED, account_id=201)) is False
+
     def test_a_missing_token_raises_from_fetch_section_rather_than_reading_as_empty(self, mock_plex, mock_plextv):
         """`fetch` may fail soft; `fetch_section` must not. It feeds the watched-title CACHE, which
         treats what a read returns as the truth for the window it covers and deletes the rest — so

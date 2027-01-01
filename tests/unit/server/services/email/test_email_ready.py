@@ -5,11 +5,13 @@ from __future__ import annotations
 import smtplib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import TRAILER_SOURCE, HoldFilter, MediaType, RequestConfig
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import (
     Collection,
     Event,
@@ -734,6 +736,25 @@ def test_people_plex_can_never_be_read_as_do_not_stop_the_send(mailing):
     assert [m["To"] for m in mailing.mail.sent] == ["person104@example.com"]
     assert named(mailing.mail.sent[0].get_body(("plain",)).get_content()) == [1]
     assert "3 with nothing to offer" in result["detail"] and "Plex could not say" not in result["detail"]
+
+
+def test_plex_tv_is_asked_once_about_a_person_it_will_never_give_a_token_for(mailing):
+    """Through the real token lookup: it warns on each refusal, so a second ask is a second warning in the log."""
+    deliver(mailing, ALEX, [1])
+    refused: list[int] = []
+
+    def refuse(account: int) -> str:
+        refused.append(account)
+        raise PermissionError("PIN-protected")
+
+    plextv = SimpleNamespace(shared_server_tokens=lambda: {}, home_user_server_token=refuse)
+    source = ShareTokenWatchSource(mailing.plex, plextv, owner_token="OWNER-TOK")
+    mailing.state.run_service.build_context = lambda **_: SimpleNamespace(plex=mailing.plex, history_source=source)
+
+    result = sender.run_email(mailing.state)
+
+    assert refused == [ALEX]
+    assert mailing.mail.sent == [] and "Plex could not say" not in result["detail"]
 
 
 def test_a_person_with_no_title_that_could_go_is_never_asked_about(mailing):
