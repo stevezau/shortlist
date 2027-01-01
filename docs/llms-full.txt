@@ -2797,10 +2797,11 @@ The AI looks before titles are chosen each night, at most once every 3 days for 
 short of films or of shows. Someone who can open both libraries is short of films when fewer films are left than half
 their row holds, and the same for shows. With one library, it is fewer than the row holds. When **Recent releases**
 prefers newer titles, someone with too few new titles left is short too, and when new ones are all that is missing the
-AI looks only for those. New means 16 years old or less at 50%, and 10 years old or less at 80%. A row whose **Released
-between** ends before that keeps to the first rule. It gives up to 30 titles at a time, and Shortlist checks each one on
-TMDB and against your libraries, your limits and your download apps. When that leaves someone with enough, their row is
-chosen again that night. The search stops after 45 minutes, and whoever it didn't get to is looked for the next night.
+AI looks only for those. With **Recent releases** at 50%, new means 16 years old or less. At 80%, it means 10 years old
+or less. For a row whose **Released between** ends before that, every title counts, old or new. It gives up to 30 titles
+at a time, and Shortlist checks each one on TMDB and against your libraries, your limits and your download apps. When
+that leaves someone with enough, their row is chosen again that night. The search stops after 45 minutes, and whoever it
+didn't get to is looked for the next night.
 
 Looking for one person can use up to 150,000 tokens and 4 web searches with
 [Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
