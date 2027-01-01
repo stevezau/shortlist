@@ -381,6 +381,10 @@ what it picks. See [Search your library](https://shortlistapp.dev/guides/title-s
 **Run selected rows** rebuilds only the rows you choose. Its **Dry run** button shows what would change and writes
 nothing to Plex.
 
+If a run failed, a line above the list says when and links to it. It goes once a later run rebuilds the same rows for
+the same people, or when you press **Dismiss**. That also clears the bell's alert and covers any earlier failed run.
+The runs stay in the list.
+
 A finished run with several people opens on **Rows**, one line for each row in the run. Open a row to see who got
 it, or a shared row to see its titles. **People** shows one person at a time: their titles in order, what is new, and
 **How we picked** for the reasons. Click a title for its TMDB, IMDb and Trakt links. A run still going opens on
@@ -1085,9 +1089,8 @@ whenever Plex rebuilds the row. Switching rebuilds the row once, so a tool that 
 collection, such as Agregarr, loses them for this row.
 
 A row Plex sorts can also turn on **Hide titles each person has watched**. Plex then leaves a film out of
-their row once they've watched it, and a series once they've watched every episode. Shortlist sets the
-collection in Plex to filter by the user who is viewing it. **Watch it again** and **Titles to ask for** rows
-don't offer it.
+their row once they've watched it, and a series once they've watched every episode. **Watch it again** and
+**Titles to ask for** rows don't offer it.
 
 A **From your watchlist** row has one order of its own, so you can choose another only when Plex sorts it. Plex
 can only shuffle a **Titles to ask for** row. A **Your requests** row is always sorted by Shortlist.
@@ -5144,7 +5147,7 @@ DELETE /api/runs
   - `unchecked`: has a Restriction Profile the run could not check.
   - `write_failed`: the share-filter write failed.
   - `left_alone`: you chose not to manage this account's sharing, so it sees every row.
-- `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
+- `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned, unresolved}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`. `unresolved` is the newest run with failures that no later run has made good by rebuilding the same people and rows, as `{id, started_at, failed, alert_id}`, or `null`. `failed` says who failed and is empty when the whole run did. Send `alert_id` to `POST /api/notifications/dismiss` to dismiss it.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
 - With everyone paused, `POST /api/runs` answers 409 when it names rows or people. Naming neither still checks every account's privacy.

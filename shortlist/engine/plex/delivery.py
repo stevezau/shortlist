@@ -278,7 +278,8 @@ def _hide_by_viewer(
     plex: PlexClient, collection, profile: UserProfile, section, diff: CollectionDiff, *, dry_run: bool
 ) -> None:
     """Make a row that hides watched titles go by the history of whoever is looking. Best-effort: the row is
-    delivered and labelled by now, and the next run tries again.
+    delivered and labelled by now, and the next run tries again. Raising here, an overloaded Plex included, would
+    skip recording the row's label, which is what hides it from everyone else.
 
     Args:
         diff: This library's own. Gains the change, unless it already says the row was made or its filter set.
@@ -291,8 +292,8 @@ def _hide_by_viewer(
             plex.hide_by_viewer(collection)
     except Exception as exc:
         logger.warning(
-            "{}: the row in '{}' still hides what the server owner watched, not what each person watched ({}). "
-            "The next run tries again",
+            "{}: the row in '{}' still hides the server owner's watched titles for everyone ({}). "
+            "The next run tries again.",
             profile.username,
             section.title,
             failure_summary(exc),
@@ -916,7 +917,8 @@ def deliver_rows(
                 unwritten[str(section.key)] = written
             continue
         one, stored, collection = written
-        if hide and collection is not None and not config.contents_only:
+        # Not on a hand-picked row kept as it was because the switch to Plex's sorting failed: it has no rule.
+        if hide and collection is not None and is_smart(collection) and not config.contents_only:
             _hide_by_viewer(plex, collection, profile, section, one, dry_run=dry_run)
         logger.debug(
             "{}: delivered library '{}' (+{} -{} ={}) in {:.1f}s",

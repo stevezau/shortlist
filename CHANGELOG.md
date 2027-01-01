@@ -159,7 +159,6 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- **Hide titles each person has watched** now leaves out what each person has watched, not what the server owner has. Rows you already have change on their next run. ([#453](https://github.com/stevezau/shortlist/pull/453))
 - With **Only these** languages set for requests, the picks email and the **Titles to ask for** row no longer offer titles in other languages. ([#428](https://github.com/stevezau/shortlist/pull/428))
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
@@ -259,6 +258,7 @@ All notable changes to this project are documented here. This project follows
 - A slow AI server on your own network is no longer sent the same request twice.
 - Switching a person or a row on or off, or saving settings, waits at most 20 seconds for a slow Plex. The work carries on in the background.
 - A failed webhook test says what to check instead of showing a Python error.
+- **Hide titles each person has watched** now leaves out each person's own watched titles. Rows you already have change on their next run. ([#453](https://github.com/stevezau/shortlist/pull/453))
 - A schedule that can never run, such as 31 February, is refused.
 - Emoji in the title of a text poster no longer come out as empty boxes.
 - A text poster no longer shows empty boxes for letters its font can't draw, such as Chinese or Arabic: the subtitle or the `{top_seed}` title is left out, or the row gets no poster. ([#375](https://github.com/stevezau/shortlist/pull/375))

@@ -2,7 +2,7 @@
 title: "How a row is filled"
 description: How Because you watched and Watch it again rows choose their titles, what people with little watch history get, and a row's title order, limits and AI instructions.
 heading: How a row is filled
-updated: 2027-01-01
+updated: 2026-12-26
 redirect_from:
   - /guides/rows/what-goes-in/
 ---
@@ -122,9 +122,8 @@ whenever Plex rebuilds the row. Switching rebuilds the row once, so a tool that 
 collection, such as Agregarr, loses them for this row.
 
 A row Plex sorts can also turn on **Hide titles each person has watched**. Plex then leaves a film out of
-their row once they've watched it, and a series once they've watched every episode. Shortlist sets the
-collection in Plex to filter by the user who is viewing it. **Watch it again** and **Titles to ask for** rows
-don't offer it.
+their row once they've watched it, and a series once they've watched every episode. **Watch it again** and
+**Titles to ask for** rows don't offer it.
 
 A **From your watchlist** row has one order of its own, so you can choose another only when Plex sorts it. Plex
 can only shuffle a **Titles to ask for** row. A **Your requests** row is always sorted by Shortlist.

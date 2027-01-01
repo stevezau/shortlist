@@ -246,6 +246,17 @@ class TestWhoseWatchHistory:
         assert (diff.created, diff.filter_change) == (True, "")
         assert _row(state).filter_by_user == 1
 
+    def test_a_hand_picked_row_that_could_not_be_switched_is_not_warned_about(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec(sorted_by="shortlist", hide_watched=False))
+
+        with captured_messages() as warnings:
+            _deliver(plex, state, [901, 902], _spec())  # Plex holds neither, so there is nothing to rebuild it from
+
+        assert _row(state).smart_ids is None
+        assert any("Keeping the old row as it is" in w for w in warnings)
+        assert not any("still hides" in w for w in warnings)
+
     def test_plex_refusing_it_does_not_cost_the_row(self, fake):
         state, plex = fake
         state.refuses_filter_by_user = True
@@ -256,4 +267,4 @@ class TestWhoseWatchHistory:
         assert len(diff.added) == 10
         assert "Shortlist_sarah" in _row(state).labels
         assert _row(state).filter_by_user == 0
-        assert len([w for w in warnings if "still hides what the server owner watched" in w]) == 1
+        assert len([w for w in warnings if "still hides the server owner's watched titles" in w]) == 1
