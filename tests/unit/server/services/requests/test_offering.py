@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 import respx
 
 from shortlist.engine.models import ArrTarget, HoldFilter, MediaType, PoolTitle, RequestConfig, SeerrTarget
-from shortlist.server.db.models import MissingPick, RequestCandidate, User
+from shortlist.server.db.models import MissingPick, RequestCandidate, User, WatchedTitle
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
 from shortlist.server.settings_store import SettingsStore
@@ -169,3 +169,31 @@ def test_a_title_the_owner_always_wants_to_be_asked_about_is_not_shown_to_anyone
     assert [t.tmdb_id for t in allow(films(OLD, NEW))] == [NEW]
     assert [t.tmdb_id for t in allow(films(OLD, NEW))] == [NEW]
     assert looked_up == [OLD, NEW]
+
+
+def test_the_ai_is_told_of_the_titles_by_when_they_were_really_watched(session, user):
+    copied = datetime(2027, 1, 1, tzinfo=UTC)
+    long_ago = copied - timedelta(days=400)
+    for rating_key, (title, viewed_at, really) in enumerate(
+        (
+            ("Oldest", copied, long_ago),
+            ("Newest", copied, long_ago + timedelta(days=200)),
+            ("Never copied", long_ago + timedelta(days=100), None),
+            ("Middle", copied, long_ago + timedelta(days=50)),
+        ),
+        start=1,
+    ):
+        session.add(
+            WatchedTitle(
+                user_id=user.id,
+                section_key="1",
+                rating_key=rating_key,
+                media_type="movie",
+                title=title,
+                viewed_at=viewed_at,
+                source_viewed_at=really,
+            )
+        )
+    session.commit()
+
+    assert offering._recently_watched(session, user.id) == ["Newest", "Never copied", "Middle", "Oldest"]

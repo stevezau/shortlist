@@ -8,6 +8,7 @@ from typing import ClassVar, Literal
 from sqlalchemy import (
     JSON,
     Boolean,
+    ColumnElement,
     DateTime,
     Float,
     ForeignKey,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from shortlist.engine.timestamps import as_utc, naive_utc
@@ -1049,6 +1051,17 @@ class WatchedTitle(Base):
     # on an older title.
     user_rating: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    @hybrid_property
+    def true_viewed_at(self) -> datetime:
+        """When this was really watched, on a row or in a query: copied history has it in `source_viewed_at`
+        (see that column's comment), so `viewed_at` alone is the wrong answer to "how recently?"."""
+        return self.source_viewed_at or self.viewed_at
+
+    @true_viewed_at.inplace.expression
+    @classmethod
+    def _true_viewed_at_in_a_query(cls) -> ColumnElement[datetime]:
+        return func.coalesce(cls.source_viewed_at, cls.viewed_at, type_=cls.viewed_at.type)
 
 
 class WatchSyncState(Base):
