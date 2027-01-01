@@ -1520,6 +1520,9 @@ class MissingTitle:
 
 #: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
 #: send, so a new value needs a decision there too (``requests.missing._REQUEUED_SKIPS``).
+#: Where a Titles to ask for row's titles come from: what everyone's rows found missing, an AI, or both.
+TitlesFrom = Literal["rows", "ai", "both"]
+
 RequestStatus = Literal[
     "requested",
     "would_request",
@@ -2024,6 +2027,8 @@ class PoolTitle:
     score: float = 0.0
     #: The row of theirs that found it, whose own request settings a request for it follows.
     row_slug: str = ""
+    #: TMDB's code for the language it was made in. Not kept with the pool, so it is known only when just looked up.
+    language: str = ""
 
 
 @dataclass(frozen=True)

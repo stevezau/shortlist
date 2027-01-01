@@ -171,7 +171,10 @@ def _store(
         ids = [tmdb_id for _media, tmdb_id in titles]
         found = finding_rows(session, ids)
         picks = session.query(MissingPick).filter(MissingPick.tmdb_id.in_(ids))
-        seeds = {(p.media, p.tmdb_id, p.user_id): p.seed_title for p in picks}
+        # The watched title it is like, and whether only an AI found it.
+        found_by = {
+            (p.media, p.tmdb_id, p.user_id): (p.seed_title, bool(p.ai_row_slug and not p.row_slug)) for p in picks
+        }
         for key, title in titles.items():
             row = rows.get(key)
             if key in handled or (row is not None and row.status != "suggested"):
@@ -183,14 +186,15 @@ def _store(
             row.wanters = sorted(user.username for user in who)
             row.demand = len(who)
             row.tags = sorted(user.slug for user in who) if cfg and cfg.auto_user_tag else []
-            row.why = [_reason(user, shown[key], seeds.get((*key, user.id), "")) for user in who]
+            row.why = [_reason(user, shown[key], *found_by.get((*key, user.id), ("", False))) for user in who]
             row.row_slug = row_for(found.get(key, {}), shown[key].people)
         session.commit()
     return added, gone
 
 
-def _reason(user: User, shown: Shown, seed: str) -> dict:
+def _reason(user: User, shown: Shown, seed: str, by_ai: bool) -> dict:
     """Why one person is shown the title, as a request keeps its reasons."""
     slug, name = shown.in_rows.get(user.id, ("", "their email"))
-    why = RequestWhy(user.username, name, seed=seed, source="suggested", row_slug=slug, account_id=user.plex_account_id)
+    source = "ai" if by_ai else "suggested"
+    why = RequestWhy(user.username, name, seed=seed, source=source, row_slug=slug, account_id=user.plex_account_id)
     return why_json(why)

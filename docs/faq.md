@@ -137,7 +137,9 @@ it for goes to that plan's company.
 - The [picks email](guides/requests.md#email-people-their-picks): the person's recent titles and
   the titles your server doesn't have.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
-  have.
+  have. If you [let AI find the titles](guides/requests.md#let-ai-find-the-titles), also what you asked for, what they
+  watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before and
+  titles from your libraries. A web search can name a title they watched.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries, what people here
   watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your

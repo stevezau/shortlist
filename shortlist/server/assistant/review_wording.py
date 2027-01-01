@@ -141,6 +141,7 @@ _ROW_WORDS = {
     "requests_early_refresh": "update as soon as a request lands",
     "watchlist_row": "titles from their Watchlist",
     "trailer_row": "titles they can ask for",
+    "titles_from": "where its titles come from",
     "season_lead_days": "days shown before the season",
     "season_after_days": "days shown after the season",
     "theme_id": "theme",

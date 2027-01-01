@@ -26,6 +26,7 @@ from shortlist.engine.models import (
     MAX_SEASON_COUNT,
     MIN_SEASON_COUNT,
     SONARR_MONITOR_MODES,
+    TitlesFrom,
 )
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES
 from shortlist.server.api.offload import off_loop
@@ -259,6 +260,7 @@ class CollectionOut(PassthroughModel):
     requests_early_refresh: bool
     watchlist_row: bool
     trailer_row: bool
+    titles_from: TitlesFrom = Field(description=_row_field_text("titles_from"))
     unstarted_only: bool
     refresh_days: int | None
     idle_hold_days: int | None

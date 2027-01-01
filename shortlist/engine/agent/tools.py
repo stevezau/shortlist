@@ -21,7 +21,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import ToolSpec
 from shortlist.engine.library.table import SORTS, LibraryTable, TitleRow
-from shortlist.engine.models import MediaType, RowLimits, is_blocked, title_with_year
+from shortlist.engine.models import MediaType, PoolTitle, RowLimits, is_blocked, title_with_year
 from shortlist.engine.picking.ai_similar import telling_words
 from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.limits import outside_year, rated_enough, runs_over
@@ -764,8 +764,53 @@ class Toolbox:
         names = self._tmdb.genre_names(media)
         return {names.get(genre, "").casefold() for genre in hit.get("genre_ids") or []}
 
+    def absent(self, entry: dict, *, seed_title: str = "") -> PoolTitle | None:
+        """The title ``entry`` names, as TMDB has it: None unless it is real, fits the row and is in no library.
+
+        ``seed_title`` is the watched title it is like. Never raises.
+        """
+        try:
+            match = self._absent(entry)
+            if match is None or self._tmdb is None:
+                return None
+            media, hit, released = match
+            names = self._tmdb.genre_names(media)
+        except Exception as e:
+            logger.warning("agent: a title could not be checked ({})", type(e).__name__)
+            return None
+        rating = float(hit.get("vote_average") or 0.0)
+        if not rated_enough(rating, self._limits.min_rating or 0):
+            return None
+        return PoolTitle(
+            tmdb_id=int(hit["id"]),
+            media_type=media,
+            title=one_line(hit.get("title") or hit.get("name"), 200),
+            year=released,
+            rating=rating,
+            votes=int(hit.get("vote_count") or 0),
+            poster_path=hit.get("poster_path") or "",
+            overview=hit.get("overview") or "",
+            genres=tuple(names[genre] for genre in hit.get("genre_ids") or [] if genre in names),
+            seed_title=seed_title,
+            language=hit.get("original_language") or "",
+        )
+
     def _wanted(self, entry: object) -> dict | None:
-        if not isinstance(entry, dict) or self._tmdb is None:
+        if not isinstance(entry, dict) or (match := self._absent(entry)) is None:
+            return None
+        media, hit, released = match
+        return {
+            "tmdb_id": int(hit["id"]),
+            "media": media.value,
+            "title": one_line(hit.get("title") or hit.get("name"), 200),
+            "year": released,
+            "reason": entry.get("reason"),
+        }
+
+    def _absent(self, entry: dict) -> tuple[MediaType, dict, int] | None:
+        """TMDB's search result for the title ``entry`` names, and its year. None unless it fits and no library has
+        it."""
+        if self._tmdb is None:
             return None
         name = one_line(entry.get("title"), 150)
         media = _KINDS.get(str(entry.get("kind") or ""))
@@ -785,10 +830,4 @@ class Toolbox:
             or viewer.excluded_genres & self._genres_of(hit, media)
         ):
             return None
-        return {
-            "tmdb_id": tmdb_id,
-            "media": media.value,
-            "title": one_line(hit.get("title") or hit.get("name"), 200),
-            "year": released,
-            "reason": entry.get("reason"),
-        }
+        return media, hit, released

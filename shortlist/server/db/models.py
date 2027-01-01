@@ -454,6 +454,8 @@ class Collection(Base):
     ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     # A row of stand-in trailers for titles the server lacks; its items must never count as being in the library.
     trailer_row: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    # Where such a row's titles come from: "rows" (what everyone's rows found missing), "ai" or "both".
+    titles_from: Mapped[str] = mapped_column(String(8), nullable=False, server_default="rows")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
@@ -1541,9 +1543,12 @@ class MissingPick(Base):
     genres: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     seed_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
-    #: The row of theirs that found it. A request for it goes where that row's requests go.
+    #: The row of theirs that found it, empty when only an AI did. A request for it goes where that row's requests go.
     row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
     seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    #: The Titles to ask for row an AI found it for, and when. Empty and NULL: only their rows found it.
+    ai_row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
+    ai_found_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.

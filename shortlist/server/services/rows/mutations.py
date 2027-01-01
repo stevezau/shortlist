@@ -24,6 +24,7 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
     visibility_step,
 )
+from shortlist.server.services.requests.pool import forget_finds
 from shortlist.server.services.rows import poster_service
 from shortlist.server.services.rows.changes import (
     POSTER_RESET,
@@ -180,6 +181,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         requests_early_refresh=body.requests_early_refresh and body.requests_row,
         watchlist_row=body.watchlist_row,
         trailer_row=body.trailer_row,
+        titles_from=body.titles_from,
         unstarted_only=body.unstarted_only,
         refresh_days=body.refresh_days,
         idle_hold_days=body.idle_hold_days,
@@ -678,6 +680,7 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
     )
     session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
     poster_service.clear_assets(session, collection.id)
+    forget_finds(session, collection)
     # Asked before the delete: it cascades to the history that says which themes were this row's.
     own_themes = themes_only_in(session, ThemeHistory.collection_id == collection.id)
     session.delete(collection)

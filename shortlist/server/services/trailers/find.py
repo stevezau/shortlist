@@ -1,0 +1,245 @@
+"""The first part of the ``trailers.choose`` job: an AI looks for titles that nobody's rows found.
+
+Only for a row whose titles come from an AI, and only for people who have few left. What it finds goes into the
+person's pool (`requests/pool.py`), where it is chosen from and checked like every other title. Writes only Shortlist's
+own database.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+
+from loguru import logger
+from sqlalchemy.orm import Session
+from starlette.datastructures import State
+
+from shortlist.engine.agent.history import viewer_of
+from shortlist.engine.agent.loop import run_agent
+from shortlist.engine.agent.missing_titles import titles_finish, titles_message, titles_prompt, titles_tool
+from shortlist.engine.agent.prompt import run_facts
+from shortlist.engine.agent.tools import Toolbox
+from shortlist.engine.breaker import Breaker
+from shortlist.engine.context import EngineContext
+from shortlist.engine.curator.base import Curator
+from shortlist.engine.models import MediaType, PoolTitle, title_with_year
+from shortlist.engine.requests.missing import language_allowed
+from shortlist.server.db.models import Collection, PickOffer, TrailerPick, User
+from shortlist.server.services import jobs
+from shortlist.server.services.requests.offering import (
+    OFFER_AGAIN_AFTER,
+    AppCheck,
+    can_offer,
+    limits_of,
+    may_be_offered,
+)
+from shortlist.server.services.requests.pool import save_finds
+from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.themes.theme_store import add_row_tokens
+from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.trailers.choose import access_of, only_kind, standing, still_on, still_theirs
+from shortlist.server.services.trailers.state import Key
+from shortlist.server.settings_store import SettingsStore
+
+#: The titles already found are chosen from after this long. Whoever is left is looked for on the next pass.
+FIND_FOR_S = 45 * 60.0
+#: Nobody is looked for again sooner, so a row whose limits fit few titles doesn't cost a search every night.
+_AGAIN_AFTER = timedelta(days=3)
+#: Most titles asked for at once.
+_MOST = 30
+_MAX_STEPS = 10
+_MAX_TOKENS = 150_000
+_MAX_SEARCHES = 4
+#: How many of a person's newest watched titles the AI reads.
+_HISTORY = 60
+
+
+@dataclass(frozen=True)
+class _Low:
+    """One person who has few titles left for a row."""
+
+    left: int
+    row: Collection
+    user_id: int
+    size: int
+    media: MediaType | None
+
+
+def find_titles(
+    state: State,
+    ctx: EngineContext,
+    curator: Curator,
+    libraries: dict[MediaType, str],
+    owned: Callable[[], set[Key]],
+) -> str:
+    """Have the AI look for titles for everyone who has few left, fewest first. Returns what the job says about it.
+
+    Args:
+        state: The app state.
+        ctx: The pass's engine context.
+        curator: An AI that can look things up.
+        libraries: The library clips of each kind go into.
+        owned: Reads which titles the libraries hold, as `choose.standing` takes it.
+
+    Raises:
+        JobPostponed: The app is closing. The job goes on with whoever is left once it is back.
+    """
+    low = _running_low(state, ctx, owned(), libraries)
+    if not low:
+        return ""
+    cfg, tmdb = state.run_service.build_requests_context()
+    if cfg is None:
+        return ""
+    allow, breaker, until = AppCheck(cfg, tmdb), Breaker(), ctx.clock() + FIND_FOR_S
+    found, people, why = 0, set(), ""
+    for need in low:
+        if getattr(state, "shutting_down", False):
+            raise jobs.JobPostponed("Shortlist is closing")
+        if breaker.open or ctx.clock() >= until or not still_on(state):
+            break
+        with state.sessions() as session:
+            if not still_theirs(session, need.row, need.user_id):
+                continue
+
+        def keep(titles: list[PoolTitle], need: _Low = need) -> list[PoolTitle]:
+            with state.sessions() as session:
+                user = session.get(User, need.user_id)
+                fit = may_be_offered(session, user, titles, row=need.row) if user else []
+            fit = [title for title in fit if language_allowed(cfg, title.language)]
+            return allow(fit) if fit else []
+
+        try:
+            titles, why = _look_for(state, curator, tmdb, need, keep, breaker)
+        except (LookupError, RuntimeError) as e:
+            log_failure("titles to ask for: could not read what someone watched", e, "WARNING", with_message=False)
+            why = "Shortlist couldn't read their watch history"
+            continue
+        if titles:
+            found += len(titles)
+            people.add(need.user_id)
+    if people:
+        return f"The AI found {found} titles for {len(people)} {'person' if len(people) == 1 else 'people'}"
+    return f"The AI found no titles ({why.rstrip('.')})" if why else ""
+
+
+def _look_for(
+    state: State,
+    curator: Curator,
+    tmdb,
+    need: _Low,
+    keep: Callable[[list[PoolTitle]], list[PoolTitle]],
+    breaker: Breaker,
+) -> tuple[list[PoolTitle], str]:
+    """Look for one person's titles and save them. Returns them, and what went wrong if there are none.
+
+    Raises:
+        LookupError, RuntimeError: Their watch history could not be read.
+    """
+    table, wanted = state.run_service.library_table, min(_MOST, need.size * 2)
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        search = make_search_client(store.get)
+        disliked_at = dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
+        had = _shown_lately(session, need.user_id)
+        profile = state.run_service.profile_with_history(session, need.user_id)
+    kinds = (need.media,) if need.media else (MediaType.MOVIE, MediaType.SHOW)
+    viewer = viewer_of(
+        profile,
+        table,
+        share=0.0,
+        media=need.media.value if need.media else "both",
+        unstarted_only=False,
+        titles=_HISTORY,
+        today=date.today(),
+        dislike_threshold=disliked_at,
+    )
+    limits = limits_of(need.row)
+    tools = Toolbox(
+        table,
+        media=kinds,
+        tmdb=tmdb,
+        search=search,
+        viewer=viewer,
+        limits=limits,
+        max_searches=_MAX_SEARCHES,
+        finish=titles_tool(),
+    )
+    facts = run_facts(
+        [spec.name for spec in tools.specs()],
+        max_steps=_MAX_STEPS,
+        max_searches=_MAX_SEARCHES,
+        size=wanted,
+        limits=limits,
+    )
+    finish, titles = titles_finish(wanted, watched=viewer.names, keep=keep)
+    result = run_agent(
+        curator,
+        tools,
+        system=titles_prompt(today=date.today(), wanted=wanted),
+        message=titles_message(need.row.agent_prompt.strip(), had=had, facts=facts),
+        max_steps=_MAX_STEPS,
+        max_tokens=_MAX_TOKENS,
+        finish=finish,
+    )
+    answered = bool(result.tokens) and not result.provider_failed
+    breaker.succeeded() if answered else breaker.failed()
+    with state.sessions() as session:
+        if not still_theirs(session, need.row, need.user_id):
+            return [], ""
+        row = session.get(Collection, need.row.id)
+        save_finds(session, need.user_id, row, titles)
+        if answered:
+            _searched_now(session, need)
+        if result.tokens:
+            add_row_tokens(session, row, result.tokens)
+        session.commit()
+    logger.info("titles to ask for: the AI found {} of {} wanted, {} tokens", len(titles), wanted, result.tokens)
+    return titles, result.error
+
+
+def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: dict[MediaType, str]) -> list[_Low]:
+    """Who has fewer titles left to be shown than their row holds, fewest first."""
+    now = standing(state, owned)
+    rows = [row for row in now.rows if row.titles_from != "rows"]
+    if not rows:
+        return []
+    access, since = access_of(ctx, now, libraries), datetime.now(UTC) - _AGAIN_AFTER
+    low = []
+    for row in rows:
+        with state.sessions() as session:
+            searched = trailer_state.searched(session).get(str(row.id), {})
+        for user in now.people[row.id]:
+            last = searched.get(str(user.id))
+            if not (usable := access.get(user.id)) or (last and datetime.fromisoformat(last) > since):
+                continue
+            size, media = now.size(row, user), only_kind(usable)
+            with state.sessions() as session:
+                person = session.get(User, user.id)
+                left = len(can_offer(session, person, owned=owned | now.failed, media=media, row=row))
+            if left < size:
+                low.append(_Low(left, row, user.id, size, media))
+    return sorted(low, key=lambda need: need.left)
+
+
+def _shown_lately(session: Session, user_id: int) -> list[str]:
+    """The names of the titles this person was offered or holds, newest first."""
+    offered = session.query(PickOffer.title, PickOffer.year).filter(
+        PickOffer.user_id == user_id, PickOffer.offered_at > datetime.now(UTC) - OFFER_AGAIN_AFTER
+    )
+    holds = session.query(TrailerPick.title, TrailerPick.year).filter_by(user_id=user_id)
+    listed = [*holds.order_by(TrailerPick.id.desc()), *offered.order_by(PickOffer.offered_at.desc())]
+    return list(dict.fromkeys(title_with_year(title, year) for title, year in listed if title))
+
+
+def _searched_now(session: Session, need: _Low) -> None:
+    """Note that an AI looked for them now. Searches too old to count are dropped."""
+    now, searched = datetime.now(UTC), trailer_state.searched(session)
+    recent = {
+        user_id: at
+        for user_id, at in searched.get(str(need.row.id), {}).items()
+        if datetime.fromisoformat(at) > now - _AGAIN_AFTER
+    }
+    changed = {**searched, str(need.row.id): {**recent, str(need.user_id): now.isoformat()}}
+    trailer_state.update_in_transaction(session, searched=changed)

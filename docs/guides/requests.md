@@ -521,7 +521,8 @@ the same path after the colon in each, such as `/home/me/clips:/clips`.
 
 ### Which titles they get
 
-Each person gets titles their own rows wanted and your libraries don't have, with at least 300 votes.
+Each person gets titles your libraries don't have, with at least 300 votes on TMDB. They come from what that person's
+own rows found, unless you [let AI find them](#let-ai-find-the-titles).
 
 - Titles waiting for you on the Requests page come first, for the people whose rows wanted them. When someone adds one
   to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
@@ -538,11 +539,32 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
 - With [an AI connected](ai.md), it picks the titles for each person and words the reasons. With many people that can
   take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
 - **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
-  winners and big new shows. Nothing scary." It picks from the titles your rows found, so a row can still hold others
-  when too few fit. Leave it empty to go by what each person watches. After a change, everyone's titles are chosen again.
+  winners and big new shows. Nothing scary." A row can still hold others when too few fit. Leave it empty to go by what
+  each person watches. After a change, everyone's titles are chosen again.
 
 Titles are chosen every night, at 02:00 by default. To see a change sooner, run **Choose titles to ask for** under
 **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+
+### Let AI find the titles
+
+**Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](ai.md#connect-an-ai).
+
+- **Titles your rows found**: what the person's other rows would have picked, if your server had it.
+- **Titles AI finds**: the AI looks titles up for each person, going by what they watched and by **Tell the AI what to
+  look for**. Use it when you want a kind of title your rows don't look for.
+- **Both**: your rows' titles, and the AI looks for more when someone has few left.
+
+The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
+at most once every 3 days for each person. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB
+and against your libraries, your limits and your download apps. With many people the search can add 45 minutes. Whoever
+it doesn't get to is looked for the next night.
+
+Looking for one person can use up to 150,000 tokens and 4 searches with
+[Exa, SearXNG or Keenable](ai.md#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
+have been used so far.
+
+A title only the AI found stays on offer for 60 days. If you change what the AI should look for, the titles it found
+are dropped and it looks again. On the Requests page, the reason for such a title ends with "found by AI".
 
 ### What people see
 

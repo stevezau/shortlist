@@ -29,6 +29,7 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
     SORTED_BY_SHORTLIST,
     SORTERS,
+    TitlesFrom,
     max_row_size,
 )
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
@@ -606,6 +607,14 @@ class CollectionIn(StrictRequestModel):
         description=(
             "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their "
             "Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one."
+        ),
+    )
+    titles_from: TitlesFrom = Field(
+        default="rows",
+        description=(
+            "Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server "
+            "does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few "
+            "left). ai and both need a connected AI."
         ),
     )
 

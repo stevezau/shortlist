@@ -51,6 +51,18 @@ describe("draftChanges: hiding a short row", () => {
   });
 });
 
+describe("draftChanges: where a trailer row's titles come from", () => {
+  it("names the old and the new choice", () => {
+    const saved = fullCollection({ trailer_row: true });
+
+    const changes = draftChanges({ ...toInput(saved), titles_from: "ai" }, saved);
+
+    expect(changes).toEqual([
+      { label: "Where its titles come from", from: "Titles your rows found", to: "Titles AI finds" },
+    ]);
+  });
+});
+
 describe("draftChanges: the order of an AI row", () => {
   it("names the AI's order, which every other row calls something else", () => {
     const saved = fullCollection({ theme_mode: "agent", pick_order: "best" });

@@ -3310,6 +3310,17 @@
             "title": "Theme Mode",
             "type": "string"
           },
+          "titles_from": {
+            "default": "rows",
+            "description": "Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.",
+            "enum": [
+              "rows",
+              "ai",
+              "both"
+            ],
+            "title": "Titles From",
+            "type": "string"
+          },
           "trailer_row": {
             "default": false,
             "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.",
@@ -4278,6 +4289,16 @@
             "description": "The fixed theme's name; null for an ordinary row or an Explore row.",
             "title": "Theme Name"
           },
+          "titles_from": {
+            "description": "Where a Titles to ask for row's titles come from: rows (what each person's rows found that the server does not have), ai (the AI looks titles up for each person) or both (the AI looks when someone has few left). ai and both need a connected AI.",
+            "enum": [
+              "rows",
+              "ai",
+              "both"
+            ],
+            "title": "Titles From",
+            "type": "string"
+          },
           "trailer_row": {
             "title": "Trailer Row",
             "type": "boolean"
@@ -4353,6 +4374,7 @@
           "requests_early_refresh",
           "watchlist_row",
           "trailer_row",
+          "titles_from",
           "unstarted_only",
           "refresh_days",
           "idle_hold_days",
