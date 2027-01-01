@@ -181,6 +181,15 @@ class WarnedRunOut(PassthroughModel):
     privacy: RunPrivacyOut
 
 
+class UnresolvedRunOut(PassthroughModel):
+    """A run with failures that no later run has made good."""
+
+    id: int
+    started_at: str
+    failed: str  # who and what failed, "2 people failed"; "" when the whole run did
+    alert_id: str  # the bell's alert for it, so dismissing either clears both
+
+
 class RunsSummaryOut(PassthroughModel):
     """Totals for the Runs page header."""
 
@@ -191,6 +200,7 @@ class RunsSummaryOut(PassthroughModel):
     last_status: str | None
     warned: int  # `ok` runs with a privacy warning, over the whole history
     newest_warned: WarnedRunOut | None
+    unresolved: UnresolvedRunOut | None
 
 
 class TraceRequestOut(PassthroughModel):

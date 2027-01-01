@@ -159,12 +159,13 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- Choosing titles and making clips for a **Titles to ask for** row now waits while Plex is down. ([#454](https://github.com/stevezau/shortlist/pull/454))
-- A scheduled run that fails because Plex is down starts again once Plex answers, at most twice and within 8 hours of the run starting. ([#454](https://github.com/stevezau/shortlist/pull/454))
+- The **Runs** page no longer keeps saying a run failed once a later run has rebuilt the same rows for the same people. Until then it names the run, links to it and has a **Dismiss** button. ([#452](https://github.com/stevezau/shortlist/pull/452))
 - With **Only these** languages set for requests, the picks email and the **Titles to ask for** row no longer offer titles in other languages. ([#428](https://github.com/stevezau/shortlist/pull/428))
 - A show that Plex names with its year, such as “Lost in Space (2018)”, shows the year once. ([#423](https://github.com/stevezau/shortlist/pull/423))
 - **AI web search** in Connections no longer says Gemini uses its own web search. Gemini answers from what it already knows, and the app and docs now say so. ([#389](https://github.com/stevezau/shortlist/pull/389))
 - On the **Users** page, the “Checking request sources…” line is no longer half hidden by the box above it. ([#402](https://github.com/stevezau/shortlist/pull/402))
+- Choosing titles and making clips for a **Titles to ask for** row now waits while Plex is down. ([#454](https://github.com/stevezau/shortlist/pull/454))
+- A scheduled run that fails because Plex is down starts again once Plex answers, at most twice and within 8 hours of the run starting. ([#454](https://github.com/stevezau/shortlist/pull/454))
 - On the **Users** page, **Select people** and a search no longer push the buttons onto a line of their own. **Select visible** is now in the bar above the list, with **Pause rebuilding** and **Resume rebuilding**. ([#401](https://github.com/stevezau/shortlist/pull/401))
 - **Copy** buttons now work when you open Shortlist over plain http, as most home servers do. ([#384](https://github.com/stevezau/shortlist/pull/384))
 - Going between pages with full page loads could leave Shortlist hanging for up to 30 seconds. ([#384](https://github.com/stevezau/shortlist/pull/384))

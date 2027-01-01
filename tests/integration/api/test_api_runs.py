@@ -81,7 +81,7 @@ PICK_KEYS = {
 TRACE_KEYS = {"username", "display_name", "status", "error", "reason", "trace", "breakdown", "requests"}
 TRACE_REQUEST_KEYS = {"status", "detail", "arr_slug", "excluded"}
 RUN_LOG_KEYS = {"seq", "ts", "run_id", "user", "stage", "counts", "reason", "level"}
-RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status", "warned", "newest_warned"}
+RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status", "warned", "newest_warned", "unresolved"}
 
 
 class TestRunsApi:
@@ -663,6 +663,36 @@ class TestRunsApi:
         assert summary["last_status"] == "error"  # the newest run
         assert summary["warned"] == 0
         assert summary["newest_warned"] is None
+
+    def test_runs_summary_names_a_failed_run_until_a_later_one_makes_it_good(self, client: TestClient):
+        from shortlist.server.db.models import Run
+
+        with client.app.state.sessions() as session:
+            session.add(Run(id=1, trigger="schedule", status="error", stats={"error": "503"}))
+            session.commit()
+
+        unresolved = client.get("/api/runs/summary").json()["unresolved"]
+        assert (unresolved["id"], unresolved["failed"]) == (1, "")
+        assert unresolved["alert_id"] in {n["id"] for n in client.get("/api/notifications").json()["notifications"]}
+
+        with client.app.state.sessions() as session:
+            session.add(Run(id=2, trigger="manual", status="ok", stats={"users_ok": 3}))
+            session.commit()
+
+        summary = client.get("/api/runs/summary").json()
+        assert summary["unresolved"] is None
+        assert summary["error"] == 1
+
+    def test_runs_summary_says_who_failed_when_the_rest_of_the_run_finished(self, client: TestClient):
+        from shortlist.server.db.models import Run
+
+        with client.app.state.sessions() as session:
+            session.add(Run(id=1, trigger="schedule", status="error", stats={"users_ok": 3, "users_error": 2}))
+            session.commit()
+
+        unresolved = client.get("/api/runs/summary").json()["unresolved"]
+
+        assert (unresolved["failed"], unresolved["alert_id"]) == ("2 people failed", "run-partial-1")
 
     def test_runs_summary_counts_every_run_that_finished_with_a_privacy_warning(self, client: TestClient):
         from shortlist.server.db.models import Run

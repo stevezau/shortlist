@@ -14330,6 +14330,16 @@
             "title": "Total",
             "type": "integer"
           },
+          "unresolved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnresolvedRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "warned": {
             "title": "Warned",
             "type": "integer"
@@ -14342,7 +14352,8 @@
           "last_finished",
           "last_status",
           "warned",
-          "newest_warned"
+          "newest_warned",
+          "unresolved"
         ],
         "title": "RunsSummaryOut",
         "type": "object"
@@ -18122,6 +18133,36 @@
           "why"
         ],
         "title": "UnreadWatchlistOut",
+        "type": "object"
+      },
+      "UnresolvedRunOut": {
+        "additionalProperties": true,
+        "description": "A run with failures that no later run has made good.",
+        "properties": {
+          "alert_id": {
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "failed",
+          "alert_id"
+        ],
+        "title": "UnresolvedRunOut",
         "type": "object"
       },
       "UpNextRequest": {

@@ -9,7 +9,9 @@ import { ApiError } from "@/lib/api";
 import { RunsPage } from "@/pages/runs";
 import { FakeEventSource } from "@/test/support/fake-event-source";
 
-const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
+const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule, getNotifications, dismissNotification } = vi.hoisted(() => ({
+  getNotifications: vi.fn(async (): Promise<{ notifications: unknown[]; dismissed: string[] }> => ({ notifications: [], dismissed: [] })),
+  dismissNotification: vi.fn(async (_id: string) => undefined),
   getRuns: vi.fn(),
   clearRuns: vi.fn(),
   cancelRun: vi.fn(),
@@ -28,6 +30,7 @@ const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRu
       last_status: string | null;
       warned: number;
       newest_warned: { id: number; privacy: unknown } | null;
+      unresolved: unknown;
     }> => ({
       total: 0,
       ok: 0,
@@ -36,6 +39,7 @@ const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRu
       last_status: null,
       warned: 0,
       newest_warned: null,
+      unresolved: null,
     }),
   ),
 }));
@@ -53,6 +57,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobs: () => getJobs(),
       getRunsSummary: () => getRunsSummary(),
       getSchedule: () => getSchedule(),
+      getNotifications: () => getNotifications(),
+      dismissNotification: (id: string) => dismissNotification(id),
       cancelRun: (id: number) => cancelRun(id),
       listCollections: () => listCollections(),
     },
@@ -164,7 +170,7 @@ describe("RunsPage", () => {
         stats: { users_ok: 0, users_skipped: 46, users_error: 0 },
       },
     ]);
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: "2026-07-15T04:19:00Z", last_status: "ok", warned: 0, newest_warned: null });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: "2026-07-15T04:19:00Z", last_status: "ok", warned: 0, newest_warned: null, unresolved: null });
     getSchedule.mockResolvedValue({
       rows: [{ cron: "30 2 * * *", next_run: new Date(Date.now() + 12.5 * 3600_000).toISOString() }],
       jobs: [],
@@ -241,6 +247,7 @@ describe("RunsPage — the headline above the table", () => {
     last_status: "ok",
     warned: 0,
     newest_warned: null,
+    unresolved: null,
     ...over,
   });
   const flagged = { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] };
@@ -281,11 +288,50 @@ describe("RunsPage — the headline above the table", () => {
     expect(await screen.findByRole("link", { name: "Open run #3" })).toHaveAttribute("href", "/runs/3");
   });
 
-  it("says how many runs failed, however far back they are", async () => {
-    getRunsSummary.mockResolvedValue(summaryOf({ total: 12, ok: 9, error: 3, last_status: "error" }));
+  const unresolved = { id: 5, started_at: "2026-08-07T02:00:00", failed: "", alert_id: "run-failed-5" };
+
+  it("names the failed run nothing has made good, until it is dismissed", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ error: 3, unresolved }));
+    getNotifications.mockResolvedValueOnce({ notifications: [], dismissed: [] });
+    getNotifications.mockResolvedValueOnce({ notifications: [], dismissed: ["run-failed-5"] });
     renderPage();
 
-    expect(await screen.findByText("3 runs failed.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open run #5" })).toHaveAttribute("href", "/runs/5");
+    expect(screen.getByRole("status")).toHaveTextContent(/^The run on .+ at .+ failed\./);
+
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(dismissNotification).toHaveBeenCalledWith("run-failed-5");
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("says who failed when the rest of the run finished", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ unresolved: { ...unresolved, failed: "2 people failed" } }));
+    renderPage();
+
+    expect(await screen.findByText(/^2 people failed in the run on /)).toBeInTheDocument();
+  });
+
+  it("still shows a failed run when the dismissals cannot be read", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ unresolved }));
+    getNotifications.mockRejectedValueOnce(new ApiError(500, "boom"));
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "Open run #5" })).toBeInTheDocument();
+  });
+
+  it("says nothing about failures a later run made good", async () => {
+    // The warning proves the summary was read, so the missing failure is not just a page still loading.
+    getRunsSummary.mockResolvedValue(
+      summaryOf({ total: 12, ok: 9, error: 3, warned: 1, newest_warned: { id: 7, privacy: flagged } }),
+    );
+    renderPage();
+
+    const line = await screen.findByRole("status");
+    await waitFor(() => expect(getNotifications).toHaveResolved());
+    expect(line).toHaveTextContent("1 run has warnings.");
+    expect(line).not.toHaveTextContent("failed");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
 
   it("says so when the history's warnings cannot be read", async () => {
@@ -316,6 +362,7 @@ describe("RunsPage — the headline above the table", () => {
       last_status: "ok",
       warned: 0,
       newest_warned: null,
+      unresolved: null,
     });
     getRuns.mockResolvedValue([
       {
@@ -350,6 +397,7 @@ describe("RunsPage — the headline above the table", () => {
       last_status: "ok",
       warned: 0,
       newest_warned: null,
+      unresolved: null,
     });
     getRuns.mockResolvedValue([
       {
@@ -391,7 +439,7 @@ describe("RunsPage — a run's row", () => {
     getRuns.mockResolvedValue([RUNNING]);
     cancelRun.mockReset();
     getRunsSummary.mockReset();
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null, unresolved: null });
   });
 
   it("navigates once when the run number is clicked", async () => {
@@ -456,7 +504,7 @@ describe("RunsPage — history, paging and the row filter", () => {
     getRuns.mockResolvedValue([finishedRun(60)]);
     clearRuns.mockReset();
     getRunsSummary.mockReset();
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null, unresolved: null });
     getSchedule.mockReset();
   });
 
