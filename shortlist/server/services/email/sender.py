@@ -1447,7 +1447,10 @@ def _test_titles(
     unchecked = ""
     if shown_unchecked and ready:
         they = "you" if whose_own else "they"
-        unchecked = f" Plex could not say what {they} can see, so a real email may leave some of these out."
+        unchecked = (
+            f" Plex could not say what {they} can see, so these titles were not checked."
+            " A real email holds only checked ones."
+        )
     if not titles and not ready:
         return sample_titles, sample_ready, f" It shows sample titles, because there is nothing to offer {them} yet."
     if not titles and sample_titles:

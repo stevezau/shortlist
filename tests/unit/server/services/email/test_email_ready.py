@@ -889,7 +889,9 @@ def test_the_test_email_shows_their_titles_when_plex_cannot_answer(mailing, monk
 
     text = mailing.mail.sent[0].get_body(("plain",)).get_content()
     assert ok and "ready to watch is a sample" not in said
-    assert said.endswith(" Plex could not say what they can see, so a real email may leave some of these out.")
+    assert said.endswith(
+        " Plex could not say what they can see, so these titles were not checked. A real email holds only checked ones."
+    )
     assert named(text) == [1] and "A sample film" not in text
 
 
@@ -905,7 +907,7 @@ def test_the_note_on_unchecked_titles_follows_the_one_on_a_sample(mailing, monke
 
     assert ok and said.endswith(
         " The title to request is a sample, because there is none to offer you yet."
-        " Plex could not say what you can see, so a real email may leave some of these out."
+        " Plex could not say what you can see, so these titles were not checked. A real email holds only checked ones."
     )
 
 
