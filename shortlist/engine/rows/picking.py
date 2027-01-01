@@ -14,6 +14,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     Candidate,
     MediaType,
+    OverTime,
     Pick,
     RowLimits,
     RowSpec,
@@ -491,6 +492,37 @@ def _season_cold_picks(
     ]
 
 
+def _excluded_tonight(policy: RowPolicy, spec: RowSpec, controls: OverTime) -> set[TitleKey]:
+    """What ``controls`` (the row's no-repeat and keep-out settings, or some of them) rule out on this run."""
+    ctx = policy.ctx
+    return excluded_titles(
+        controls,
+        user_slug=policy.user.slug,
+        row_slug=spec.slug,
+        today=run_now(ctx).date(),
+        history=ctx.pick_history,
+        built_this_run=ctx.built_this_run,
+    )
+
+
+def _swap_out_kept_out(policy: RowPolicy, spec: RowSpec, prior: list[Pick], candidates: list[Candidate]) -> list[Pick]:
+    """Last night's picks, minus those a row this one keeps out of has picked since.
+
+    Most nights a row keeps most of what it had, so without this the titles it shares with the other row build
+    up again. Only as many go as there are new titles to take their place, the weakest first, so the row stays
+    full. An AI row's controls are for new titles only: the titles it keeps, stay.
+    """
+    if spec.theme is not None or not spec.over_time.avoid_rows:
+        return prior
+    # The other rows' titles only: a no-repeat window holds everything this row showed lately, so its own titles.
+    excluded = _excluded_tonight(policy, spec, OverTime(avoid_rows=spec.over_time.avoid_rows))
+    # A finished title may be dropped again by the row's watched share, so it can't be counted on to fill a place.
+    unusable = excluded | {p.key for p in prior} | policy.capped_titles(spec)
+    spare = sum(c.key not in unusable for c in candidates)
+    going = [p.key for p in reversed(prior) if p.key in excluded][:spare]
+    return [p for p in prior if p.key not in going]
+
+
 def _without_excluded(
     policy: RowPolicy,
     spec: RowSpec,
@@ -501,7 +533,7 @@ def _without_excluded(
 ) -> list[Candidate]:
     """``candidates`` minus what this row's no-repeat and keep-out controls rule out (#138).
 
-    Applied to NEW candidates only: picks the row already carries are never touched. On an AI row, when the
+    Applied to NEW candidates only; `_swap_out_kept_out` sees to the picks a row carries. On an AI row, when the
     controls would leave nothing to pick from they are ignored for the night and the row says so on the report.
     The same goes for as many as it takes to reach the row's minimum, so that counts what fits, not what is new.
     ``carried`` is what the row keeps of last night's.
@@ -509,17 +541,9 @@ def _without_excluded(
     A row without a theme is never left short by them: excluded titles come back as far as its size needs, and
     the report names it only when nothing else was left.
     """
-    ctx = policy.ctx
     if not spec.over_time.active:
         return candidates
-    excluded = excluded_titles(
-        spec.over_time,
-        user_slug=policy.user.slug,
-        row_slug=spec.slug,
-        today=run_now(ctx).date(),
-        history=ctx.pick_history,
-        built_this_run=ctx.built_this_run,
-    )
+    excluded = _excluded_tonight(policy, spec, spec.over_time)
     themed = spec.theme is not None
     result = apply_exclusions(
         candidates,
@@ -939,6 +963,9 @@ def _warm_section_picks(
         # most of its old titles forward and look like the change half-worked.
         prior_valid = []
         prior_ids = set()
+
+    if refresh_days > 0:  # a row set never to refresh keeps its titles
+        prior_valid = _swap_out_kept_out(policy, spec, prior_valid, sub)
 
     def eligible_newcomers(staying: int) -> list[Candidate]:
         """What may come into the row as a new pick: not in last night's, and not ruled out by its controls.

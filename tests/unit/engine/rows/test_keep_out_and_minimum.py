@@ -53,11 +53,12 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
 
 
 class LatestPicks:
-    def __init__(self, latest: dict[str, set[int]]):
+    def __init__(self, latest: dict[str, set[int]], shown: set[int] = frozenset()):
         self.by_row = latest
+        self.shown = shown
 
     def first_shown_since(self, user_slug, row_slug, since) -> set[TitleKey]:
-        return set()
+        return {(t, MediaType.MOVIE) for t in self.shown}
 
     def latest(self, user_slug: str, row_slug: str) -> set[TitleKey]:
         return {(t, MediaType.MOVIE) for t in self.by_row.get(row_slug, set())}
@@ -73,6 +74,26 @@ def _keeping_out(slug: str = "b", **extra) -> RowSpec:
 
 def _run(ctx: EngineContext):
     return pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
+
+
+def _last_night(ids: list[int], slug: str = "b") -> dict:
+    """What a row showed last night, best first."""
+    return {
+        ("sarah", slug, "1"): [
+            Pick(
+                tmdb_id=t,
+                rating_key=1000 + t,
+                title=f"Film {t}",
+                rank=i + 1,
+                reason="kept",
+                media_type=MediaType.MOVIE,
+                collection_slug=slug,
+                section_key="1",
+                library="Movies",
+            )
+            for i, t in enumerate(ids)
+        ]
+    }
 
 
 def _ids(person, slug: str) -> list[int]:
@@ -128,28 +149,50 @@ class TestKeepOutOnARowWithoutATheme:
 
     def test_a_refresh_night_with_nothing_allowed_keeps_last_nights_titles(self, ctx):
         prior = [41, 42, 43, 44, 45]
-        ctx.previous_picks = {
-            ("sarah", "b"): [
-                Pick(
-                    tmdb_id=t,
-                    rating_key=1000 + t,
-                    title=f"Film {t}",
-                    rank=i + 1,
-                    reason="kept",
-                    media_type=MediaType.MOVIE,
-                    collection_slug="b",
-                    section_key="1",
-                    library="Movies",
-                )
-                for i, t in enumerate(prior)
-            ]
-        }
+        ctx.previous_picks = _last_night(prior)
         ctx.pick_history = LatestPicks({"a": set(POOL) - set(prior)})
         ctx.config.rows = [_keeping_out(refresh_days=1)]
 
         person = _run(ctx)
 
         assert sorted(_ids(person, "b")) == prior
+
+    @pytest.mark.parametrize("refresh_days", [1, 7])
+    def test_a_title_the_other_row_has_since_picked_is_swapped_out(self, ctx, refresh_days):
+        """Most nights a row keeps what it had, and the other row has changed by then."""
+        ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
+        ctx.pick_history = LatestPicks({"a": {41, 44}})
+        ctx.config.rows = [_keeping_out(refresh_days=refresh_days)]
+
+        ids = set(_ids(_run(ctx), "b"))
+
+        assert len(ids) == 5
+        assert not ids & {41, 44}
+        assert {42, 43} <= ids
+
+    def test_only_as_many_are_swapped_as_there_are_new_titles_and_the_best_stay(self, ctx):
+        ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
+        ctx.pick_history = LatestPicks({"a": {41, 42, 43, 46, 47, 48, 49}})  # the pool is 41 to 50, so 50 is left
+        ctx.config.rows = [_keeping_out(refresh_days=7)]
+
+        assert set(_ids(_run(ctx), "b")) == {41, 42, 44, 45, 50}
+
+    def test_a_no_repeat_window_never_drops_the_rows_own_titles(self, ctx):
+        """Everything a row shows was shown lately."""
+        ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
+        ctx.pick_history = LatestPicks({"a": {41}}, shown={41, 42, 43, 44, 45})
+        ctx.config.rows = [
+            _row("b", refresh_days=7, over_time=OverTime(avoid_rows=("a",), repeat_cooldown_days=30)),
+        ]
+
+        assert set(_ids(_run(ctx), "b")) == {42, 43, 44, 45, 46}
+
+    def test_a_row_set_never_to_refresh_keeps_its_titles(self, ctx):
+        ctx.previous_picks = _last_night([41, 42, 43, 44, 45])
+        ctx.pick_history = LatestPicks({"a": {41, 44}})
+        ctx.config.rows = [_keeping_out(refresh_days=0)]
+
+        assert set(_ids(_run(ctx), "b")) == {41, 42, 43, 44, 45}
 
 
 def _clip(tmdb_id: int, media: MediaType) -> TrailerTitle:
