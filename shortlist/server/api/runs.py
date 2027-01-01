@@ -37,6 +37,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.db.scopes import FULL_RUN
+from shortlist.server.notifications import failed_summary, run_outcome, run_problem_alert, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
@@ -181,7 +182,21 @@ def runs_summary(request: Request) -> dict:
             "last_status": last.status if last else None,
             "warned": warned,
             "newest_warned": newest_warned,
+            "unresolved": _unresolved_run(session),
         }
+
+
+def _unresolved_run(session: Session) -> dict | None:
+    """The failed run the bell reports, dismissed or not, or None when every failure has been made good."""
+    run = unresolved_run_problem(session)
+    if run is None:
+        return None
+    return {
+        "id": run.id,
+        "started_at": iso_utc(run.started_at),
+        "failed": "" if run_outcome(run.status, run.stats) == "failed" else failed_summary(run.stats),
+        "alert_id": run_problem_alert(run)["id"],
+    }
 
 
 @router.delete("", response_model=RunsDeletedOut)

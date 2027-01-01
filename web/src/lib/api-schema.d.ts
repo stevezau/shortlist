@@ -10560,6 +10560,7 @@ export interface components {
             ok: number;
             /** Total */
             total: number;
+            unresolved: components["schemas"]["UnresolvedRunOut"] | null;
             /** Warned */
             warned: number;
         } & {
@@ -12153,6 +12154,22 @@ export interface components {
              * @enum {string}
              */
             why: "not_friend" | "private" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * UnresolvedRunOut
+         * @description A run with failures that no later run has made good.
+         */
+        UnresolvedRunOut: {
+            /** Alert Id */
+            alert_id: string;
+            /** Failed */
+            failed: string;
+            /** Id */
+            id: number;
+            /** Started At */
+            started_at: string;
         } & {
             [key: string]: unknown;
         };
