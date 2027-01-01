@@ -32,7 +32,8 @@ function grant(overrides: Partial<AssistantGrant> = {}): AssistantGrant {
   return {
     id: "old-grant", owner_account_id: 1, client_id: "old-client", name: "Earlier assistant",
     access_role: "view", capabilities: ["instance.read"],
-    revision: 4, expires_at: "2027-01-01T00:00:00Z",
+    // Far off: the page compares it with the real clock, and a connection past it offers less.
+    revision: 4, expires_at: "2099-01-01T00:00:00Z",
     full_management: false,
     created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", revoked_at: null, last_used_at: null,
     local_credential_count: 0,
