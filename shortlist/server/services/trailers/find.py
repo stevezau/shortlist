@@ -25,6 +25,7 @@ from shortlist.engine.breaker import Breaker
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType, PoolTitle, title_with_year
+from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.missing import language_allowed
 from shortlist.engine.requests.offers import MIN_VOTES
 from shortlist.server.db.models import Collection, PickOffer, TrailerPick, User
@@ -100,12 +101,13 @@ def find_titles(
     low = _running_low(state, ctx, owned(), libraries)
     if not low:
         return ""
-    allow, breaker, until = AppCheck(cfg, tmdb), Breaker(), ctx.clock() + FIND_FOR_S
+    allow, lookups, breaker = AppCheck(cfg, tmdb), LookupGuard(), Breaker()
+    until = ctx.clock() + FIND_FOR_S
     found, people, why = 0, set(), ""
     for need in low:
         if getattr(state, "shutting_down", False):
             raise jobs.JobPostponed("Shortlist is closing")
-        if breaker.open or ctx.clock() >= until or not still_on(state):
+        if breaker.open or lookups.open or ctx.clock() >= until or not still_on(state):
             break
         with state.sessions() as session:
             if not still_theirs(session, need.row, need.user_id):
@@ -117,20 +119,20 @@ def find_titles(
                 fit = may_be_offered(session, user, titles, row=need.row) if user else []
                 known = found_for_others(session, need.user_id, need.row)
                 known |= {(title.media_type.value, title.tmdb_id) for title in pool_of(session, need.user_id, need.row)}
-            new = [title for title in fit if (title.media_type.value, title.tmdb_id) not in known]
-            readable = [title for title in new if language_allowed(cfg, title.language)]
-            free = allow(readable) if readable else []
-            barred = {}
-            for left, reason in (
-                (free, "on its way already, or not wanted by the owner"),
-                (readable, "in another language"),
-                (new, "known for this person already"),
-            ):
-                barred |= {(title.tmdb_id, title.media_type): reason for title in titles if title not in left}
-            return barred
+            fit = [title for title in fit if (title.media_type.value, title.tmdb_id) not in known]
+            fit = [title for title in fit if language_allowed(cfg, title.language)]
+            free = allow(fit) if fit else []
+            # Not said more exactly: the reason can be what someone else here watched or asked for.
+            return {
+                (title.tmdb_id, title.media_type): "can't be offered"
+                if language_allowed(cfg, title.language)
+                else "in another language"
+                for title in titles
+                if title not in free
+            }
 
         try:
-            titles, why = _look_for(state, curator, tmdb, need, Absent(MIN_VOTES, languages, refuse), breaker)
+            titles, why = _look_for(state, curator, tmdb, need, Absent(MIN_VOTES, languages, refuse, lookups), breaker)
         except (LookupError, RuntimeError) as e:
             log_failure("titles to ask for: could not read what someone watched", e, "WARNING", with_message=False)
             why = "Shortlist couldn't read their watch history"
@@ -194,6 +196,7 @@ def _look_for(
         limits=limits,
     )
     finish, titles = titles_finish(wanted, watched=viewer.names, refuse=absent.refuse)
+    failures = absent.lookups.failures
     result = run_agent(
         curator,
         tools,
@@ -204,6 +207,7 @@ def _look_for(
         finish=finish,
     )
     breaker.succeeded() if result.answered else breaker.failed()
+    no_tmdb = not titles and absent.lookups.failures > failures
     with state.sessions() as session:
         # Held from the check to the save, so the row can't be changed, turned off or deleted in between.
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -211,13 +215,13 @@ def _look_for(
             return [], ""
         row = session.get(Collection, need.row.id)
         save_finds(session, need.user_id, row, titles)
-        if result.answered:
+        if result.answered and not no_tmdb:
             _searched_now(session, need)
         if result.tokens:
             add_row_tokens(session, row, result.tokens)
         session.commit()
     logger.info("titles to ask for: the AI found {} of {} wanted, {} tokens", len(titles), wanted, result.tokens)
-    return titles, "" if titles else result.error
+    return titles, "TMDB didn't answer" if no_tmdb else result.error
 
 
 def _running_low(state: State, ctx: EngineContext, owned: set[Key], libraries: dict[MediaType, str]) -> list[_Low]:

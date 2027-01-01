@@ -6,14 +6,13 @@ says is taken on trust.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 
 from loguru import logger
 
 from shortlist.engine.agent.loop import AgentResult, Finish
-from shortlist.engine.agent.tools import NUMBER, TEXT, Toolbox, one_line, schema
+from shortlist.engine.agent.tools import NUMBER, TEXT, Toolbox, named_year, one_line, schema
 from shortlist.engine.curator.base import ToolSpec
 from shortlist.engine.models import MediaType, PoolTitle
 from shortlist.engine.requests.offers import MIN_VOTES
@@ -24,7 +23,6 @@ _HAD_MAX = 60
 #: Most titles one answer may hold, and most answers: a big library holds most of what comes to mind first.
 _GIVEN_MAX = 40
 _ANSWERS_MAX = 5
-_YEAR = re.compile(r" \(\d{4}\)$")
 
 _SYSTEM = """\
 You find films and shows for one person to ask for: titles their home media server does not have, that they would be \
@@ -79,11 +77,6 @@ def titles_tool() -> ToolSpec:
     return ToolSpec(TITLES_TOOL, said, schema({"titles": listed}, ["titles"]))
 
 
-def _no_year(name: str) -> str:
-    """ "Heat (1995)" as "Heat". A model often leaves the year out."""
-    return _YEAR.sub("", name)
-
-
 def titles_finish(
     wanted: int, *, watched: Sequence[str], refuse: Callable[[list[PoolTitle]], Mapping[tuple[int, MediaType], str]]
 ) -> tuple[Finish, list[PoolTitle]]:
@@ -95,7 +88,8 @@ def titles_finish(
         refuse: Why this person may not be offered a title, for each one that is so.
     """
     kept: list[PoolTitle] = []
-    liked = {_no_year(name).casefold(): _no_year(name) for name in watched}
+    # A model often leaves the year out.
+    liked = {title.casefold(): title for title, _year in map(named_year, watched)}
     answers = 0
 
     def take(_result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
@@ -108,7 +102,7 @@ def titles_finish(
         refused: dict[str, list[str]] = {}
         for entry in entries[:_GIVEN_MAX]:
             name = one_line(entry.get("title"), 150)
-            because = _no_year(one_line(entry.get("because"), 200))
+            because, _year = named_year(one_line(entry.get("because"), 200))
             title = tools.absent(entry, seed_title=liked.get(because.casefold(), ""))
             if isinstance(title, str):
                 refused.setdefault(title, []).append(name)

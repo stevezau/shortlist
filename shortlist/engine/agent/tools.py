@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from loguru import logger
 
 from shortlist.engine.agent.history import NOTHING_WATCHED, Viewer
-from shortlist.engine.agent.missing_search import PAGES_MAX, Absent, query_of, search_schema
+from shortlist.engine.agent.missing_search import MISSING_SEARCHES_MAX, PAGES_MAX, Absent, query_of, search_schema
 from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import ToolSpec
@@ -163,7 +163,7 @@ def _added(added_at: int | None) -> str:
     return f"added {days} days ago" if days > 1 else "added today" if days <= 0 else "added yesterday"
 
 
-def _named_year(name: str) -> tuple[str, int | None]:
+def named_year(name: str) -> tuple[str, int | None]:
     """``"Heat (1995)"`` as its title and year."""
     match = re.fullmatch(r"(.*?)\s*\((\d{4})\)", name)
     return (match[1], int(match[2])) if match else (name, None)
@@ -303,7 +303,7 @@ class Toolbox:
         self._liked: tuple[tuple[int, MediaType], ...] = ()
         if viewer is not None and similar_titles is not None:
             self._liked = viewer.liked
-        self._searches = 0
+        self._searches = self._missing_searches = 0
         #: ID -> the title, for every ID a tool has returned in this run.
         self.handed: dict[str, TitleRow] = {}
 
@@ -381,7 +381,10 @@ class Toolbox:
         if self._viewer is not None:
             specs.append(ToolSpec("person_taste", "What this person watched recently.", schema({})))
         if self._only_absent is not None:
-            said = "Find titles the library lacks, each with its TMDB rating. themes and genres match any of them."
+            said = (
+                "Find titles the library lacks, each with its TMDB rating. themes and genres match any of them. "
+                f"At most {MISSING_SEARCHES_MAX} searches."
+            )
             specs = [spec for spec in specs if spec.name not in _LIBRARY_TOOLS]
             specs.append(ToolSpec("search_missing", said, search_schema(kind)))
         if self._finish is not None:
@@ -629,14 +632,21 @@ class Toolbox:
         kind = self._kind(arguments)
         if kind is None or kind not in self.media:
             return Answer("This row does not hold that kind of title.", is_error=True)
-        if self._tmdb is None or (absent := self._only_absent) is None:
+        if (tmdb := self._tmdb) is None or (absent := self._only_absent) is None:
             return Answer("TMDB is not available.", is_error=True)
-        query, unknown = query_of(self._tmdb, kind, arguments, absent=absent, limits=self._limits)
+        if self._missing_searches >= MISSING_SEARCHES_MAX:
+            return Answer("You have used all your searches. Finish with what they found.", is_error=True)
+        self._missing_searches += 1
+        answer = absent.lookups.call("search_missing", lambda: self._found_missing(tmdb, kind, arguments, absent))
+        return answer[0] if answer else Answer("TMDB did not answer. Finish with what you have.", is_error=True)
+
+    def _found_missing(self, tmdb: TmdbClient, kind: MediaType, arguments: dict, absent: Absent) -> Answer:
+        query, unknown = query_of(tmdb, kind, arguments, absent=absent, limits=self._limits)
         said = f"TMDB has nothing called {', '.join(unknown)}. " if unknown else ""
         if unknown and not query.keys() & {"with_keywords", "with_genres"}:
             return Answer(f"{said}Try other words.", is_error=True)
         found: dict[int, PoolTitle] = {}
-        for page in self._tmdb.discover_pages(kind, query, pages=PAGES_MAX):
+        for page in tmdb.discover_pages(kind, query, pages=PAGES_MAX):
             fit = []
             for hit in page:
                 released = release_year(hit)
@@ -682,7 +692,7 @@ class Toolbox:
         absent: list[str] = []
         held = 0
         for name in names:
-            row = self._named(*_named_year(name))
+            row = self._named(*named_year(name))
             if row is None:
                 absent.append(f"not in the library | {name.replace('|', '/')}")
                 continue
@@ -742,7 +752,7 @@ class Toolbox:
 
     def _similar_titles(self, arguments: dict) -> Answer:
         like = one_line(arguments.get("like"), 150)
-        title, year = _named_year(like)
+        title, year = named_year(like)
         # A film and a show can share a name, and TMDB's suggestions are of the same kind.
         anchor = self.handed.get(like) or self._named(title, year) or self._named(title, year, media=tuple(MediaType))
         asked = one_line(like, _ASKED_MAX)
@@ -815,17 +825,20 @@ class Toolbox:
     def absent(self, entry: dict, *, seed_title: str = "") -> PoolTitle | str:
         """The title ``entry`` names, as TMDB has it, or why not: it must be real, fit the row and be in no library.
 
-        ``seed_title`` is the watched title it is like. Never raises.
+        Only for a run that was given ``absent``. ``seed_title`` is the watched title it is like. Never raises.
         """
-        try:
+
+        def look() -> PoolTitle | str:
             match = self._absent(entry)
-            if isinstance(match, str) or self._tmdb is None:
-                return match if isinstance(match, str) else _UNKNOWN
+            if isinstance(match, str):
+                return match
             media, hit, released = match
             return self._pool_title(media, hit, released, seed_title=seed_title)
-        except Exception as e:
-            logger.warning("agent: a title could not be checked ({})", type(e).__name__)
-            return "could not be checked"
+
+        if self._only_absent is None:
+            return _UNKNOWN
+        found = self._only_absent.lookups.call("a title the AI named", look)
+        return found[0] if found else "could not be checked"
 
     def _pool_title(self, media: MediaType, hit: dict, released: int, *, seed_title: str = "") -> PoolTitle | str:
         """A TMDB result that fits otherwise, or why its rating or its votes don't."""

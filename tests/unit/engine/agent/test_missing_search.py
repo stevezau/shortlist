@@ -7,8 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.agent.missing_search import PAGES_MAX, Absent
+from shortlist.engine.agent.missing_search import MISSING_SEARCHES_MAX, PAGES_MAX, Absent
 from shortlist.engine.agent.tools import LINES_MAX, Toolbox
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.models import MediaType, RowLimits
 from tests.unit.engine.agent.support import library_table
 
@@ -62,6 +63,13 @@ def test_themes_genres_years_and_the_owners_limits_are_what_tmdb_is_asked(tmp_pa
         },
         pages=PAGES_MAX,
     )
+
+
+def test_one_word_in_place_of_a_list_is_still_looked_for(tmp_path):
+    client = tmdb([])
+    look(tmp_path, client, {"themes": "heist", "genres": "Action"})
+    query = client.discover_pages.call_args.args[1]
+    assert (query["with_keywords"], query["with_genres"]) == ("2", "28")
 
 
 def test_a_shows_genre_may_be_half_of_tmdbs_and_its_dates_are_the_first_episodes(tmp_path):
@@ -125,6 +133,29 @@ def test_a_theme_tmdb_does_not_have_is_said_and_never_answered_with_just_anythin
 
     answer = look(tmp_path, client, {"themes": ["zzz", "heist"]})
     assert answer.names == ("Heat (1995)",) and "nothing called zzz" in answer.text
+
+
+def test_a_run_has_only_so_many_searches(tmp_path):
+    client = tmdb([hit(901)])
+    tools = Toolbox(library_table(tmp_path), media=tuple(MediaType), tmdb=client, absent=Absent(300))
+    answers = [tools.call("search_missing", {"kind": "film"}) for _ in range(MISSING_SEARCHES_MAX + 3)]
+    assert [answer.is_error for answer in answers] == [False] * MISSING_SEARCHES_MAX + [True] * 3
+    assert client.discover_pages.call_count == MISSING_SEARCHES_MAX
+
+
+def test_tmdb_is_left_alone_once_it_stops_answering_also_in_the_runs_that_follow(tmp_path):
+    client, absent = tmdb(), Absent(300)
+    client.discover_pages.side_effect = RuntimeError("no answer")
+    client.search_all.side_effect = RuntimeError("no answer")
+    answers = [look(tmp_path, client, {}, absent=absent) for _ in range(TRIP_AFTER - 1)]
+    assert all(answer.is_error and "TMDB did not answer" in answer.text for answer in answers)
+
+    tools = Toolbox(library_table(tmp_path), media=tuple(MediaType), tmdb=client, absent=absent)
+    named = [tools.absent({"title": "Heat", "year": 1995, "kind": "film"}) for _ in range(3)]
+    assert named == ["could not be checked"] * 3
+    assert client.search_all.call_count == 1
+    look(tmp_path, client, {}, absent=absent)
+    assert client.discover_pages.call_count == TRIP_AFTER - 1
 
 
 def test_nothing_missing_is_said(tmp_path):

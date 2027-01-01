@@ -6,14 +6,17 @@ A model names the titles everybody knows, and a big library holds most of those.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import MediaType, PoolTitle, RowLimits
+from shortlist.engine.picking.limits import LookupGuard
 
 #: Most pages of 20 read for one search: most of what TMDB lists first is in the library.
 PAGES_MAX = 10
+#: Most searches in one run.
+MISSING_SEARCHES_MAX = 20
 _THEMES_MAX = 6
 _SORTS = {"popular": "popularity.desc", "best rated": "vote_average.desc"}
 
@@ -28,11 +31,13 @@ class Absent:
         min_votes: How many people must have rated a title on TMDB.
         languages: The only original languages it may have, as two-letter codes. Empty is any.
         refuse: Why this person may not be offered a title, for each one that is so.
+        lookups: Stops asking TMDB once it no longer answers. Runs that follow each other share one.
     """
 
     min_votes: int
     languages: tuple[str, ...] = ()
     refuse: Callable[[list[PoolTitle]], Refusals] = lambda _titles: {}
+    lookups: LookupGuard = field(default_factory=LookupGuard)
 
 
 def search_schema(kind: dict) -> dict:
@@ -89,7 +94,8 @@ def query_of(
 
 
 def _words(value: object) -> list[str]:
-    listed = value if isinstance(value, list) else []
+    # A small model gives one word where a list is asked for.
+    listed = [value] if isinstance(value, str) else value if isinstance(value, list) else []
     return [word for word in (" ".join(w.split())[:40] for w in listed[:_THEMES_MAX] if isinstance(w, str)) if word]
 
 

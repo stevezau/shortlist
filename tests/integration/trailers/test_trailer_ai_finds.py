@@ -39,12 +39,14 @@ class FindingAI(FakeAI):
         self.last_tokens = 0
         self.sent: list[str] = []
         self.offered: set[str] = set()
+        self.told: list[str] = []
         self.while_finding = lambda: None
         self.breaks = False
         self.tokens = 100
 
     def converse(self, system, conversation, tools, *, max_tokens=8000):
         if len(conversation) > 1:
+            self.told.append(conversation[-1][0].text)
             return calls(("suggest_titles", {"titles": []}))
         self.sent.append(str(conversation[0]))
         self.offered |= {tool.name for tool in tools}
@@ -244,6 +246,46 @@ def test_a_title_the_download_apps_have_or_in_a_language_the_owner_left_out_is_n
     assert ask_ai.run_choose(app.state)["detail"].startswith("The AI found no titles")
     assert in_pool(app, people[0]) == set()
     assert "one of these can be used: ja." in finder.sent[-1]
+
+
+def test_the_ai_is_told_why_each_title_was_turned_down(app, people, finder, monkeypatch):
+    monkeypatch.setattr(
+        offering, "drop_what_apps_have", lambda _cfg, _tmdb, titles, _apps: [t for t in titles if t.tmdb_id != 902]
+    )
+    _cfg, tmdb = app.state.run_service.build_requests_context()
+    found = tmdb.search_all
+    tmdb.search_all = lambda name, media: [
+        hit | ({"original_language": "ja"} if hit["id"] == 904 else {}) for hit in found(name, media)
+    ]
+    english = RequestConfig(language_mode="only", preferred_languages=("en",))
+    app.state.run_service.build_requests_context = lambda: (english, tmdb)
+    with app.state.sessions() as session:
+        session.add(PickOffer(user_id=people[0], tmdb_id=901, media="movie", title="Heat", year=1995, channel="email"))
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+
+    # Nothing more exact than that: the reason can be what someone else here watched or asked for.
+    refused = [said.splitlines()[1:-1] for said in finder.told]
+    assert refused[0] == ["Can't be offered: Heat; Ran.", "In another language: Tampopo."]
+    assert refused[1] == ["Can't be offered: Ran.", "In another language: Tampopo."]
+
+
+def test_when_tmdb_stops_answering_nobody_else_is_looked_for_and_all_are_tried_again_next_time(app, people, finder):
+    _cfg, tmdb = app.state.run_service.build_requests_context()
+    found, asked = tmdb.search_all, []
+
+    def down(name, _media):
+        asked.append(name)
+        raise RuntimeError("no answer")
+
+    tmdb.search_all = down
+    assert ask_ai.run_choose(app.state)["detail"].startswith("The AI found no titles (TMDB didn't answer)")
+    assert (len(finder.sent), len(asked)) == (2, breaker.TRIP_AFTER)
+
+    tmdb.search_all = found
+    ask_ai.run_choose(app.state)
+    assert [in_pool(app, user_id) for user_id in people] == [FOUND] * len(people)
 
 
 def test_an_owner_who_takes_no_language_at_all_costs_no_search(app, people, finder):

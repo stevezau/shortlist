@@ -500,13 +500,13 @@ class TmdbClient:
     def discover_pages(self, media_type: MediaType, params: dict, *, pages: int) -> Iterator[list[dict]]:
         """A discover query's titles, a page of 20 at a time and at most ``pages`` of them.
 
-        For a caller that stops once it has enough: after the first page they are read, and cached, a few at once
-        and only as far as they are asked for.
+        For a caller that stops once it has enough: after the first page they are read a few at once and only as far
+        as they are asked for. Cached for six hours, as ``trending`` is.
         """
 
         def read(page: int) -> dict:
             query = {"include_adult": "false", **params, "page": page}
-            return self._get(f"/discover/{_kind(media_type)}", params=query)
+            return self._get(f"/discover/{_kind(media_type)}", params=query, ttl_s=TRENDING_TTL_S)
 
         first = read(1)
         yield first.get("results") or []

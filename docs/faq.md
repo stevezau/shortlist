@@ -138,8 +138,8 @@ it for goes to that plan's company.
   the titles your server doesn't have.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have. If you [let AI find the titles](guides/requests.md#let-ai-find-the-titles), also what you asked for, what they
-  watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before and
-  which of the titles it thinks of you already have. A web search can name a title they watched.
+  watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before, which
+  of the titles it names you already have and why others can't be offered. A web search can name a title they watched.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - [Ideas for rows](guides/rows.md#ideas-from-your-ai): counts of what is in your libraries, what people here
   watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your
