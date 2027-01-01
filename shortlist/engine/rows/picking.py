@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from itertools import chain
 from typing import Any
 
 from loguru import logger
@@ -793,14 +794,13 @@ def _warm_section_picks(
     if theme_reasons:
         # The theme's named titles lead the pool, so every ordering below agrees with the picker's choice.
         named = theme_reasons["theme_named"]
-        sub = [c for c in sub if c.key in named] + [c for c in sub if c.key not in named]
+        sub = list(chain(*picker.partition(sub, lambda c: c.key in named)))
         sub = _in_agent_order(spec, sub)
     named_after_watch = title_names_a_watch(spec, user, policy.cfg)
-    # Not a rewatch row: it leads with what they have finished, whichever watch that came from.
-    seeded_first = named_after_watch and not theme_reasons and not spec.rewatch
+    seeded_first = named_after_watch and not theme_reasons
     if seeded_first:
         # As for a theme: the order every later step ranks by has to agree with how the picker fills the row.
-        sub = [c for c in sub if c.seeds] + [c for c in sub if not c.seeds]
+        sub = list(chain(*picker.partition(sub, lambda c: bool(c.seeds))))
     pick_args = {**theme_reasons, "seeded_first": seeded_first}
     # The watch this library's row is built from, for a row NAMED after one: its title falls back to
     # it when no pick carries a seed of its own, which is every pick discover and web search make.

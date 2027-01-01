@@ -87,6 +87,16 @@ class TestBuildPicks:
         pool = [make_candidate(i, f"t{i}") for i in range(3)]
         assert build_picks(pool, k=0) == []
 
+    def test_titles_from_a_watch_come_first_when_asked_for(self):
+        pool = [make_candidate(1, "Genre", seeds=[]), *(make_candidate(t, f"S{t}", seeds=[_seed()]) for t in (2, 3))]
+        assert [p.tmdb_id for p in build_picks(pool, k=3, seeded_first=True)] == [2, 3, 1]
+        assert [p.tmdb_id for p in build_picks(pool, k=3)] == [1, 2, 3]
+
+    def test_the_titles_a_theme_named_go_before_those_from_a_watch(self):
+        pool = [make_candidate(1, "Similar", seeds=[_seed()]), make_candidate(2, "Named", seeds=[])]
+        named = frozenset({pool[1].key})
+        assert [p.tmdb_id for p in build_picks(pool, k=2, theme_named=named, seeded_first=True)] == [2, 1]
+
     def test_each_pick_is_ranked_from_one_and_carries_its_reason(self):
         pool = [
             make_candidate(10, "A", seeds=[_seed()], genres=["Sci-Fi"], rating_key=100),

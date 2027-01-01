@@ -12,6 +12,7 @@ honest template is all they need to be; there is nothing an LLM could add here w
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from shortlist.engine.models import Candidate, Pick, Seed, TitleKey
 from shortlist.engine.picking import ranking
@@ -147,6 +148,13 @@ def _extra_causes(candidate: Candidate) -> list[str]:
     return extras
 
 
+def partition(
+    candidates: list[Candidate], leads: Callable[[Candidate], bool]
+) -> tuple[list[Candidate], list[Candidate]]:
+    """The candidates ``leads`` is true for, and the rest, each still best first."""
+    return [c for c in candidates if leads(c)], [c for c in candidates if not leads(c)]
+
+
 def build_picks(
     candidates: list[Candidate],
     k: int,
@@ -168,17 +176,17 @@ def build_picks(
     ``theme_named`` is the titles the theme's AI or owner named: they fill the row first, and the rest of the
     pool only tops up what they leave short. Each group keeps its own best-first, seed-spread order.
 
-    ``seeded_first`` does the same for a row named after a watch: what was found through one of the row's
-    watches fills it, and titles found only by genre top it up. Without it those titles are one more queue in
-    the spread, which beside a single watch is every other slot of a row called "Because you watched X".
+    ``seeded_first`` does the same for a row named after a watch, unless ``theme_named`` is given: what was
+    found through one of the row's watches fills it, and titles found only by genre top it up. Without it those
+    titles are one more queue in the spread, which beside a single watch is every other slot of a row called
+    "Because you watched X".
     """
     theme_reasons = theme_reasons or {}
     chosen: list[Candidate] = []
     if k > 0 and (theme_named or seeded_first):
-        leads = {c.key for c in candidates if (c.key in theme_named if theme_named else c.seeds)}
-        chosen = ranking.diversify_by_seed([c for c in candidates if c.key in leads], k)
+        leads, rest = partition(candidates, lambda c: c.key in theme_named if theme_named else bool(c.seeds))
+        chosen = ranking.diversify_by_seed(leads, k)
         if len(chosen) < k:
-            rest = [c for c in candidates if c.key not in leads]
             chosen = [*chosen, *ranking.diversify_by_seed(rest, k - len(chosen))]
     elif k > 0:
         chosen = ranking.diversify_by_seed(candidates, k)
