@@ -598,12 +598,24 @@ def unresolved_run_problem(session: Session) -> Run | None:
     return None
 
 
+def run_problem_alert(run: Run) -> dict:
+    """The alert for a run with failures: the whole run, or some of its people and rows.
+
+    Args:
+        run: A run from `unresolved_run_problem`.
+
+    Returns:
+        A notification dict that names no account.
+    """
+    return run_failed_alert(run) if run_outcome(run.status, run.stats) == "failed" else run_partial_alert(run)
+
+
 def _last_run_problem(session: Session) -> dict | None:
     problem = unresolved_run_problem(session)
     if problem is None:
         return None
     failed = run_outcome(problem.status, problem.stats) == "failed"
-    alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
+    alert = run_problem_alert(problem)
     later = (
         session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok", FULL_RUN).first()
     )
