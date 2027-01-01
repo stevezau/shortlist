@@ -1117,9 +1117,12 @@ def _send_to(
             problems: list[template.TemplateProblem] = []
             try:
                 contents = contents_for(person)
-                unchecked_in_a_row = unchecked_in_a_row + 1 if contents.unchecked else 0
                 if contents.unchecked:
                     counts.unchecked += 1
+                    unchecked_in_a_row += 1
+                elif contents.ready:
+                    # Only a vouched title shows Plex answered: somebody it was never asked about shows nothing.
+                    unchecked_in_a_row = 0
                 if not contents:
                     if not contents.unchecked:
                         counts.nothing += 1
@@ -1405,6 +1408,7 @@ def _test_titles(
     """
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
+    kept_back = False
     try:
         facts = TmdbFacts(state.run_service.build_tmdb_only())
         scores = listed_scores(state, cfg)
@@ -1416,9 +1420,13 @@ def _test_titles(
             table = state.run_service.library_table
             count, only, mixed = cfg.ready_count, cfg.only, cfg.mixes
             found = ready_for(session, table, user, count, ctx=ctx, media=only, mixed=mixed) if user else []
-            if user and found is None:
-                # Plex cannot say: the owner is shown them anyway, as nobody else is sent a test.
-                found = ready_for(session, table, user, count, ctx=None, media=only, mixed=mixed)
+            if user and ctx and not found:
+                unchecked = ready_for(session, table, user, count, ctx=None, media=only, mixed=mixed)
+                if found is None:
+                    # Plex cannot say: the owner is shown them anyway, as nobody else is sent a test.
+                    found = unchecked
+                else:
+                    kept_back = bool(unchecked)
         titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts, scores)]
         ready = [ready_mail_title(title, machine_id, facts) for title in found or []]
         facts.warn_failures()
@@ -1426,6 +1434,12 @@ def _test_titles(
         logger.warning("email: the test used sample titles ({})", describe_error(e))
     sample_titles, sample_ready = _samples(asks, cfg.ready_count, cfg.media)
     them, their = ("you", "your own") if whose_own else ("them", "their")
+    if kept_back:
+        why = f"because a real email would leave out every title in {their} rows."
+        note = f" The title ready to watch is a sample, {why}"
+        if not titles and sample_titles:
+            note += f" The title to request is a sample, because there is none to offer {them} yet."
+        return titles or sample_titles, sample_ready, note
     if not titles and not ready:
         return sample_titles, sample_ready, f" It shows sample titles, because there is nothing to offer {them} yet."
     if not titles and sample_titles:

@@ -141,7 +141,7 @@ def _openable(
         logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, closed)
     if not kept:
         return []
-    shown = visible_items(ctx, user, [ready.title.rating_key for _, ready in kept])
+    shown = visible_items(ctx, user, list(dict.fromkeys(ready.title.rating_key for _, ready in kept)))
     if shown is None:
         return None
     seen = [(library, ready) for library, ready in kept if ready.title.rating_key in shown]
