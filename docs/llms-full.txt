@@ -1034,8 +1034,9 @@ A library holding none of a person's watches uses all their watches of its type.
 ## Keeping out another row's titles
 
 Tick rows under **Keep out titles already in** in a row's editor, and this row picks other titles. If that
-would leave it short, some are let back in to fill it. It isn't offered on Watch it again, request, Watchlist
-or shared rows, and doesn't apply to the top-rated titles a new person gets.
+would leave it short, some are let back in to fill it. It doesn't apply to the top-rated titles a new person
+gets. **Watch it again**, **Your requests**, **From your watchlist**, **Titles to ask for** and shared rows don't
+offer it.
 
 ## People without enough watch history
 
@@ -2202,7 +2203,8 @@ To give these rows and Ask Shortlist their own model, set **Model for AI rows** 
 
 ### How a row changes over time
 
-These controls are on AI rows only.
+These controls are on AI rows. Ordinary rows for each person have the last one too, and
+[fill up differently](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#keeping-out-another-rows-titles).
 
 - **How much changes each time** sets the share of titles swapped on each refresh: *A little (about a
   fifth)*, *A third (usual)*, *Half*, or *Almost everything*.
@@ -2819,7 +2821,7 @@ With Plex Pass, a title's page also has the real trailer when Plex has one.
 A title Agregarr already has a trailer for in the same library is not offered.
 
 To avoid a row of one or two clips, turn on **Hide the row when it has too few titles** in the row's editor. A person
-with fewer than that in a library doesn't see the row there until more are chosen. It is off by default.
+with fewer than that in a library doesn't see the row there until enough titles fit again. It is off by default.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
 on the Requests page, when it arrives in your libraries, when a title waiting for you takes its place, or 14 days

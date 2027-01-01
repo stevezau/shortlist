@@ -71,8 +71,9 @@ A library holding none of a person's watches uses all their watches of its type.
 ## Keeping out another row's titles
 
 Tick rows under **Keep out titles already in** in a row's editor, and this row picks other titles. If that
-would leave it short, some are let back in to fill it. It isn't offered on Watch it again, request, Watchlist
-or shared rows, and doesn't apply to the top-rated titles a new person gets.
+would leave it short, some are let back in to fill it. It doesn't apply to the top-rated titles a new person
+gets. **Watch it again**, **Your requests**, **From your watchlist**, **Titles to ask for** and shared rows don't
+offer it.
 
 ## People without enough watch history
 

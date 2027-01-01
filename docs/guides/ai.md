@@ -458,7 +458,8 @@ To give these rows and Ask Shortlist their own model, set **Model for AI rows** 
 
 ### How a row changes over time
 
-These controls are on AI rows only.
+These controls are on AI rows. Ordinary rows for each person have the last one too, and
+[fill up differently](rows/how-a-row-is-filled.md#keeping-out-another-rows-titles).
 
 - **How much changes each time** sets the share of titles swapped on each refresh: *A little (about a
   fifth)*, *A third (usual)*, *Half*, or *Almost everything*.

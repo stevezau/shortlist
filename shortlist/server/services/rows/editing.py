@@ -564,12 +564,14 @@ def validate_explore(
         }
         if stray == {"avoid_rows"}:
             raise RuleError(
-                "Only a row for each person that picks from your library can keep other rows' titles out.",
+                "Only a row for each person that picks from your library can keep other rows' titles out. "
+                "Untick the rows under “Keep out titles already in”.",
                 safe_to_show=True,
             )
         if stray == {"min_titles"}:
             raise RuleError(
-                "Only an AI row or a “Titles to ask for” row can be hidden for having too few titles.",
+                "Only an AI row or a “Titles to ask for” row can be hidden for having too few titles. "
+                "Turn off “Hide the row when it has too few titles”.",
                 safe_to_show=True,
             )
         if stray:
