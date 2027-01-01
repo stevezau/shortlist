@@ -35,7 +35,9 @@ import {
   useCancelRun,
   useClearRuns,
   useCollections,
+  useDismissNotification,
   useLibraries,
+  useNotifications,
   useRunsPaged,
   useRunsSummary,
   useSchedule,
@@ -48,7 +50,7 @@ import { runHealth } from "@/lib/runs/run-status";
 import { isStopping } from "@/lib/runs/run-stopping";
 import { useSSE } from "@/lib/sse";
 import { dayAndTime, midSentence } from "@/lib/when";
-import type { Run } from "@/lib/types";
+import type { Run, RunsSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
 
@@ -278,9 +280,19 @@ function NextRun() {
   );
 }
 
+/** "The run today at 04:00 failed.", or who failed in it when the rest finished. */
+function failedRunText({ started_at, failed }: NonNullable<RunsSummary["unresolved"]>): string {
+  const when = dayAndTime(started_at);
+  const day = when && (/^(Today|Yesterday)$/.test(when.day) ? midSentence(when.day) : `on ${when.day}`);
+  const run = when ? `the run ${day} at ${when.time}` : "a run";
+  return failed ? `${failed} in ${run}.` : `${run.charAt(0).toUpperCase()}${run.slice(1)} failed.`;
+}
+
 /** The history's problems, which may sit further back than the runs loaded. Nothing when there are none. */
 function RunProblems() {
   const summary = useRunsSummary();
+  const notifications = useNotifications();
+  const dismiss = useDismissNotification();
   if (summary.isError) {
     return (
       <MutationAlert
@@ -292,11 +304,33 @@ function RunProblems() {
     );
   }
   if (!summary.data) return null;
-  const { warned, error, newest_warned: newest } = summary.data;
-  if (warned === 0 && error === 0) return null;
+  const { warned, newest_warned: newest, unresolved } = summary.data;
+  // Not before the dismissals are read, or a dismissed failure flashes. If they can't be, it shows.
+  const failed =
+    notifications.isPending || (unresolved && notifications.data?.dismissed.includes(unresolved.alert_id))
+      ? null
+      : unresolved;
+  if (warned === 0 && !failed) return null;
   return (
     <div role="status" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm">
-      {error > 0 && <p>{plural(error, "run")} failed.</p>}
+      {failed && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p>
+            {failedRunText(failed)}{" "}
+            <Link to={`/runs/${failed.id}`} className="underline underline-offset-2 hover:text-foreground">
+              Open run #{failed.id}
+            </Link>
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            loading={dismiss.isPending}
+            onClick={() => dismiss.mutate(failed.alert_id)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
       {warned > 0 && (
         <p>
           {plural(warned, "run has", "runs have")} warnings.
