@@ -145,6 +145,18 @@ def test_a_queued_run_stores_the_title_each_row_wears(service: RunService) -> No
     assert titles["comedy"] == "{user}'s laughs"
 
 
+def test_a_run_for_chosen_people_does_not_claim_the_shared_rows_it_never_builds(service: RunService) -> None:
+    with service._sessions() as session:
+        session.add(Collection(slug="popular", name="Popular", build="shared", sort_order=9))
+        session.commit()
+        everyone = service.queue_run_in_session(session, trigger="manual", dry_run=True)
+        one_person = service.queue_run_in_session(session, trigger="manual", dry_run=True, user_ids=[1])
+
+        assert "popular" in everyone.stats["scope"]["row_slugs"]
+        assert DEFAULT_SLUG in one_person.stats["scope"]["row_slugs"]
+        assert "popular" not in one_person.stats["scope"]["row_slugs"]
+
+
 class _Locked:
     """`_mark_run_error` that meets a locked database `failures` times before it writes."""
 

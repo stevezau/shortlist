@@ -430,6 +430,10 @@ class RunService:
         )
         if collection_ids:
             wanted = wanted.filter(Collection.id.in_(collection_ids))
+        # A run for chosen people builds no shared row, so it must not claim to cover one. An assistant's run
+        # names its rows, and is refused when a shared one is among them without the say-so to build it.
+        if user_ids is not None and assistant_contract is None:
+            wanted = wanted.filter(Collection.build != "shared")
         stats = {
             "expected_users": _expected_users(self.enabled_profiles(session, user_ids)),
             "expected_rows": [
@@ -892,6 +896,11 @@ class RunService:
                     collection_ids=collection_ids,
                 ),
             )
+        # "Run now" for one person hands the engine a subset of the roster. Tell it so, or it
+        # reads that subset as the whole server and builds/judges shared rows against it.
+        if not assistant_run:
+            ctx.config.users_scoped = user_ids is not None
+        shared_rows = [] if ctx.config.users_scoped else ctx.config.shared_rows()
         # Which rows this run will build, recorded UP FRONT — the row twin of
         # `expected_users` above. Without it the page cannot know a run's SCOPE until the
         # first person finishes, because scope only exists in `rows_considered`, which is
@@ -902,7 +911,7 @@ class RunService:
                 **(run.stats or {}),
                 "expected_rows": [
                     self._expected_row(session, spec.slug, "shared" if spec.shared else "per_person")
-                    for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows())
+                    for spec in (*ctx.config.per_person_rows(), *shared_rows)
                     if ctx.config.should_build(spec)
                 ],
             }
@@ -915,10 +924,6 @@ class RunService:
         # promote still run for who was delivered, so a cancel leaves a consistent server.
         if cancel is not None:
             ctx.cancelled = cancel.is_set
-        # "Run now" for one person hands the engine a subset of the roster. Tell it so, or it
-        # reads that subset as the whole server and builds/judges shared rows against it.
-        if not assistant_run:
-            ctx.config.users_scoped = user_ids is not None
         if refresh is not None:
             ctx.config.contents_only = True
             ctx.config.refresh_targets = refresh.targets

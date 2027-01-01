@@ -20,6 +20,7 @@ from shortlist.engine.models import (
     FilterSnapshot,
     MediaType,
     Pick,
+    RowSpec,
     RunReport,
     StageCounts,
     UserRunReport,
@@ -156,11 +157,13 @@ async def _wait_for_run(sessions, run_id: int, timeout_s: float = 3.0) -> Run:
         return run
 
 
-def run_to_completion(service: RunService, sessions, *, trigger: str = "manual", dry_run: bool = False) -> Run:
+def run_to_completion(
+    service: RunService, sessions, *, trigger: str = "manual", dry_run: bool = False, user_ids=None
+) -> Run:
     """Start a run and return it once it has ended."""
 
     async def scenario() -> Run:
-        run_id = await service.start_run(trigger=trigger, dry_run=dry_run)
+        run_id = await service.start_run(trigger=trigger, dry_run=dry_run, user_ids=user_ids)
         return await _wait_for_run(sessions, run_id)
 
     return asyncio.run(scenario())
@@ -1013,6 +1016,22 @@ class TestRunExecution:
 
         with sessions() as session:
             assert session.query(User).filter_by(username="sarah").one().seerr_identity == identity
+
+    @pytest.mark.parametrize(("chosen", "covered"), [(None, ["popular"]), (["sarah"], [])])
+    def test_a_finished_run_covers_a_shared_row_only_when_it_was_for_everyone(
+        self, sessions, tmp_path, monkeypatch, chosen, covered
+    ):
+        with sessions() as session:
+            user_ids = chosen and [session.query(User).filter_by(username=name).one().id for name in chosen]
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        ctx = _fake_ctx()
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=10, shared=True)]
+        monkeypatch.setattr(service, "build_context", lambda **kw: ctx)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report(dry_run=True))
+
+        run = run_to_completion(service, sessions, dry_run=True, user_ids=user_ids)
+
+        assert run.stats["scope"]["row_slugs"] == covered
 
     def test_dry_run_persists_no_picks(self, service, sessions, monkeypatch):
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report(dry_run=True))
