@@ -34,7 +34,7 @@ from shortlist.server.services.requests.offering import (
     limits_of,
     may_be_offered,
 )
-from shortlist.server.services.requests.pool import save_finds
+from shortlist.server.services.requests.pool import found_for_others, pool_of, save_finds
 from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.theme_store import add_row_tokens
@@ -107,6 +107,9 @@ def find_titles(
             with state.sessions() as session:
                 user = session.get(User, need.user_id)
                 fit = may_be_offered(session, user, titles, row=need.row) if user else []
+                known = found_for_others(session, need.user_id, need.row)
+                known |= {(title.media_type.value, title.tmdb_id) for title in pool_of(session, need.user_id, need.row)}
+            fit = [title for title in fit if (title.media_type.value, title.tmdb_id) not in known]
             fit = [title for title in fit if language_allowed(cfg, title.language)]
             return allow(fit) if fit else []
 

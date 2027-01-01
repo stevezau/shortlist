@@ -169,6 +169,34 @@ def test_what_the_ai_found_outlasts_the_runs_that_do_not_find_it(session):
     assert held(session, alex) == {1}
 
 
+def test_an_old_find_counts_for_nobody_before_a_run_clears_it(session):
+    alex, _ = add_users(session)
+    row = ask_row(session, "ai")
+    save_finds(session, alex, row, finds(1))
+    save_pool(session, alex, by_rows(2))
+    save_finds(session, alex, row, finds(2))
+    long_ago = datetime.now(UTC) - AI_FINDS_KEPT_FOR - timedelta(days=1)
+    session.query(MissingPick).update({"ai_found_at": long_ago})
+    session.commit()
+
+    assert held(session, alex) == {2}, "the picks email reads the whole pool"
+    assert pool_of(session, alex, row) == []
+
+
+def test_partial_runs_let_go_of_what_no_row_found_for_a_month_though_the_ai_did(session):
+    alex, _ = add_users(session)
+    row = ask_row(session)
+    save_pool(session, alex, by_rows(1))
+    save_finds(session, alex, row, finds(1))
+    session.query(MissingPick).update({"seen_at": datetime.now(UTC) - timedelta(days=31)})
+    save_pool(session, alex, by_rows(5, partial=True))
+    session.commit()
+
+    assert held(session, alex) == {1, 5}
+    row.titles_from = "rows"
+    assert {t.tmdb_id for t in pool_of(session, alex, row)} == {5}
+
+
 def test_the_ais_finds_take_no_place_from_what_the_rows_found(session):
     alex, _ = add_users(session)
     save_finds(session, alex, ask_row(session), finds(1, 2))

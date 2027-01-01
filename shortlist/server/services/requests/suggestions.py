@@ -33,7 +33,7 @@ from shortlist.server.db.models import (
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.requests.filing import as_missing, missing_title, on_file, put_on_file, why_json
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
-from shortlist.server.services.requests.pool import finding_rows, row_for
+from shortlist.server.services.requests.pool import finding_rows, only_ai_found, row_for
 from shortlist.server.services.requests.title_state import Key, asked_for, handled_titles, owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.trailers import overseerr
@@ -172,9 +172,7 @@ def _store(
         found = finding_rows(session, ids)
         picks = session.query(MissingPick).filter(MissingPick.tmdb_id.in_(ids))
         # The watched title it is like, and whether only an AI found it.
-        found_by = {
-            (p.media, p.tmdb_id, p.user_id): (p.seed_title, bool(p.ai_row_slug and not p.row_slug)) for p in picks
-        }
+        found_by = {(p.media, p.tmdb_id, p.user_id): (p.seed_title, only_ai_found(p)) for p in picks}
         for key, title in titles.items():
             row = rows.get(key)
             if key in handled or (row is not None and row.status != "suggested"):

@@ -89,26 +89,29 @@ def titles_finish(
         listed = arguments.get("titles")
         entries = [entry for entry in listed if isinstance(entry, dict)] if isinstance(listed, list) else []
         have = {(title.tmdb_id, title.media_type) for title in kept}
-        found: dict[str, PoolTitle] = {}
+        named: list[tuple[str, PoolTitle]] = []
+        refused = []
         for entry in entries[: wanted * 2]:
+            name = one_line(entry.get("title"), 150)
             because = names.get(one_line(entry.get("because"), 200).casefold(), "")
             title = tools.absent(entry, seed_title=because.rsplit(" (", 1)[0])
-            if title is not None and title.votes >= MIN_VOTES and (title.tmdb_id, title.media_type) not in have:
-                have.add((title.tmdb_id, title.media_type))
-                found[one_line(entry.get("title"), 150)] = title
-        good = keep(list(found.values())) if found else []
+            if title is None or title.votes < MIN_VOTES:
+                refused.append(name)
+            elif (key := (title.tmdb_id, title.media_type)) not in have:
+                have.add(key)
+                named.append((name, title))
+        good = keep([title for _name, title in named]) if named else []
         kept.extend(good[: wanted - len(kept)])
-        refused = [
-            name for entry in entries if (name := one_line(entry.get("title"), 150)) and found.get(name) not in good
-        ]
+        refused += [name for name, title in named if title not in good]
         if refused:
             logger.info("titles to ask for: left out {} of {}", len(refused), len(entries))
         if len(kept) >= (1 if asked_again else max(1, wanted // 2)):
             return None
         asked_again = True
         return (
-            f"{len(kept)} of those can be used. The others are on the server already, were shown to this person, are "
-            f"outside the limits above, or are too little known: {'; '.join(refused[:20]) or 'you gave none'}. "
+            f"{len(kept)} of those can be used. The others are on the server already, are known for this person "
+            "already, are outside the limits above, or are too little known: "
+            f"{'; '.join(filter(None, refused[:20])) or 'you gave none'}. "
             f"Call {TITLES_TOOL} once more with other titles."
         )
 

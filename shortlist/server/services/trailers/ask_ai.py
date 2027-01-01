@@ -127,7 +127,7 @@ def _find(state: State, ctx: EngineContext, libraries: dict[MediaType, str]) -> 
         curator = saved_curator(state, get=get, agent=True, within_s=find.FIND_FOR_S)
     table = state.run_service.library_table
     if curator is None or not curator.supports_tools:
-        return "The AI can't look titles up"
+        return "This AI can't look things up, so it didn't look for titles"
     if table is None or not table.section_keys():
         return "Shortlist hasn't read your libraries yet, so the AI didn't look for titles"
     try:

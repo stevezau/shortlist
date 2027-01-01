@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from shortlist.engine import breaker
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RequestConfig, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import Collection, MissingPick, PickOffer, RequestCandidate, User
@@ -236,9 +237,13 @@ def test_a_title_the_download_apps_have_or_in_a_language_the_owner_left_out_is_n
     assert in_pool(app, people[0]) == set()
 
 
-def test_an_ai_that_does_not_answer_is_not_asked_for_everyone_and_is_asked_again_next_time(app, people, finder):
+def test_an_ai_that_does_not_answer_is_not_asked_for_everyone_and_is_asked_again_next_time(
+    app, people, finder, monkeypatch
+):
+    monkeypatch.setattr(breaker, "TRIP_AFTER", 2)
     finder.breaks = True
     assert ask_ai.run_choose(app.state)["detail"].startswith("The AI found no titles")
+    assert len(finder.sent) == 2 < len(people)
     assert [kind for kind, _payload in queued(app)] == ["trailers.prepare"]
 
     finder.breaks = False
@@ -259,6 +264,32 @@ def test_someone_whose_history_cannot_be_read_does_not_stop_the_others(app, peop
     assert in_pool(app, people[1]) == FOUND
 
 
+def test_a_title_their_rows_found_is_not_a_new_one(app, people, finder):
+    for user_id in people:
+        add_titles(app, user_id, 901)
+    take_from(app, "both")
+
+    detail = ask_ai.run_choose(app.state)["detail"]
+
+    assert detail.startswith(f"The AI found {3 * len(people)} titles for {len(people)} people")
+
+
+def test_a_title_found_for_one_row_stays_that_rows(app, people, finder):
+    with app.state.sessions() as session:
+        other = Collection(slug="other", name="Other", media="both", trailer_row=True, titles_from="ai", enabled=False)
+        pick = {"tmdb_id": 901, "media": "movie", "title": "Heat", "votes": 900, "ai_found_at": datetime.now(UTC)}
+        session.add_all([other, MissingPick(user_id=people[0], ai_row_slug="other", **pick)])
+        session.commit()
+
+    ask_ai.run_choose(app.state)
+
+    with app.state.sessions() as session:
+        theirs = session.query(MissingPick.tmdb_id, MissingPick.ai_row_slug).filter_by(user_id=people[0])
+        mine = trailer_rows(session)[0].slug
+        assert dict(theirs.all()) == {901: "other", 902: mine, 903: mine, 904: mine}
+    assert in_pool(app, people[1]) == FOUND
+
+
 def test_the_search_stops_when_its_time_is_up(app, people, finder, monkeypatch):
     monkeypatch.setattr(find, "FIND_FOR_S", 15.0)
     ask_ai.run_choose(app.state)
@@ -273,7 +304,9 @@ def test_an_ai_that_cannot_look_things_up_still_chooses_from_what_there_is(app, 
 
     detail = ask_ai.run_choose(app.state)["detail"]
 
-    assert detail == f"The AI can't look titles up. The AI chose titles for {len(people)} people"
+    assert detail == (
+        f"This AI can't look things up, so it didn't look for titles. The AI chose titles for {len(people)} people"
+    )
 
 
 def test_with_no_library_read_yet_the_ai_does_not_look(app, people, finder):

@@ -1518,11 +1518,11 @@ class MissingTitle:
         return TitleKey(self.tmdb_id, self.media_type)
 
 
-#: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
-#: send, so a new value needs a decision there too (``requests.missing._REQUEUED_SKIPS``).
 #: Where a Titles to ask for row's titles come from: what everyone's rows found missing, an AI, or both.
 TitlesFrom = Literal["rows", "ai", "both"]
 
+#: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
+#: send, so a new value needs a decision there too (``requests.missing._REQUEUED_SKIPS``).
 RequestStatus = Literal[
     "requested",
     "would_request",

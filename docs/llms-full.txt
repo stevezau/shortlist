@@ -2790,15 +2790,16 @@ Titles are chosen every night, at 02:00 by default. To see a change sooner, run 
 
 The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
 at most once every 3 days for each person. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB
-and against your libraries, your limits and your download apps. With many people the search can add 45 minutes. Whoever
-it doesn't get to is looked for the next night.
+and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
+get to is looked for the next night.
 
 Looking for one person can use up to 150,000 tokens and 4 searches with
 [Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
 have been used so far.
 
 A title only the AI found stays on offer for 60 days. If you change what the AI should look for, the titles it found
-are dropped and it looks again. On the Requests page, the reason for such a title ends with "found by AI".
+are dropped and it looks again. Under **Suggested** on the Requests page, the reason for such a title ends with "found
+by AI".
 
 ### What people see
 

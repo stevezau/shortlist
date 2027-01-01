@@ -47,7 +47,7 @@ def save_pool(session: Session, user_id: int, pool: PickPool) -> None:
     kept = []
     for key, row in held.items():
         if key not in found and row.ai_found_at is not None and row.ai_found_at > ai_since:
-            if not pool.partial:
+            if not pool.partial or row.seen_at < now - _STALE_AFTER:
                 row.row_slug = ""
             continue
         if key not in found and (not pool.partial or row.seen_at < now - _STALE_AFTER):
@@ -86,16 +86,38 @@ def forget_finds(session: Session, row: Row) -> None:
     finds.update({"ai_row_slug": "", "ai_found_at": None}, synchronize_session=False)
 
 
-def _part_for(row: Row) -> ColumnElement[bool]:
-    """The part of a pool a Titles to ask for row takes its titles from."""
-    by_rows = or_(MissingPick.ai_found_at.is_(None), MissingPick.row_slug != "")
-    by_ai = and_(MissingPick.ai_row_slug == row.slug, MissingPick.ai_found_at > datetime.now(UTC) - AI_FINDS_KEPT_FOR)
-    return {"rows": by_rows, "ai": by_ai}.get(row.titles_from, or_(by_rows, by_ai))
+def found_for_others(session: Session, user_id: int, row: Row) -> set[Key]:
+    """What an AI found for this person in another Titles to ask for row. A title is kept for one row only."""
+    theirs = session.query(MissingPick.media, MissingPick.tmdb_id).filter(
+        MissingPick.user_id == user_id, MissingPick.ai_row_slug != row.slug, _still_kept()
+    )
+    return {(media, tmdb_id) for media, tmdb_id in theirs}
+
+
+def only_ai_found(pick: MissingPick) -> bool:
+    """Whether no run finds the title. Such a pick has no `row_slug`; `_by_rows` is the same test in a query."""
+    return pick.ai_found_at is not None and not pick.row_slug
+
+
+def _by_rows() -> ColumnElement[bool]:
+    return or_(MissingPick.ai_found_at.is_(None), MissingPick.row_slug != "")
+
+
+def _still_kept() -> ColumnElement[bool]:
+    """Whether an AI found the title, lately enough for it to count."""
+    return MissingPick.ai_found_at > datetime.now(UTC) - AI_FINDS_KEPT_FOR
+
+
+def _part_for(row: Row | None) -> ColumnElement[bool]:
+    """The part of a pool a Titles to ask for row takes its titles from, or all of it without a row."""
+    if row is None:
+        return or_(_by_rows(), _still_kept())
+    by_ai = and_(MissingPick.ai_row_slug == row.slug, _still_kept())
+    return {"rows": _by_rows(), "ai": by_ai}.get(row.titles_from, or_(_by_rows(), by_ai))
 
 
 def pool_of(session: Session, user_id: int, row: Row | None = None) -> list[PoolTitle]:
     """One person's pool, or only the part ``row`` takes its titles from."""
-    part = () if row is None else (_part_for(row),)
     return [
         PoolTitle(
             tmdb_id=r.tmdb_id,
@@ -111,7 +133,7 @@ def pool_of(session: Session, user_id: int, row: Row | None = None) -> list[Pool
             score=r.score,
             row_slug=r.row_slug,
         )
-        for r in session.query(MissingPick).filter(MissingPick.user_id == user_id, *part)
+        for r in session.query(MissingPick).filter(MissingPick.user_id == user_id, _part_for(row))
     ]
 
 

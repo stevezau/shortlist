@@ -27,6 +27,7 @@ KNOWN = {
     903: ("Nobody Saw It", 2020, 40, 9.0),
     904: ("Vertigo", 1958, 6000, 8.2),
     905: ("Cats", 2019, 1200, 4.4),
+    906: ("Heat", 1986, 400, 6.1),
     3: ("Film 3", 2003, 900, 7.0),
 }
 
@@ -118,6 +119,13 @@ def test_the_same_title_twice_is_one_and_is_not_turned_down(tmp_path):
     _, found, curator = find(tmp_path, give(HEAT, HEAT), give(HEAT, RAN), wanted=4)
 
     assert [title.tmdb_id for title in found] == [901, 902]
+    assert "Heat" not in curator.seen[1][1][-1][0].text
+
+
+def test_two_titles_of_one_name_are_two(tmp_path):
+    _, found, curator = find(tmp_path, give(HEAT, film("Heat", 1986)), give(RAN), wanted=6)
+
+    assert [title.tmdb_id for title in found] == [901, 906, 902]
     assert "Heat" not in curator.seen[1][1][-1][0].text
 
 
