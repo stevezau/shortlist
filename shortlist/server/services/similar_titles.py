@@ -57,7 +57,7 @@ class DbSimilarStore:
 def watched_recently(min_watchers: int, *columns: Any) -> Select:
     """One row of ``columns`` per title at least ``min_watchers`` enabled people watched in the last 30 days."""
     cutoff = datetime.now(UTC) - timedelta(days=POPULAR_DAYS)
-    watched_at = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+    watched_at = WatchedTitle.true_viewed_at
     return (
         select(*columns)
         .select_from(WatchedTitle)

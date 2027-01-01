@@ -521,7 +521,8 @@ the same path after the colon in each, such as `/home/me/clips:/clips`.
 
 ### Which titles they get
 
-Each person gets titles their own rows wanted and your libraries don't have, with at least 300 votes.
+Each person gets titles your libraries don't have, with at least 300 votes on TMDB. They come from what that person's
+own rows found, unless you [let AI find them](#let-ai-find-the-titles).
 
 - Titles waiting for you on the Requests page come first, for the people whose rows wanted them. When someone adds one
   to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
@@ -538,11 +539,33 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
 - With [an AI connected](ai.md), it picks the titles for each person and words the reasons. With many people that can
   take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
 - **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
-  winners and big new shows. Nothing scary." It picks from the titles your rows found, so a row can still hold others
-  when too few fit. Leave it empty to go by what each person watches. After a change, everyone's titles are chosen again.
+  winners and big new shows. Nothing scary." A row can still hold others when too few fit. Leave it empty to go by what
+  each person watches. After a change, everyone's titles are chosen again.
 
 Titles are chosen every night, at 02:00 by default. To see a change sooner, run **Choose titles to ask for** under
 **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+
+### Let AI find the titles
+
+**Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](ai.md#connect-an-ai).
+
+- **Titles your rows found**: what the person's other rows found that your server doesn't have.
+- **Titles AI finds**: the AI searches TMDB for titles your server doesn't have, going by what each person watched and
+  by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
+- **Both**: your rows' titles, and the AI looks for more when someone has few left.
+
+The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
+at most once every 3 days for each person. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB
+and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
+get to is looked for the next night.
+
+Looking for one person can use up to 150,000 tokens and 4 web searches with
+[Exa, SearXNG or Keenable](ai.md#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
+have been used so far.
+
+A title only the AI found stays on offer for 60 days. If you change what the AI should look for, the titles it found
+are dropped and it looks again. Under **Suggested** on the Requests page, the reason for such a title ends with "found
+by AI".
 
 ### What people see
 
@@ -662,7 +685,7 @@ What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
-- Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
+- Titles ready to watch leave out what the person has watched or started, anything they blocked, and anything they can no longer see on Plex. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. With **Only these** under **Language**, for everyone or on the row that found it, a title in another language is left out. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Titles to request that wait for you on the Requests page come first. The rest follow **Recent releases** under **Settings → Defaults → Refresh & variety**.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
@@ -693,11 +716,10 @@ On the **What's in it** tab:
 the places, and a show counts as one title however many episodes they watched. Someone with fewer than 5 watched titles
 gets the first title of every row before the second of any, in the order on the **Rows** page.
 
-The email a person gets leaves out titles they can no longer see on Plex. The preview beside these settings doesn't ask
-Plex, so it can show a title the email leaves out. If Plex can't say what a person can see, their email goes without
-titles ready to watch that time, and the send's result says how many people that was. If Plex can't be reached, or
-can't answer for three people in a row, the send stops and says so. Check that Plex is running, then press
-**Send now…**.
+The preview beside these settings doesn't ask Plex what a person can see, so it can show a title the email leaves out.
+If Plex can't say what a person can see, their email goes without titles ready to watch that time, and the send's result
+says how many people that was. If Plex can't be reached, or can't answer for three people in a row, the send stops and
+says so. Check that Plex is running, then press **Send now…**.
 
 ### Write your own words
 

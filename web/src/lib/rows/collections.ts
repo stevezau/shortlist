@@ -58,6 +58,7 @@ export function toInput(collection: Collection): CollectionInput {
     requests_early_refresh: collection.requests_early_refresh ?? true,
     watchlist_row: collection.watchlist_row ?? false,
     trailer_row: collection.trailer_row ?? false,
+    titles_from: collection.titles_from ?? "rows",
     recency: collection.recency ?? null,
     recent_count: collection.recent_count ?? null,
     favourite_count: collection.favourite_count ?? null,

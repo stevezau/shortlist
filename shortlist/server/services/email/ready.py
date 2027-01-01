@@ -12,7 +12,6 @@ from datetime import date
 from typing import NamedTuple
 
 from loguru import logger
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.context import EngineContext
@@ -64,8 +63,8 @@ def ready_for(
     media: MediaType | None = None,
     mixed: bool = False,
 ) -> Found | None:
-    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing; with ``ctx`` it ends the
-    session's transaction before it asks Plex.
+    """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Stages and writes nothing of its own; with
+    ``ctx`` it ends the session's transaction before it asks Plex, so the caller must have nothing staged.
 
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or
@@ -165,13 +164,11 @@ def _openable(
 
 def _recently_watched(session: Session, user_id: int) -> Counter[str]:
     """How many of this person's last watched titles each library holds."""
-    # History copied onto a watching account keeps its real date in `source_viewed_at` (see that column).
-    newest = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
     rows = (
         session.query(WatchedTitle.section_key)
         .filter(WatchedTitle.user_id == user_id)
         # The id keeps the preview and the send the same when two dates are equal.
-        .order_by(newest.desc(), WatchedTitle.id.desc())
+        .order_by(WatchedTitle.true_viewed_at.desc(), WatchedTitle.id.desc())
         .limit(_WATCHED_FOR_THE_EMAIL)
     )
     return Counter(section_key for (section_key,) in rows)

@@ -229,6 +229,7 @@ def serialize_row(
         "requests_early_refresh": bool(collection.requests_early_refresh),
         "watchlist_row": bool(collection.watchlist_row),
         "trailer_row": bool(collection.trailer_row),
+        "titles_from": collection.titles_from or "rows",
         "unstarted_only": bool(collection.unstarted_only),
         "refresh_days": collection.refresh_days,
         "idle_hold_days": collection.idle_hold_days,

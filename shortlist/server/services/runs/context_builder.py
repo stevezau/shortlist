@@ -467,7 +467,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
       is still shown when NO copy carries a typed one, so the account-level warning has something
       to point at.
     """
-    newest = max(rows, key=lambda row: row.source_viewed_at or row.viewed_at)
+    newest = max(rows, key=lambda row: row.true_viewed_at)
     deepest = max(rows, key=lambda row: row.viewed_leaf_count if row.viewed_leaf_count is not None else -1)
     return {
         "title": newest.title,
@@ -477,7 +477,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         "rating_key": newest.rating_key,
         "tmdb_id": newest.tmdb_id,
         "media_type": newest.media_type,
-        "watched_at": iso_utc(newest.source_viewed_at or newest.viewed_at),
+        "watched_at": iso_utc(newest.true_viewed_at),
         "year": newest.year,
         "watch_count": sum(row.watch_count or 0 for row in rows),
         "viewed_leaf_count": deepest.viewed_leaf_count,
@@ -1010,7 +1010,7 @@ class ContextBuilder:
                 query = query.filter(WatchedTitle.library == library)
             # The TRUE watch date, same as `WatchCache.watched_set` — a transferred history is dated
             # by when the person actually watched, not by the day the scrobbles were written.
-            true_date = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+            true_date = WatchedTitle.true_viewed_at
             if since is not None:
                 query = query.filter(true_date >= since)
             keys, total = _watched_page_keys(query, true_date, limit=limit, offset=offset)
