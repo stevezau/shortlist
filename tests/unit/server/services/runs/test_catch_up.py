@@ -82,6 +82,13 @@ class TestWhatIsOwed:
 
         assert owed(sessions) is None
 
+    def test_a_run_someone_started_uses_up_none_of_that(self, sessions):
+        ran(sessions, hours_ago=3)
+        ran(sessions, hours_ago=2, trigger="manual")
+        ran(sessions, hours_ago=1, trigger="manual")
+
+        assert owed(sessions) == ROWS
+
     def test_rows_on_another_schedule_are_settled_on_their_own(self, sessions):
         ran(sessions, hours_ago=3, rows=[8])
         ran(sessions, hours_ago=2, status="ok")

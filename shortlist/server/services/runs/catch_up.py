@@ -38,11 +38,10 @@ def owed(session: Session, now: datetime) -> list[int] | None:
         .order_by(Run.id.desc())
         .all()
     )
-    for run in recent:
+    failed = [run for run in recent if run.trigger == "schedule" and run.status == "error"]
+    for run in failed:
         rows = _rows_of(run)
-        if run.trigger != "schedule" or run.status != "error" or not rows:
-            continue
-        if sum(other.status == "error" and _rows_of(other) == rows for other in recent) > REPEATS:
+        if not rows or sum(_rows_of(other) == rows for other in failed) > REPEATS:
             continue
         # Anything since that is not a failure of its own counts, one still going included.
         if not any(other.id > run.id and other.status != "error" and _covers(other, rows) for other in recent):
