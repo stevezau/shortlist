@@ -1461,6 +1461,25 @@ describe("RequestsPage", () => {
     expect(screen.queryByText(/because they watched/i)).toBeNull();
   });
 
+  it("says when only the AI found a title", async () => {
+    const found = { user: "Sarah", row: "Get More", source: "ai" };
+    listRequests.mockResolvedValue([
+      candidate({
+        id: 1,
+        title: "Heat",
+        why: [{ ...found, seed: "Ronin" }, { ...found, user: "Tom", seed: "" }],
+      }),
+    ]);
+    renderPage();
+    await screen.findByText("Heat");
+    await openDetails("Heat");
+    const reasons = screen.getAllByText(/found by AI/).map((line) => line.textContent);
+    expect(reasons).toEqual([
+      "Sarah in Get More, because they watched Ronin, found by AI",
+      "Tom in Get More, found by AI",
+    ]);
+  });
+
   it("links each request out to TMDB, IMDb, and Trakt by the right media type", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Dune", tmdb_id: 438631, media_type: "movie" }),

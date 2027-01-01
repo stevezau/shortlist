@@ -1685,7 +1685,8 @@ Jobs you can tune:
 - **Pick new row themes** (01:30) gives each person on an AI row set to Explore their next theme. You can
   set it to **Off**. See [AI and cost](https://shortlistapp.dev/guides/ai/).
 - **Choose titles to ask for** (02:00) picks titles for each person's
-  [Titles to ask for row](https://shortlistapp.dev/guides/requests/#show-them-in-plex), with your AI if you have one, then makes their clips.
+  [Titles to ask for row](https://shortlistapp.dev/guides/requests/#show-them-in-plex), with your AI if you have one, then makes their clips. If the row
+  lets [AI find the titles](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles), it looks for them first.
 
 Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands** on. See
 [Your requests rows](https://shortlistapp.dev/guides/requests/#your-requests-rows).
@@ -1763,7 +1764,8 @@ AI is used in these places, each optional:
 - A [movie night](https://shortlistapp.dev/guides/rows/#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks) has the AI pick the titles to request and word their reasons.
 - Each email's [own template](https://shortlistapp.dev/guides/requests/#use-your-own-template) can be changed by asking the AI.
-- A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
+- A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons. You can
+  also have it [find the titles](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles).
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - [**Find ideas**](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai) under **Rows → Suggest rows** suggests rows from what people here watch.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
@@ -2757,7 +2759,8 @@ the same path after the colon in each, such as `/home/me/clips:/clips`.
 
 ### Which titles they get
 
-Each person gets titles their own rows wanted and your libraries don't have, with at least 300 votes.
+Each person gets titles your libraries don't have, with at least 300 votes on TMDB. They come from what that person's
+own rows found, unless you [let AI find them](#let-ai-find-the-titles).
 
 - Titles waiting for you on the Requests page come first, for the people whose rows wanted them. When someone adds one
   to their Watchlist, it is sent if your [Watchlist requests](#titles-from-plex-watchlists) setting allows it.
@@ -2774,11 +2777,33 @@ Each person gets titles their own rows wanted and your libraries don't have, wit
 - With [an AI connected](https://shortlistapp.dev/guides/ai/), it picks the titles for each person and words the reasons. With many people that can
   take half an hour, and the clips are made after it. A row filled before you connected the AI is chosen again once.
 - **Tell the AI what to look for**, in the row's editor, says what kind of titles to pick first, for example "Award
-  winners and big new shows. Nothing scary." It picks from the titles your rows found, so a row can still hold others
-  when too few fit. Leave it empty to go by what each person watches. After a change, everyone's titles are chosen again.
+  winners and big new shows. Nothing scary." A row can still hold others when too few fit. Leave it empty to go by what
+  each person watches. After a change, everyone's titles are chosen again.
 
 Titles are chosen every night, at 02:00 by default. To see a change sooner, run **Choose titles to ask for** under
 **Activity → Jobs**, wait for **Make clips** to finish, then run the row.
+
+### Let AI find the titles
+
+**Where its titles come from**, in the row's editor, has three choices. The last two need [an AI](https://shortlistapp.dev/guides/ai/#connect-an-ai).
+
+- **Titles your rows found**: what the person's other rows found that your server doesn't have.
+- **Titles AI finds**: the AI searches TMDB for titles your server doesn't have, going by what each person watched and
+  by **Tell the AI what to look for**. Use it when you want a kind of title your rows don't look for.
+- **Both**: your rows' titles, and the AI looks for more when someone has few left.
+
+The AI looks before titles are chosen each night, only for people who have fewer titles left than their row holds, and
+at most once every 3 days for each person. It gives up to 30 titles at a time, and Shortlist checks each one on TMDB
+and against your libraries, your limits and your download apps. The search stops after 45 minutes, and whoever it didn't
+get to is looked for the next night.
+
+Looking for one person can use up to 150,000 tokens and 4 web searches with
+[Exa, SearXNG or Keenable](https://shortlistapp.dev/guides/ai/#exa-searxng-or-keenable), if you use one of them. The row's editor shows how many tokens
+have been used so far.
+
+A title only the AI found stays on offer for 60 days. If you change what the AI should look for, the titles it found
+are dropped and it looks again. Under **Suggested** on the Requests page, the reason for such a title ends with "found
+by AI".
 
 ### What people see
 
@@ -2892,7 +2917,7 @@ What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. For two people who share one Plex account, type up to 5 addresses with `;` or `,` between them: they get the same email, and each can see the other's address on it. Shortlist stores what you type. They still need to be on your Plex server, and an age limit on Plex still applies.
-- Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
+- Titles ready to watch leave out what the person has watched or started, anything they blocked, and anything they can no longer see on Plex. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. With **Only these** under **Language**, for everyone or on the row that found it, a title in another language is left out. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Titles to request that wait for you on the Requests page come first. The rest follow **Recent releases** under **Settings → Defaults → Refresh & variety**.
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
@@ -2923,11 +2948,10 @@ On the **What's in it** tab:
 the places, and a show counts as one title however many episodes they watched. Someone with fewer than 5 watched titles
 gets the first title of every row before the second of any, in the order on the **Rows** page.
 
-The email a person gets leaves out titles they can no longer see on Plex. The preview beside these settings doesn't ask
-Plex, so it can show a title the email leaves out. If Plex can't say what a person can see, their email goes without
-titles ready to watch that time, and the send's result says how many people that was. If Plex can't be reached, or
-can't answer for three people in a row, the send stops and says so. Check that Plex is running, then press
-**Send now…**.
+The preview beside these settings doesn't ask Plex what a person can see, so it can show a title the email leaves out.
+If Plex can't say what a person can see, their email goes without titles ready to watch that time, and the send's result
+says how many people that was. If Plex can't be reached, or can't answer for three people in a row, the send stops and
+says so. Check that Plex is running, then press **Send now…**.
 
 ### Write your own words
 
@@ -4365,7 +4389,8 @@ These are set on a row, in its editor or through the [rows API](https://shortlis
 | `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
 | `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI row that makes a new list on a schedule. |
 | `theme_mode` | `"fixed"` | `"agent"` makes an [AI row with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule), with the settings below. |
-| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. On a Titles to ask for row it is **Tell the AI what to look for**, and can be empty. |
+| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. On a Titles to ask for row it is **Tell the AI what to look for**, up to 2000 characters or empty. |
+| `titles_from` | `"rows"` | **Where its titles come from**, on a Titles to ask for row: `rows`, `ai` or `both`. See [Let AI find the titles](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles). |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
 | `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
 | `agent_history` | `50` | How many of a person's newest watched titles it reads (10 to 200). |
@@ -4839,7 +4864,7 @@ Behaviour:
 - Two combinations are refused (422): `rewatch` with `unstarted_only`, and `unstarted_only` on a `media: "movie"` row.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
 - `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist that are in the library and unwatched, in watchlist order unless `sorted_by` is `plex`. Plex shows your own list and your friends'; Overseerr, if connected, covers others who have signed in to it. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
-- `trailer_row` (bool, default false) makes a [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex). Refused (422) with `build: "shared"`, `media` other than `both`, `library_keys`, `rewatch`, `seasons`, `requests_row`, `watchlist_row` or a theme. It can't be changed after the row is created. Its titles keep to the row's `min_year`, `max_year` and `min_rating`, `max_runtime` is ignored, and `agent_prompt` says what the AI looks for when it picks them.
+- `trailer_row` (bool, default false) makes a [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex). Refused (422) with `build: "shared"`, `media` other than `both`, `library_keys`, `rewatch`, `seasons`, `requests_row`, `watchlist_row` or a theme. It can't be changed after the row is created. Its titles keep to the row's `min_year`, `max_year` and `min_rating`, `max_runtime` is ignored, and `agent_prompt` says what the AI looks for. `titles_from` (`rows`, `ai` or `both`, default `rows`) says [where its titles come from](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles); anything but `rows` is refused (422) on another kind of row.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.
@@ -6134,7 +6159,9 @@ it for goes to that plan's company.
 - The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks): the person's recent titles and
   the titles your server doesn't have.
 - [**Titles to ask for** rows](https://shortlistapp.dev/guides/requests/#show-them-in-plex): the person's recent titles and the titles your server doesn't
-  have.
+  have. If you [let AI find the titles](https://shortlistapp.dev/guides/requests/#let-ai-find-the-titles), also what you asked for, what they
+  watched (when, how much, how often and their ratings), the genres they watch most, titles they were shown before, which
+  of the titles it names you already have and why others can't be offered. A web search can name a title they watched.
 - [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions): your row names and the trending titles you own.
 - [Ideas for rows](https://shortlistapp.dev/guides/rows/#ideas-from-your-ai): counts of what is in your libraries, what people here
   watch and when, what is on their Watchlists and how many played from each row, titles from your libraries, and your
@@ -6147,7 +6174,7 @@ it for goes to that plan's company.
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
 only as the part before the @. Only Ask Shortlist, **Look further with AI**, a Library search for one person, AI rows with a
-new list on a schedule and ideas for rows send anything about when something was watched.
+new list on a schedule, AI finding titles to ask for and ideas for rows send anything about when something was watched.
 
 ## What if I uninstall?
 

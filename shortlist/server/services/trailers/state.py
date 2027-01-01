@@ -142,3 +142,8 @@ def read(session: Session) -> dict:
 def update_in_transaction(session: Session, **changes) -> None:
     """Change parts of the stored state. The caller owns the transaction."""
     SettingsStore(session).set_in_transaction(TRAILERS_STATE_KEY, {**read(session), **changes})
+
+
+def searched(session: Session) -> dict[str, dict[str, str]]:
+    """Per row and person, when an AI last looked for titles for them."""
+    return read(session).get("searched") or {}

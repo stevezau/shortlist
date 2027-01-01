@@ -137,7 +137,7 @@ function ExternalLinks({
 }
 
 /** Sources whose reason already says it in its row's name, so "via" would only repeat it. */
-const NAMED_BY_ROW = new Set(["agent", "watchlist", "suggested"]);
+const NAMED_BY_ROW = new Set(["agent", "watchlist", "suggested", "ai"]);
 
 /**
  * The provenance behind a request: one line per (person, row) that wanted it, with the reason —
@@ -177,6 +177,7 @@ export function WhyBreakdown({
           ) : w.source && !NAMED_BY_ROW.has(w.source) ? (
             <span>, via {sourceName(w.source)}</span>
           ) : null}
+          {w.source === "ai" && ", found by AI"}
         </li>
       ))}
       {why.length > LIMIT && (

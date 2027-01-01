@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
-from shortlist.server.db.models import DEFAULT_SLUG, User
+from shortlist.server.db.models import DEFAULT_SLUG, MissingPick, User
 from shortlist.server.services import jobs
 from tests.integration.api.api_collections_support import POSTER_KEYS, _plex_jobs
 from tests.integration.api.api_plex_support import MOVIES, TV, fake_collection_plex
@@ -27,6 +28,7 @@ COLLECTION_KEYS = {
     "requests_early_refresh",
     "watchlist_row",
     "trailer_row",
+    "titles_from",
     "ai_instructions",
     "ai_paused",
     "ai_tokens",
@@ -2028,3 +2030,43 @@ class TestClearDeletedRows:
         client.cookies.delete(SESSION_COOKIE)
         assert client.get("/api/report/deleted-rows").status_code == 401
         assert client.delete("/api/report/deleted-rows").status_code == 401
+
+
+ASK_ROW = {"name": "Ask", "build": "per_person", "trailer_row": True}
+
+
+class TestWhereTitlesToAskForComeFrom:
+    @pytest.mark.parametrize("source", ["rows", "ai", "both"])
+    def test_the_choice_is_saved_and_an_edit_of_something_else_keeps_it(self, client: TestClient, source: str):
+        made = client.post("/api/collections", json={**ASK_ROW, "titles_from": source}).json()
+        assert made["titles_from"] == source
+
+        edited = client.patch(f"/api/collections/{made['id']}", json={"name": "Ask", "size": 12}).json()
+        assert edited["titles_from"] == source
+
+    def test_a_row_takes_them_from_the_rows_unless_told_otherwise(self, client: TestClient):
+        assert client.post("/api/collections", json=ASK_ROW).json()["titles_from"] == "rows"
+
+    def test_only_a_titles_to_ask_for_row_has_the_choice(self, client: TestClient):
+        refused = client.post("/api/collections", json={"name": "Other", "build": "per_person", "titles_from": "ai"})
+        assert refused.status_code == 422
+        assert refused.json()["detail"] == "Only a Titles to ask for row can have AI find its titles."
+
+    def test_a_source_there_is_none_of_is_refused(self, client: TestClient):
+        assert client.post("/api/collections", json={**ASK_ROW, "titles_from": "trakt"}).status_code == 422
+
+    def test_deleting_the_row_drops_what_its_ai_found(self, client: TestClient):
+        made = client.post("/api/collections", json={**ASK_ROW, "titles_from": "ai"}).json()
+        with client.app.state.sessions() as session:
+            person = User(plex_account_id=901, username="finder", slug="finder", enabled=True)
+            session.add(person)
+            session.flush()
+            shared = {"user_id": person.id, "media": "movie", "ai_found_at": datetime.now(UTC)}
+            session.add(MissingPick(**shared, tmdb_id=1, ai_row_slug=made["slug"]))
+            session.add(MissingPick(**shared, tmdb_id=2, ai_row_slug=made["slug"], row_slug="picked"))
+            session.commit()
+
+        assert client.delete(f"/api/collections/{made['id']}").status_code == 204
+
+        with client.app.state.sessions() as session:
+            assert [(p.tmdb_id, p.ai_row_slug) for p in session.query(MissingPick)] == [(2, "")]

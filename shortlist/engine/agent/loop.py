@@ -55,11 +55,13 @@ class Finish:
     nudge: str
     #: To a model with no look-ups left.
     last: str
-    #: To the owner: its answer was refused twice, it stopped by itself, or it hit a limit.
+    #: To the owner: its answer was refused `tries` times, it stopped by itself, or it hit a limit.
     unusable: str
     stopped: str
     out_of_steps: str = OUT_OF_STEPS
     out_of_tokens: str = OUT_OF_TOKENS
+    #: How many answers it may give.
+    tries: int = 2
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,8 @@ class AgentResult:
     error: str = ""
     #: The provider did not answer, as against an answer that could not be used.
     provider_failed: bool = False
+    #: The newest call got a reply. Not read from `tokens`: some local servers report none.
+    answered: bool = False
 
 
 def built_step(name: str, titles: list[dict], missing: list[dict] | None = None) -> dict:
@@ -145,6 +149,7 @@ def run_agent(
     for step in range(1, max_steps + 1):
         if result.tokens >= max_tokens:
             return fail(end.out_of_tokens, "capped")
+        result.answered = False
         try:
             offered = [spec for spec in specs if spec.name == end.tool] if last_step else specs
             turn = curator.converse(system, conversation, offered)
@@ -170,6 +175,7 @@ def run_agent(
             result.tokens += curator.last_tokens
             return fail(NO_ANSWER)
         result.tokens += curator.last_tokens
+        result.answered = True
         if turn.stop == "refused":
             return fail("The AI declined to answer this request.")
         if turn.stop == "cut_off":
@@ -195,7 +201,7 @@ def run_agent(
                     return result
                 rejected += 1
                 refused_last = True
-                if rejected >= 2:
+                if rejected >= end.tries:
                     return fail(end.unusable)
                 answers.append(ToolResult(call.id, call.name, unusable, is_error=True))
                 continue

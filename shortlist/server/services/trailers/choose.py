@@ -10,7 +10,7 @@ from sqlalchemy.orm import Query, Session
 from starlette.datastructures import State
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import MediaType, RowLimits, is_blocked
+from shortlist.engine.models import MediaType, is_blocked
 from shortlist.engine.picking.limits import outside_year, rated_enough
 from shortlist.engine.requests.offers import MAX_CONSIDERED, Offer
 from shortlist.server.db.models import (
@@ -27,12 +27,13 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.people.library_access import library_keys
 from shortlist.server.services.people.person_row_overrides import usable_override_values
-from shortlist.server.services.requests.offering import AppCheck, offers_for, waiting_for
+from shortlist.server.services.requests.offering import AppCheck, limits_of, offers_for, waiting_for
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import handled_titles, waiting_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.themes.theme_rotation import rotating_users
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.trailers.answers import asks_for
 from shortlist.server.services.trailers.ledger import CHANNEL
 from shortlist.server.services.trailers.removal import KEEP_FOR
 from shortlist.server.services.trailers.state import Key, Outcome
@@ -168,9 +169,20 @@ def access_of(ctx: EngineContext, now: Standing, libraries: dict[MediaType, str]
     }
 
 
-def limits_of(row: Collection) -> RowLimits:
-    """The years and the lowest rating a row's titles keep to."""
-    return RowLimits(min_year=row.min_year, max_year=row.max_year, min_rating=row.min_rating)
+def still_on(state: State) -> bool:
+    """Asking everyone takes a while, and the owner may turn the row off or pause Shortlist meanwhile."""
+    with state.sessions() as session:
+        paused = SettingsStore(session, state.secrets).get("paused_all")
+        return trailer_state.setup_of(session).on and not paused
+
+
+def still_theirs(session: Session, asked: Collection, user_id: int) -> bool:
+    """Whether the row is still there and on, still asks for what it did in ``asked`` and still builds for this
+    person."""
+    row = session.query(Collection).filter_by(id=asked.id, enabled=True, trailer_row=True).one_or_none()
+    if row is None or asks_for(row) != asks_for(asked):
+        return False
+    return any(user.id == user_id and not user.restriction_profile for user in rotating_users(session, row))
 
 
 def only_kind(usable: AbstractSet[MediaType]) -> MediaType | None:
@@ -247,7 +259,7 @@ def choose(
                 scope = {
                     "owned": owned | (now.failed if has_place else now.tried),
                     "media": only_kind(usable),
-                    "limits": limits_of(row),
+                    "row": row,
                 }
                 could_wait = set() if has_place else waiting_for(session, person, **scope)
                 new_waiting = could_wait - kept.keys() - refused

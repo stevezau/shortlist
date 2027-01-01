@@ -173,13 +173,16 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader, visible_to=visible_to
     )
 
-    def server_token_for(profile) -> int | None:
+    def lookup_token(profile) -> tuple[int | None, bool]:
+        """(the token, whether there is none only because plex.tv did not answer), as `ShareTokenWatchSource` does."""
         who = profile.plex_account_id
-        return None if who in box.no_token | box.token_unanswered else who
+        if who in box.no_token:
+            return None, False
+        return (None, True) if who in box.token_unanswered else (who, False)
 
     history = SimpleNamespace(
-        server_token_for=server_token_for,
-        unreadable_for_good=lambda profile: profile.plex_account_id in box.no_token,
+        server_token_for=lambda profile: lookup_token(profile)[0],
+        unreadable_for_good=lambda profile: lookup_token(profile) == (None, False),
     )
 
     state = SimpleNamespace(

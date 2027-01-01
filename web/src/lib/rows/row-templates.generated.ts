@@ -31,6 +31,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "requests_early_refresh": true,
   "watchlist_row": false,
   "trailer_row": false,
+  "titles_from": "rows",
   "unstarted_only": false,
   "refresh_days": null,
   "idle_hold_days": null,

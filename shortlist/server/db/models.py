@@ -8,6 +8,7 @@ from typing import ClassVar, Literal
 from sqlalchemy import (
     JSON,
     Boolean,
+    ColumnElement,
     DateTime,
     Float,
     ForeignKey,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from shortlist.engine.timestamps import as_utc, naive_utc
@@ -454,6 +456,8 @@ class Collection(Base):
     ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     # A row of stand-in trailers for titles the server lacks; its items must never count as being in the library.
     trailer_row: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    # Where such a row's titles come from: "rows" (what everyone's rows found missing), "ai" or "both".
+    titles_from: Mapped[str] = mapped_column(String(8), nullable=False, server_default="rows")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
@@ -1050,6 +1054,17 @@ class WatchedTitle(Base):
     user_rating: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
+    @hybrid_property
+    def true_viewed_at(self) -> datetime:
+        """When this was really watched, on a row or in a query: copied history has it in `source_viewed_at`
+        (see that column's comment), so `viewed_at` alone is the wrong answer to "how recently?"."""
+        return self.source_viewed_at or self.viewed_at
+
+    @true_viewed_at.inplace.expression
+    @classmethod
+    def _true_viewed_at_in_a_query(cls) -> ColumnElement[datetime]:
+        return func.coalesce(cls.source_viewed_at, cls.viewed_at, type_=cls.viewed_at.type)
+
 
 class WatchSyncState(Base):
     """When one (person, library) was last read into the watched-title cache.
@@ -1541,9 +1556,14 @@ class MissingPick(Base):
     genres: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     seed_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
-    #: The row of theirs that found it. A request for it goes where that row's requests go.
+    #: The row of theirs that found it, empty when only an AI did. A request for it goes where that row's requests go.
     row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
     seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    #: The Titles to ask for row an AI found it for, and when. Empty and NULL: only their rows found it.
+    ai_row_slug: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
+    ai_found_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    #: The original language of a title an AI found, as TMDB has it. Empty for a title only their rows found.
+    language: Mapped[str] = mapped_column(String(8), default="", server_default=text("''"))
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.
