@@ -79,7 +79,8 @@ what it picks. See [Search your library](title-sources.md#search-your-library).
 nothing to Plex.
 
 If a run failed, a line above the list says when and links to it. It goes once a later run rebuilds the same rows for
-the same people, or when you press **Dismiss**, which also clears the bell's alert. The run stays in the list.
+the same people, or when you press **Dismiss**. That also clears the bell's alert and covers any earlier failed run.
+The runs stay in the list.
 
 A finished run with several people opens on **Rows**, one line for each row in the run. Open a row to see who got
 it, or a shared row to see its titles. **People** shows one person at a time: their titles in order, what is new, and

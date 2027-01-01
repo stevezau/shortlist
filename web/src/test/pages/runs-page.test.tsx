@@ -321,13 +321,17 @@ describe("RunsPage — the headline above the table", () => {
   });
 
   it("says nothing about failures a later run made good", async () => {
-    getRunsSummary.mockResolvedValue(summaryOf({ total: 12, ok: 9, error: 3 }));
-    getRuns.mockResolvedValue([run({})]);
+    // The warning proves the summary was read, so the missing failure is not just a page still loading.
+    getRunsSummary.mockResolvedValue(
+      summaryOf({ total: 12, ok: 9, error: 3, warned: 1, newest_warned: { id: 7, privacy: flagged } }),
+    );
     renderPage();
 
-    expect(await screen.findByRole("link", { name: "#7" })).toBeInTheDocument();
-    await waitFor(() => expect(getNotifications).toHaveBeenCalled());
-    expect(screen.queryByRole("status")).toBeNull();
+    const line = await screen.findByRole("status");
+    await waitFor(() => expect(getNotifications).toHaveResolved());
+    expect(line).toHaveTextContent("1 run has warnings.");
+    expect(line).not.toHaveTextContent("failed");
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
 
   it("says so when the history's warnings cannot be read", async () => {
