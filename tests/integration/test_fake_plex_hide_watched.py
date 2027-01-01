@@ -182,3 +182,53 @@ class TestAnIdPlexNoLongerHas:
         assert first.removed == ["Gone 110"]
         assert _row(state).smart_ids == TEN[:9]
         assert (second.added, second.removed, _row(state).smart_rule_writes) == ([], [], 1)
+
+
+class TestWhoseWatchHistory:
+    """Plex judges the rule by the server owner's history, for everyone, until the row says otherwise."""
+
+    VIEWER = 201
+
+    def test_each_viewer_loses_what_they_watched_and_keeps_what_the_owner_watched(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        _owner_watches(state, TEN[:3])
+        assert state.scrobble(self.VIEWER, TEN[9])
+
+        row = _row(state)
+
+        assert set(state.members_for(row, f"server-{self.VIEWER}")) == set(TEN[:9])
+        assert set(state.members_for(row, state.owner_token)) == set(TEN[3:])
+
+    def test_a_row_made_before_this_was_set_gets_it_on_the_next_run_without_touching_its_titles(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec())
+        row = _row(state)
+        row.filter_by_user = row.filter_by_user_writes = 0
+        plex.invalidate_collections_cache()  # the next run reads Plex afresh
+
+        _deliver(plex, state, TEN, _spec())
+        _deliver(plex, state, TEN, _spec())
+
+        assert (row.filter_by_user, row.filter_by_user_writes, row.smart_rule_writes) == (1, 1, 0)
+
+    def test_a_dry_run_and_a_row_that_hides_nothing_leave_it_alone(self, fake):
+        state, plex = fake
+        _deliver(plex, state, TEN, _spec(hide_watched=False))
+
+        _deliver(plex, state, TEN, _spec(), dry_run=True)
+
+        assert _row(state).filter_by_user_writes == 0
+
+    def test_plex_refusing_it_does_not_cost_the_row(self, fake, monkeypatch):
+        state, plex = fake
+
+        def refuse(collection):
+            raise ConnectionError("no")
+
+        monkeypatch.setattr(plex, "hide_by_viewer", refuse)
+
+        diff = _deliver(plex, state, TEN, _spec())
+
+        assert len(diff.added) == 10
+        assert "Shortlist_sarah" in _row(state).labels

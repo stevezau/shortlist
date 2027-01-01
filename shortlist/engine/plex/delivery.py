@@ -274,6 +274,21 @@ def _filter_args(hide_watched: bool) -> dict[str, bool]:
     return {"hide_watched": True} if hide_watched else {}
 
 
+def _hide_by_viewer(plex: PlexClient, collection, profile: UserProfile, section) -> None:
+    """Make a row that hides watched titles go by each viewer's own history. Best-effort: the row is delivered and
+    labelled by now, and the next run tries again."""
+    try:
+        plex.hide_by_viewer(collection)
+    except Exception as exc:
+        logger.warning(
+            "{}: the row in '{}' still hides what the server owner watched, not what each viewer did ({}). "
+            "The next run tries again",
+            profile.username,
+            section.title,
+            failure_summary(exc),
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class _RowWrite:
     """What one library's write of one row needs, whichever way it gets written. Built by `_deliver_one`."""
@@ -881,6 +896,8 @@ def deliver_rows(
                 unwritten[str(section.key)] = written
             continue
         one, stored, collection = written
+        if hide and collection is not None and not dry_run and not config.contents_only:
+            _hide_by_viewer(plex, collection, profile, section)
         logger.debug(
             "{}: delivered library '{}' (+{} -{} ={}) in {:.1f}s",
             profile.username,

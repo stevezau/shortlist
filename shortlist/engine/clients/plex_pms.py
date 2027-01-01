@@ -420,7 +420,8 @@ def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str, hide
     """A smart row's rule: a fixed id list under `base` (the library's /all), with the sort Plex applies.
 
     Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
-    `hide_watched` adds the condition Plex evaluates per viewer (pms_smart_hide_watched_collection.xml.txt).
+    `hide_watched` adds the condition (pms_smart_hide_watched_collection.xml.txt). Plex judges it by the server
+    owner's history until `PlexClient.hide_by_viewer` is called on the row.
     """
     uri = f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
     return f"{uri}&{_HIDE_WATCHED[media_type]}=1" if hide_watched else uri
@@ -1696,6 +1697,18 @@ class PlexClient(ClipReads):
         retried — callers treat it as best-effort, and ``promote`` applies the same mode again.
         """
         collection.modeUpdate(mode="hide")
+
+    def hide_by_viewer(self, collection: Collection) -> None:
+        """Have Plex judge a smart row's watched filter by whoever is looking, where it is not already.
+
+        Plex creates a smart collection with `collectionFilterBasedOnUser` at 0, which answers everyone with what
+        the server OWNER has not watched. Writes nothing to a row that already has it at 1.
+        """
+        if collection.collectionFilterBasedOnUser == 1:
+            return
+        collection.filterUserUpdate(user="user")
+        collection.collectionFilterBasedOnUser = 1  # the run's cached object
+        logger.info("{}: each viewer's own watched titles are hidden from now on", log_title(collection.title))
 
     def reads_as_on_owner_home(self, collection: Collection) -> bool:
         """Is this collection currently on the owner's Home shelf? A read, never a write.
