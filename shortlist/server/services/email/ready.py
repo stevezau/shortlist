@@ -6,7 +6,7 @@ Only the private rows Shortlist last delivered to that one person are read, neve
 from __future__ import annotations
 
 from collections import Counter, deque
-from collections.abc import Container, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -52,14 +52,15 @@ def ready_for(
     sent: Container[str] = (),
     media: MediaType | None = None,
     mixed: bool = False,
-) -> list[ReadyTitle]:
+    visible: Callable[[list[int]], set[int] | None] | None = None,
+) -> list[ReadyTitle] | None:
     """Up to ``count`` unwatched titles from the top of ``user``'s own rows. Writes nothing.
 
     Places are shared between libraries by the person's last 20 watched titles. Within a library the first title of
     every row comes before the second of any, in the order the rows are listed. With fewer than 5 watched titles, or
     none in a library that has a title, that second rule alone decides. Left out: what they watched or started, what
     they blocked, what ``sent`` holds (`ReadyTitle.key`), what the libraries no longer hold, what is in a library they
-    cannot open, and rows of titles they asked for themselves.
+    cannot open, what Plex hides from them, and rows of titles they asked for themselves.
 
     Args:
         session: An open session.
@@ -71,6 +72,12 @@ def ready_for(
         sent: Titles an earlier email held.
         media: Only films, or only shows.
         mixed: One film and one show when they have both (`mix.top`).
+        visible: Which of these library items this person can see, None when Plex could not say
+            (`library_access.visible_items`). Asked once, after the session's transaction is ended, so the caller
+            must have nothing staged on it.
+
+    Returns:
+        The titles, or None when ``visible`` could not say.
     """
     if count <= 0 or user.restriction_profile:
         return []
@@ -112,7 +119,17 @@ def ready_for(
             ranked.setdefault(ready.key, (pick.section_key, ready))
     if closed:
         logger.info("person {}'s email leaves out {} titles in libraries they cannot open", user.id, len(closed))
-    shared = _by_library(list(ranked.values()), _recently_watched(session, user.id))
+    candidates = list(ranked.values())
+    if visible is not None and candidates:
+        session.commit()  # no database connection is held while Plex is waited for
+        shown = visible([ready.title.rating_key for _, ready in candidates])
+        if shown is None:
+            return None
+        kept = [(library, ready) for library, ready in candidates if ready.title.rating_key in shown]
+        if hidden := len(candidates) - len(kept):
+            logger.info("person {}'s email leaves out {} titles Plex hides from them", user.id, hidden)
+        candidates = kept
+    shared = _by_library(candidates, _recently_watched(session, user.id))
     return mix.top(shared, count, kind=lambda ready: ready.title.media, usable=lambda ready: ready, mix=mixed)
 
 

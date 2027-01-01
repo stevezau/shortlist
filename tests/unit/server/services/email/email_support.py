@@ -136,6 +136,12 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
     access: dict[int, set[str] | None] = {}
     #: The account of each time Plex was asked what somebody can open.
     asked: list[int] = []
+    #: (account, item keys) each time Plex was asked which of those items somebody can see.
+    seen_asks: list[tuple[int, list[int]]] = []
+    #: The films (by TMDB id, held under key 1000 + id) the owner hides from an account, None when Plex does not answer.
+    hidden: dict[int, set[int] | None] = {}
+    #: Accounts no server token can be had for.
+    no_token: set[int] = set()
 
     class _Reader:
         """The server read as one account."""
@@ -153,9 +159,20 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
         def close(self) -> None:
             pass
 
-    # Each person's token is their account id, so the reader above knows whose it is.
-    plex = SimpleNamespace(server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader)
-    history = SimpleNamespace(server_token_for=lambda profile: profile.plex_account_id)
+    def visible_to(token: int, keys: list[int]) -> set[int]:
+        box.seen_asks.append((token, sorted(keys)))
+        hides = box.hidden.get(token, set())
+        if hides is None:
+            raise ConnectionError("Plex did not answer")
+        return set(keys) - {1000 + n for n in hides}
+
+    # Each person's token is their account id, so the reads above know whose they are.
+    plex = SimpleNamespace(
+        server_name="Den", sections=_Reader(OWNER).sections, as_account=_Reader, visible_to=visible_to
+    )
+    history = SimpleNamespace(
+        server_token_for=lambda profile: None if profile.plex_account_id in box.no_token else profile.plex_account_id
+    )
 
     state = SimpleNamespace(
         sessions=sessions,
@@ -187,6 +204,10 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3, config_dir: Path = N
     box = SimpleNamespace(
         access=access,
         asked=asked,
+        seen_asks=seen_asks,
+        hidden=hidden,
+        no_token=no_token,
+        plex=plex,
         state=state,
         mail=mail,
         slugs=slugs,

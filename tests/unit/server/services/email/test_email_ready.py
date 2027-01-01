@@ -10,7 +10,16 @@ import pytest
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import TRAILER_SOURCE, HoldFilter, MediaType, RequestConfig
-from shortlist.server.db.models import Collection, MissingPick, PickOffer, PickRow, Server, User, WatchedTitle
+from shortlist.server.db.models import (
+    Collection,
+    Event,
+    MissingPick,
+    PickOffer,
+    PickRow,
+    Server,
+    User,
+    WatchedTitle,
+)
 from shortlist.server.services.email import sender, transport
 from shortlist.server.services.requests import offering
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
@@ -19,6 +28,7 @@ from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRID
 from tests.unit.server.services.email.ready_support import deliver, film, person_id, show, watch
 
 MACHINE = "0123456789abcdef"
+UNCHECKED = "whose titles ready to watch were left out because Plex could not say what they can open"
 #: The films a library holds: Plex key = 1000 + TMDB id.
 HELD = range(1, 21)
 
@@ -605,24 +615,18 @@ def test_plex_not_answering_for_a_person_sends_no_titles_ready_to_watch(mailing)
     deliver(mailing, SAM, [2])
     mailing.access[ALEX] = None
 
-    sender.run_email(mailing.state)
+    result = sender.run_email(mailing.state)
 
     assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM]]
     assert named(body(mailing, SAM)) == [2]
+    assert f"1 {UNCHECKED}" in result["detail"] and "with nothing to offer" not in result["detail"]
+    assert result["quiet"] is False
 
 
-@pytest.mark.parametrize("unanswered", ["their libraries", "the connection"])
-def test_the_rest_of_the_email_still_goes_when_plex_cannot_answer(mailing, monkeypatch, unanswered):
+def test_the_rest_of_the_email_still_goes_when_plex_cannot_answer(mailing):
     mailing.set("email.count", 2)
     deliver(mailing, ALEX, [1])
-    if unanswered == "their libraries":
-        mailing.access[ALEX] = None
-    else:
-
-        def refuse(**_):
-            raise ConnectionError("Plex did not answer")
-
-        monkeypatch.setattr(mailing.state.run_service, "build_context", refuse)
+    mailing.access[ALEX] = None
 
     sender.run_email(mailing.state)
 
@@ -631,7 +635,129 @@ def test_the_rest_of_the_email_still_goes_when_plex_cannot_answer(mailing, monke
     assert named(text) == [] and "Watch on Plex: " not in text
 
 
-def test_the_owner_gets_titles_from_every_library(mailing):
+def refuse_the_context(**_):
+    raise ConnectionError("Plex did not answer")
+
+
+def test_nothing_is_sent_when_plex_cannot_be_asked_at_all(mailing, monkeypatch):
+    mailing.set("email.count", 2)
+    deliver(mailing, ALEX, [1])
+    monkeypatch.setattr(mailing.state.run_service, "build_context", refuse_the_context)
+
+    with pytest.raises(RuntimeError, match="could not say who can open what, so nothing was sent"):
+        sender.run_email(mailing.state)
+
+    assert mailing.mail.sent == []
+
+
+def test_a_person_with_no_server_token_gets_nothing_ready_to_watch_and_is_counted(mailing):
+    deliver(mailing, ALEX, [1])
+    mailing.no_token.add(ALEX)
+
+    result = sender.run_email(mailing.state)
+
+    assert mailing.mail.sent == []
+    assert f"1 {UNCHECKED}" in result["detail"] and result["quiet"] is False
+    with mailing.sessions() as session:
+        event = session.query(Event).filter_by(scope="email.send").one()
+        assert (event.level, event.message["unchecked"]) == ("warning", 1)
+
+
+def add_people(box, *accounts: int) -> None:
+    """More shared people after Alex and Sam, each with a row of one title."""
+    with box.sessions() as session:
+        for account in accounts:
+            name = f"person{account}"
+            session.add(User(plex_account_id=account, username=name, slug=name, user_type="shared", enabled=True))
+        session.commit()
+    for account in accounts:
+        box.addresses[account] = f"person{account}@example.com"
+        deliver(box, account, [1])
+
+
+def test_three_people_in_a_row_plex_cannot_answer_for_stop_the_send(mailing):
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [1])
+    add_people(mailing, 103, 104)
+    for account in (ALEX, SAM, 103):
+        mailing.access[account] = None
+
+    with pytest.raises(RuntimeError, match="Plex stopped answering, so the rest were not sent"):
+        sender.run_email(mailing.state)
+
+    assert mailing.asked == [ALEX, SAM, 103]
+    assert mailing.mail.sent == []
+
+
+def test_an_answer_for_somebody_starts_the_count_again(mailing):
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [1])
+    add_people(mailing, 103, 104, 105)
+    for account in (ALEX, 103, 104):
+        mailing.access[account] = None
+
+    sender.run_email(mailing.state)
+
+    assert mailing.asked == [ALEX, SAM, 103, 104, 105]
+    assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM], "person105@example.com"]
+
+
+def test_a_title_plex_hides_from_them_is_left_out(mailing):
+    deliver(mailing, ALEX, [1, 2, 3, 4])
+    mailing.hidden[ALEX] = {2}
+
+    sender.run_email(mailing.state)
+
+    assert named(body(mailing, ALEX)) == [1, 3, 4]
+
+
+def test_plex_not_saying_what_they_can_see_sends_no_titles_ready_to_watch(mailing):
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [2])
+    mailing.hidden[ALEX] = None
+
+    result = sender.run_email(mailing.state)
+
+    assert [m["To"] for m in mailing.mail.sent] == [ADDRESSES[SAM]]
+    assert named(body(mailing, SAM)) == [2]
+    assert f"1 {UNCHECKED}" in result["detail"] and "with nothing to offer" not in result["detail"]
+
+
+def test_the_owner_is_not_asked_what_plex_shows_them(mailing):
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=OWNER).update({"enabled": True})
+        session.commit()
+    deliver(mailing, OWNER, [1])
+    deliver(mailing, ALEX, [2])
+
+    sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
+    assert mailing.seen_asks == [(ALEX, [1002])]
+
+
+def test_plex_is_asked_only_about_titles_that_could_go(mailing):
+    deliver_by_library(mailing, ALEX, {"1": [1, 2, 3], "2": [4]})
+    with mailing.sessions() as session:
+        alex = session.query(User).filter_by(plex_account_id=ALEX).one()
+        session.add(WatchedTitle(user_id=alex.id, section_key="9", rating_key=5, tmdb_id=1, media_type="movie"))
+        alex.prefs = {"blocked_seeds": [{"tmdb_id": 2, "media_type": "movie", "title": "Held 2"}]}
+        session.commit()
+    mailing.access[ALEX] = {"1"}
+
+    sender.run_email(mailing.state)
+
+    assert mailing.seen_asks == [(ALEX, [1003])]
+
+
+def test_the_owner_gets_titles_from_every_library(mailing, monkeypatch):
+    read_as = mailing.plex.as_account
+
+    def not_the_owner(token):
+        assert token != OWNER, "the owner is read with the server's own connection"
+        return read_as(token)
+
+    monkeypatch.setattr(mailing.plex, "as_account", not_the_owner)
     with mailing.sessions() as session:
         session.query(User).filter_by(plex_account_id=OWNER).update({"enabled": True})
         session.commit()
@@ -650,7 +776,22 @@ def test_the_preview_asks_plex_nothing(mailing):
     preview = sender.preview(mailing.state, person_id(mailing, ALEX), {})
 
     assert [t.rating_key for t in preview.ready] == [1001, 1004, 1002]
-    assert mailing.asked == []
+    assert mailing.asked == [] and mailing.seen_asks == []
+
+
+@pytest.mark.parametrize("unanswered", ["their libraries", "the connection"])
+def test_the_test_email_shows_their_titles_when_plex_cannot_answer(mailing, monkeypatch, unanswered):
+    deliver(mailing, ALEX, [1])
+    if unanswered == "their libraries":
+        mailing.access[ALEX] = None
+    else:
+        monkeypatch.setattr(mailing.state.run_service, "build_context", refuse_the_context)
+
+    ok, said = sender.send_test(mailing.state, user_id=person_id(mailing, ALEX))
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok and "ready to watch is a sample" not in said
+    assert named(text) == [1] and "A sample film" not in text
 
 
 def test_the_test_email_for_a_person_leaves_out_a_library_they_cannot_open(mailing):
