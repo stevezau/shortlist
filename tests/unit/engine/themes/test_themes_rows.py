@@ -735,6 +735,15 @@ class TestOverTimeControls:
         assert len(first) == len(second) == 5
         assert not set(first) & set(second)
 
+    def test_an_ai_row_keeps_its_own_titles_when_the_named_row_picks_them_later(self, big_ctx):
+        big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(BIG[:4])}
+        big_ctx.pick_history = MagicMock()
+        big_ctx.pick_history.latest.return_value = {(BIG[0], MediaType.MOVIE)}
+        big_ctx.config.rows = [theme_row(size=4, refresh_days=7, over_time=OverTime(avoid_rows=("ai-a",)))]
+        report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])
+
+        assert set(_ids(report, "sarah")) == set(BIG[:4])
+
     def test_exclusions_skipped_event_field_is_set(self, ctx):
         ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in (20, 30, 31)})
         ctx.config.rows = [theme_row(over_time=OverTime(repeat_cooldown_days=30))]

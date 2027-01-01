@@ -71,9 +71,11 @@ A library holding none of a person's watches uses all their watches of its type.
 ## Keeping out another row's titles
 
 Tick rows under **Keep out titles already in** in a row's editor, and this row picks other titles. If that
-would leave it short, some are let back in to fill it. It doesn't apply to the top-rated titles a new person
-gets. **Watch it again**, **Your requests**, **From your watchlist**, **Titles to ask for** and shared rows don't
-offer it.
+would leave it short, some are let back in to fill it. When the other row later picks a title this one has,
+this row swaps it for a new one on its next run. AI rows, and rows set never to refresh, keep it.
+
+It doesn't apply to the top-rated titles a new person gets. **Watch it again**, **Your requests**, **From your
+watchlist**, **Titles to ask for** and shared rows don't offer it.
 
 ## People without enough watch history
 
