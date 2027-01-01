@@ -2837,7 +2837,9 @@ With Plex Pass, a title's page also has the real trailer when Plex has one.
 A title Agregarr already has a trailer for in the same library is not offered.
 
 To avoid a row of one or two clips, turn on **Hide the row when it has too few titles** in the row's editor. A person
-with fewer than that in a library doesn't see the row there until enough titles fit again. It is off by default.
+with fewer than that in a library doesn't see the row there until enough titles fit again. Someone who can open both
+libraries gets that many films and that many shows first, where there are enough, and the best of either fill the rest
+of the row. It is off by default.
 
 A title leaves someone's row when they add it to their Watchlist or block it, when it is sent, declined or excluded
 on the Requests page, when it arrives in your libraries, when a title waiting for you takes its place, or 14 days
