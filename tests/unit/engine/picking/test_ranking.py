@@ -11,6 +11,8 @@ from shortlist.engine.picking.ranking import (
     RECENCY_HALF_LIFE_YEARS,
     cut_per_media_type,
     diversify_by_seed,
+    lean_words,
+    new_from,
     pre_rank,
     recency_factor,
     score,
@@ -400,3 +402,32 @@ class TestAffinityBeatsRating:
 
         assert llm_pick.affinity == 1.0
         assert score(llm_pick) > 0
+
+
+class TestNewFrom:
+    @pytest.mark.parametrize(("recency", "year"), [(0.8, 2017), (0.5, 2011), (1.0, 2019), (0.35, 2005)])
+    def test_it_is_the_oldest_year_that_keeps_half_its_score(self, recency, year):
+        assert new_from(2027, recency) == year
+        assert recency_factor(year, 2027, recency) >= 0.5
+        assert recency_factor(year - 1, 2027, recency) < 0.5
+
+    @pytest.mark.parametrize(("year_now", "recency"), [(2027, 0.0), (2027, -0.5), (0, 0.8)])
+    def test_there_is_none_without_a_lean_to_newer_titles_or_a_year(self, year_now, recency):
+        assert new_from(year_now, recency) is None
+
+
+class TestLeanWords:
+    @pytest.mark.parametrize(
+        ("recency", "said"),
+        [
+            (0.0, ""),
+            (0.33, "Lean a little towards newer titles"),
+            (0.34, "Prefer newer titles"),
+            (0.66, "Prefer newer titles"),
+            (0.67, "Strongly prefer newer titles"),
+            (-0.33, "Lean a little towards older titles"),
+            (-1.0, "Strongly prefer older titles"),
+        ],
+    )
+    def test_it_says_which_way_and_how_hard(self, recency, said):
+        assert lean_words(recency) == said

@@ -20,7 +20,7 @@ from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import BlockedSeed, MediaType, PoolTitle, RowLimits, is_blocked
 from shortlist.engine.picking.limits import outside_year, rated_enough
-from shortlist.engine.picking.ranking import recency_factor
+from shortlist.engine.picking.ranking import lean_words, recency_factor
 
 #: Votes a title needs before it is worth putting in front of somebody: below it a rating says little.
 MIN_VOTES = 300
@@ -55,10 +55,11 @@ _SYSTEM = (
 
 
 def _system(recency: float, look_for: str) -> str:
-    """The AI's instructions, with the lean the list was already ordered by and what the owner says to look for."""
+    """The AI's instructions, with which way and how hard the row leans on release date, and what the owner says to look
+    for."""
     parts = [_SYSTEM]
     if recency:
-        parts.append(f"Of titles that suit them equally well, prefer the {'newer' if recency > 0 else 'older'}.")
+        parts.append(f"{lean_words(recency)}.")
     if look_for:
         parts.append(
             "The owner of the server says what to look for, between the lines below. Pick the titles that fit it "

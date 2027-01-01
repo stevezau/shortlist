@@ -98,11 +98,26 @@ def can_offer(
 ) -> set[Key]:
     """The titles, of ``only`` when given, that `offers_for` would offer this person, as far as the database can
     tell. Arguments as there."""
+    titles = left_to_offer(session, user, owned=owned, media=media, held=held, only=only, row=row)
+    return {(t.media_type.value, t.tmdb_id) for t in titles}
+
+
+def left_to_offer(
+    session: Session,
+    user: User,
+    *,
+    owned: AbstractSet[Key],
+    media: MediaType | None = None,
+    held: AbstractSet[Key] = frozenset(),
+    only: AbstractSet[Key] | None = None,
+    row: Collection | None = None,
+) -> list[PoolTitle]:
+    """`can_offer`, with the titles themselves."""
     pool = [t for t in pool_of(session, user.id, row) if only is None or (t.media_type.value, t.tmdb_id) in only]
     if not pool:
-        return set()
+        return []
     barred = _barred(session, user, pool, owned, held)
-    return {(t.media_type.value, t.tmdb_id) for t in offerable(pool, **barred, media=media, limits=limits_of(row))}
+    return offerable(pool, **barred, media=media, limits=limits_of(row))
 
 
 def may_be_offered(session: Session, user: User, titles: list[PoolTitle], *, row: Collection) -> list[PoolTitle]:

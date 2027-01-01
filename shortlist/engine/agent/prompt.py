@@ -7,6 +7,7 @@ from datetime import date
 
 from shortlist.engine.agent.loop import MIN_PICKS
 from shortlist.engine.models import RowLimits, title_with_year
+from shortlist.engine.picking.ranking import lean_words
 
 _SYSTEM = (
     "You build one row of films and shows for a home media server. The owner tells you what they want. Today is "
@@ -89,10 +90,8 @@ def _recency_lines(recency: float) -> list[str]:
     """How hard to lean on release date, in three strengths; none when age doesn't count."""
     if not recency:
         return []
-    strength = abs(recency)
-    lean = "Lean a little towards" if strength <= 0.33 else "Prefer" if strength <= 0.66 else "Strongly prefer"
     return [
-        f"{lean} {'newer' if recency > 0 else 'older'} titles, unless the request says otherwise.",
+        f"{lean_words(recency)}, unless the request says otherwise.",
         # A small model otherwise turns the lean into a year limit on every search, even when asked for any year.
         "This is no reason to set year_from or year_to. Set those only for years named in the request or above.",
     ]
