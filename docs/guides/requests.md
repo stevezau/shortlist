@@ -233,8 +233,8 @@ Everything above is the server-wide default. Any per-person row can override mos
 and asks for one title a night. A setting with a **Change** button follows Settings → Requests. Press
 **Change** to set the row's own value, and **Use default** to follow the server again.
 
-**Send automatically**, under **Approval**, sends that row's strongest titles without asking you, even with nothing
-ticked on **Basics**.
+**Send automatically**, under **Approval**, sends the titles that clear both numbers under **Which titles → What counts
+as strongest** without asking you, even with nothing ticked on **Basics**.
 
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 

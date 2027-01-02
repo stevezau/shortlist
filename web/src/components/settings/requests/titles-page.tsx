@@ -60,7 +60,7 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
         <p className="text-sm text-muted-foreground">
           {form.autoSend
             ? "Titles your rows find go without asking you when they reach both numbers."
-            : "A row set to send automatically sends the titles that reach both numbers."}
+            : "A row with Send automatically on sends the titles that reach both numbers."}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">

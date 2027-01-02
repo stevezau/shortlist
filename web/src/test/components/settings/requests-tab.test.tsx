@@ -68,7 +68,7 @@ describe("What counts as strongest", () => {
     listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
     open(false);
     expect(await screen.findByLabelText("Wanted by")).toBeVisible();
-    expect(screen.getByText("A row set to send automatically sends the titles that reach both numbers.")).toBeVisible();
+    expect(screen.getByText("A row with Send automatically on sends the titles that reach both numbers.")).toBeVisible();
     expect(screen.queryByText(/^Not used while/)).toBeNull();
   });
 

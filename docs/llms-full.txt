@@ -2486,8 +2486,8 @@ Everything above is the server-wide default. Any per-person row can override mos
 and asks for one title a night. A setting with a **Change** button follows Settings → Requests. Press
 **Change** to set the row's own value, and **Use default** to follow the server again.
 
-**Send automatically**, under **Approval**, sends that row's strongest titles without asking you, even with nothing
-ticked on **Basics**.
+**Send automatically**, under **Approval**, sends the titles that clear both numbers under **Which titles → What counts
+as strongest** without asking you, even with nothing ticked on **Basics**.
 
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 
@@ -4246,7 +4246,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
 | `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the picks email or the Titles to ask for row, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
 | `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
-| `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
+| `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending, except from a row with its own `req_auto_send` on. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits on the Requests page and is not shown to anyone in the row or the email. Sending it yourself still works. |
 | `requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits on the Requests page and is not shown to anyone. If TMDB can't say which tags a movie has, it can be shown, and it is checked again before it is sent. |
 | `requests.hold_except_companies` | `{}` | TMDB company ids mapped to their names, for example `{"41077": "A24"}`. A movie the hold genres or tags match is still sent automatically when one of these is among its production companies. |
