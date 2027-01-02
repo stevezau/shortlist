@@ -15,7 +15,7 @@ Settings has four tabs, each with its own address:
 - **Requests** (`/settings/requests`), with a menu of its own: How it works, Basics (find missing titles, where
   requests go, approval and [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists)), Which titles,
   Download options, [Email](../guides/requests.md#email-people-their-picks) and
-  [Row in Plex](../guides/requests.md#show-them-in-plex).
+  [Titles to ask for](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access
   and the Danger zone (connect a replacement Plex server, and the full uninstall).
@@ -151,7 +151,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-min-year"></span>`requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | <span id="key-requests-max-year"></span>`requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](../guides/requests.md#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
-| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
+| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the picks email or the Titles to ask for row, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
 | <span id="key-requests-watchlist-weekly"></span>`requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | <span id="key-requests-auto-send"></span>`requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | <span id="key-requests-hold-genres"></span>`requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits on the Requests page and is not shown to anyone in the row or the email. Sending it yourself still works. |
@@ -236,10 +236,10 @@ The picks email sends each person a few titles they'd like. See [Email people th
 | <span id="key-email-request-in"></span>`email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |
 | <span id="key-email-overseerr-url"></span>`email.overseerr_url` | `""` | **Web address of Overseerr**, the one people open it at, with its base path if it has one. Jellyseerr and Seerr work too. |
 
-### Row in Plex
+### Titles to ask for
 
 The words on the clips of [**Titles to ask for** rows](../guides/requests.md#show-them-in-plex). Turn the row on and
-off under Settings → Requests → Row in Plex. The assistant can read these settings but not change them.
+off under Settings → Requests → Titles to ask for. The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -272,7 +272,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. **Time** or **Custom** under Settings → Requests → Email sets it. Unless `email.when` is `custom`, it sends only on the chosen day. With `custom`, a schedule that fires more than once a week is refused. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
-| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Choose titles to ask for**, then **Make clips**. While [Row in Plex](../guides/requests.md#show-them-in-plex) is off, it only deletes clips Shortlist wrote. |
+| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Choose titles to ask for**, then **Make clips**. While the [Titles to ask for row](../guides/requests.md#show-them-in-plex) is off, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-library-index-cron"></span>`library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each scheduled-list AI row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |

@@ -33,7 +33,7 @@ export const REQUEST_PAGES = [
   { id: "request-titles", label: "Which titles" },
   { id: "request-downloads", label: "Download options" },
   { id: "email", label: "Email" },
-  { id: "trailers", label: "Row in Plex" },
+  { id: "trailers", label: "Titles to ask for" },
 ] as const;
 
 export type RequestPage = (typeof REQUEST_PAGES)[number]["id"];
@@ -224,7 +224,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Picks email", keywords: "mail smtp gmail google yahoo outlook account password connect send people missing titles ready watch watchlist overseerr", to: at("requests", "email"), where: "Requests" },
   { label: "We got your request email", keywords: "watchlist asked requests", to: at("requests", "email"), where: "Requests" },
   { label: "Ready to watch email", keywords: "watchlist arrived available in plex requests", to: at("requests", "email"), where: "Requests" },
-  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("requests", "trailers"), where: "Requests" },
+  { label: "Titles to ask for", keywords: "row in plex trailer clip library folder stand-in placeholder watchlist", to: at("requests", "trailers"), where: "Requests" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },

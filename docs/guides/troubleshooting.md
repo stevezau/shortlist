@@ -74,7 +74,7 @@ a backup first. Your rows, people, settings and watch history stay, and the rows
 - Give the libraries on the new server the same names as before.
 - Share the new server with your people again in Plex.
 - A row is switched off if none of its libraries has a match on the new server.
-- [Row in Plex](requests.md#show-them-in-plex) is turned off. Turn it on again.
+- The [Titles to ask for](requests.md#show-them-in-plex) row is turned off. Turn it on again.
 - If the old server is still running and has Shortlist's rows, [uninstall](../faq.md#what-if-i-uninstall) first.
   Uninstalling switches every row off, so turn them on under **Rows** after connecting.
 - Posters in older run history may stay blank.

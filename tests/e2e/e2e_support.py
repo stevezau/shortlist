@@ -211,7 +211,7 @@ def wait_for_images(element: Locator) -> None:
 
 
 def share_a_media_folder(server: FakePlexState, tmp_path: Path) -> Path:
-    """Put the film and TV libraries in folders that both the fake server and Shortlist can open, for Row in Plex.
+    """Put the film and TV libraries in folders that both the fake server and Shortlist can open, for the clips.
 
     Returns:
         The folder around the two libraries, where the clips folder goes.

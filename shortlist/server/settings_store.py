@@ -428,7 +428,7 @@ SECRET_KEYS = {
 #: What the watchlist read remembers between passes: who could not be read and what it already filed.
 WATCHLIST_STATE_KEY = "watchlists.state"
 
-#: Whether Row in Plex is on, its folder and libraries, and what the last pass did (`services/trailers`).
+#: Whether the Titles to ask for row is on, its folder and libraries, and what the last pass did (`services/trailers`).
 TRAILERS_STATE_KEY = "trailers.state"
 
 #: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).

@@ -25,7 +25,7 @@ import { settingBool } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/requests/request-batches";
 import { type ArrView, requestReadiness } from "@/lib/requests/requests";
 import { asWatchlistMode } from "@/lib/requests/watchlist-modes";
-import { sentWithoutAsking } from "@/lib/requests/without-asking";
+import { rowsThatSend, sentWithoutAsking } from "@/lib/requests/without-asking";
 import type { BatchedSend, BatchSendProgress } from "@/lib/hooks/use-batched-send";
 import type {
   useClearRequests,
@@ -36,6 +36,7 @@ import type {
   useSendRequests} from "@/lib/queries";
 import {
   useAcquisitionClaims,
+  useCollections,
   useReleaseAcquisitionClaim,
   useSettings,
 } from "@/lib/queries";
@@ -56,13 +57,16 @@ const ACTION_FAILED = "That didn't go through. Check the server log and try agai
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
   const settings = useSettings().data;
+  const rows = useCollections().data;
   if (!settings) return null;
+  const autoSend = settingBool(settings, "requests.auto_send");
   return (
     <p className="mb-5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
         ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. ${sentWithoutAsking(
-            settingBool(settings, "requests.auto_send"),
+            autoSend,
             asWatchlistMode(settings["requests.watchlist_mode"]),
+            rowsThatSend(rows, autoSend),
           )}`
         : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>

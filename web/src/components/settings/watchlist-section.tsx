@@ -4,7 +4,7 @@ import { WatchlistFeedStatus } from "@/components/settings/watchlist-feed-status
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
-/** Whether adding a title to a Plex Watchlist asks for it. The email and the row in Plex both rely on it. */
+/** Whether adding a title to a Plex Watchlist asks for it. The email and the Titles to ask for row both rely on it. */
 export function WatchlistSection({ watchlist }: { watchlist: WatchlistFormState }) {
   const { form, set } = watchlist;
   const on = form.mode !== "off";

@@ -585,8 +585,8 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it.each([
-    ["trailers.turn_on", { libraries: { movie: "Movies", show: "TV Shows" } }, "Row in Plex", "", "On, in Movies and TV Shows"],
-    ["trailers.turn_off", {}, "Row in Plex", "", "Turned off"],
+    ["trailers.turn_on", { libraries: { movie: "Movies", show: "TV Shows" } }, "Titles to ask for", "", "On, in Movies and TV Shows"],
+    ["trailers.turn_off", {}, "Titles to ask for", "", "Turned off"],
     ["trailers.folder", { added: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder added: `/m/films`"],
     ["trailers.folder", { removed: "/m/films", library: "Movies" }, "Movies", "Library", "Clips folder removed: `/m/films`"],
     ["trailers.release", { title: "Heat", dry_run: false }, "Heat", "Clip", "The title in the clip’s place got its own dates back"],

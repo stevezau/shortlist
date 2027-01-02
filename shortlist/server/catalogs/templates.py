@@ -336,7 +336,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 10,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("Row in Plex turned on under Settings, Requests.",),
+        "prerequisites": ("Titles to ask for turned on under Settings, Requests.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

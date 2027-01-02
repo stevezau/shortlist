@@ -35,7 +35,7 @@ export function emailSetup(
   return findMissingSetup(settings) ?? (email.overseerrUrl.trim() ? null : { text: "Enter the web address of Overseerr below." });
 }
 
-/** What a trailer row needs before it can show anything, or null. Turning Row in Plex on switches on the rest. */
+/** What a trailer row needs before it can show anything, or null. Turning the row on switches on the rest. */
 export function trailerSetup(status: Pick<TrailerStatus, "on"> | undefined): Required<SetupStep> | null {
-  return status?.on === false ? { text: "Turn on Row in Plex first", to: "/settings/requests#trailers" } : null;
+  return status?.on === false ? { text: "Turn on Titles to ask for first", to: "/settings/requests#trailers" } : null;
 }

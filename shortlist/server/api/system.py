@@ -275,7 +275,7 @@ class LibraryOut(PassthroughModel):
     #: filters everything else out, so a music or photo library never reaches this response.
     type: Literal["movie", "show"]
     has_clips: bool = Field(
-        description="Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it."
+        description="Whether this library was chosen for Titles to ask for rows, so they build in it."
     )
 
 

@@ -32,6 +32,7 @@ const {
   getUsers,
   getArrStatus,
   listAcquisitionClaims,
+  listCollections,
   releaseAcquisitionClaim,
 } = vi.hoisted(() => ({
   // `listRequests` is the inbox's contents (what the tests seed). The page asks the server for one filtered
@@ -61,6 +62,7 @@ const {
     Promise.resolve({ statuses: {}, radarr: "off", sonarr: "off", overseerr: "off" }),
   ),
   listAcquisitionClaims: vi.fn(() => Promise.resolve({ items: [] as AcquisitionClaim[], next_offset: null })),
+  listCollections: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
   releaseAcquisitionClaim: vi.fn((_id: number, _token: string, _status: string) => Promise.resolve({ id: 1, status: "released" })),
 }));
 
@@ -87,6 +89,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     getUsers: () => getUsers(),
     getArrStatus: () => getArrStatus(),
     listAcquisitionClaims: () => listAcquisitionClaims(),
+    listCollections: () => listCollections(),
     releaseAcquisitionClaim: (id: number, token: string, status: string) => releaseAcquisitionClaim(id, token, status),
   },
 }));
@@ -2994,7 +2997,16 @@ describe("RequestsPage with Watchlist titles", () => {
     });
     renderPage();
 
-    expect(await screen.findByText(/Sent without asking you: the strongest titles Shortlist finds\./)).toBeTruthy();
+    expect(await screen.findByText(/Sent without asking you: the strongest titles your rows find\./)).toBeTruthy();
+  });
+
+  it("counts a row that sends by its own setting", async () => {
+    listRequests.mockResolvedValue([]);
+    getSettings.mockResolvedValue({ "requests.enabled": true, "requests.auto_send": false });
+    listCollections.mockResolvedValueOnce([{ enabled: true, req_auto_send: true }]);
+    renderPage();
+
+    expect(await screen.findByText(/Sent without asking you: titles from 1 row with its own setting\./)).toBeVisible();
   });
 
   it("says why a title over the weekly limit is waiting", async () => {

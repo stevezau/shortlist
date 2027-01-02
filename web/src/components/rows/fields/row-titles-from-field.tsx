@@ -6,8 +6,8 @@ import type { CollectionInput } from "@/lib/types";
 type Source = CollectionInput["titles_from"];
 
 const DESCRIPTIONS: Record<Source, string> = {
-  rows: "What each person's other rows found that your server doesn't have.",
-  ai: "AI searches for titles that suit each person and that your server doesn't have.",
+  rows: "What each person’s other rows found that your server doesn’t have.",
+  ai: "AI searches for titles that suit each person and that your server doesn’t have.",
   both: "AI looks for more when someone has few left.",
 };
 

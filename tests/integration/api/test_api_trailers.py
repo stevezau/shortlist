@@ -1,4 +1,4 @@
-"""Row in Plex through the API: what it has on file, what it found, and turning it on and off."""
+"""The Titles to ask for row through the API: what it has on file, what it found, and turning it on and off."""
 
 from __future__ import annotations
 

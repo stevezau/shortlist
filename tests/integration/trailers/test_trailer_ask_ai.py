@@ -381,7 +381,7 @@ def _row_off(app, monkeypatch):
         (_no_ai, "No AI is connected, so everyone gets their best matches"),
         (_ai_signed_out, "The AI could not be used, so everyone gets their best matches"),
         (_safe_mode, "Safe mode is on, so the AI was not asked"),
-        (_row_off, "Row in Plex is off, so nobody needed titles"),
+        (_row_off, "The Titles to ask for row is off, so nobody needed titles"),
     ],
 )
 def test_without_an_ai_to_ask_the_clips_still_come_next(app, people, ai, monkeypatch, without, says):

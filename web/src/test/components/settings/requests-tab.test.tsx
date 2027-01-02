@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,11 +8,19 @@ import type * as ApiModule from "@/lib/api";
 import { RequestsTab } from "@/components/settings/requests/requests-tab";
 import type { Settings } from "@/lib/types";
 
-const { getTrailerStatus, putSettings } = vi.hoisted(() => ({ getTrailerStatus: vi.fn(), putSettings: vi.fn() }));
+const { getTrailerStatus, putSettings, listCollections } = vi.hoisted(() => ({
+  getTrailerStatus: vi.fn(),
+  putSettings: vi.fn(),
+  listCollections: vi.fn(),
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
-  api: { getTrailerStatus: () => getTrailerStatus(), putSettings: (values: Settings) => putSettings(values) },
+  api: {
+    getTrailerStatus: () => getTrailerStatus(),
+    putSettings: (values: Settings) => putSettings(values),
+    listCollections: () => listCollections(),
+  },
 }));
 vi.mock("@/components/settings/email-section", () => ({
   EmailSection: () => <input aria-label="Email draft" />,
@@ -39,6 +47,7 @@ const heading = (name: string) => screen.queryByRole("heading", { level: 2, name
 
 beforeEach(() => {
   getTrailerStatus.mockReset().mockResolvedValue({ on: false });
+  listCollections.mockReset().mockResolvedValue([]);
   putSettings.mockReset().mockImplementation((values: Settings) => Promise.resolve(values));
 });
 afterEach(() => localStorage.clear());
@@ -148,24 +157,24 @@ describe("Settings, Requests", () => {
     expect(screen.queryAllByRole("radio", { name: "Anything they add" })).toHaveLength(count);
   });
 
-  it("shows On or Off beside Email and Row in Plex, and nothing while the rows are unknown", async () => {
+  it("shows On or Off beside Email and Titles to ask for, and nothing while the rows are unknown", async () => {
     getTrailerStatus.mockReturnValue(new Promise(() => {}));
     show({ "email.enabled": true }, "/settings/requests#requests");
     expect(menu().getByRole("link", { name: /^Email/ })).toHaveTextContent("EmailOn");
-    expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent(/^Row in Plex$/);
+    expect(menu().getByRole("link", { name: /Titles to ask for/ })).toHaveTextContent(/^Titles to ask for$/);
   });
 
-  it("says Row in Plex is on once it is turned on", async () => {
+  it("says Titles to ask for is on once it is turned on", async () => {
     getTrailerStatus.mockResolvedValue({ on: true });
     show({}, "/settings/requests#requests");
-    await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("On"));
+    await waitFor(() => expect(menu().getByRole("link", { name: /Titles to ask for/ })).toHaveTextContent("On"));
   });
 
-  it("says Off beside Email and Row in Plex while neither is on", async () => {
+  it("says Off beside Email and Titles to ask for while neither is on", async () => {
     getTrailerStatus.mockResolvedValue({ on: false });
     show({}, "/settings/requests#requests");
     expect(menu().getByRole("link", { name: /^Email/ })).toHaveTextContent("EmailOff");
-    await waitFor(() => expect(menu().getByRole("link", { name: /Row in Plex/ })).toHaveTextContent("Row in PlexOff"));
+    await waitFor(() => expect(menu().getByRole("link", { name: /Titles to ask for/ })).toHaveTextContent("Titles to ask forOff"));
   });
 
   it.each([true, false])("has somewhere to land for Always ask me about these, with auto-send %s", (autoSend) => {
@@ -179,7 +188,8 @@ describe("Settings, Requests", () => {
   it("lists what can be turned on, with its state, and marks the intro read on Set up", async () => {
     show({ "requests.enabled": true, "requests.watchlist_mode": "wait" });
     const intro = within(screen.getByRole("region", { name: "How requests work" }));
-    expect(intro.getAllByText("On", { exact: true })).toHaveLength(2);
+    for (const name of ["Find missing titles", "Watchlist requests"])
+      expect(intro.getByText(name, { exact: true }).parentElement).toHaveTextContent(`${name} On`);
     expect(screen.queryByText(/Turn this on first/)).toBeNull();
     expect(screen.getByRole("button", { name: "Change Watchlist requests" })).toBeVisible();
 
@@ -187,6 +197,74 @@ describe("Settings, Requests", () => {
 
     expect(screen.getByLabelText("Email draft")).toBeVisible();
     expect(localStorage.getItem("shortlist.requests.intro-read")).toBe("1");
+  });
+
+  /** The ways a title downloads on How it works, as "title, state". */
+  const ways = () =>
+    within(screen.getByRole("list", { name: "When a title downloads" }))
+      .getAllByRole("listitem")
+      .map((way) => way.textContent);
+  const ON = { "requests.enabled": true, "requests.auto_send": false };
+
+  it.each([
+    ["with a server that only sends suggested titles people ask for", { ...ON, "requests.watchlist_mode": "send_suggested" }, [/suggested it.*5 a week.*waits for you\.On$/, /For now they wait for you\.Off$/]],
+    ["with anything people ask for going out", { ...ON, "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 2 }, [/Anything they add, up to 2 a week for each person\.On$/, /Off$/]],
+    ["with every request waiting for the owner", { ...ON, "requests.watchlist_mode": "wait" }, [/waits for you under Asked for\.Off$/, /Off$/]],
+    ["with the strongest titles going out", { "requests.enabled": true, "requests.auto_send": true }, [/Watchlist requests are off.*Off$/, /wanted by 3 people or more and rated 8 or higher on TMDB.*On$/]],
+    ["with Find missing titles off, whatever else is saved", { "requests.auto_send": true, "requests.watchlist_mode": "send_all" }, [/Off$/, /Turn on Find missing titles first\.Off$/]],
+      [
+      "with a title people ask for that the rows send",
+      { "requests.enabled": true, "requests.auto_send": true, "requests.watchlist_mode": "wait" },
+      [/under Asked for, unless your rows find it too and the rule below sends it\.Off$/, /On$/],
+    ],
+  ])("says what downloads %s", async (_, settings, [asked, nobody]) => {
+    show(settings);
+    await waitFor(() => expect(ways()[2]).toMatch(/O(n|ff)$/));
+    const [send, ...rest] = ways();
+    expect(send).toBe(
+      "requests.enabled" in settings
+        ? "When you press SendOn the Requests page.Always"
+        : "When you press SendTurn on Find missing titles first.Off",
+    );
+    expect(rest).toEqual([expect.stringMatching(asked!), expect.stringMatching(nobody!)]);
+  });
+
+  it("says titles your rows find go out when only a row's own setting sends them", async () => {
+    listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
+    show(ON);
+    await waitFor(() => expect(ways()[2]).toMatch(/1 row has its own setting and sends titles without asking you\.On$/));
+  });
+
+  it("says neither On nor Off when the rows can't be read", async () => {
+    listCollections.mockRejectedValue(new Error("nope"));
+    show(ON);
+    await waitFor(() => expect(ways()[2]).toMatch(/Couldn’t read your rows, and one may send by its own setting\.$/));
+  });
+
+  it("keeps a row's own setting Off while Find missing titles is off", async () => {
+    listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
+    show({ "requests.auto_send": false });
+    await waitFor(() => expect(listCollections).toHaveBeenCalled());
+    await act(async () => {});
+    expect(ways()[2]).toMatch(/Turn on Find missing titles first\.Off$/);
+  });
+
+  it.each([
+    ["off", 1],
+    ["wait", 0],
+  ])("says suggestions need Watchlist requests, with them %s: %i", (mode, count) => {
+    show({ ...ON, "requests.watchlist_mode": mode });
+    expect(screen.queryAllByText(/^Once Watchlist requests are on\. The Titles to ask for row/)).toHaveLength(count);
+  });
+
+  it.each([
+    ["off", 0],
+    ["wait", 1],
+    ["send_suggested", 1],
+    ["send_all", 0],
+  ])("says a title people find themselves goes on the Requests page, with Watchlist requests %s: %i", (mode, count) => {
+    show({ ...ON, "requests.watchlist_mode": mode });
+    expect(screen.queryAllByText(/finds on their own and adds to their Plex Watchlist goes there too/)).toHaveLength(count);
   });
 
   it.each([
