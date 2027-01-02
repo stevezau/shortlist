@@ -35,7 +35,7 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
       <div className="space-y-1 p-4 sm:px-5">
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          Not used while titles nobody asked for wait for you.{" "}
+          Not used while titles your rows find wait for you.{" "}
           <PageLink to="requests">Change that under Basics</PageLink>
         </p>
       </div>
@@ -46,7 +46,7 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
       <div className="space-y-1">
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          Titles nobody asked for go without asking you when they reach both numbers.
+          Titles your rows find go without asking you when they reach both numbers.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">

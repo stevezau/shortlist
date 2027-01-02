@@ -130,20 +130,21 @@ export function WithoutAsking({
   watchlist: WatchlistChoice;
   autoSend: boolean;
   onAutoSend: (autoSend: boolean) => void;
-  /** Goes under "Titles nobody asked for". */
+  /** Goes under "Titles your rows find". */
   children?: ReactNode;
 }) {
   const { form, ratingLabel, viaSeerr, seerrApproves } = requests;
   const { mode } = watchlist.form;
+  const sends = autoSend || sendsAsks(mode);
   const overseerr = viaSeerr ? overseerrLine(seerrApproves) : "";
-  const sendingRows = rowsThatSend(useCollections().data ?? [], autoSend);
+  const sendingRows = rowsThatSend(useCollections().data, autoSend);
   return (
     <div className="space-y-3">
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">What downloads without asking you?</legend>
         {mode !== "off" && <Asked watchlist={watchlist} />}
         <Kind
-          label="Titles nobody asked for"
+          label="Titles your rows find"
           line={strongestLine(form, ratingLabel)}
           checked={autoSend}
           onChange={onAutoSend}
@@ -151,10 +152,8 @@ export function WithoutAsking({
           {children}
         </Kind>
       </fieldset>
-      {sendingRows > 0 && (
-        <p className="text-sm">{sendingRowsLine(sendingRows)}</p>
-      )}
-      <p className="text-sm">{restLine(autoSend || sendsAsks(mode) || sendingRows > 0)}</p>
+      {!!sendingRows && <p className="text-sm">{sendingRowsLine(sendingRows)}</p>}
+      {(sends || sendingRows !== null) && <p className="text-sm">{restLine(sends || !!sendingRows)}</p>}
       {overseerr && <p className="text-sm text-muted-foreground">{overseerr}</p>}
     </div>
   );

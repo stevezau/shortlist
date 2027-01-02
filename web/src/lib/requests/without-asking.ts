@@ -15,7 +15,7 @@ export interface StrongestRules {
   languageMode: LanguageMode;
 }
 
-/** Which of the titles nobody asked for go out on their own: "Only the strongest: …". */
+/** Which of the titles rows find go out on their own: "Only the strongest: …". */
 export function strongestLine(rules: StrongestRules, ratingLabel: string): string {
   const others = rules.languageMode === "prefer" ? "Other languages need a higher rating. " : "";
   const cap = `${others}Up to ${rules.maxPerRun} a run.`;
@@ -29,24 +29,35 @@ export function strongestLine(rules: StrongestRules, ratingLabel: string): strin
   return `Only the strongest: ${wanted}rated ${rating} or higher on ${ratingLabel}. ${cap}`;
 }
 
-/** What becomes of a title somebody adds to their Plex Watchlist. */
-export function askedLine(mode: WatchlistMode, weekly: number): string {
+/**
+ * What becomes of a title somebody adds to their Plex Watchlist. A run still sends one its rows find too, so "waits
+ * for you" has an exception while `rowsSend`.
+ */
+export function askedLine(mode: WatchlistMode, weekly: number, rowsSend: boolean): string {
+  const unless = rowsSend ? ", unless your rows find it too and the rule below sends it" : "";
   const limit = `p to ${weekly} a week for each person`;
   switch (mode) {
     case "send_all":
       return `U${limit}.`;
     case "send_suggested":
-      return `If Shortlist suggested it, u${limit}. Anything else they add waits for you.`;
+      return `If Shortlist suggested it, u${limit}. Anything else they add waits for you${unless}.`;
     case "wait":
-      return "It waits for you under Asked for.";
+      return `It waits for you under Asked for${unless}.`;
     default:
       return "Watchlist requests are off, so adding one does nothing.";
   }
 }
 
-/** How many rows send titles by their own setting while the server's is off. */
-export function rowsThatSend(rows: readonly Pick<Collection, "enabled" | "req_auto_send">[], autoSend: boolean): number {
-  return autoSend ? 0 : rows.filter((row) => row.enabled && row.req_auto_send === true).length;
+/**
+ * How many rows send titles by their own setting while the server's is off, or null while the rows are unknown.
+ * A shared row finds nothing missing, so its setting does nothing.
+ */
+export function rowsThatSend(
+  rows: readonly Pick<Collection, "enabled" | "build" | "req_auto_send">[] | undefined,
+  autoSend: boolean,
+): number | null {
+  if (autoSend) return 0;
+  return rows?.filter((row) => row.enabled && row.build !== "shared" && row.req_auto_send === true).length ?? null;
 }
 
 export function sendingRowsLine(count: number): string {
@@ -74,12 +85,17 @@ export function overseerrLine(approval: SeerrApproval): string {
   }
 }
 
-/** What goes out without the owner now, for the note above the Requests page. */
-export function sentWithoutAsking(autoSend: boolean, mode: WatchlistMode): string {
+/**
+ * What goes out without the owner now, for the note above the Requests page. `sendingRows` is `rowsThatSend`: while it
+ * is unknown this never says that nothing is sent.
+ */
+export function sentWithoutAsking(autoSend: boolean, mode: WatchlistMode, sendingRows: number | null): string {
   const sent = [
-    autoSend && "the strongest titles nobody asked for",
+    autoSend && "the strongest titles your rows find",
+    sendingRows !== null && sendingRows > 0 && (sendingRows === 1 ? "titles from 1 row with its own setting" : `titles from ${sendingRows} rows with their own setting`),
     mode === "send_suggested" && "suggested titles people ask for",
     mode === "send_all" && "anything people ask for",
   ].filter(Boolean);
-  return sent.length > 0 ? `Sent without asking you: ${sent.join(" and ")}.` : "Nothing is sent until you press Send.";
+  if (sent.length > 0) return `Sent without asking you: ${sent.join(" and ")}.`;
+  return sendingRows === null ? "" : "Nothing is sent until you press Send.";
 }

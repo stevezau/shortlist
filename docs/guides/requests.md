@@ -10,10 +10,11 @@ updated: 2027-01-01
 Off by default. When on, this is how a title gets requested:
 
 1. Each time your rows run, they note the titles people would like that your library doesn't have.
-2. A title goes on [the Requests page](#the-requests-page) when enough people would like it, or when a
+2. A title goes on [the Requests page](#the-requests-page) when enough people would like it. With
+   [Watchlist requests](#titles-from-plex-watchlists) on, it also goes there when a
    [**Titles to ask for** row](#show-them-in-plex) or the [picks email](#email-people-their-picks) shows it to someone.
-3. It downloads when you press **Send**. You can also let it go without asking you when someone adds it to their
-   [Plex Watchlist](#titles-from-plex-watchlists), or when many people would like it and it is rated highly.
+3. It downloads when you press **Send**. If you allow it, it also downloads without asking you when someone adds it to
+   their Plex Watchlist, or when many people would like it and it is rated highly.
 
 Set it up under **Settings → Requests**. The tab has its own menu. **How it works** opens first, until you press
 **Got it, start with Basics** or one of its **Set up** buttons.
@@ -29,7 +30,7 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
    sent to an app until both are chosen.
 5. On **Basics**, **What downloads without asking you?** sets what needs your OK. With nothing ticked, every title waits
-   for you on the **Requests** page. **Titles nobody asked for** sends the ones that clear both numbers under
+   for you on the **Requests** page. **Titles your rows find** sends the ones that clear both numbers under
    **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps together.
    **Titles someone asks for** needs [Watchlist requests](#titles-from-plex-watchlists).
 6. Under **Which titles**, **Limits for every title** hold whoever wants the title: its language, and the genres and

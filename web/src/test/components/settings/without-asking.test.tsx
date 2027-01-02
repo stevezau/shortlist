@@ -63,14 +63,20 @@ describe("What downloads without asking you?", () => {
     ["send_suggested", true, true, REST],
     ["send_all", false, true, REST],
     ["send_all", true, true, REST],
-  ])("reads %s with auto-send %s", (mode, autoSend, ticked, line) => {
+  ])("reads %s with auto-send %s", async (mode, autoSend, ticked, line) => {
     show(mode, autoSend);
     if (ticked === null) expect(asked()).toBeNull();
     else expect((asked() as HTMLInputElement).checked).toBe(ticked);
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Titles nobody asked for" }).checked).toBe(
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Titles your rows find" }).checked).toBe(
       autoSend,
     );
-    expect(screen.getByText(line)).toBeVisible();
+    expect(await screen.findByText(line)).toBeVisible();
+  });
+
+  it("doesn't say nothing downloads while the rows are unknown, as one may send by its own setting", () => {
+    listCollections.mockReturnValue(new Promise(() => {}));
+    show("wait");
+    expect(screen.queryByText(NOTHING)).toBeNull();
   });
 
   it("starts with suggested titles only when ticked, then lets the owner widen it and set the weekly limit", async () => {
@@ -109,7 +115,7 @@ describe("What downloads without asking you?", () => {
     expect(await screen.findByText("1 row has its own setting and sends titles without asking you.")).toBeVisible();
     expect(screen.getByText(REST)).toBeVisible();
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "Titles nobody asked for" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Titles your rows find" }));
     expect(screen.queryByText(/own setting/)).toBeNull();
     expect(screen.getByText(REST)).toBeVisible();
   });

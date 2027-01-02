@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { overseerrLine, restLine, sentWithoutAsking, strongestLine } from "@/lib/requests/without-asking";
+import { overseerrLine, restLine, rowsThatSend, sentWithoutAsking, strongestLine } from "@/lib/requests/without-asking";
 
 const RULES = { minDemand: 2, minRating: 7.3, autoMinDemand: 4, autoMinRating: 7.5, maxPerRun: 5, languageMode: "any" as const };
 
@@ -41,18 +41,43 @@ describe("overseerrLine", () => {
 
 describe("sentWithoutAsking", () => {
   it.each([
-    [false, "off", "Nothing is sent until you press Send."],
-    [false, "wait", "Nothing is sent until you press Send."],
-    [true, "off", "Sent without asking you: the strongest titles nobody asked for."],
-    [true, "wait", "Sent without asking you: the strongest titles nobody asked for."],
-    [false, "send_suggested", "Sent without asking you: suggested titles people ask for."],
-    [false, "send_all", "Sent without asking you: anything people ask for."],
+    [false, "off", 0, "Nothing is sent until you press Send."],
+    [false, "wait", 0, "Nothing is sent until you press Send."],
+    [true, "off", 0, "Sent without asking you: the strongest titles your rows find."],
+    [true, "wait", 0, "Sent without asking you: the strongest titles your rows find."],
+    [false, "send_suggested", 0, "Sent without asking you: suggested titles people ask for."],
+    [false, "send_all", 0, "Sent without asking you: anything people ask for."],
+    [false, "wait", null, ""],
+    [false, "send_all", null, "Sent without asking you: anything people ask for."],
+    [false, "wait", 1, "Sent without asking you: titles from 1 row with its own setting."],
+    [false, "send_all", 2, "Sent without asking you: titles from 2 rows with their own setting and anything people ask for."],
     [
       true,
       "send_all",
-      "Sent without asking you: the strongest titles nobody asked for and anything people ask for.",
+      0,
+      "Sent without asking you: the strongest titles your rows find and anything people ask for.",
     ],
-  ] as const)("auto-send %s and Watchlist requests %s", (autoSend, mode, line) => {
-    expect(sentWithoutAsking(autoSend, mode)).toBe(line);
+  ] as const)("auto-send %s, Watchlist requests %s and %s rows that send", (autoSend, mode, rows, line) => {
+    expect(sentWithoutAsking(autoSend, mode, rows)).toBe(line);
+  });
+});
+
+describe("rowsThatSend", () => {
+  const rows = [
+    { enabled: true, build: "per_person", req_auto_send: true },
+    { enabled: false, build: "per_person", req_auto_send: true },
+    { enabled: true, build: "shared", req_auto_send: true },
+    { enabled: true, build: "per_person", req_auto_send: false },
+    { enabled: true, build: "per_person", req_auto_send: null },
+  ] as const;
+
+  it("counts rows for each person that are on and send by their own setting, and none while the server sends", () => {
+    expect(rowsThatSend(rows, false)).toBe(1);
+    expect(rowsThatSend(rows, true)).toBe(0);
+  });
+
+  it("is unknown until the rows are read, unless the server sends", () => {
+    expect(rowsThatSend(undefined, false)).toBeNull();
+    expect(rowsThatSend(undefined, true)).toBe(0);
   });
 });

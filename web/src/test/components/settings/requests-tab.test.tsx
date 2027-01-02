@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -211,18 +211,50 @@ describe("Settings, Requests", () => {
     ["with anything people ask for going out", { ...ON, "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 2 }, [/Up to 2 a week for each person\.On$/, /Off$/]],
     ["with every request waiting for the owner", { ...ON, "requests.watchlist_mode": "wait" }, [/waits for you under Asked for\.Off$/, /Off$/]],
     ["with the strongest titles going out", { "requests.enabled": true, "requests.auto_send": true }, [/Watchlist requests are off.*Off$/, /wanted by 3 people or more and rated 8 or higher on TMDB.*On$/]],
-    ["with Find missing titles off, whatever else is saved", { "requests.auto_send": true, "requests.watchlist_mode": "send_all" }, [/Off$/, /Off$/]],
-  ])("says what downloads %s", (_, settings, [asked, nobody]) => {
+    ["with Find missing titles off, whatever else is saved", { "requests.auto_send": true, "requests.watchlist_mode": "send_all" }, [/Off$/, /Turn on Find missing titles first\.Off$/]],
+      [
+      "with a title people ask for that the rows send",
+      { "requests.enabled": true, "requests.auto_send": true, "requests.watchlist_mode": "wait" },
+      [/under Asked for, unless your rows find it too and the rule below sends it\.Off$/, /On$/],
+    ],
+  ])("says what downloads %s", async (_, settings, [asked, nobody]) => {
     show(settings);
+    await waitFor(() => expect(ways()[2]).toMatch(/O(n|ff)$/));
     const [send, ...rest] = ways();
-    expect(send).toBe("When you press SendOn the Requests page.Always");
+    expect(send).toBe(
+      "requests.enabled" in settings
+        ? "When you press SendOn the Requests page.Always"
+        : "When you press SendTurn on Find missing titles first.Off",
+    );
     expect(rest).toEqual([expect.stringMatching(asked!), expect.stringMatching(nobody!)]);
   });
 
-  it("says titles nobody asked for go out when only a row's own setting sends them", async () => {
+  it("says titles your rows find go out when only a row's own setting sends them", async () => {
     listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
     show(ON);
     await waitFor(() => expect(ways()[2]).toMatch(/1 row has its own setting and sends titles without asking you\.On$/));
+  });
+
+  it("says neither On nor Off when the rows can't be read", async () => {
+    listCollections.mockRejectedValue(new Error("nope"));
+    show(ON);
+    await waitFor(() => expect(ways()[2]).toMatch(/Couldn’t read your rows, and one may send by its own setting\.$/));
+  });
+
+  it("keeps a row's own setting Off while Find missing titles is off", async () => {
+    listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
+    show({ "requests.auto_send": false });
+    await waitFor(() => expect(listCollections).toHaveBeenCalled());
+    await act(async () => {});
+    expect(ways()[2]).toMatch(/Turn on Find missing titles first\.Off$/);
+  });
+
+  it.each([
+    ["off", 1],
+    ["wait", 0],
+  ])("says suggestions need Watchlist requests, with them %s: %i", (mode, count) => {
+    show({ ...ON, "requests.watchlist_mode": mode });
+    expect(screen.queryAllByText(/^Once Watchlist requests are on\. The Titles to ask for row/)).toHaveLength(count);
   });
 
   it.each([

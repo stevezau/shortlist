@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useCollections } from "@/lib/queries";
 import { emailsRequests } from "@/lib/request-emails";
 import { sendsAsks } from "@/lib/requests/watchlist-modes";
-import { askedLine, rowsThatSend, sendingRowsLine, strongestLine } from "@/lib/requests/without-asking";
+import { askedLine, overseerrLine, rowsThatSend, sendingRowsLine, strongestLine } from "@/lib/requests/without-asking";
 import type { Settings } from "@/lib/types";
 
 function Step({ number, title, last = false, children }: { number: number; title: string; last?: boolean; children: ReactNode }) {
@@ -41,22 +41,25 @@ function Box({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One way a title gets downloaded, and how that stands on this server. */
-function Way({ title, state, children }: { title: string; state: "Always" | "On" | "Off"; children: ReactNode }) {
+/** One way a title gets downloaded, and how that stands on this server. No `state` while that is unknown. */
+function Way({ title, state, children }: { title: string; state?: "Always" | "On" | "Off"; children: ReactNode }) {
   return (
     <li className="flex items-start justify-between gap-4 px-4 py-3 text-sm">
       <div className="min-w-0">
         <p className="font-medium">{title}</p>
         <p className="text-muted-foreground">{children}</p>
       </div>
-      <Badge variant={state === "Off" ? "outline" : "success"} className="shrink-0">
-        {state}
-      </Badge>
+      {state && (
+        <Badge variant={state === "Off" ? "outline" : "success"} className="shrink-0">
+          {state}
+        </Badge>
+      )}
     </li>
   );
 }
 
 const onOff = (on: boolean) => (on ? "On" : "Off");
+const FIND_FIRST = "Turn on Find missing titles first.";
 
 interface Feature {
   name: string;
@@ -89,14 +92,24 @@ export function IntroPage({
 }) {
   const { search } = useLocation();
   const navigate = useNavigate();
-  const { form, ratingLabel, viaSeerr } = requests;
+  const { form, ratingLabel, viaSeerr, seerrApproves } = requests;
   const findOn = form.enabled;
   // Nothing is read while Find missing titles is off, and its switch is hidden until then.
   const asks = findOn ? watchlist.form.mode : "off";
   const watching = asks !== "off";
-  const sendingRows = rowsThatSend(useCollections().data ?? [], form.autoSend);
+  const rows = useCollections();
+  const sendingRows = rowsThatSend(rows.data, form.autoSend);
   const emailOn = settings["email.enabled"] === true || emailsRequests(settings);
-    const features: Feature[] = [
+    // Undefined while the rows are unknown: one of them may send by its own setting.
+  const rowsSend = !findOn ? false : form.autoSend || (sendingRows === null ? undefined : sendingRows > 0);
+  const rowsSendLine = () => {
+    if (!findOn) return FIND_FIRST;
+    if (form.autoSend) return strongestLine(form, ratingLabel);
+    if (sendingRows === null) return rows.isError ? "Couldn’t read your rows, and one may send by its own setting." : "";
+    if (sendingRows > 0) return sendingRowsLine(sendingRows);
+    return "You can turn this on for titles many people would like that are rated highly. For now they wait for you.";
+  };
+  const features: Feature[] = [
     {
       name: "Find missing titles",
       state: onOff(findOn),
@@ -146,6 +159,7 @@ export function IntroPage({
                 <PageLink to="request-titles">Your rules</PageLink> say how many people, and how well it must be rated.
               </Box>
               <Box title="When someone is shown one">
+                {!watching && "Once Watchlist requests are on. "}
                 The Titles to ask for row and the picks email show each person a few of the titles found for them.
               </Box>
             </div>
@@ -157,26 +171,29 @@ export function IntroPage({
           </Step>
           <Step number={3} title="A title downloads" last>
             <ul aria-label="When a title downloads" className="divide-y rounded-lg border bg-card">
-              <Way title="When you press Send" state="Always">
-                On the{" "}
-                <Link to="/requests" className="text-foreground underline underline-offset-4">
-                  Requests page
-                </Link>
-                .
+              <Way title="When you press Send" state={findOn ? "Always" : "Off"}>
+                {findOn ? (
+                  <>
+                    On the{" "}
+                    <Link to="/requests" className="text-foreground underline underline-offset-4">
+                      Requests page
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  FIND_FIRST
+                )}
               </Way>
               <Way title="When someone adds it to their Plex Watchlist" state={onOff(sendsAsks(asks))}>
-                {askedLine(asks, watchlist.form.weekly)}
+                {askedLine(asks, watchlist.form.weekly, rowsSend === true)}
               </Way>
-              <Way title="On its own, when nobody asked for it" state={onOff(findOn && (form.autoSend || sendingRows > 0))}>
-                {findOn && form.autoSend
-                  ? strongestLine(form, ratingLabel)
-                  : findOn && sendingRows > 0
-                    ? sendingRowsLine(sendingRows)
-                    : "You can turn this on for titles many people would like that are rated highly. For now they wait for you."}
+              <Way title="On its own, when your rows find it" state={rowsSend === undefined ? undefined : onOff(rowsSend)}>
+                {rowsSendLine()}
               </Way>
             </ul>
             <p className="mt-2 text-sm text-muted-foreground">
               {viaSeerr ? "Overseerr" : "Radarr or Sonarr"} gets it, and it shows up in Plex once it has downloaded.{" "}
+              {viaSeerr && `${overseerrLine(seerrApproves)} `}
               <PageLink to="requests">Change what downloads without asking you</PageLink>
             </p>
           </Step>
