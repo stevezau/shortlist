@@ -543,3 +543,132 @@ def test_a_waiting_title_they_were_offered_lately_does_not_come_back(app, people
 
     assert held_by(app, people[0]) == [OLD]
     assert held_by(app, people[1]) == [NEW]
+
+
+def wants_shows(app, user_id: int, *tmdb_ids: int) -> None:
+    """Shows that suit this person less than every film they want."""
+    with app.state.sessions() as session:
+        for tmdb_id in tmdb_ids:
+            want(session, user_id, tmdb_id, year=NEW_YEAR, score=1.0, media="show")
+        session.commit()
+
+
+def wants_films(app, user_id: int, count: int) -> None:
+    with app.state.sessions() as session:
+        for n in range(count):
+            want(session, user_id, 100 + n, year=1986, score=50.0 - n)
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("fewest", "held"), [(None, [100, 101, 102, 103]), (2, [100, 101, 31, 32])], ids=["off", "two of each"]
+)
+def test_each_library_gets_its_fewest_titles_before_the_best_of_either_fill_the_rest(app, people, fewest, held):
+    size(app, 4, min_titles=fewest)
+    wants_films(app, people[0], 5)
+    wants_shows(app, people[0], 31, 32, 33)
+
+    choose_titles(app)
+
+    assert sorted(held_by(app, people[0])) == sorted(held)
+
+
+def test_shows_ranked_behind_more_films_than_are_looked_through_still_get_their_places(app, people):
+    size(app, 4, min_titles=2)
+    wants_films(app, people[0], 40)
+    wants_shows(app, people[0], 31, 32)
+
+    choose_titles(app)
+
+    assert sorted(held_by(app, people[0])) == [31, 32, 100, 101]
+
+
+def test_in_a_full_row_the_films_held_longest_make_room_for_the_shows_it_is_short_of_once(app, people):
+    size(app, 4, min_titles=2)
+    wants_films(app, people[0], 6)
+    choose_titles(app)
+    assert held_by(app, people[0]) == [100, 101, 102, 103]
+    wants_shows(app, people[0], 31, 32, 33)
+
+    choose_titles(app)
+    assert held_by(app, people[0]) == [102, 103, 31, 32]
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [102, 103, 31, 32]
+
+
+def test_films_keep_their_places_until_the_shows_have_clips(app, people):
+    size(app, 4, min_titles=2)
+    wants_films(app, people[0], 4)
+    choose_titles(app)
+    wants_shows(app, people[0], 31, 32)
+
+    choose_titles(app, unusable=(31, 32))
+
+    assert shown_to(app, people[0]) == [100, 101, 102, 103]
+
+
+def test_shows_take_no_place_when_there_are_too_few_for_the_row_to_show_there(app, people):
+    size(app, 4, min_titles=2)
+    wants_films(app, people[0], 4)
+    wants_shows(app, people[0], 31)
+
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [100, 101, 102, 103]
+
+
+@pytest.mark.parametrize(("titles", "tv"), [(3, True), (4, False)], ids=["too small for both", "only films"])
+def test_a_row_that_cannot_hold_the_fewest_of_both_goes_by_the_best(app, people, titles, tv):
+    size(app, titles, min_titles=2)
+    wants_films(app, people[0], 4)
+    wants_shows(app, people[0], 31, 32)
+
+    choose_titles(app, tv=tv)
+
+    assert held_by(app, people[0]) == [100, 101, 102, 103][:titles]
+
+
+def test_a_row_chosen_again_still_holds_the_fewest_of_each(app, people):
+    size(app, 4, min_titles=2)
+    wants_films(app, people[0], 4)
+    wants_shows(app, people[0], 31, 32)
+    choose_titles(app)
+
+    size(app, 4, min_titles=2, recency=-1.0)
+    choose_titles(app)
+
+    assert {31, 32} < set(held_by(app, people[0]))
+
+
+def test_a_waiting_film_takes_a_films_place_when_the_shows_are_down_to_the_fewest(app, people):
+    size(app, 4, min_titles=2)
+    wants_shows(app, people[0], 31, 32)
+    with app.state.sessions() as session:
+        session.query(MissingPick).filter_by(user_id=people[0], media="movie").delete()
+        session.commit()
+    choose_titles(app)
+    wants_films(app, people[0], 3)
+    choose_titles(app)
+    assert held_by(app, people[0]) == [31, 32, 100, 101]
+
+    waits(app, 102)
+    choose_titles(app)
+
+    assert held_by(app, people[0]) == [31, 32, 101, 102]
+
+
+def test_a_show_may_go_when_the_ones_waiting_for_the_owner_are_the_fewest_already(app, people):
+    size(app, 4, min_titles=2)
+    with app.state.sessions() as session:
+        session.query(MissingPick).filter_by(user_id=people[0], media="movie").delete()
+        session.commit()
+    wants_shows(app, people[0], 31, 32, 33, 34)
+    choose_titles(app)
+    for tmdb_id in (33, 34):
+        waits(app, tmdb_id, media="show")
+    wants_films(app, people[0], 2)
+
+    choose_titles(app)
+
+    assert sorted(held_by(app, people[0])) == [33, 34, 100, 101]
