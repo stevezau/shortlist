@@ -43,6 +43,9 @@ from tests.uvicorn_thread import UvicornThread
 
 CLIENT_ID = "mcp-wire-matrix"
 
+#: The SDK's own client waits this long. httpx's 5 s fails a test when a CI machine stops for a moment.
+WIRE_TIMEOUT_S = 30
+
 REGISTERED_TOOLS = frozenset(
     {
         "shortlist_get_instance",
@@ -99,7 +102,7 @@ class McpWire:
     async def _session(self) -> AsyncIterator[Client]:
         headers = {"Authorization": f"Bearer {self.credential}"}
         async with (
-            httpx2.AsyncClient(headers=headers) as http,
+            httpx2.AsyncClient(headers=headers, timeout=WIRE_TIMEOUT_S) as http,
             Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
         ):
             yield session
