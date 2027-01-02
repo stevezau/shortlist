@@ -128,7 +128,7 @@ describe("Settings addresses", () => {
     ["/settings/ask", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],
     ["/settings/ask#email", "/settings/requests#email", "email", "Email"],
     ["/settings/ask#watchlist-requests", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],
-    ["/settings/ask#trailers", "/settings/requests#trailers", "trailers", "Row in Plex"],
+    ["/settings/ask#trailers", "/settings/requests#trailers", "trailers", "Titles to ask for"],
     ["/settings#requests", "/settings/requests#requests", "requests", "Basics"],
     ["/settings#email", "/settings/requests#email", "email", "Email"],
     ["/settings#watchlist-requests", "/settings/requests#watchlist-requests", "watchlist-requests", "Basics"],

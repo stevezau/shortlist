@@ -256,11 +256,11 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Fills each person's Titles to ask for row, adds the clips to your libraries and removes the ones no "
             "longer needed. In safe mode it only lists what it would do."
-            "\n\nWhile Row in Plex is off, it only deletes clips Shortlist wrote."
+            "\n\nWhile the row is off, it only deletes clips Shortlist wrote."
         ),
         manual=False,
         writes_plex=True,
-        trigger="Runs after Choose titles to ask for, and when you turn off Row in Plex.",
+        trigger="Runs after Choose titles to ask for, and when you turn the Titles to ask for row off.",
         later_success_clears_failure=True,
     ),
     JobKind(

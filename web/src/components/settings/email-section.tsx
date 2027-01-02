@@ -88,7 +88,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
       setJustSaved(false);
       setForm((current) => ({ ...current, [email]: { ...current[email], [key]: value } }));
     };
-  // The Row in Plex page saves these two at once, and this page stays mounted behind it.
+  // The Titles to ask for page saves these two at once, and this page stays mounted behind it.
   const stored = {
     asked: settings[REQUEST_SWITCHES.asked.key] === true,
     arrived: settings[REQUEST_SWITCHES.arrived.key] === true,

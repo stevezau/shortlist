@@ -266,7 +266,7 @@ function TurnOn({ active, emailAccount, settings }: { active: boolean; emailAcco
           )}
         </div>
       )}
-      {turnOn.isError && <MutationAlert error={turnOn.error} fallback="Couldn’t turn on Row in Plex." onRetry={submit} />}
+      {turnOn.isError && <MutationAlert error={turnOn.error} fallback="Couldn’t turn on the Titles to ask for row." onRetry={submit} />}
       {look.isError && <MutationAlert error={look.error} fallback="Couldn’t look at your Plex server." onRetry={recheck} />}
     </div>
   );
@@ -358,11 +358,11 @@ function TurnOff() {
       <Button variant="outline" className="h-auto whitespace-normal py-2" disabled={turnOff.isPending} onClick={() => setAsking(true)}>
         Turn off and remove the clips
       </Button>
-      {turnOff.isError && <MutationAlert error={turnOff.error} fallback="Couldn’t turn off Row in Plex." onRetry={confirm} />}
+      {turnOff.isError && <MutationAlert error={turnOff.error} fallback="Couldn’t turn off the Titles to ask for row." onRetry={confirm} />}
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn off Row in Plex?</DialogTitle>
+            <DialogTitle>Turn off the Titles to ask for row?</DialogTitle>
             <DialogDescription>
               The row disappears for everyone, and every clip and the clips folder are removed. People’s Watchlists are not
               touched.
@@ -383,7 +383,7 @@ function TurnOff() {
 const formFrom = (settings: Settings): Record<string, string> =>
   Object.fromEntries(CLIP_LINES.map((field) => [field.key, String(settings[field.key] ?? "")]));
 
-/** Settings, Requests, Row in Plex: one button to turn it on, and what it is doing once it is. */
+/** Settings, Requests, Titles to ask for: one button to turn it on, and what it is doing once it is. */
 export function TrailersSection({ settings }: { settings: Settings }) {
   const [saved, setSaved] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);
@@ -421,15 +421,15 @@ export function TrailersSection({ settings }: { settings: Settings }) {
   return (
     <SettingsSection
       id="trailers"
-      title="Row in Plex"
+      title="Titles to ask for"
       aside={data && <span className="text-sm text-muted-foreground">{data.on ? "On" : "Off"}</span>}
-      description="A row of films and shows your server doesn’t have. People ask for one by adding it to their Watchlist."
+      description="A row in Plex of films and shows your server doesn’t have. People ask for one by adding it to their Watchlist."
     >
       <SettingsPanel>
         {!data ? (
           <div className="p-4 sm:px-5">
             {status.isError ? (
-              <MutationAlert error={status.error} fallback="Couldn’t read Row in Plex." onRetry={() => void status.refetch()} />
+              <MutationAlert error={status.error} fallback="Couldn’t read this page’s settings." onRetry={() => void status.refetch()} />
             ) : (
               active && <Skeleton className="h-40 w-full" />
             )}

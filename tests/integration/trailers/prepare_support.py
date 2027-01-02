@@ -1,4 +1,4 @@
-"""A fake server whose media folder is a real one, the app state Row in Plex needs, and what tests do to both."""
+"""A fake server whose media folder is a real one, the app state the clips need, and what tests do to both."""
 
 from __future__ import annotations
 

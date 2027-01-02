@@ -2994,7 +2994,7 @@ describe("RequestsPage with Watchlist titles", () => {
     });
     renderPage();
 
-    expect(await screen.findByText(/Sent without asking you: the strongest titles Shortlist finds\./)).toBeTruthy();
+    expect(await screen.findByText(/Sent without asking you: the strongest titles nobody asked for\./)).toBeTruthy();
   });
 
   it("says why a title over the weekly limit is waiting", async () => {

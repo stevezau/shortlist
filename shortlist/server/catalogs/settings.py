@@ -1829,7 +1829,7 @@ _CRON_DETAILS["watchlists.read_cron"] = (
 
 _CRON_DETAILS["trailers.prepare_cron"] = (
     "Titles to ask for schedule",
-    "Cron schedule for choosing titles and making their clips. While Row in Plex is off, it only deletes clips "
+    "Cron schedule for choosing titles and making their clips. While the row is off, it only deletes clips "
     "Shortlist wrote.",
     (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes clips and labels them.")),
     (),

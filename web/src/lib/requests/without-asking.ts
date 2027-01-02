@@ -1,6 +1,7 @@
 import { people } from "@/lib/format";
 import type { LanguageMode } from "@/lib/requests/request-language";
 import type { WatchlistMode } from "@/lib/requests/watchlist-modes";
+import type { Collection } from "@/lib/types";
 
 /** What an account's requests do on arrival in Overseerr. `null` = not known yet, so nothing is said about it. */
 export type SeerrApproval = "all" | "none" | "partial" | null;
@@ -28,6 +29,30 @@ export function strongestLine(rules: StrongestRules, ratingLabel: string): strin
   return `Only the strongest: ${wanted}rated ${rating} or higher on ${ratingLabel}. ${cap}`;
 }
 
+/** What becomes of a title somebody adds to their Plex Watchlist. */
+export function askedLine(mode: WatchlistMode, weekly: number): string {
+  const limit = `p to ${weekly} a week for each person`;
+  switch (mode) {
+    case "send_all":
+      return `U${limit}.`;
+    case "send_suggested":
+      return `If Shortlist suggested it, u${limit}. Anything else they add waits for you.`;
+    case "wait":
+      return "It waits for you under Asked for.";
+    default:
+      return "Watchlist requests are off, so adding one does nothing.";
+  }
+}
+
+/** How many rows send titles by their own setting while the server's is off. */
+export function rowsThatSend(rows: readonly Pick<Collection, "enabled" | "req_auto_send">[], autoSend: boolean): number {
+  return autoSend ? 0 : rows.filter((row) => row.enabled && row.req_auto_send === true).length;
+}
+
+export function sendingRowsLine(count: number): string {
+  return `${count === 1 ? "1 row has its own setting and sends" : `${count} rows have their own setting and send`} titles without asking you.`;
+}
+
 /** What happens to every other title. */
 export function restLine(anythingGoes: boolean): string {
   return anythingGoes
@@ -52,7 +77,7 @@ export function overseerrLine(approval: SeerrApproval): string {
 /** What goes out without the owner now, for the note above the Requests page. */
 export function sentWithoutAsking(autoSend: boolean, mode: WatchlistMode): string {
   const sent = [
-    autoSend && "the strongest titles Shortlist finds",
+    autoSend && "the strongest titles nobody asked for",
     mode === "send_suggested" && "suggested titles people ask for",
     mode === "send_all" && "anything people ask for",
   ].filter(Boolean);

@@ -43,14 +43,14 @@ describe("sentWithoutAsking", () => {
   it.each([
     [false, "off", "Nothing is sent until you press Send."],
     [false, "wait", "Nothing is sent until you press Send."],
-    [true, "off", "Sent without asking you: the strongest titles Shortlist finds."],
-    [true, "wait", "Sent without asking you: the strongest titles Shortlist finds."],
+    [true, "off", "Sent without asking you: the strongest titles nobody asked for."],
+    [true, "wait", "Sent without asking you: the strongest titles nobody asked for."],
     [false, "send_suggested", "Sent without asking you: suggested titles people ask for."],
     [false, "send_all", "Sent without asking you: anything people ask for."],
     [
       true,
       "send_all",
-      "Sent without asking you: the strongest titles Shortlist finds and anything people ask for.",
+      "Sent without asking you: the strongest titles nobody asked for and anything people ask for.",
     ],
   ] as const)("auto-send %s and Watchlist requests %s", (autoSend, mode, line) => {
     expect(sentWithoutAsking(autoSend, mode)).toBe(line);

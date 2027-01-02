@@ -501,7 +501,7 @@ describe("RequestsSettings", () => {
     ).toBeNull();
 
     await userEvent.click(
-      screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }),
+      screen.getByRole("checkbox", { name: "Titles nobody asked for" }),
     );
     expect(
       screen.getByText("Most in one run"),
@@ -948,7 +948,7 @@ describe("turning requests on", () => {
     const user = onFakeTimers();
     await user.click(screen.getByLabelText("Find missing titles"));
 
-    const alone = screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" });
+    const alone = screen.getByRole("checkbox", { name: "Titles nobody asked for" });
     expect(alone).not.toBeChecked();
     expect(alone).toHaveAccessibleDescription(
       "Only the strongest: wanted by 3 people or more and rated 8 or higher on TMDB. Up to 3 a run.",
@@ -991,7 +991,7 @@ describe("turning requests on", () => {
   it("sends titles by itself only when the owner picks that", async () => {
     renderPanel({ "requests.auto_send": false });
     await flip();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Titles nobody asked for" }));
     await userEvent.click(screen.getByRole("button", { name: "Switch on requests" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());

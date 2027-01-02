@@ -88,7 +88,7 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Row in Plex, off", () => {
+describe("Titles to ask for, off", () => {
   it("turns on in one click with the suggested libraries", async () => {
     show();
     expect(await screen.findByText("✓ Found a folder Plex can open too")).toBeVisible();
@@ -163,7 +163,7 @@ describe("Row in Plex, off", () => {
     turnTrailersOn.mockRejectedValue(new Error("x"));
     show();
     await userEvent.click(await findButton("Turn on"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t turn on Row in Plex.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t turn on the Titles to ask for row.");
   });
 
   it.each([
@@ -176,7 +176,7 @@ describe("Row in Plex, off", () => {
   });
 });
 
-describe("Row in Plex, on", () => {
+describe("Titles to ask for, on", () => {
   it.each([
     [{ films: 2, shows: 1 }, "3 clips in Plex: 2 films, 1 show"],
     [{ films: 1 }, "1 clip in Plex"],
@@ -230,7 +230,7 @@ describe("Row in Plex, on", () => {
     getTrailerStatus.mockResolvedValue(status(ON));
     show();
     await userEvent.click(await findButton("Turn off and remove the clips"));
-    const dialog = within(await screen.findByRole("dialog", { name: "Turn off Row in Plex?" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Turn off the Titles to ask for row?" }));
     expect(dialog.getByText(/People’s Watchlists are not touched/)).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Keep it on" }));
     expect(turnTrailersOff).not.toHaveBeenCalled();
@@ -280,8 +280,8 @@ describe("Row in Plex, on", () => {
 
 describe("the trailer row’s note", () => {
   it.each([
-    [false, "Turn on Row in Plex first"],
-    [true, "Row in Plex settings"],
+    [false, "Turn on Titles to ask for first"],
+    [true, "Titles to ask for settings"],
   ])("names the next step (on: %s)", async (on, words) => {
     getTrailerStatus.mockResolvedValue(status({ on }));
     render(
@@ -296,7 +296,7 @@ describe("the trailer row’s note", () => {
   });
 });
 
-describe("Row in Plex and its emails", () => {
+describe("Titles to ask for and its emails", () => {
   const REQUEST = "Email people when we get their request";
   const READY = "Email them when it’s ready to watch";
 

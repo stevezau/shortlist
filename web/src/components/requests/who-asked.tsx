@@ -158,7 +158,7 @@ export function WhoAsked({ watchlistsOff }: { watchlistsOff: boolean }) {
                   {after > 0 && (
                     <p>
                       {after.toLocaleString()} of the {totals.added.toLocaleString()} {after === 1 ? "was" : "were"}{" "}
-                      added after an email or the row in Plex.
+                      added after an email or the Titles to ask for row.
                     </p>
                   )}
                 </div>

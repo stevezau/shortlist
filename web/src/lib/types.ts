@@ -1195,7 +1195,7 @@ export type EmailTemplateAnswer = Schemas["EmailTemplateAskOut"];
 export type EmailImageSaved = Schemas["EmailImageOut"];
 export type EmailSendStarted = Schemas["EmailSendOut"];
 
-/** GET /api/trailers, and the answer to turning Row in Plex on or off. */
+/** GET /api/trailers, and the answer to turning the Titles to ask for row on or off. */
 export type TrailerStatus = Schemas["TrailerStatusOut"];
 export type TrailerLook = Schemas["TrailerLookOut"];
 export type TrailerOn = Schemas["TrailerOnIn"];

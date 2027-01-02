@@ -1,4 +1,4 @@
-"""The `app` the trailer tests share: Row in Plex set up and turned on."""
+"""The `app` the trailer tests share: the Titles to ask for row set up and turned on."""
 
 from __future__ import annotations
 

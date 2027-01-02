@@ -67,7 +67,7 @@ describe("What downloads without asking you?", () => {
     show(mode, autoSend);
     if (ticked === null) expect(asked()).toBeNull();
     else expect((asked() as HTMLInputElement).checked).toBe(ticked);
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Titles Shortlist finds on its own" }).checked).toBe(
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Titles nobody asked for" }).checked).toBe(
       autoSend,
     );
     expect(screen.getByText(line)).toBeVisible();
@@ -109,7 +109,7 @@ describe("What downloads without asking you?", () => {
     expect(await screen.findByText("1 row has its own setting and sends titles without asking you.")).toBeVisible();
     expect(screen.getByText(REST)).toBeVisible();
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "Titles Shortlist finds on its own" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Titles nobody asked for" }));
     expect(screen.queryByText(/own setting/)).toBeNull();
     expect(screen.getByText(REST)).toBeVisible();
   });

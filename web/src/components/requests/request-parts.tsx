@@ -337,7 +337,7 @@ function RowMoreMenu({
   onDismiss,
 }: {
   title: string;
-  /** Whether people have it in their row in Plex, which a rejected title leaves. */
+  /** Whether people have it in their Titles to ask for row, which a rejected title leaves. */
   inRows: boolean;
   canDismiss: boolean;
   disabled: boolean;
