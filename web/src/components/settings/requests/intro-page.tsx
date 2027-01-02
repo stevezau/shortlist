@@ -100,7 +100,7 @@ export function IntroPage({
   const rows = useCollections();
   const sendingRows = rowsThatSend(rows.data, form.autoSend);
   const emailOn = settings["email.enabled"] === true || emailsRequests(settings);
-    // Undefined while the rows are unknown: one of them may send by its own setting.
+  // Undefined while the rows are unknown: one of them may send by its own setting.
   const rowsSend = !findOn ? false : form.autoSend || (sendingRows === null ? undefined : sendingRows > 0);
   const rowsSendLine = () => {
     if (!findOn) return FIND_FIRST;

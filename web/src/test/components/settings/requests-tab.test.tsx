@@ -208,7 +208,7 @@ describe("Settings, Requests", () => {
 
   it.each([
     ["with a server that only sends suggested titles people ask for", { ...ON, "requests.watchlist_mode": "send_suggested" }, [/suggested it.*5 a week.*waits for you\.On$/, /For now they wait for you\.Off$/]],
-    ["with anything people ask for going out", { ...ON, "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 2 }, [/Up to 2 a week for each person\.On$/, /Off$/]],
+    ["with anything people ask for going out", { ...ON, "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 2 }, [/Anything they add, up to 2 a week for each person\.On$/, /Off$/]],
     ["with every request waiting for the owner", { ...ON, "requests.watchlist_mode": "wait" }, [/waits for you under Asked for\.Off$/, /Off$/]],
     ["with the strongest titles going out", { "requests.enabled": true, "requests.auto_send": true }, [/Watchlist requests are off.*Off$/, /wanted by 3 people or more and rated 8 or higher on TMDB.*On$/]],
     ["with Find missing titles off, whatever else is saved", { "requests.auto_send": true, "requests.watchlist_mode": "send_all" }, [/Off$/, /Turn on Find missing titles first\.Off$/]],

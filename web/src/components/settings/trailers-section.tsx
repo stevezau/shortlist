@@ -429,7 +429,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
         {!data ? (
           <div className="p-4 sm:px-5">
             {status.isError ? (
-              <MutationAlert error={status.error} fallback="Couldn’t read this page’s settings." onRetry={() => void status.refetch()} />
+              <MutationAlert error={status.error} fallback="Couldn’t read the Titles to ask for row." onRetry={() => void status.refetch()} />
             ) : (
               active && <Skeleton className="h-40 w-full" />
             )}

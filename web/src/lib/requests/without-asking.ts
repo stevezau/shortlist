@@ -35,12 +35,12 @@ export function strongestLine(rules: StrongestRules, ratingLabel: string): strin
  */
 export function askedLine(mode: WatchlistMode, weekly: number, rowsSend: boolean): string {
   const unless = rowsSend ? ", unless your rows find it too and the rule below sends it" : "";
-  const limit = `p to ${weekly} a week for each person`;
+  const limit = `up to ${weekly} a week for each person`;
   switch (mode) {
     case "send_all":
-      return `U${limit}.`;
+      return `Anything they add, ${limit}.`;
     case "send_suggested":
-      return `If Shortlist suggested it, u${limit}. Anything else they add waits for you${unless}.`;
+      return `If Shortlist suggested it, ${limit}. Anything else they add waits for you${unless}.`;
     case "wait":
       return `It waits for you under Asked for${unless}.`;
     default:

@@ -2363,7 +2363,7 @@ It works whether or not Shortlist sends its own requests.
 
 - **Asked for**: titles on somebody's Plex Watchlist. The number in the sidebar and the alerts count only these.
 - **Suggested**: titles Shortlist found that nobody has asked for yet. They come from your rows, a **Titles to ask
-  for** row in Plex and the picks email. One moves to **Asked for** when somebody adds it to their Watchlist.
+  for** row and the picks email. One moves to **Asked for** when somebody adds it to their Watchlist.
 
 With Watchlist requests off there is one list, **Waiting**: the titles each run found and didn't send.
 
