@@ -52,6 +52,47 @@ beforeEach(() => {
 });
 afterEach(() => localStorage.clear());
 
+describe("What counts as strongest", () => {
+  const numbers = () => screen.queryByLabelText("Wanted by");
+  const open = (autoSend: boolean) =>
+    show({ "requests.enabled": true, "requests.auto_send": autoSend }, "/settings/requests#request-titles");
+
+  it("is put away while every title waits", async () => {
+    listCollections.mockResolvedValue([{ enabled: true, req_auto_send: null }]);
+    open(false);
+    expect(await screen.findByText(/^Not used while titles your rows find wait for you\./)).toBeVisible();
+    expect(numbers()).toBeNull();
+  });
+
+  it("can be set when only a row's own setting sends", async () => {
+    listCollections.mockResolvedValue([{ enabled: true, req_auto_send: true }]);
+    open(false);
+    expect(await screen.findByLabelText("Wanted by")).toBeVisible();
+    expect(screen.getByText("A row with Send automatically on sends the titles that reach both numbers.")).toBeVisible();
+    expect(screen.queryByText(/^Not used while/)).toBeNull();
+  });
+
+  it("doesn't call the numbers unused before the rows are read", () => {
+    listCollections.mockReturnValue(new Promise(() => {}));
+    open(false);
+    expect(screen.getByRole("heading", { name: "What counts as strongest" })).toBeVisible();
+    expect(screen.queryByText(/^Not used while/)).toBeNull();
+  });
+
+  it("can be set when the rows can't be read, as one may send", async () => {
+    listCollections.mockRejectedValue(new Error("nope"));
+    open(false);
+    expect(await screen.findByLabelText("Wanted by")).toBeVisible();
+  });
+
+  it("speaks for every row when they all send", async () => {
+    open(true);
+    await act(async () => {});
+    expect(numbers()).toBeVisible();
+    expect(screen.getByText(/^Titles your rows find go without asking you/)).toBeVisible();
+  });
+});
+
 describe("Settings, Requests", () => {
   it("opens on How it works until it is dismissed, then on Basics with focus on its heading", async () => {
     show();

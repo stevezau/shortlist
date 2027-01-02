@@ -2273,7 +2273,7 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 **Got it, start with Basics** or one of its **Set up** buttons.
 
 1. On **Basics**, turn on **Find missing titles** and press **Switch on requests**. Nothing downloads without your OK
-   unless you tick it there.
+   unless you tick it there or set a row to [**Send automatically**](#different-settings-per-row).
 2. Under **Where do requests go?**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -2283,8 +2283,10 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
    sent to an app until both are chosen.
 5. On **Basics**, **What downloads without asking you?** sets what needs your OK. With nothing ticked, every title waits
-   for you on the **Requests** page. **Titles your rows find** sends the ones that clear both numbers under
-   **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps together.
+   for you on the **Requests** page, except the strongest ones from a row set to
+   [**Send automatically**](#different-settings-per-row). **Titles your rows find** sends the ones that clear both
+   numbers under **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps
+   together.
    **Titles someone asks for** needs [Watchlist requests](#titles-from-plex-watchlists).
 6. Under **Which titles**, **Limits for every title** hold whoever wants the title: its language, and the genres and
    tags you always want to be asked about.
@@ -2483,6 +2485,9 @@ Everything above is the server-wide default. Any per-person row can override mos
 **Requests** in the row editor, for example a kids row that saves to its own folder, stays English-only
 and asks for one title a night. A setting with a **Change** button follows Settings → Requests. Press
 **Change** to set the row's own value, and **Use default** to follow the server again.
+
+**Send automatically**, under **Approval**, sends the titles that clear both numbers under **Which titles → What counts
+as strongest** without asking you, even with nothing ticked on **Basics**.
 
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 
@@ -4241,7 +4246,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
 | `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the picks email or the Titles to ask for row, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
 | `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
-| `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
+| `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending, except from a row with its own `req_auto_send` on. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits on the Requests page and is not shown to anyone in the row or the email. Sending it yourself still works. |
 | `requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits on the Requests page and is not shown to anyone. If TMDB can't say which tags a movie has, it can be shown, and it is checked again before it is sent. |
 | `requests.hold_except_companies` | `{}` | TMDB company ids mapped to their names, for example `{"41077": "A24"}`. A movie the hold genres or tags match is still sent automatically when one of these is among its production companies. |
