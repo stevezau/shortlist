@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from sqlalchemy.orm import Query, Session
 from starlette.datastructures import State
@@ -214,6 +217,9 @@ def choose(
     are chosen again: one they hold stays only while it is still among the best for them. A title that makes room stays
     until `let_go` finds a clip in its place.
 
+    A row hidden where it has too few titles gets that many of each kind before the best of either fill the rest, in a
+    full row in place of the titles held longest.
+
     Args:
         state: The app state.
         ctx: The pass's engine context.
@@ -255,6 +261,8 @@ def choose(
                 has_place = place.free(size) > 0
                 if not (has_place or may_go):
                     continue
+                fewest = _fewest_of_each(row, size, usable)
+                short = Counter({kind: fewest for kind in MediaType if kind in usable}) - _kinds(() if again else stays)
                 person = session.get(User, user.id)
                 scope = {
                     "owned": owned | (now.failed if has_place else now.tried),
@@ -263,18 +271,21 @@ def choose(
                 }
                 could_wait = set() if has_place else waiting_for(session, person, **scope)
                 new_waiting = could_wait - kept.keys() - refused
-                if not (has_place or new_waiting):
+                if not (has_place or new_waiting or short):
                     continue
-                offers = offers_for(
+                ask = partial(
+                    offers_for,
                     session,
                     person,
                     size * 2,
-                    **scope,
                     allow=allow,
                     recency=now.leans[row.id],
                     held=kept.keys() if again else frozenset(),
                     chosen=picked_by_ai(place.choice, now.leans[row.id]),
                 )
+                offers = ask(**scope)
+                # Asked for apart, as the best of one kind can leave the other out of what is looked through.
+                lead = [o for kind, n in short.items() for o in _enough(ask(**scope | {"media": kind}), n, kept, again)]
                 if again and place.choice and not dry_run:
                     # Only the picks read above: the AI may have saved new ones for them since.
                     used = {"id": place.choice.id, "chosen_at": place.choice.chosen_at}
@@ -282,8 +293,11 @@ def choose(
                 # Waiting titles come first, so with another title last none of them was cut off unasked.
                 if len(could_wait) <= MAX_CONSIDERED and not (offers and _key(offers[-1]) in now.waiting):
                     refused |= new_waiting - {_key(o) for o in offers}
-                best = [_key(o) for o in offers if again or _key(o) in now.waiting - now.tried][:size]
-                make_room = _displaced(may_go, best, len({*stays, *best}) - size)
+                leads = {_key(o) for o in lead}
+                offers = lead + [o for o in offers if _key(o) not in leads]
+                wanted = (now.waiting | leads) - now.tried
+                best = [_key(o) for o in offers if again or _key(o) in wanted][:size]
+                make_room = _displaced(may_go, best, _kinds({*stays, *best}), size, fewest)
                 going += make_room
                 places = size - (len(stays) - len(make_room))
                 for offer in [o for o in offers if _key(o) not in kept][: max(0, places)]:
@@ -360,9 +374,32 @@ def _key(offer: Offer) -> Key:
     return offer.title.media_type.value, offer.title.tmdb_id
 
 
-def _displaced(may_go: list[Key], best: list[Key], surplus: int) -> list[Key]:
-    """Which titles make room for the ``best``: the first of those that ``may_go``, as many as there are too many."""
-    return [key for key in may_go if key not in best][: max(0, surplus)]
+def _fewest_of_each(row: Collection, size: int, usable: AbstractSet[MediaType]) -> int:
+    """How many titles of each kind a row needs to show in both libraries. 0 when it is one library, or too small."""
+    fewest = row.min_titles or 0
+    return fewest if len(usable) > 1 and size >= fewest * len(usable) else 0
+
+
+def _kinds(keys: Iterable[Key]) -> Counter[MediaType]:
+    return Counter(MediaType(media) for media, _tmdb_id in keys)
+
+
+def _enough(offers: list[Offer], count: int, kept: AbstractSet[Key], again: bool) -> list[Offer]:
+    """The best ``count`` of one kind, or none when there are fewer: the row would not show there with them either."""
+    new = [o for o in offers if again or _key(o) not in kept][:count]
+    return new if len(new) == count else []
+
+
+def _displaced(may_go: list[Key], best: list[Key], left: Counter[MediaType], size: int, fewest: int) -> list[Key]:
+    """Which titles make room for the ``best``: the first of those that ``may_go``, until the row's ``size`` is left.
+    None goes that would leave fewer than ``fewest`` of its kind. ``left`` counts each kind, the ``best`` included."""
+    going = []
+    for key in may_go:
+        kind = MediaType(key[0])
+        if left.total() > size and key not in best and left[kind] > fewest:
+            left[kind] -= 1
+            going.append(key)
+    return going
 
 
 def _own_sizes(session: Session, rows: list[Collection]) -> dict[tuple[int, int], int | None]:
