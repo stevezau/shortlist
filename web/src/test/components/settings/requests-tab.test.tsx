@@ -60,10 +60,8 @@ describe("What counts as strongest", () => {
   it("is put away while every title waits", async () => {
     listCollections.mockResolvedValue([{ enabled: true, req_auto_send: null }]);
     open(false);
-    await waitFor(() => expect(listCollections).toHaveBeenCalled());
-    await act(async () => {});
+    expect(await screen.findByText(/^Not used while titles your rows find wait for you\./)).toBeVisible();
     expect(numbers()).toBeNull();
-    expect(screen.getByText(/^Not used while titles your rows find wait for you\./)).toBeVisible();
   });
 
   it("can be set when only a row's own setting sends", async () => {
@@ -71,6 +69,13 @@ describe("What counts as strongest", () => {
     open(false);
     expect(await screen.findByLabelText("Wanted by")).toBeVisible();
     expect(screen.getByText("A row set to send automatically sends the titles that reach both numbers.")).toBeVisible();
+    expect(screen.queryByText(/^Not used while/)).toBeNull();
+  });
+
+  it("doesn't call the numbers unused before the rows are read", () => {
+    listCollections.mockReturnValue(new Promise(() => {}));
+    open(false);
+    expect(screen.getByRole("heading", { name: "What counts as strongest" })).toBeVisible();
     expect(screen.queryByText(/^Not used while/)).toBeNull();
   });
 

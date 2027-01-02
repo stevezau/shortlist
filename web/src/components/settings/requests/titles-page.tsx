@@ -40,8 +40,15 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
       <div className="space-y-1 p-4 sm:px-5">
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          Not used while titles your rows find wait for you.{" "}
-          <PageLink to="requests">Change that under Basics</PageLink>
+          {/* Blank until the rows are read, as one of them may go by these. */}
+          {rows.isPending ? (
+            "\u00a0"
+          ) : (
+            <>
+              Not used while titles your rows find wait for you.{" "}
+              <PageLink to="requests">Change that under Basics</PageLink>
+            </>
+          )}
         </p>
       </div>
     );
