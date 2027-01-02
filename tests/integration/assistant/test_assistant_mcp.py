@@ -15,7 +15,7 @@ from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
 from tests.assistant_grants import find_grant_for_client
 from tests.assistant_oauth import issue_pair, pkce_challenge
-from tests.integration.assistant.assistant_wire_support import assert_refusal
+from tests.integration.assistant.assistant_wire_support import WIRE_TIMEOUT_S, assert_refusal
 from tests.shared_app import app_for
 from tests.uvicorn_thread import UvicornThread
 
@@ -452,7 +452,8 @@ def test_official_sdk_client_round_trip_over_loopback(tmp_path, monkeypatch, mod
         credential = repository.issue_local_credential(grant.grant_id).take()
 
         async def exercise():
-            async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {credential}"}) as http:
+            headers = {"Authorization": f"Bearer {credential}"}
+            async with httpx2.AsyncClient(headers=headers, timeout=WIRE_TIMEOUT_S) as http:
                 endpoint = (
                     StdioServerParameters(
                         command=sys.executable,
