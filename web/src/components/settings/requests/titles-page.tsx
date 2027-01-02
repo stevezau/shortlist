@@ -18,8 +18,10 @@ import {
 import { capExceptionRating, type RequestsFormState } from "@/components/settings/requests/use-requests-form";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { useCollections } from "@/lib/queries";
 import { holdsSummary } from "@/lib/requests/request-holds";
 import { DISPLAY_LANGUAGES, displayLanguageLabel } from "@/lib/requests/request-language";
+import { rowsThatSend } from "@/lib/requests/without-asking";
 
 const MAX_PER_RUN = [3, 5, 10];
 const MAX_PER_RUN_LABEL = "Most in one run";
@@ -29,8 +31,11 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
   const { form, set, ratingLabel } = requests;
   const autoDemandId = useId();
   const autoRatingId = useId();
+  // A row with its own setting goes by these numbers too, and when the rows can't be read one may.
+  const rows = useCollections();
+  const used = form.autoSend || rows.isError || Boolean(rowsThatSend(rows.data, form.autoSend));
 
-  if (!form.autoSend)
+  if (!used)
     return (
       <div className="space-y-1 p-4 sm:px-5">
         <h3 className="font-medium">What counts as strongest</h3>
@@ -46,7 +51,9 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
       <div className="space-y-1">
         <h3 className="font-medium">What counts as strongest</h3>
         <p className="text-sm text-muted-foreground">
-          Titles your rows find go without asking you when they reach both numbers.
+          {form.autoSend
+            ? "Titles your rows find go without asking you when they reach both numbers."
+            : "A row set to send automatically sends the titles that reach both numbers."}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -108,8 +115,8 @@ function Strongest({ requests }: { requests: RequestsFormState }) {
 
       <div className="space-y-2">
         {/* Lives here, not in the rules below: the cap is only ever applied to automatic
-            sends (`request_missing` checks it after the auto bars), and with this
-            switch off it is never reached at all. */}
+            sends (`request_missing` checks it after the auto bars), and with nothing
+            sending on its own it is never reached at all. */}
         <p className="text-sm font-medium">{MAX_PER_RUN_LABEL}</p>
         <NumberPresets
           ariaLabel={MAX_PER_RUN_LABEL}

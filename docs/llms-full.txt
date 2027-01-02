@@ -2273,7 +2273,7 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 **Got it, start with Basics** or one of its **Set up** buttons.
 
 1. On **Basics**, turn on **Find missing titles** and press **Switch on requests**. Nothing downloads without your OK
-   unless you tick it there or [set a row to send by itself](#different-settings-per-row).
+   unless you tick it there or set a row to [**Send automatically**](#different-settings-per-row).
 2. Under **Where do requests go?**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -2283,9 +2283,10 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
    sent to an app until both are chosen.
 5. On **Basics**, **What downloads without asking you?** sets what needs your OK. With nothing ticked, every title waits
-   for you on the **Requests** page, except those from a row
-   [set to send by itself](#different-settings-per-row). **Titles your rows find** sends the ones that clear both numbers
-   under **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps together.
+   for you on the **Requests** page, except the strongest ones from a row set to
+   [**Send automatically**](#different-settings-per-row). **Titles your rows find** sends the ones that clear both
+   numbers under **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps
+   together.
    **Titles someone asks for** needs [Watchlist requests](#titles-from-plex-watchlists).
 6. Under **Which titles**, **Limits for every title** hold whoever wants the title: its language, and the genres and
    tags you always want to be asked about.
