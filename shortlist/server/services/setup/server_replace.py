@@ -368,7 +368,7 @@ def _queue_trailers(state: State) -> None:
     with state.sessions() as session:
         if session.query(TrailerFile.id).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).first() is None:
             return
-    jobs.enqueue(state.sessions, "trailers.prepare")  # Row in Plex is off now, so this deletes the clips
+    jobs.enqueue(state.sessions, "trailers.prepare")  # the Titles to ask for row is off now, so this deletes the clips
 
 
 async def _catch_up(state: State, rebuild_schedule: Callable[[], None]) -> None:

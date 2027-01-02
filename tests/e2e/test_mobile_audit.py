@@ -72,7 +72,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("assistant access", "assistant-access", "/assistant-access", "AI assistants"),
     ("settings", "settings/:tab?", "/settings", "Connections"),
     ("settings email", "settings/:tab?", "/settings/requests#email", "Titles to request"),
-    ("settings row in plex", "settings/:tab?", "/settings/requests#trailers", "Row in Plex"),
+    ("settings titles to ask for", "settings/:tab?", "/settings/requests#trailers", "Titles to ask for"),
     ("settings defaults", "settings/:tab?", "/settings/defaults", "Where picks come from"),
     ("settings requests intro", "settings/:tab?", "/settings/requests", "What you can turn on"),
     ("settings requests", "settings/:tab?", "/settings/requests#requests", "Find missing titles"),

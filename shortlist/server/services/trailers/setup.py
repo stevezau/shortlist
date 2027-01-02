@@ -1,4 +1,4 @@
-"""Turning Row in Plex on and off: the folder and libraries it uses, the settings it needs and the row itself."""
+"""Turning the Titles to ask for row on and off: its folder and libraries, the settings it needs and the row itself."""
 
 from __future__ import annotations
 

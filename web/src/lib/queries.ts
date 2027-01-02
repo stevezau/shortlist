@@ -864,7 +864,7 @@ export function useTrailerStatus(enabled: boolean) {
   });
 }
 
-/** The libraries and the folder Row in Plex would use. `folder` is one the owner typed, or "". */
+/** The libraries and the folder the Titles to ask for row would use. `folder` is one the owner typed, or "". */
 export function useTrailerLook(folder: string, enabled: boolean) {
   return useQuery({
     queryKey: [...queryKeys.trailerLook, folder] as const,

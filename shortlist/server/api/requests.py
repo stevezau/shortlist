@@ -112,7 +112,8 @@ class RequestCandidateOut(PassthroughModel):
     # Null for anything queued before per-row settings, which falls back to the global config.
     row_slug: str | None = None
     watchlist: list[OnWatchlistOut] = Field(default_factory=list)
-    # The names of the people who are shown it now: in their row in Plex, and in an email from the last 60 days.
+    # The names of the people who are shown it now: in their Titles to ask for row, and in an email from the last
+    # 60 days.
     in_rows: list[str] = Field(default_factory=list)
     emailed: list[str] = Field(default_factory=list)
     # Set on a waiting Watchlist title that is held only by the weekly limit.

@@ -1,5 +1,5 @@
-"""Row in Plex when something goes wrong part way: Plex refuses or its answer is lost, a disk is away, or the owner
-changes the same thing."""
+"""The Titles to ask for row when something goes wrong part way: Plex refuses or its answer is lost, a disk is away, or
+the owner changes the same thing."""
 
 from __future__ import annotations
 

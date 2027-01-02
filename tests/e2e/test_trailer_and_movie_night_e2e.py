@@ -1,4 +1,4 @@
-"""E2E: Row in Plex from its one button to the row on Plex, and a movie night from its page to the row ending (#291)."""
+"""E2E: the Titles to ask for row from its button to Plex, and a movie night from its page to the row ending (#291)."""
 
 from __future__ import annotations
 

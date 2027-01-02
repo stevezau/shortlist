@@ -298,7 +298,7 @@ describe("RowNewPage", () => {
 
   it("says what a trailer row still needs, with the way there", async () => {
     renderPage("/rows/new?template=trailers");
-    expect(await screen.findByRole("link", { name: "Turn on Row in Plex first" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Turn on Titles to ask for first" })).toHaveAttribute(
       "href",
       "/settings/requests#trailers",
     );

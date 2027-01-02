@@ -63,7 +63,8 @@ export function RequestsTab({ settings }: { settings: Settings }) {
     "how-it-works": (
       <IntroPage
         settings={settings}
-        findOn={requests.form.enabled}
+        requests={requests}
+        watchlist={watchlist}
         trailerRowOn={trailerRowOn}
         read={introRead}
         onRead={read}

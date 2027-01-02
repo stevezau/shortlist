@@ -1,4 +1,4 @@
-"""Row in Plex: what it is doing, and turning it on and off."""
+"""The Titles to ask for row: what it is doing, and turning it on and off."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class TrailerOnIn(StrictRequestModel):
 
 @router.get("", response_model=TrailerStatusOut)
 def trailer_status(request: Request) -> dict:
-    """What Row in Plex has on file. Reads Shortlist's own database only."""
+    """What the Titles to ask for row has on file. Reads Shortlist's own database only."""
     return _status(request.app.state)
 
 
@@ -136,7 +136,7 @@ async def look_for_trailer_setup(
 
 @router.post("/on", response_model=TrailerStatusOut)
 async def turn_trailers_on(body: TrailerOnIn, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Turn Row in Plex on, or change its libraries. Queues the first clips."""
+    """Turn the Titles to ask for row on, or change its libraries. Queues the first clips."""
     state = request.app.state
     chosen = {MediaType.MOVIE: body.film_library, MediaType.SHOW: body.show_library}
 
@@ -150,20 +150,20 @@ async def turn_trailers_on(body: TrailerOnIn, request: Request, auth: Annotated[
         except setup.NotReady as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
 
-    apply_local_steps(state, await off_loop(write, "Turning on Row in Plex"))
-    jobs.drain_in_background(state, "Row in Plex turned on")
+    apply_local_steps(state, await off_loop(write, "Turning on the Titles to ask for row"))
+    jobs.drain_in_background(state, "Titles to ask for row turned on")
     jobs.drain_kind_in_background(state, "trailers.choose")
     return _status(state)
 
 
 @router.post("/off", response_model=TrailerStatusOut)
 async def turn_trailers_off(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Turn Row in Plex off. Queues the removal of the row, every clip and the clips folder."""
+    """Turn the Titles to ask for row off. Queues the removal of the row, every clip and the clips folder."""
     state = request.app.state
     if force_dry_run():
         raise HTTPException(status_code=409, detail=setup.SAFE_MODE)
     apply_local_steps(state, await asyncio.to_thread(setup.turn_off, state, actor=actor_of(auth, request)))
-    jobs.drain_in_background(state, "Row in Plex turned off")
+    jobs.drain_in_background(state, "Titles to ask for row turned off")
     return _status(state)
 
 

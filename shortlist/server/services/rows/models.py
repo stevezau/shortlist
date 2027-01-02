@@ -606,7 +606,7 @@ class CollectionIn(StrictRequestModel):
         default=False,
         description=(
             "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their "
-            "Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one."
+            "Plex Watchlist to ask for. Turning it on under Settings, Requests adds one."
         ),
     )
     titles_from: TitlesFrom = Field(

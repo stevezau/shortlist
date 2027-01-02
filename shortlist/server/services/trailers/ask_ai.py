@@ -75,7 +75,10 @@ def run_choose(state: State, *, scheduled: bool = False) -> dict:
     with state.sessions() as session:
         setup = trailer_state.setup_of(session)
     try:
-        asked, detail = (0, "Row in Plex is off, so nobody needed titles") if not setup.on else _choose(state, setup)
+        if setup.on:
+            asked, detail = _choose(state, setup)
+        else:
+            asked, detail = 0, "The Titles to ask for row is off, so nobody needed titles"
     except jobs.JobPostponed:
         raise
     except Exception:

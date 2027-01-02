@@ -581,10 +581,10 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
     case "trailers.turn_on": {
       // services/trailers/setup.py `turn_on`, also how the libraries are changed. `libraries` is names by media.
       const names = Object.values(record(m.libraries)).map(str).filter(Boolean);
-      return { who: "Row in Plex", what: "", change: names.length ? `On, in ${names.join(" and ")}` : "Turned on" };
+      return { who: "Titles to ask for", what: "", change: names.length ? `On, in ${names.join(" and ")}` : "Turned on" };
     }
     case "trailers.turn_off":
-      return { who: "Row in Plex", what: "", change: "Turned off" };
+      return { who: "Titles to ask for", what: "", change: "Turned off" };
     case "trailers.folder": {
       // trailers/prepare.py `_ready_libraries` (added) and removal.py `leave_libraries` (removed).
       const folder = `\`${str(m.added) || str(m.removed)}\``;

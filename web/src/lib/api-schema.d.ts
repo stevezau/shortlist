@@ -3875,7 +3875,7 @@ export interface paths {
         };
         /**
          * Trailer Status
-         * @description What Row in Plex has on file. Reads Shortlist's own database only.
+         * @description What the Titles to ask for row has on file. Reads Shortlist's own database only.
          */
         get: operations["trailer_status_api_trailers_get"];
         put?: never;
@@ -3917,7 +3917,7 @@ export interface paths {
         put?: never;
         /**
          * Turn Trailers Off
-         * @description Turn Row in Plex off. Queues the removal of the row, every clip and the clips folder.
+         * @description Turn the Titles to ask for row off. Queues the removal of the row, every clip and the clips folder.
          */
         post: operations["turn_trailers_off_api_trailers_off_post"];
         delete?: never;
@@ -3937,7 +3937,7 @@ export interface paths {
         put?: never;
         /**
          * Turn Trailers On
-         * @description Turn Row in Plex on, or change its libraries. Queues the first clips.
+         * @description Turn the Titles to ask for row on, or change its libraries. Queues the first clips.
          */
         post: operations["turn_trailers_on_api_trailers_on_post"];
         delete?: never;
@@ -6106,7 +6106,7 @@ export interface components {
             titles_from: "rows" | "ai" | "both";
             /**
              * Trailer Row
-             * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.
+             * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning it on under Settings, Requests adds one.
              * @default false
              */
             trailer_row: boolean;
@@ -8060,7 +8060,7 @@ export interface components {
         LibraryOut: {
             /**
              * Has Clips
-             * @description Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it.
+             * @description Whether this library was chosen for Titles to ask for rows, so they build in it.
              */
             has_clips: boolean;
             /** Key */

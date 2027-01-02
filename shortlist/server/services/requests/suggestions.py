@@ -1,4 +1,4 @@
-"""The missing titles people see in their row in Plex or in an email, kept on the Requests page as suggestions.
+"""The missing titles people see in their Titles to ask for row or an email, kept on the Requests page as suggestions.
 
 A suggestion is a request with the status "suggested". It turns "pending" when a run picks the title or somebody adds
 it to their Watchlist, and goes when nobody is shown it any more.
@@ -56,7 +56,7 @@ class Shown:
 
 
 def shown_titles(session: Session, tmdb_ids: AbstractCollection[int] | None = None) -> dict[Key, Shown]:
-    """Every title that somebody has a clip of in their row in Plex, or was emailed inside `OFFER_AGAIN_AFTER`.
+    """Every title somebody has a clip of in their Titles to ask for row, or was emailed inside `OFFER_AGAIN_AFTER`.
 
     Args:
         session: An open session.

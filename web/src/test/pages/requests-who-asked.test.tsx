@@ -87,9 +87,9 @@ describe("Requests page, Who asked", () => {
   it("shows the figures, each person's and the latest adds", async () => {
     const get = renderTab();
 
-    expect(await screen.findByText("9 of the 14 were added after an email or the row in Plex.")).toBeInTheDocument();
+    expect(await screen.findByText("9 of the 14 were added after an email or the Titles to ask for row.")).toBeInTheDocument();
     const [people, latest] = screen.getAllByRole("list");
-    const totals = screen.getByText("9 of the 14 were added after an email or the row in Plex.").parentElement!;
+    const totals = screen.getByText("9 of the 14 were added after an email or the Titles to ask for row.").parentElement!;
     expect(figure(totals, "Shown")).toBe("Shown 120");
     expect(figure(totals, "Added to a Watchlist")).toBe("Added to a Watchlist 14");
     expect(figure(totals, "In your library")).toBe("In your library 10");

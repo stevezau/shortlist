@@ -404,7 +404,7 @@ describe("Settings, Requests, Email, the three emails", () => {
     expect(box("Subject")).toHaveValue("Kept");
   });
 
-  it("follows a switch saved on the Row in Plex page", async () => {
+  it("follows a switch saved on the Titles to ask for page", async () => {
     const view = show();
     await loaded();
     view.change({ ...READY, "email.on_request": true });
@@ -460,7 +460,7 @@ describe("Settings, Requests, Email, the three emails", () => {
   });
 });
 
-describe("the request switches on the Row in Plex page", () => {
+describe("the request switches on the Titles to ask for page", () => {
   it("show a later change made elsewhere once what was pressed is saved", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const tree = (on: boolean) => (

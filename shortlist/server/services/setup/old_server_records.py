@@ -133,7 +133,7 @@ def configured_library_keys(session: Session) -> set[str]:
 
 def rows_switched_off(session: Session, libraries: Mapping[str, str]) -> list[str]:
     """The names of the rows that are on now and go off: their libraries are all missing from the new server, or they
-    show clips, which Row in Plex sets up for one server."""
+    show clips, which are set up for one server."""
     rows = session.query(Collection).filter(Collection.enabled).order_by(Collection.sort_order, Collection.id)
     return [
         row.name for row in rows if row.trailer_row or (row.library_keys and not _mapped(row.library_keys, libraries))
@@ -350,8 +350,8 @@ def _map_named_collections(session: Session, libraries: Mapping[str, str]) -> No
 
 
 def _turn_trailers_off(session: Session) -> None:
-    """Row in Plex names a folder and libraries of the old server. The clips are still on disk, and the next pass
-    deletes them."""
+    """The Titles to ask for row names a folder and libraries of the old server. The clips are still on disk,
+    and the next pass deletes them."""
     for clip in session.query(TrailerFile):
         clip.rating_key, clip.section_key = None, ""
     if trailer_state.read(session):

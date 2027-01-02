@@ -3323,7 +3323,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning on Row in Plex under Settings, Requests adds one.",
+            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Turning it on under Settings, Requests adds one.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -8356,7 +8356,7 @@
         "additionalProperties": true,
         "properties": {
           "has_clips": {
-            "description": "Whether this library was chosen for Row in Plex, so Titles to ask for rows build in it.",
+            "description": "Whether this library was chosen for Titles to ask for rows, so they build in it.",
             "title": "Has Clips",
             "type": "boolean"
           },
@@ -28446,7 +28446,7 @@
     },
     "/api/trailers": {
       "get": {
-        "description": "What Row in Plex has on file. Reads Shortlist's own database only.",
+        "description": "What the Titles to ask for row has on file. Reads Shortlist's own database only.",
         "operationId": "trailer_status_api_trailers_get",
         "responses": {
           "200": {
@@ -28520,7 +28520,7 @@
     },
     "/api/trailers/off": {
       "post": {
-        "description": "Turn Row in Plex off. Queues the removal of the row, every clip and the clips folder.",
+        "description": "Turn the Titles to ask for row off. Queues the removal of the row, every clip and the clips folder.",
         "operationId": "turn_trailers_off_api_trailers_off_post",
         "responses": {
           "200": {
@@ -28542,7 +28542,7 @@
     },
     "/api/trailers/on": {
       "post": {
-        "description": "Turn Row in Plex on, or change its libraries. Queues the first clips.",
+        "description": "Turn the Titles to ask for row on, or change its libraries. Queues the first clips.",
         "operationId": "turn_trailers_on_api_trailers_on_post",
         "requestBody": {
           "content": {

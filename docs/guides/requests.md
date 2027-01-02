@@ -7,8 +7,14 @@ updated: 2027-01-01
 
 ## Requests (Radarr / Sonarr, or Overseerr)
 
-Off by default. When on, each run collects the titles your people would like that your library
-doesn't have, then requests the best few.
+Off by default. When on, this is how a title gets requested:
+
+1. Each time your rows run, they note the titles people would like that your library doesn't have.
+2. A title goes on [the Requests page](#the-requests-page) when enough people would like it. With
+   [Watchlist requests](#titles-from-plex-watchlists) on, it also goes there when a
+   [**Titles to ask for** row](#show-them-in-plex) or the [picks email](#email-people-their-picks) shows it to someone.
+3. It downloads when you press **Send**. If you allow it, it also downloads without asking you when someone adds it to
+   their Plex Watchlist, or when many people would like it and it is rated highly.
 
 Set it up under **Settings → Requests**. The tab has its own menu. **How it works** opens first, until you press
 **Got it, start with Basics** or one of its **Set up** buttons.
@@ -24,7 +30,7 @@ Set it up under **Settings → Requests**. The tab has its own menu. **How it wo
 4. Under **Requests → Download options**, pick a **Quality** profile and a **Save to** folder for each. Nothing is
    sent to an app until both are chosen.
 5. On **Basics**, **What downloads without asking you?** sets what needs your OK. With nothing ticked, every title waits
-   for you on the **Requests** page. **Titles Shortlist finds on its own** sends the ones that clear both numbers under
+   for you on the **Requests** page. **Titles your rows find** sends the ones that clear both numbers under
    **Which titles → What counts as strongest**. **Most in one run**, beside those numbers, caps both apps together.
    **Titles someone asks for** needs [Watchlist requests](#titles-from-plex-watchlists).
 6. Under **Which titles**, **Limits for every title** hold whoever wants the title: its language, and the genres and
@@ -104,7 +110,7 @@ It works whether or not Shortlist sends its own requests.
 
 - **Asked for**: titles on somebody's Plex Watchlist. The number in the sidebar and the alerts count only these.
 - **Suggested**: titles Shortlist found that nobody has asked for yet. They come from your rows, a **Titles to ask
-  for** row in Plex and the picks email. One moves to **Asked for** when somebody adds it to their Watchlist.
+  for** row and the picks email. One moves to **Asked for** when somebody adds it to their Watchlist.
 
 With Watchlist requests off there is one list, **Waiting**: the titles each run found and didn't send.
 
@@ -381,7 +387,7 @@ the Requests page.
 To send titles without your OK, tick **Titles someone asks for** under **What downloads without asking you?** and
 choose which:
 
-- **Only if Shortlist suggested it**: Shortlist showed it in the email or the row in Plex, to them or to anyone else,
+- **Only if Shortlist suggested it**: Shortlist showed it in the picks email or the **Titles to ask for** row, to them or to anyone else,
   before they added it. Others wait for you.
 - **Anything they add**.
 
@@ -425,7 +431,7 @@ one with a **Watch on Plex** button when the title is in your libraries.
 4. Choose **Ready to watch** and turn on **Email them when it's ready to watch**.
 5. Press **Save email**.
 
-Once the row is on, the two switches are also under **Settings → Requests → Row in Plex**.
+Once the row is on, the two switches are also under **Settings → Requests → Titles to ask for**.
 
 - They don't need the picks email to be on.
 - Everyone gets them, also while **Who gets it** says **Nobody yet**. With **Choose people**, only the people you ticked
@@ -480,7 +486,7 @@ ask for it. Adding the title to their Plex Watchlist asks for it.
 
 ### Turn it on
 
-Go to **Settings → Requests → Row in Plex** and press **Turn on**. If Shortlist finds no folder it
+Go to **Settings → Requests → Titles to ask for** and press **Turn on**. If Shortlist finds no folder it
 shares with Plex, it [shows you what to add](#if-shortlist-finds-no-shared-folder) first.
 
 Shortlist puts the clips in your largest film library and your largest TV library. Press **Change** to pick others,
@@ -607,9 +613,9 @@ To change what the clip says, open **Change what the clip says** and fill in **F
 Clips already made change the next time clips are made.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="529" loading="lazy"
-       alt="The Row in Plex settings: a picture of the clip, the libraries it goes in, and the Turn on button.">
-  <figcaption><strong>Settings → Requests → Row in Plex</strong> before it is turned on.</figcaption>
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="561" loading="lazy"
+       alt="The Titles to ask for settings: a picture of the clip, the libraries it goes in, and the Turn on button.">
+  <figcaption><strong>Settings → Requests → Titles to ask for</strong> before it is turned on.</figcaption>
 </figure>
 
 ### Turn it off

@@ -15,7 +15,7 @@ export function RowTrailerNote() {
       </p>
       <p className="text-sm">
         <Link to={needed?.to ?? "/settings/requests#trailers"} className={cn("underline underline-offset-4", needed && "text-warning")}>
-          {needed?.text ?? "Row in Plex settings"}
+          {needed?.text ?? "Titles to ask for settings"}
         </Link>
       </p>
     </div>

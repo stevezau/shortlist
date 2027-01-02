@@ -5,7 +5,7 @@ import type { RequestsFormState } from "@/components/settings/requests/use-reque
 import type { WatchlistFormState } from "@/components/settings/requests/use-watchlist-form";
 import { useCollections } from "@/lib/queries";
 import { sendsAsks } from "@/lib/requests/watchlist-modes";
-import { overseerrLine, restLine, strongestLine } from "@/lib/requests/without-asking";
+import { overseerrLine, restLine, rowsThatSend, sendingRowsLine, strongestLine } from "@/lib/requests/without-asking";
 
 /** The server's ceiling (`MAX_WATCHLIST_WEEKLY`). */
 const MAX_WEEKLY = 50;
@@ -17,7 +17,7 @@ const ASKED = [
   {
     mode: "send_suggested",
     label: "Only if Shortlist suggested it",
-    hint: "To them or to anyone else, in the email or the row in Plex.",
+    hint: "To them or to anyone else, in the picks email or the Titles to ask for row.",
   },
   { mode: "send_all", label: "Anything they add", hint: "" },
 ] as const;
@@ -130,21 +130,21 @@ export function WithoutAsking({
   watchlist: WatchlistChoice;
   autoSend: boolean;
   onAutoSend: (autoSend: boolean) => void;
-  /** Goes under "Titles Shortlist finds on its own". */
+  /** Goes under "Titles your rows find". */
   children?: ReactNode;
 }) {
   const { form, ratingLabel, viaSeerr, seerrApproves } = requests;
   const { mode } = watchlist.form;
+  const sends = autoSend || sendsAsks(mode);
   const overseerr = viaSeerr ? overseerrLine(seerrApproves) : "";
-  const rows = useCollections().data ?? [];
-  const sendingRows = autoSend ? 0 : rows.filter((row) => row.enabled && row.req_auto_send === true).length;
+  const sendingRows = rowsThatSend(useCollections().data, autoSend);
   return (
     <div className="space-y-3">
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">What downloads without asking you?</legend>
         {mode !== "off" && <Asked watchlist={watchlist} />}
         <Kind
-          label="Titles Shortlist finds on its own"
+          label="Titles your rows find"
           line={strongestLine(form, ratingLabel)}
           checked={autoSend}
           onChange={onAutoSend}
@@ -152,13 +152,8 @@ export function WithoutAsking({
           {children}
         </Kind>
       </fieldset>
-      {sendingRows > 0 && (
-        <p className="text-sm">
-          {sendingRows === 1 ? "1 row has its own setting and sends" : `${sendingRows} rows have their own setting and send`}{" "}
-          titles without asking you.
-        </p>
-      )}
-      <p className="text-sm">{restLine(autoSend || sendsAsks(mode) || sendingRows > 0)}</p>
+      {!!sendingRows && <p className="text-sm">{sendingRowsLine(sendingRows)}</p>}
+      {(sends || sendingRows !== null) && <p className="text-sm">{restLine(sends || !!sendingRows)}</p>}
       {overseerr && <p className="text-sm text-muted-foreground">{overseerr}</p>}
     </div>
   );
